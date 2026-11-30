@@ -78,16 +78,17 @@ for sname, keys in SETS.items():
             t0 = time.perf_counter()
             r = world.render_k4(w, cam, SPP, seed=77 + P)
             snap = G.snapshot()
-            m3 = mask[:, None].expand(-1, 3)
-            res = dict(all=path_tracer.compare(r["img"], r["se"], refA["img"], refA["se"]),
-                       crossed=path_tracer.compare(r["img"], r["se"], refA["img"], refA["se"], mask=m3),
-                       not_crossed=path_tracer.compare(r["img"], r["se"], refA["img"], refA["se"], mask=~m3),
+            res = dict(all=path_tracer.compare(r, refA),
+                       crossed=path_tracer.compare(r, refA, mask=mask),
+                       not_crossed=path_tracer.compare(r, refA, mask=~mask),
                        pixels_crossed=int(mask.sum()), table_entries=entries, build_seconds=round(tb, 1),
                        render_seconds=round(time.perf_counter() - t0, 1), outside=snap["outside"],
                        table_reads=snap.get("table_reads", 0), stored_queries=snap.get("q_stored", 0))  # fmt: skip
             tag = f"{sname}_{mode}_P{P}_D{D}"
             out["runs"][tag] = res
-            torch.save({"img": r["img"], "se": r["se"]}, REC / f"check_ii_{tag}.pt")
+            torch.save(
+                {k: r[k] for k in ("img", "se", "se_sum")}, REC / f"check_ii_{tag}.pt"
+            )
             f = (
                 lambda c: f"rel {c['rel']*100:+.2f}% +- {c['rel_se']*100:.2f}%, L1 {c['l1']*100:.2f}% (noise {c['l1_noise']*100:.2f}%)"
             )  # noqa: E731

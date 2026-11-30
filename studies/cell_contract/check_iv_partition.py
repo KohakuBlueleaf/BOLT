@@ -49,23 +49,18 @@ def tot(x):
 
 c, r1, r2 = runs["correct"], runs["reset"], runs["nochain"]
 I = tot(refA["img"])
-se = lambda r: float(torch.sqrt((r["se"] ** 2).sum()))  # noqa: E731
+se = lambda r: float(torch.sqrt((r["se_sum"] ** 2).sum()))  # noqa: E731
 res = {}
 # break 1: reset - correct vs the crossing next-event tally of the correct run
 d1, p1 = tot(r1["img"]) - tot(c["img"]), tot(c["cross"])
 res["break1_reset"] = dict(excess=d1 / I, excess_se=(se(r1) ** 2 + se(c) ** 2) ** 0.5 / I, predicted=p1 / I,
-                           vs_ref=path_tracer.compare(r1["img"], r1["se"], refA["img"], refA["se"]))  # fmt: skip
+                           vs_ref=path_tracer.compare(r1, refA))  # fmt: skip
 # break 2: correct - nochain vs REF's chain tally
 d2, p2 = tot(c["img"]) - tot(r2["img"]), tot(refA["chain"])
 res["break2_nochain"] = dict(deficit=d2 / I, deficit_se=(se(r2) ** 2 + se(c) ** 2) ** 0.5 / I, predicted=p2 / I,
-                             vs_ref=path_tracer.compare(r2["img"], r2["se"], refA["img"], refA["se"]))  # fmt: skip
-res["correct_vs_ref"] = path_tracer.compare(c["img"], c["se"], refA["img"], refA["se"])
-res["correct_per_class"] = [
-    path_tracer.compare(
-        c["cls"][:, k], c["cls_se"][:, k], refA["cls"][:, k], refA["cls_se"][:, k]
-    )
-    for k in range(4)
-]
+                             vs_ref=path_tracer.compare(r2, refA))  # fmt: skip
+res["correct_vs_ref"] = path_tracer.compare(c, refA)
+res["correct_per_class"] = [path_tracer.compare(c, refA, k) for k in range(4)]
 res["reset_per_class_excess"] = [
     float((r1["cls"][:, k].sum() - c["cls"][:, k].sum()) / I) for k in range(4)
 ]

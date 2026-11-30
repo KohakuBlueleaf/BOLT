@@ -16,13 +16,8 @@ out = {}
 for seed in (909, 1313):
     G.reset()
     r = world.render_k4(w, cam, 2048, seed=seed)
-    per = [
-        path_tracer.compare(
-            r["cls"][:, k], r["cls_se"][:, k], refA["cls"][:, k], refA["cls_se"][:, k]
-        )
-        for k in range(4)
-    ]
-    tot = path_tracer.compare(r["img"], r["se"], refA["img"], refA["se"])
+    per = [path_tracer.compare(r, refA, k) for k in range(4)]
+    tot = path_tracer.compare(r, refA)
     out[seed] = dict(total=tot, per_class=per, outside=G.outside)
     print(
         seed,

@@ -47,7 +47,7 @@ k3 = run("K3", lambda: world.render_k3(w, cam, SPP, seed=505))
 
 for name in ("REF_b", "K4", "K1", "K3"):
     r = pics[name]
-    c = path_tracer.compare(r["img"], r["se"], refA["img"], refA["se"])
+    c = path_tracer.compare(r, refA)
     out["runs"][name]["vs_REF_a"] = c
     line = (
         f"{name:6s} total: rel {c['rel']*100:+.2f}% +- {c['rel_se']*100:.2f}%  z mean {c['z_mean']:+.3f} std {c['z_std']:.3f}"
@@ -57,12 +57,7 @@ for name in ("REF_b", "K4", "K1", "K3"):
     if name != "K1":
         per = []
         for k in range(4):
-            pc = path_tracer.compare(
-                r["cls"][:, k],
-                r["cls_se"][:, k],
-                refA["cls"][:, k],
-                refA["cls_se"][:, k],
-            )
+            pc = path_tracer.compare(r, refA, k)
             per.append(pc)
             print(
                 f"        class {k}: rel {pc['rel']*100:+.2f}% +- {pc['rel_se']*100:.2f}%  z mean {pc['z_mean']:+.3f} std {pc['z_std']:.3f}"

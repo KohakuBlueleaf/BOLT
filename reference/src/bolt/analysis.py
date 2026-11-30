@@ -9,11 +9,14 @@ from bolt.guard import G
 
 
 def per_class(a, R):
-    """Relative difference per class (whole picture) with its standard error."""
+    """Relative difference per class (whole picture, all channels) with its standard error, from the per-pixel
+    standard errors of the class's channel sum (cls_se_sum), pixels independent."""
     res = []
     for k in range(4):
         x, y = a["cls"][:, k].sum(), R["cls"][:, k].sum()
-        se = torch.sqrt((a["cls_se"][:, k] ** 2).sum() + (R["cls_se"][:, k] ** 2).sum())
+        se = torch.sqrt(
+            (a["cls_se_sum"][:, k] ** 2).sum() + (R["cls_se_sum"][:, k] ** 2).sum()
+        )
         res.append(
             dict(
                 rel=float(x / y - 1),
@@ -75,6 +78,8 @@ def error_character(a, R, w, h, rmax=8, part="img"):
 
 
 def _pool(runs):
+    """Independent runs (result, samples a pixel) pooled with weights by their samples: the means, and every standard
+    error in quadrature (per entry, and of the channel sums when every run has them)."""
     runs = [
         ({k: (v.to(G.dev) if torch.is_tensor(v) else v) for k, v in r.items()}, n)
         for r, n in runs
@@ -83,8 +88,9 @@ def _pool(runs):
     out = {k: sum(r[k] * n for r, n in runs) / N for k in ("img", "cls")}
     out["se"] = torch.sqrt(sum((r["se"] * n) ** 2 for r, n in runs)) / N
     out["cls_se"] = torch.sqrt(sum((r["cls_se"] * n) ** 2 for r, n in runs)) / N
-    if all("c23_se" in r for r, _ in runs):
-        out["c23_se"] = torch.sqrt(sum((r["c23_se"] * n) ** 2 for r, n in runs)) / N
+    for k in ("c23_se", "se_sum", "cls_se_sum"):
+        if all(k in r for r, _ in runs):
+            out[k] = torch.sqrt(sum((r[k] * n) ** 2 for r, n in runs)) / N
     out["spp"] = N
     return out
 

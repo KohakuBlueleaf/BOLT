@@ -12,7 +12,9 @@ from study import REC
 sc = toy_room.scene("full", epsw=1e-6)
 A = path_tracer.render(sc, toy_room.CAMERA, 8192, seed=601)
 B = path_tracer.render(sc, toy_room.CAMERA, 8192, seed=602)
-keep = lambda r: {k: r[k].cpu() for k in ("img", "se", "cls", "cls_se")}  # noqa: E731
+keep = lambda r: {
+    k: r[k].cpu() for k in ("img", "se", "cls", "cls_se", "se_sum", "cls_se_sum")
+}  # noqa: E731
 torch.save(dict(A=keep(A), B=keep(B), spp=8192), REC / "ref_thin.pt")
 print(
     "thin reference: total",

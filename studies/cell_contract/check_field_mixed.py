@@ -165,7 +165,8 @@ else:
     both = analysis.pool([(runs[0], 4096), (runs[1], 4096)])
     res["a_total"] = float(both["img"].sum() / R["img"].sum() - 1)
     res["a_total_se"] = float(
-        torch.sqrt((both["se"] ** 2).sum() + (R["se"] ** 2).sum()) / R["img"].sum()
+        torch.sqrt((both["se_sum"] ** 2).sum() + (R["se_sum"] ** 2).sum())
+        / R["img"].sum()
     )
     res["a_per_class"] = analysis.per_class(both, R)
     cr = analysis.cross_character(
@@ -201,7 +202,7 @@ else:
     t0 = time.perf_counter()
     rb = field.render_field(w, None, cam, 1024, traced=range(len(w.cells)), seed=13)
     res["b"] = dict(seconds=round(time.perf_counter() - t0, 1), outside=G.outside, total=float(rb["img"].sum() / R["img"].sum() - 1),
-                    total_se=float(torch.sqrt((rb["se"] ** 2).sum() + (R["se"] ** 2).sum()) / R["img"].sum()),
+                    total_se=float(torch.sqrt((rb["se_sum"] ** 2).sum() + (R["se_sum"] ** 2).sum()) / R["img"].sum()),
                     per_class=analysis.per_class(rb, R))  # fmt: skip
     json.dump(res, open(rec + "_render.json", "w"), indent=1, default=float)
     torch.save(dict(a=both, a_map=cr["map"], matched=m, b=rb), rec + "_render.pt")

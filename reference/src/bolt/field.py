@@ -37,7 +37,7 @@ from bolt.cells import DEAD, EMIT, EXIT, HANDLE
 from bolt.face_bins import FaceBins
 from bolt.guard import DT, G
 from bolt.keyed_random import RR, KeyRNG, urand
-from bolt.path_tracer import camera, stats
+from bolt.path_tracer import Moments, camera
 from bolt.world import nee_k4
 
 FREE, READ, CHAIN = 0, 1, 2
@@ -328,9 +328,7 @@ def render_field(
     npx = cam["w"] * cam["h"]
     gen = torch.Generator(device=G.dev)
     gen.manual_seed(seed)
-    S = torch.zeros((npx, 4, 3), device=G.dev, dtype=DT)
-    Q = torch.zeros_like(S)
-    Qt = torch.zeros((npx, 3), device=G.dev, dtype=DT)
+    mom = Moments(npx)
     Q23 = torch.zeros(
         (npx, 3), device=G.dev, dtype=DT
     )  # second moment of classes >= 2 together
@@ -463,17 +461,14 @@ def render_field(
             )
             world.drop(it - 1)
         world.drop(it)
-        S.index_add_(0, pix, acc)
-        Q.index_add_(0, pix, acc * acc)
-        tot = acc.sum(1)
-        Qt.index_add_(0, pix, tot * tot)
+        mom.add(pix, acc)
         a23 = acc[:, 2] + acc[:, 3]
         Q23.index_add_(0, pix, a23 * a23)
         if tag_first:
             okf = first >= 0
             by_cell.index_add_(0, first[okf], a23[okf])
         done += kk
-    out = stats(S, Q, Qt, spp)
+    out = mom.stats(spp)
     out["c23_by_first_cell"] = by_cell / (spp * npx)
     m23 = out["cls"][:, 2] + out["cls"][:, 3]
     out["c23_se"] = torch.sqrt((Q23 / spp - m23 * m23).clamp(min=0) / max(spp - 1, 1))

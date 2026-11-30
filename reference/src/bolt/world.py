@@ -22,7 +22,7 @@ from bolt import toy_room
 from bolt.cells import BLOCKED, DEAD, DONE, EMIT, EVENT, EXIT, HANDLE, RayCell
 from bolt.geometry import cos_hemisphere, dot, reflect, uniform_sphere
 from bolt.guard import DT, EPS, G
-from bolt.path_tracer import _dielectric, camera, stats
+from bolt.path_tracer import Moments, _dielectric, camera
 
 
 class World:
@@ -53,11 +53,6 @@ class World:
         for c in self.cells:
             if hasattr(c, "drop"):
                 c.drop(hg)
-
-
-def _acc(npx):
-    z = lambda *s: torch.zeros(s, device=G.dev, dtype=DT)  # noqa: E731
-    return z(npx, 4, 3), z(npx, 4, 3), z(npx, 3)
 
 
 def nee_k4(world, cell, hid, hg, gen):
@@ -120,7 +115,7 @@ def render_k4(
     npx = cam["w"] * cam["h"]
     gen = torch.Generator(device=G.dev)
     gen.manual_seed(seed)
-    S, Q, Qt = _acc(npx)
+    mom = Moments(npx)
     Xc = torch.zeros((npx, 3), device=G.dev, dtype=DT)
     k = max(1, batch_paths // npx)
     done = 0
@@ -216,13 +211,10 @@ def render_k4(
             )
             world.drop(it - 1)
         world.drop(it)
-        S.index_add_(0, pix, acc)
-        Q.index_add_(0, pix, acc * acc)
-        tot = acc.sum(1)
-        Qt.index_add_(0, pix, tot * tot)
+        mom.add(pix, acc)
         Xc.index_add_(0, pix, xc)
         done += kk
-    return stats(S, Q, Qt, spp, extra=dict(cross=Xc / spp))
+    return mom.stats(spp, extra=dict(cross=Xc / spp))
 
 
 def render_k1(world, cam, spp, seed=0, stored=None, batch_paths=1 << 19, max_it=800):
@@ -230,7 +222,7 @@ def render_k1(world, cam, spp, seed=0, stored=None, batch_paths=1 << 19, max_it=
     npx = cam["w"] * cam["h"]
     gen = torch.Generator(device=G.dev)
     gen.manual_seed(seed)
-    S, Q, Qt = _acc(npx)
+    mom = Moments(npx)
     k = max(1, batch_paths // npx)
     done = 0
     while done < spp:
@@ -284,11 +276,11 @@ def render_k1(world, cam, spp, seed=0, stored=None, batch_paths=1 << 19, max_it=
                 thr[keep],
                 fin[keep],
             )
-        S[:, 0].index_add_(0, pix, acc)
-        Q[:, 0].index_add_(0, pix, acc * acc)
-        Qt.index_add_(0, pix, acc * acc)
+        acc4 = torch.zeros((n, 4, 3), device=G.dev, dtype=DT)
+        acc4[:, 0] = acc  # K1 does not split paths by class: all in class 0
+        mom.add(pix, acc4)
         done += kk
-    return stats(S, Q, Qt, spp)
+    return mom.stats(spp)
 
 
 def _shadow_k3(world, cell, p, q, gen):
@@ -331,7 +323,7 @@ def render_k3(world, cam, spp, seed=0, batch_paths=1 << 19, max_it=1200):
     npx = cam["w"] * cam["h"]
     gen = torch.Generator(device=G.dev)
     gen.manual_seed(seed)
-    S, Q, Qt = _acc(npx)
+    mom = Moments(npx)
     L = world.cells[world.lamp]
     k = max(1, batch_paths // npx)
     done = 0
@@ -433,12 +425,9 @@ def render_k3(world, cam, spp, seed=0, batch_paths=1 << 19, max_it=1200):
             idx, cell, o, d, thr, ns, sh = (
                 x[keep] for x in (idx, new_c, new_o, new_d, thr, ns, sh)
             )
-        S.index_add_(0, pix, acc)
-        Q.index_add_(0, pix, acc * acc)
-        tot = acc.sum(1)
-        Qt.index_add_(0, pix, tot * tot)
+        mom.add(pix, acc)
         done += kk
-    return stats(S, Q, Qt, spp)
+    return mom.stats(spp)
 
 
 def make_world(sc):

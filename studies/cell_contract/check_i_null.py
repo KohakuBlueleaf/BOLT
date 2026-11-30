@@ -1,6 +1,6 @@
 """Check (i), null spread: six reference runs (2048 spp, independent seeds) compared with REF_a exactly as the
-contract renderers are, per class. Gives the real spread of 'rel' (heavy-tailed per-pixel estimators make the quoted
-standard error too small), against which the K4 / K1 / K3 offsets are judged.  Run: python check_i_null.py
+contract renderers are, per class. Gives the empirical spread of 'rel' beside the mean quoted error, so that the two
+can be set side by side (check_error.py tests the quoted error directly).  Run: python check_i_null.py
 """
 
 import json
@@ -15,13 +15,8 @@ refA = torch.load(REC / "check_i_pics.pt")["REF_a"]
 rows = []
 for seed in range(6):
     r = path_tracer.render(sc, cam, 2048, seed=7000 + seed)
-    per = [
-        path_tracer.compare(
-            r["cls"][:, k], r["cls_se"][:, k], refA["cls"][:, k], refA["cls_se"][:, k]
-        )
-        for k in range(4)
-    ]
-    tot = path_tracer.compare(r["img"], r["se"], refA["img"], refA["se"])
+    per = [path_tracer.compare(r, refA, k) for k in range(4)]
+    tot = path_tracer.compare(r, refA)
     rows.append(dict(total=tot, per_class=per))
     print(
         seed,

@@ -25,8 +25,13 @@ from bolt import path_tracer, toy_room, world
 sc = toy_room.scene("full")
 ref = path_tracer.render(sc, toy_room.CAMERA, spp=64, seed=1)       # the control
 k4 = world.render_k4(world.make_world(sc), toy_room.CAMERA, 64, seed=2)  # every cell traced
-print(path_tracer.compare(k4["img"], k4["se"], ref["img"], ref["se"]))
+print(path_tracer.compare(k4, ref))     # the picture total; compare(k4, ref, k) for class k
 ```
+
+A renderer's result holds per-pixel means and standard errors per entry (`cls`, `cls_se`, `img`,
+`se`) and the per-pixel standard errors of the channel sums (`cls_se_sum`, `se_sum`); the error of a
+total over pixels and channels is built from the latter, since a pixel's three channels come from
+the same paths.
 
 The programs that produce the numbers the articles quote are in
 [`studies/cell_contract/`](../studies/cell_contract/).

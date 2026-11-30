@@ -147,9 +147,7 @@ def render(
     npx = cam["w"] * cam["h"]
     gen = torch.Generator(device=G.dev)
     gen.manual_seed(seed)
-    S = torch.zeros((npx, 4, 3), device=G.dev, dtype=DT)
-    Q = torch.zeros((npx, 4, 3), device=G.dev, dtype=DT)
-    Qt = torch.zeros((npx, 3), device=G.dev, dtype=DT)
+    mom = Moments(npx)
     chain = torch.zeros((npx, 3), device=G.dev, dtype=DT)
     k = max(1, batch_paths // npx)
     done = 0
@@ -267,13 +265,10 @@ def render(
                 sh[keep],
             )
             o = o + EPS * d
-        S.index_add_(0, pix, acc)
-        Q.index_add_(0, pix, acc * acc)
-        tot = acc.sum(1)
-        Qt.index_add_(0, pix, tot * tot)
+        mom.add(pix, acc)
         chain.index_add_(0, pix, ach)
         done += kk
-    return stats(S, Q, Qt, spp, extra=dict(chain=chain / spp))
+    return mom.stats(spp, extra=dict(chain=chain / spp))
 
 
 def _dielectric(d, ng, ior):
@@ -291,35 +286,87 @@ def _dielectric(d, ng, ior):
     return reflect(d, ns), F, normalize(td), 1 - F
 
 
-def stats(S, Q, Qt, spp, extra=None):
-    """Per-pixel means and standard errors (per class and total)."""
-    m = S / spp
+class Moments:
+    """Per-pixel sums of a renderer's per-sample scores (n, 4 classes, 3 channels) and of their squares: per class and
+    channel, per channel of the total, and per class and of the total summed over the channels. A pixel's three
+    channels come from the same paths, so the variance of a channel sum needs the square of that sum, not the sum of
+    the channels' variances."""
+
+    def __init__(self, npx):
+        z = lambda *s: torch.zeros(s, device=G.dev, dtype=DT)  # noqa: E731
+        self.S, self.Q, self.Qt = z(npx, 4, 3), z(npx, 4, 3), z(npx, 3)
+        self.Qc, self.Qs = z(npx, 4), z(npx)
+
+    def add(self, pix, acc):
+        self.S.index_add_(0, pix, acc)
+        self.Q.index_add_(0, pix, acc * acc)
+        tot = acc.sum(1)
+        self.Qt.index_add_(0, pix, tot * tot)
+        cs = acc.sum(2)
+        self.Qc.index_add_(0, pix, cs * cs)
+        ts = tot.sum(1)
+        self.Qs.index_add_(0, pix, ts * ts)
+
+    def stats(self, spp, extra=None):
+        return stats(self.S, self.Q, self.Qt, spp, extra, Qc=self.Qc, Qs=self.Qs)
+
+
+def _se(Q, m, spp):
+    """Standard error of a mean of spp samples, from the sum of the squares and the mean."""
     var = (Q / spp - m * m).clamp(min=0) * spp / max(spp - 1, 1)
+    return torch.sqrt(var / spp)
+
+
+def stats(S, Q, Qt, spp, extra=None, Qc=None, Qs=None):
+    """Per-pixel means and standard errors.
+
+    cls (npx, 4, 3), img (npx, 3): the means per class and channel, and of the total per channel.
+    cls_se, se: the standard error of each of those entries.
+    cls_se_sum (npx, 4), se_sum (npx,): the standard error of the pixel's channel sum, per class and of the total
+    (given Qc, Qs, the sums of the squared channel sums). The error of any sum over pixels and channels is built from
+    these, pixels being independent."""
+    m = S / spp
     mt = m.sum(1)
-    vt = (Qt / spp - mt * mt).clamp(min=0) * spp / max(spp - 1, 1)
-    out = dict(
-        cls=m, cls_se=torch.sqrt(var / spp), img=mt, se=torch.sqrt(vt / spp), spp=spp
-    )
+    out = dict(cls=m, cls_se=_se(Q, m, spp), img=mt, se=_se(Qt, mt, spp), spp=spp)
+    if Qc is not None:
+        out["cls_se_sum"] = _se(Qc, m.sum(2), spp)
+    if Qs is not None:
+        out["se_sum"] = _se(Qs, mt.sum(1), spp)
     if extra:
         out.update(extra)
     return out
 
 
-def compare(a, se_a, b, se_b, mask=None):
-    """Two independent estimates of one picture: image-level relative difference with its standard error, the
-    per-pixel z-scores' mean / std / share above 3, the L1 difference against the L1 that noise alone gives.
+def part_of(r, part):
+    """The picture (npx, 3), its per-entry standard error and the per-pixel standard error of its channel sum, for
+    part 'img' (the total) or a class index 0..3."""
+    if part == "img":
+        return r["img"], r["se"], r["se_sum"]
+    return r["cls"][:, part], r["cls_se"][:, part], r["cls_se_sum"][:, part]
+
+
+def compare(a, b, part="img", mask=None):
+    """Two independent estimates a, b (results of a renderer, or pools of them) of one picture.
+
+    rel, rel_se: the relative difference of the picture totals (all pixels and channels of `part`, or of the pixels
+    in `mask`) and its standard error, from the per-pixel standard errors of the channel sums (se_sum / cls_se_sum),
+    pixels independent.
+    z_mean, z_std, z_gt3: the z-scores of the single entries (pixel, channel), each against its own standard error.
+    l1, l1_noise: the L1 difference of the entries relative to b's total, and the L1 that noise alone gives.
     """
-    a, b = a.reshape(-1), b.reshape(-1)
-    s = torch.sqrt(se_a.reshape(-1) ** 2 + se_b.reshape(-1) ** 2)
+    xa, sa, ta = part_of(a, part)
+    xb, sb, tb = part_of(b, part)
+    st = torch.sqrt(ta**2 + tb**2)
     if mask is not None:
-        mk = mask.reshape(-1)
-        a, b, s = a[mk], b[mk], s[mk]
-    tot = b.sum()
-    rel = float((a - b).sum() / tot)
-    rel_se = float(torch.sqrt((s * s).sum()) / tot)
+        xa, xb, sa, sb, st = xa[mask], xb[mask], sa[mask], sb[mask], st[mask]
+    xa, xb = xa.reshape(-1), xb.reshape(-1)
+    s = torch.sqrt(sa.reshape(-1) ** 2 + sb.reshape(-1) ** 2)
+    tot = xb.sum()
+    rel = float((xa - xb).sum() / tot)
+    rel_se = float(torch.sqrt((st * st).sum()) / tot)
     ok = s > 0
-    z = (a - b)[ok] / s[ok]
-    l1 = float((a - b).abs().sum() / tot)
+    z = (xa - xb)[ok] / s[ok]
+    l1 = float((xa - xb).abs().sum() / tot)
     l1_noise = float(s.sum() * math.sqrt(2 / math.pi) / tot)
     return dict(rel=rel, rel_se=rel_se, z_mean=float(z.mean()), z_std=float(z.std()),
                 z_gt3=float((z.abs() > 3).double().mean()), l1=l1, l1_noise=l1_noise)  # fmt: skip

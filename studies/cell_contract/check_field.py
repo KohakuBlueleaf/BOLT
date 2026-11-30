@@ -75,7 +75,7 @@ for seed in (11, 12):
 both = analysis.pool([(runs[0][0], SPP), (runs[1][0], SPP)])
 tot = float(both["img"].sum() / R["img"].sum() - 1)
 tot_se = float(
-    torch.sqrt((both["se"] ** 2).sum() + (R["se"] ** 2).sum()) / R["img"].sum()
+    torch.sqrt((both["se_sum"] ** 2).sum() + (R["se_sum"] ** 2).sum()) / R["img"].sum()
 )
 cross = {
     part: analysis.cross_character(

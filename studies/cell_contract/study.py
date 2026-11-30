@@ -26,12 +26,7 @@ def pooled_ref(variant="full"):
     rf = [(P["REF_a"], 8192), (P["REF_b"], 2048)] + [
         (torch.load(REC / f"check_i_null_{i}.pt"), 2048) for i in range(6)
     ]
-    N = sum(n for _, n in rf)
-    out = {k: sum(r[k] * n for r, n in rf) / N for k in ("img", "cls")}
-    out["se"] = torch.sqrt(sum((r["se"] * n) ** 2 for r, n in rf)) / N
-    out["cls_se"] = torch.sqrt(sum((r["cls_se"] * n) ** 2 for r, n in rf)) / N
-    out["spp"] = N
-    return out
+    return _pool(rf)
 
 
 def ref_halves(variant="full"):

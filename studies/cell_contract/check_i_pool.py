@@ -4,7 +4,7 @@ check_i_null.py:  python check_i_pool.py"""
 
 import json
 import torch
-from bolt import path_tracer
+from bolt import analysis, path_tracer
 from study import REC
 
 P = torch.load(REC / "check_i_pics.pt")
@@ -16,25 +16,15 @@ rf = [(P["REF_a"], 8192), (P["REF_b"], 2048)] + [
 ]
 
 
-def pool(runs, key, sek):
-    N = sum(n for _, n in runs)
-    m = sum(r[key] * n for r, n in runs) / N
-    se = torch.sqrt(sum((r[sek] * n) ** 2 for r, n in runs)) / N
-    return m, se, N
-
-
 out = {}
+a, b = analysis.pool(k4), analysis.pool(rf)
 for k in range(4):
-    a, sa, na = pool(k4, "cls", "cls_se")
-    b, sb, nb = pool(rf, "cls", "cls_se")
-    c = path_tracer.compare(a[:, k], sa[:, k], b[:, k], sb[:, k])
+    c = path_tracer.compare(a, b, k)
     out[f"class{k}"] = c
     print(
-        f"class {k}: K4 ({na} spp) vs REF ({nb} spp): rel {c['rel']*100:+.3f}% +- {c['rel_se']*100:.3f}%"
+        f"class {k}: K4 ({a['spp']} spp) vs REF ({b['spp']} spp): rel {c['rel']*100:+.3f}% +- {c['rel_se']*100:.3f}%"
     )
-a, sa, _ = pool(k4, "img", "se")
-b, sb, _ = pool(rf, "img", "se")
-c = path_tracer.compare(a, sa, b, sb)
+c = path_tracer.compare(a, b)
 out["total"] = c
 print(f"total: rel {c['rel']*100:+.3f}% +- {c['rel_se']*100:.3f}%")
 json.dump(out, open(REC / "check_i_pool.json", "w"), indent=1)

@@ -56,7 +56,7 @@ definition, not of an implementation.
    - The partition by the smoothing event is exact, complete and free of double counting [P]; in exact linear algebra it
      reproduces the solution to 3e-16 [C, iv-b].
    - With every cell traced it is path tracing with next-event estimation and the classical specular rule, term by term
-     in expectation [D]. The traced picture equals the reference path tracer within noise, in total (+0.14 % ± 0.09 %)
+     in expectation [D]. The traced picture equals the reference path tracer within noise, in total (+0.14 % ± 0.16 %)
      and per path class, with **0** content accesses outside cell code [C, i].
    - A hybrid, where some cells are only a table, equals the reference wherever the camera does not look through a
      stored cell. Where it does, the error is that cell's bin blur, and it shrinks as the bins refine [C, ii].
@@ -240,7 +240,7 @@ N_e ν-uniform rays per in-entry through `walk` and bin where they leave. The es
 **(2) Exactness.**
 - **Fully traced.** The composition is MATH's estimator (PTEST), which is path tracing with BSDF sampling only. The
   boundaries multiply the weight by 1, and E[score] = Σ_m ⟨ψ, K^m L_e⟩ term by term (MATH Prop. 4) [D].
-  [C, i: K1 against the reference, +0.28 % ± 0.24 %, outside accesses 0.]
+  [C, i: K1 against the reference, +0.28 % ± 0.40 %, outside accesses 0.]
 - **No cross-cell next-event estimation.** A walk inside cell c cannot aim at an emitter in another cell without a
   callback, so K1 is unbiased but noisy for small lamps. Its L1 noise is 7.8 % against K4's 2.8 % at equal samples [C,
   i].
@@ -315,7 +315,7 @@ estimates: it computes cos·G from p and n, and runs shadow tests by `first` cal
 
 **(2) Exactness.**
 - **Fully traced.** This is path tracing exactly: the same estimator as a global tracer, with the traversal split into
-  per-cell intersectors (a two-level structure) [D]. [C, i: +0.42 % ± 0.16 %.]
+  per-cell intersectors (a two-level structure) [D]. [C, i: +0.42 % ± 0.27 %.]
 
   > **Correction.** An earlier version of the K3 shadow walk advanced a ray twice in one pass. The fix is in
   > `bolt.world._shadow_k3`; K3 was at +1.55 % before it.
@@ -392,10 +392,10 @@ surfaces, normals, materials or the cell's events.
   at smoothing events, sampling or splitting at sharp events, the classical rule "count an emitter iff no smoothing
   event yet, or at least one sharp event since the last", and boundaries that multiply the weight by 1.
   E[class-k score] = Λ_k, term by term [D]. Checked [C, i, iv-a]:
-  - total +0.14 % ± 0.09 % over 3 × 2048 spp against 22,528 reference spp;
-  - per class: +0.27 ± 0.22 %, +0.02 ± 0.09 %, -0.21 ± 0.10 %, +0.25 ± 0.09 %. The quoted errors underestimate the
-    spread: two reference runs differ by up to 3.2 quoted sigma in class 0, and K4's own run-to-run spread in class 3
-    is 0.5 %;
+  - total +0.14 % ± 0.16 % over 3 × 2048 spp against 22,528 reference spp;
+  - per class: +0.27 ± 0.38 %, +0.02 ± 0.16 %, -0.21 ± 0.15 %, +0.25 ± 0.14 %. The largest difference of a reference
+    run from REF_a is 1.9 standard errors (class 0). K4's three runs spread by 0.53 % in class 3, against about 0.21 %
+    expected from their errors; one of them (seed 909) is +0.76 %, 3.1 standard errors;
   - one pixel at 3·10⁵ samples per renderer agrees in every class to 0.5 %;
   - with matched random numbers, every class agrees to about 3e-5 [C, vii];
   - 0 outside accesses.
@@ -577,10 +577,16 @@ specular rule, and per-class tallies. The contract renderers are `bolt.world` (g
 side). A run writes its records to the study's `records/` folder.
 
 **Check 0: the reference itself** [C]:
-- against an independent path tracer of an earlier package, on the scene without water and fog: +0.09 % ± 0.19 %
+- against an independent path tracer of an earlier package, on the scene without water and fog: +0.09 % ± 0.31 %
   (that tracer and this part of the check are not in this repository);
-- with against without next-event estimation (`check_ref.py`; full room, 4096 / 8192 spp): +0.16 % ± 0.15 %, every class within
-  2 sigma.
+- with against without next-event estimation (`check_ref.py`; full room, 4096 / 8192 spp), six independent pairs:
+  mean +0.08 % ± 0.12 % (the error of the mean from the pairs' own spread). The pairs give -0.11, +0.01, +0.44, -0.12,
+  -0.18 and +0.46 %; their standard deviation, 0.29 %, matches the 0.26 % each pair quotes. Classes 0, 1, 2 and ≥ 3:
+  +0.30 ± 0.34 %, -0.12 ± 0.14 %, +0.09 ± 0.17 % and -0.07 ± 0.12 %, every class within one standard error. A single
+  pair is one draw from this spread: the first run of this check gave -0.61 % at 2048 / 4096 spp.
+- the error itself (`check_error.py`): over 24 independent seeds of the reference at 256 spp, the empirical standard
+  deviation of the picture total is 1.03 (with next-event estimation) and 0.95 (without) times the standard error one
+  run quotes, inside the range 0.71 to 1.29 that 24 seeds allow.
 
 **Check (i): the fully traced limit** (`check_i_traced.py 2048`, about 6 minutes; `check_i_k4repeat.py`,
 `check_i_null.py` and `check_i_pool.py` for the statistics) [C]. Every cell answers rays and the global algorithm touches
@@ -588,15 +594,19 @@ no content.
 
 | renderer | total against REF_a | content accesses outside cells |
 |---|---|---|
-| K4 | -0.21 ± 0.16 %; repeats +0.35 ± 0.16 % and +0.04 ± 0.16 %; pooled +0.14 ± 0.09 % | **0** |
-| K1 | +0.28 ± 0.24 % | **0** |
-| K3 | +0.42 ± 0.16 % | **9.6e6** (by design: event records) |
-| REF_b (null) | -0.11 ± 0.16 % | n/a |
+| K4 | -0.21 ± 0.27 %; repeats +0.35 ± 0.27 % and +0.04 ± 0.27 %; pooled +0.14 ± 0.16 % | **0** |
+| K1 | +0.28 ± 0.40 % | **0** |
+| K3 | +0.42 ± 0.27 % | **9.6e6** (by design: event records) |
+| REF_b (null) | -0.11 ± 0.27 % | n/a |
 
-- **Null spread.** Six more reference runs against REF_a have an empirical standard deviation of the total of 0.23 %,
-  while the quoted error is 0.16 %. For class 0 it is 0.64 % against 0.38 % quoted.
-- **Pooled per-class K4** (6144 spp) against the pooled reference (22,528 spp): +0.27 ± 0.22 %, +0.02 ± 0.09 %,
-  -0.21 ± 0.10 % and +0.25 ± 0.09 % for classes 0, 1, 2 and ≥ 3.
+- **Null spread.** Six more reference runs against REF_a have an empirical standard deviation of the total of 0.23 %;
+  each comparison quotes 0.27 %, of which REF_a's own part is common to all six, so their spread should be about
+  0.24 %. For class 0 it is 0.64 % against 0.59 %. When first recorded, the quoted errors were 0.16 % and 0.38 %:
+  they summed the errors of a pixel's three channels as if the channels were independent, although they come from
+  the same paths, and so were too small by a factor of about 1.7. That, and not a heavy tail of the estimators, was
+  the gap between the spread and the quoted error.
+- **Pooled per-class K4** (6144 spp) against the pooled reference (22,528 spp): +0.27 ± 0.38 %, +0.02 ± 0.16 %,
+  -0.21 ± 0.15 % and +0.25 ± 0.14 % for classes 0, 1, 2 and ≥ 3.
 - **One pixel** (looking through the fog-and-cube cell at the floor) at 3·10⁵ samples gives, for classes 1, 2 and 3:
 
   | renderer | class 1 | class 2 | class 3 |
@@ -647,10 +657,10 @@ touched part there is 6 %).
 
 (iv-a), in the renderer (`check_iv_partition.py 1024`, about 3 minutes) [C]:
 - **The correct K4** is check (i).
-- **Break 1** (label reset at boundaries): the picture rises by +57.53 % ± 0.39 %. The prediction, the next-event
+- **Break 1** (label reset at boundaries): the picture rises by +57.53 % ± 0.66 %. The prediction, the next-event
   contributions of the correct run whose connection crossed a boundary, is +57.19 %. The excess by class is +0.01 %,
   +22.3 %, +13.2 % and +22.1 % of the picture: every class except 0, as derived.
-- **Break 2** (no chain through sharp branches after a smoothing event): the picture falls by -4.02 % ± 0.27 %. The
+- **Break 2** (no chain through sharp branches after a smoothing event): the picture falls by -4.02 % ± 0.47 %. The
   prediction, the reference's tally of emitter hits through sharp vertices after a smoothing event, is -3.56 %. That
   tally is itself heavy-tailed (caustics), and class 0, which break 2 does not touch, differs by 0.58 % between the two
   runs, the size of the noise.
@@ -690,9 +700,9 @@ the estimators are identical).
 
 | level | class 0 | class 1 | class 2 | class ≥ 3 | total | bias of classes ≥ 2, rms (2-se bound) | correlation length | position bin |
 |---|---|---|---|---|---|---|---|---|
-| 4 × 16 | +0.60 ± 0.20 % | -0.10 ± 0.08 % | -0.51 ± 0.07 % | -1.29 ± 0.05 % | -0.16 ± 0.08 % | 0.57 % (0.67 %) | 3.1 px | 3.2 px |
-| 16 × 64 | same | same | +0.05 ± 0.07 % | -1.18 ± 0.05 % | -0.06 ± 0.08 % | 0.30 % (0.45 %) | 2.7 px | 1.6 px |
-| 64 × 256 | same | same | -0.41 ± 0.07 % | -1.35 ± 0.05 % | -0.16 ± 0.08 % | 0.45 % (0.57 %) | 1.2 px | 0.8 px |
+| 4 × 16 | +0.60 ± 0.34 % | -0.10 ± 0.14 % | -0.51 ± 0.10 % | -1.29 ± 0.07 % | -0.16 ± 0.14 % | 0.57 % (0.67 %) | 3.1 px | 3.2 px |
+| 16 × 64 | same | same | +0.05 ± 0.10 % | -1.18 ± 0.07 % | -0.06 ± 0.14 % | 0.30 % (0.45 %) | 2.7 px | 1.6 px |
+| 64 × 256 | same | same | -0.41 ± 0.11 % | -1.35 ± 0.08 % | -0.16 ± 0.14 % | 0.45 % (0.57 %) | 1.2 px | 0.8 px |
 
 The bias rms is in % of the mean pixel. The position bin is given in pixels at the median first-hit depth (1.13 m).
 The noise of one 4096-spp render is 1.0-1.4 % of the mean pixel for classes ≥ 2, and 4.2-4.4 % for the picture.
@@ -704,8 +714,8 @@ The noise of one 4096-spp render is 1.0-1.4 % of the mean pixel for classes ≥ 
   - It does not shrink as the bins refine: the share of edge bins (2/n) times the gap's share of an edge bin
     (1 mm / (h/n)) is 2 mm / h, independent of n [D].
   - With the walls 1 µm inside instead (`ROOM=thin`, its own reference of 2 × 8192 spp), class ≥ 3 is +0.07 ±
-    0.06 %, +0.14 ± 0.06 % and -0.07 ± 0.06 % at the three levels; class 2 is +0.10 ± 0.07 %, +0.69 ± 0.07 % and
-    +0.44 ± 0.07 %; total -0.21 %, -0.11 % and -0.19 % (± 0.08 %).
+    0.08 %, +0.14 ± 0.08 % and -0.07 ± 0.08 % at the three levels; class 2 is +0.10 ± 0.11 %, +0.69 ± 0.11 % and
+    +0.44 ± 0.11 %; total -0.21 %, -0.11 % and -0.19 % (± 0.15 %).
   - So this is the field-representation term of MATH (ERR), (P_h w* - w*), for content that lies closer to a cell face
     than one bin. It converges only when a bin boundary lies on the content.
 - **What remains after the leak.**
@@ -748,10 +758,10 @@ The noise of one 4096-spp render is 1.0-1.4 % of the mean pixel for classes ≥ 
 
   | run | class 0 | class 1 | class 2 | class ≥ 3 | total |
   |---|---|---|---|---|---|
-  | (c) all field (8192 spp) | +0.60 ± 0.20 % | -0.10 ± 0.08 % | -0.51 ± 0.07 % | -1.29 ± 0.05 % | -0.16 ± 0.08 % |
-  | (a) T traced (8192 spp; class 0 differs from (c) only because the traced paths shift the generator's stream) | +0.01 ± 0.20 % | -0.12 ± 0.08 % | -0.42 ± 0.07 % | -1.23 ± 0.05 % | -0.37 ± 0.08 % |
-  | (b) all traced, check (i) pooled (6144 spp) | +0.27 ± 0.22 % | +0.02 ± 0.09 % | -0.21 ± 0.10 % | +0.25 ± 0.09 % | +0.14 ± 0.09 % |
-  | (b) all traced through `render_field` (1024 spp) | -0.44 ± 0.49 % | +0.51 ± 0.21 % | +0.09 ± 0.22 % | +0.30 ± 0.21 % | +0.03 ± 0.20 % |
+  | (c) all field (8192 spp) | +0.60 ± 0.34 % | -0.10 ± 0.14 % | -0.51 ± 0.10 % | -1.29 ± 0.07 % | -0.16 ± 0.14 % |
+  | (a) T traced (8192 spp; class 0 differs from (c) only because the traced paths shift the generator's stream) | +0.01 ± 0.34 % | -0.12 ± 0.14 % | -0.42 ± 0.11 % | -1.23 ± 0.07 % | -0.37 ± 0.14 % |
+  | (b) all traced, check (i) pooled (6144 spp) | +0.27 ± 0.38 % | +0.02 ± 0.16 % | -0.21 ± 0.15 % | +0.25 ± 0.14 % | +0.14 ± 0.16 % |
+  | (b) all traced through `render_field` (1024 spp) | -0.44 ± 0.85 % | +0.51 ± 0.36 % | +0.09 ± 0.35 % | +0.30 ± 0.32 % | +0.03 ± 0.35 % |
 
   - The unmatched runs put (a) between (b) and (c) in classes 2 and ≥ 3, by less than two standard errors.
   - The matched difference (a) - (c) (2048 spp) is more precise. It is +0.11 % in class ≥ 3 (toward the reference) but
