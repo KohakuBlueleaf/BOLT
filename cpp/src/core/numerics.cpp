@@ -186,6 +186,10 @@ namespace bolt {
              NumericKind::ROUNDING, 1.0},
             {"check_start_key_tie", &Numerics::check_start_key_tie, 1e-12,
              NumericKind::ROUNDING, 1.0},
+            {"check_rows_class_mean", &Numerics::check_rows_class_mean, 3e-3,
+             NumericKind::TRUNCATION, 1.0},
+            {"check_rows_same_rule", &Numerics::check_rows_same_rule, 1e-12,
+             NumericKind::ROUNDING, 1.0},
         };
 
         Numerics& in_force() {

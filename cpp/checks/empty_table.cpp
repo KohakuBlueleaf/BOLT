@@ -90,6 +90,54 @@ namespace {
                                          itf.K_of(itf.pieces[itf.entry_piece(e)].cell)));
     }
 
+    // The rows for uniform radiance (section 4, "The table has two identities"): R[e] =
+    // sum_o G[e <- o] measure(o) / measure(e) over the in-entries of exposed parts that
+    // receive; by the receiving square's class (0 corner, 1 edge, 2 middle) the
+    // measure-weighted mean of R - 1, over all of them the measure-weighted mean |R - 1|, and
+    // the flux arriving from faces whose normal is opposite the receiving one.
+    struct Rows {
+        Real by_class[3] = {0.0, 0.0, 0.0};
+        Real mean_abs = 0.0;
+        Real opposite_flux = 0.0;
+    };
+    Rows rows(const Interface& itf, const EmptyTable& t) {
+        const int ne = itf.entry_count();
+        std::vector<Real> arrive(ne, 0.0);
+        Rows r;
+        for (std::size_t k = 0; k < t.G.vals.size(); ++k) {
+            const int e = t.G.rows[k], o = t.G.cols[k];
+            const Real flux = t.G.vals[k] * itf.measure(o);
+            arrive[e] += flux;
+            const PositionPiece& pe = itf.pieces[itf.entry_piece(e)];
+            const PositionPiece& po = itf.pieces[itf.entry_piece(o)];
+            if (dot(itf.regions[pe.cell].face(pe.face).normal,
+                    itf.regions[po.cell].face(po.face).normal) < -0.5) {
+                r.opposite_flux += flux;
+            }
+        }
+        Real w[3] = {0.0, 0.0, 0.0}, total = 0.0;
+        for (int e = 0; e < ne; ++e) {
+            const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
+            if (itf.entry_side(e) != SIDE_IN || itf.parts[p.part].shared || arrive[e] == 0.0) {
+                continue;
+            }
+            const int K = itf.K_of(p.cell), k = itf.entry_square(e);
+            const bool eu = k % K == 0 || k % K == K - 1, ev = k / K == 0 || k / K == K - 1;
+            const int c = eu && ev ? 0 : (eu || ev ? 1 : 2);
+            const Real nu = itf.measure(e);
+            const Real d = arrive[e] / nu - 1.0;
+            r.by_class[c] += nu * d;
+            w[c] += nu;
+            r.mean_abs += nu * std::fabs(d);
+            total += nu;
+        }
+        for (int c = 0; c < 3; ++c) {
+            r.by_class[c] = w[c] > 0.0 ? r.by_class[c] / w[c] : 0.0;
+        }
+        r.mean_abs /= total;
+        return r;
+    }
+
     Real reciprocity(const Interface& itf, const EmptyTable& t) {
         const long ne = itf.entry_count();
         const std::unordered_map<long, Real> m = as_map(t, ne);
@@ -485,6 +533,55 @@ int main(int argc, char** argv) {
                 failures += 1;
             }
         }
+    }
+    // 4b. The rows for uniform radiance (section 4): on room and box, n 8. At K 4, q 16 the
+    // class means of R - 1 by receiving square at s 1 (the centre's square: the bias) and
+    // s 8, held at s 8; the flux between opposite faces the same at s 1 and s 8 (their map
+    // takes sub-squares onto squares); at K 2, q 16 the tables at s 1 and s 8 the same (the
+    // same holds for every pair: quadrants are bounded by the axis planes); at K 4, s 8 the
+    // mean |R - 1| falling with q.
+    std::printf("rows, uniform radiance (R - 1 by receiving square):\n");
+    for (const char* name : {"room", "box"}) {
+        const Interface itf = build_interface(scene_by_name(name, 4, 4), 8, 4);
+        const EmptyTable t1 = empty_table(itf, 16, 1), t8 = empty_table(itf, 16, 8);
+        const Rows r1 = rows(itf, t1), r8 = rows(itf, t8);
+        Real worst = 0.0;
+        for (int c = 0; c < 3; ++c) {
+            worst = std::max<Real>(worst, std::fabs(r8.by_class[c]));
+        }
+        const Real opp = std::fabs(r8.opposite_flux - r1.opposite_flux) / r1.opposite_flux;
+        std::printf("  %-4s n 8 K 4 q 16: s 1 corner %+.3e edge %+.3e middle %+.3e, mean |R - 1| "
+                    "%.3e, values %zu | s 8 corner %+.3e edge %+.3e middle %+.3e, mean |R - 1| "
+                    "%.3e, values %zu; opposite faces' flux s 8 against s 1 %.2e\n",
+                    name, r1.by_class[0], r1.by_class[1], r1.by_class[2], r1.mean_abs,
+                    t1.G.vals.size(), r8.by_class[0], r8.by_class[1], r8.by_class[2],
+                    r8.mean_abs, t8.G.vals.size(), opp);
+        failures += worst <= numerics().check_rows_class_mean ? 0 : 1;
+        failures += opp <= numerics().check_rows_same_rule ? 0 : 1;
+        // K 2: s 1 and s 8 the same table.
+        const Interface i2 = build_interface(scene_by_name(name, 4, 4), 8, 2);
+        const EmptyTable a = empty_table(i2, 16, 1), b = empty_table(i2, 16, 8);
+        const long n2 = i2.entry_count();
+        const auto ma = as_map(a, n2), mb = as_map(b, n2);
+        Real k2 = ma.size() == mb.size() ? 0.0 : INFINITY;
+        for (const auto& [key, v] : ma) {
+            const auto f = mb.find(key);
+            k2 = std::max<Real>(k2, std::fabs(v - (f == mb.end() ? 0.0 : f->second)));
+        }
+        // The mean |R - 1| at s 8 falling with q.
+        Real prev = INFINITY;
+        bool falls = true;
+        std::printf("  %-4s n 8 K 2 q 16: s 1 against s 8 values %zu / %zu, worst |G - G'| %.2e; "
+                    "K 4 s 8 mean |R - 1| by q:", name, a.G.vals.size(), b.G.vals.size(), k2);
+        for (const int q : {4, 8, 16}) {
+            const Real m = rows(itf, empty_table(itf, q, 8)).mean_abs;
+            std::printf(" q %d %.3e", q, m);
+            falls = falls && m < prev;
+            prev = m;
+        }
+        std::printf(" %s\n", falls ? "falling" : "NOT FALLING");
+        failures += k2 <= numerics().check_rows_same_rule ? 0 : 1;
+        failures += falls ? 0 : 1;
     }
     // 5. The interface written to files and read back gives the same table to the bit.
     {

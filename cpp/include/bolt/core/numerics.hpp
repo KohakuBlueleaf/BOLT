@@ -264,6 +264,12 @@ namespace bolt {
         // Rounding: check interface_parts: two canonical start keys tie (their gap,
         // relative to the base cell's side).
         Real check_start_key_tie;
+        // Truncation: check empty_table: at K 4, q 16, s 8 the mean of R - 1 over the
+        // in-entries of one receiving square class (the q x q rule's order).
+        Real check_rows_class_mean;
+        // Rounding: check empty_table: a table at s 8 against s 1 where the two rules give the
+        // same squares (K 2; the flux between opposite faces), relative or absolute as printed.
+        Real check_rows_same_rule;
     };
 
     // The defaults for Real.
