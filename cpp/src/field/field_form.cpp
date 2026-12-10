@@ -152,7 +152,6 @@ namespace bolt {
         FieldForm ff;
         ff.l_p = l_p;
         ff.l_d = l_d;
-        const int K = itf.K, KK = K * K;
         const int n_entries = itf.entry_count();
         const int n_pieces = static_cast<int>(itf.pieces.size());
         ff.absorbed.assign(static_cast<std::size_t>(n_entries), {});
@@ -180,6 +179,8 @@ namespace bolt {
                 }
                 fewest = std::min(fewest, static_cast<int>(pts.size()));
                 most = std::max(most, static_cast<int>(pts.size()));
+                // The squares of this cell's own K.
+                const int K = itf.K_of(pc.cell), KK = K * K;
                 for (int k = 0; k < KK; ++k) {
                     const int e = itf.entry(p, SIDE_IN, k);
                     const std::uint64_t stream = mix64(base ^ static_cast<std::uint64_t>(k));
@@ -215,6 +216,7 @@ namespace bolt {
         ff.fewest_points = n_pieces > 0 ? fewest : 0;
         ff.most_points = most;
         for (int p = 0; p < n_pieces; ++p) {
+            const int KK = itf.squares_of(itf.pieces[static_cast<std::size_t>(p)].cell);
             for (int k = 0; k < KK; ++k) {
                 const int e = itf.entry(p, SIDE_IN, k);
                 const Fate& f = fates[static_cast<std::size_t>(e)];

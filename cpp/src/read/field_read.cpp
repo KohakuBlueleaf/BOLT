@@ -271,12 +271,19 @@ namespace bolt {
         const Colour E_dir = direct_lattice(p, stream, stats);
         Colour sum{}, sq{};
         const Cell& cell = *cells_[static_cast<std::size_t>(p.cell)];
+        // The lattice of g x g directions, shifted for this pixel by one keyed offset
+        // (section 7): the place where lines change from reading to going on is never the
+        // same line for a row of pixels.
+        const double ou = keyed_uniform(stream, 0, 0, PURPOSE_GATHER_U);
+        const double ov = keyed_uniform(stream, 0, 0, PURPOSE_GATHER_V);
+        auto shifted = [&](int a, double o) {
+            const double x = (a + 0.5) / g_ + o;
+            return x - std::floor(x);
+        };
         for (int b = 0; b < g_; ++b) {
             for (int a = 0; a < g_; ++a) {
                 const std::uint64_t s = static_cast<std::uint64_t>(a + g_ * b);
-                const Vec3 d = cell.sample(
-                    at, {(a + keyed_uniform(stream, s, 0, PURPOSE_GATHER_U)) / g_,
-                         (b + keyed_uniform(stream, s, 0, PURPOSE_GATHER_V)) / g_});
+                const Vec3 d = cell.sample(at, {shifted(a, ou), shifted(b, ov)});
                 const Colour Lin = indirect(p, d, stream, s, stats);
                 sum = sum + Lin;
                 sq = sq + Lin * Lin;

@@ -1,7 +1,7 @@
 // The field read (docs/implementation.md 7; READ, EIND): a camera ray to its first surface
 // event p; L = Le(p) + (rho / pi) (E_dir + E_ind), E_dir by a lattice of points on every
 // emitter with shadow rays through the cells, E_ind by a g x g lattice of directions about
-// the normal, each walked by the contract and reading the solved field u where it crosses
+// the normal (shifted for each pixel by a keyed offset), each walked by the contract and reading the solved field u where it crosses
 // a face where the boundary between field and rays lets it (section 7: b_pos(t) eps_pos +
 // eps_dir <= e), and going on as a ray otherwise. Under an environment (4.1) a line
 // that reaches the sink brings L_env back, and after a read the line goes on to its first
