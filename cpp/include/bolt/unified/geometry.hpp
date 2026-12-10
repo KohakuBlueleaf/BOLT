@@ -96,6 +96,10 @@ namespace bolt {
     struct CellGeometry {
         std::vector<FaceGeometry> faces;
         int K = 1;
+
+        // A cell with no face has no region of its own: it is the complement of the
+        // other cells' regions (the empty space); it has no pieces and no entries.
+        bool has_region() const { return !faces.empty(); }
     };
 
     // Where a line leaves the region.

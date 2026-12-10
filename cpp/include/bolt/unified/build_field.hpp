@@ -14,14 +14,19 @@
 
 namespace bolt {
 
-    // The counts of a build: a count is an argument, there is no default.
+    // The counts of a build. l_p and l_d have a PROVISIONAL default (3 and 6: 288 lines
+    // an in-entry for a piece that is a grid cell; the table of
+    // check_unified_convergence shows the error of the field part to be sampling noise
+    // at every count, so the final default is the one at which the picture's change
+    // against the count is below the other errors, fixed when the back end renders).
+    // max_events has none.
     struct FieldBuildCounts {
         // Positions: l_p x l_p for a piece of average shape (a piece's triangles get
         // lattices in proportion to their share of the leaf's area, never less than one
         // point).
-        int l_p = 0;
+        int l_p = 3;
         // Directions: l_d x l_d sub-squares of an entry's square.
-        int l_d = 0;
+        int l_d = 6;
         // A walk is cut (booked to `cut`) after this many events.
         int max_events = 0;
         // The run's key of the random numbers; the numbers are a function of this and
