@@ -1,0 +1,37 @@
+// Random numbers keyed by what they decide (docs/implementation.md 0.6): a
+// counter-based generator, a pure function of its key, so two estimators that decide
+// the same thing draw the same number.
+#pragma once
+
+#include <cstdint>
+
+namespace bolt {
+
+    // A bijective 64-bit mix (the finaliser of splitmix64).
+    inline std::uint64_t mix64(std::uint64_t z) {
+        z += 0x9e3779b97f4a7c15ULL;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        return z ^ (z >> 31);
+    }
+
+    // The uniform number in [0, 1) of the key (stream, sample, event, purpose).
+    inline double keyed_uniform(std::uint64_t stream, std::uint64_t sample,
+                                std::uint64_t event, std::uint64_t purpose) {
+        std::uint64_t h = mix64(stream);
+        h = mix64(h ^ sample);
+        h = mix64(h ^ event);
+        h = mix64(h ^ purpose);
+        return static_cast<double>(h >> 11) * 0x1.0p-53;
+    }
+
+    // What a number decides: the emitter, the point on it (two), the direction (two).
+    enum Purpose : std::uint64_t {
+        PURPOSE_EMITTER = 1,
+        PURPOSE_EMITTER_U = 2,
+        PURPOSE_EMITTER_V = 3,
+        PURPOSE_DIRECTION_U = 4,
+        PURPOSE_DIRECTION_V = 5,
+    };
+
+}  // namespace bolt
