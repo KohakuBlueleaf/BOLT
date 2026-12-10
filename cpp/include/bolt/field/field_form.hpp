@@ -36,7 +36,7 @@ namespace bolt {
     // (an area).
     struct WeightedPoint {
         Vec2 st;
-        double weight = 0.0;
+        Real weight = 0.0;
     };
 
     // The positions of a piece: each convex polygon cut into a fan of triangles; triangle t
@@ -60,7 +60,7 @@ namespace bolt {
     // |F0 + F1 + absorbed + cut + lost - 1|, the smallest value of any table, the largest
     // cut and lost fraction of a column.
     struct ColumnSums {
-        double worst = 0.0, smallest = 0.0, cut = 0.0, lost = 0.0;
+        Real worst = 0.0, smallest = 0.0, cut = 0.0, lost = 0.0;
         int columns = 0;
     };
     ColumnSums column_sums(const Interface& itf, const FieldForm& ff);

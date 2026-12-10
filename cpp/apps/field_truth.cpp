@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/field/store.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/solve/truth.hpp"
@@ -15,6 +16,7 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 15 && argc != 16) {
         std::fprintf(stderr,
@@ -60,6 +62,6 @@ int main(int argc, char** argv) {
     const Colour other = env ? le.emitted : le.entered;
     const bool alone = other.x + other.y + other.z == 0.0;
     report_against_particles(itf, S_part, alone ? &s : nullptr, c, true);
-    std::printf("  %.1f s\n", std::chrono::duration<double>(t1 - t0).count());
+    std::printf("  %.1f s\n", std::chrono::duration<Real>(t1 - t0).count());
     return 0;
 }

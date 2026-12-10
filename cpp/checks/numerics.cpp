@@ -125,6 +125,12 @@ namespace {
         {"check_rows_class_mean", "3e-3", "truncation"},
         {"check_rows_same_rule", "1e-12", "rounding"},
         {"solve_stop", "1e-12", "rounding"},
+        {"check_field_columns", "1e-12", "rounding"},
+        {"check_field_moved", "1e-12", "rounding"},
+        {"check_two_level", "1e-10", "rounding"},
+        {"check_field_ledger", "1e-10", "rounding"},
+        {"check_field_furnace", "1e-10", "rounding"},
+        {"check_field_read_same", "1e-12", "rounding"},
         {"check_dpos_linear", "1e-12", "rounding"},
     };
 
@@ -133,6 +139,7 @@ namespace {
         "src/core",      "include/bolt/core",      "src/io",    "include/bolt/io",
         "src/scene",     "include/bolt/scene",     "src/cells", "include/bolt/cells",
         "src/interface", "include/bolt/interface", "src/empty", "include/bolt/empty",
+        "src/field",     "include/bolt/field",
     };
     const char* FILES[] = {
         "src/geometry/region.cpp",
@@ -185,6 +192,20 @@ namespace {
         "src/read/caustic.cpp",
         "include/bolt/read/caustic.hpp",
         "checks/numerics.cpp",
+        "src/read/field_read.cpp",
+        "include/bolt/read/field_read.hpp",
+        "src/solve/coarse.cpp",
+        "src/solve/truth.cpp",
+        "include/bolt/solve/coarse.hpp",
+        "include/bolt/solve/truth.hpp",
+        "apps/field_build.cpp",
+        "apps/solve_field.cpp",
+        "apps/field_truth.cpp",
+        "apps/render_field.cpp",
+        "checks/field_form.cpp",
+        "checks/field_solve.cpp",
+        "checks/field_read.cpp",
+        "checks/lamp_end.cpp",
     };
 
     // The text of a source file with its comments, strings and characters blanked.

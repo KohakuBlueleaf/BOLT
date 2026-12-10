@@ -49,11 +49,11 @@ namespace bolt {
                     std::vector<std::unique_ptr<Cell>> world_cells,
                     std::vector<std::unique_ptr<Cell>> cells, std::vector<Colour> u,
                     std::vector<Colour> xu, std::vector<Colour> D_dir,
-                    std::vector<Colour> D_pos, int g, double e);
+                    std::vector<Colour> D_pos, int g, Real e);
 
         // The fall of a point reader's density over a square piece seen head-on at t sides:
         // b_pos(t) = 1 - (t^2 / (t^2 + 1/2))^(3/2) (section 7).
-        static double b_pos(double t);
+        static Real b_pos(Real t);
 
         // The pixel (i, j): its value, and the standard error of the E_ind lattice's mean
         // taken as independent samples (a guide to its noise).
@@ -78,7 +78,7 @@ namespace bolt {
         // surface: the walk from p (an event of cell c) along d, reading by the boundary
         // with the number e and the reader's light Lp.
         Colour indirect(const PathEvent& from, Vec3 d, std::uint64_t stream,
-                        std::uint64_t sample, double e, Colour Lp,
+                        std::uint64_t sample, Real e, Colour Lp,
                         FieldReadStats& stats) const;
         // L(p) = (E_dir + E_ind of the bare field) / pi for the lines of directions ds:
         // each read at its first face (e = inf); its cost in the stats' bare counts.
@@ -97,7 +97,7 @@ namespace bolt {
         std::vector<Colour> u_, xu_;
         std::vector<Colour> D_dir_, D_pos_;
         int g_;
-        double e_;
+        Real e_;
     };
 
 }  // namespace bolt

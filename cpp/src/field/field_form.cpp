@@ -101,8 +101,8 @@ namespace bolt {
         }
 
         // The area-preserving map of the unit square onto the triangle (a, b, c).
-        Vec2 triangle_map(Vec2 a, Vec2 b, Vec2 c, double u, double v) {
-            const double su = std::sqrt(u);
+        Vec2 triangle_map(Vec2 a, Vec2 b, Vec2 c, Real u, Real v) {
+            const Real su = std::sqrt(u);
             return (1.0 - su) * a + (su * (1.0 - v)) * b + (su * v) * c;
         }
 
@@ -112,25 +112,25 @@ namespace bolt {
                                                std::uint64_t stream) {
         const PositionPiece& pc = itf.pieces[static_cast<std::size_t>(piece)];
         const PlaneCoords plane = itf.plane(pc.cell, pc.face);
-        const double scale = length(cross(plane.eu, plane.ev));
-        const double leaf_area = itf.leaf_area(piece);
+        const Real scale = length(cross(plane.eu, plane.ev));
+        const Real leaf_area = itf.leaf_area(piece);
         std::vector<WeightedPoint> out;
         std::uint64_t ray = 0;
         for (const Polygon& poly : pc.polygons) {
             for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
                 const Vec2 a = poly[0], b = poly[i], c = poly[i + 1];
-                const double area_t = 0.5 * std::abs(cross(b - a, c - a)) * scale;
+                const Real area_t = 0.5 * std::abs(cross(b - a, c - a)) * scale;
                 if (area_t == 0.0) {
                     continue;
                 }
                 const int k = std::max(
                     1, static_cast<int>(std::lround(l_p * std::sqrt(area_t / leaf_area))));
-                const double w = area_t / (static_cast<double>(k) * k);
+                const Real w = area_t / (static_cast<Real>(k) * k);
                 for (int y = 0; y < k; ++y) {
                     for (int x = 0; x < k; ++x, ++ray) {
-                        const double u =
+                        const Real u =
                             (x + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_U)) / k;
-                        const double v =
+                        const Real v =
                             (y + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_V)) / k;
                         out.push_back({triangle_map(a, b, c, u, v), w});
                     }
@@ -144,7 +144,7 @@ namespace bolt {
                          int l_p, int l_d) {
         require_smooth_cells(cells, "the field form of a cell with a sharp surface is not built yet");
         // The walk's cut (docs/implementation.md 5) from the cells' largest albedo.
-        double rho = 0.0;
+        Real rho = 0.0;
         for (const auto& cell : cells) {
             rho = std::max(rho, cell->largest_albedo());
         }
@@ -173,7 +173,7 @@ namespace bolt {
                 const PlaneCoords plane = itf.plane(pc.cell, pc.face);
                 const std::uint64_t base = piece_stream(itf, p);
                 const std::vector<WeightedPoint> pts = piece_positions(itf, p, l_p, base);
-                double total = 0.0;
+                Real total = 0.0;
                 for (const WeightedPoint& wp : pts) {
                     total += wp.weight;
                 }
@@ -188,7 +188,7 @@ namespace bolt {
                     std::uint64_t ray = 0;
                     for (const WeightedPoint& wp : pts) {
                         const Vec3 q = plane.point(wp.st);
-                        const double each = wp.weight / (total * l_d * l_d);
+                        const Real each = wp.weight / (total * l_d * l_d);
                         const Colour share{each, each, each};
                         for (int b = 0; b < l_d; ++b) {
                             for (int a = 0; a < l_d; ++a, ++ray) {

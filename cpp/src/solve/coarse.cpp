@@ -12,13 +12,13 @@ namespace bolt {
 
         // LU with partial pivoting of the n x n row-major a, in place; the row of each step's
         // pivot in piv.
-        void factor(std::vector<double>& a, std::vector<int>& piv, int n) {
+        void factor(std::vector<Real>& a, std::vector<int>& piv, int n) {
             piv.resize(static_cast<std::size_t>(n));
             for (int k = 0; k < n; ++k) {
                 int best = k;
-                double big = std::abs(a[static_cast<std::size_t>(k) * n + k]);
+                Real big = std::abs(a[static_cast<std::size_t>(k) * n + k]);
                 for (int i = k + 1; i < n; ++i) {
-                    const double v = std::abs(a[static_cast<std::size_t>(i) * n + k]);
+                    const Real v = std::abs(a[static_cast<std::size_t>(i) * n + k]);
                     if (v > big) {
                         big = v;
                         best = i;
@@ -33,15 +33,15 @@ namespace bolt {
                                      a.begin() + static_cast<long>(k + 1) * n,
                                      a.begin() + static_cast<long>(best) * n);
                 }
-                const double* row = &a[static_cast<std::size_t>(k) * n];
-                const double inv = 1.0 / row[k];
+                const Real* row = &a[static_cast<std::size_t>(k) * n];
+                const Real inv = 1.0 / row[k];
                 // In parallel only where a step's update is large enough to pay for the
                 // threads (about a million multiply-adds).
                 const long work = static_cast<long>(n - k) * static_cast<long>(n - k);
 #pragma omp parallel for schedule(static) if (work > 1000000)
                 for (int i = k + 1; i < n; ++i) {
-                    double* r = &a[static_cast<std::size_t>(i) * n];
-                    const double l = r[k] * inv;
+                    Real* r = &a[static_cast<std::size_t>(i) * n];
+                    const Real l = r[k] * inv;
                     r[k] = l;
                     if (l != 0.0) {
                         for (int j = k + 1; j < n; ++j) {
@@ -52,23 +52,23 @@ namespace bolt {
             }
         }
 
-        void lu_solve(const std::vector<double>& a, const std::vector<int>& piv, int n,
-                      std::vector<double>& b) {
+        void lu_solve(const std::vector<Real>& a, const std::vector<int>& piv, int n,
+                      std::vector<Real>& b) {
             for (int k = 0; k < n; ++k) {
                 std::swap(b[static_cast<std::size_t>(k)],
                           b[static_cast<std::size_t>(piv[static_cast<std::size_t>(k)])]);
             }
             for (int i = 0; i < n; ++i) {
-                double s = b[static_cast<std::size_t>(i)];
-                const double* r = &a[static_cast<std::size_t>(i) * n];
+                Real s = b[static_cast<std::size_t>(i)];
+                const Real* r = &a[static_cast<std::size_t>(i) * n];
                 for (int j = 0; j < i; ++j) {
                     s -= r[j] * b[static_cast<std::size_t>(j)];
                 }
                 b[static_cast<std::size_t>(i)] = s;
             }
             for (int i = n - 1; i >= 0; --i) {
-                double s = b[static_cast<std::size_t>(i)];
-                const double* r = &a[static_cast<std::size_t>(i) * n];
+                Real s = b[static_cast<std::size_t>(i)];
+                const Real* r = &a[static_cast<std::size_t>(i) * n];
                 for (int j = i + 1; j < n; ++j) {
                     s -= r[j] * b[static_cast<std::size_t>(j)];
                 }
@@ -98,7 +98,7 @@ namespace bolt {
         return out;
     }
 
-    int coarse_block_size(const Interface& itf, double apply_count, int* unknowns) {
+    int coarse_block_size(const Interface& itf, Real apply_count, int* unknowns) {
         int largest = 1;
         for (std::size_t f = 0; f < itf.face_nu.size(); ++f) {
             largest = std::max({largest, itf.face_nu[f], itf.face_nv[f]});
@@ -106,7 +106,7 @@ namespace bolt {
         for (int b = 1; b < largest; b *= 2) {
             int nc = 0;
             coarse_blocks(itf, b, &nc);
-            const double factor = static_cast<double>(nc) * nc * nc / 3.0;
+            const Real factor = static_cast<Real>(nc) * nc * nc / 3.0;
             if (factor <= 8.0 * apply_count) {
                 *unknowns = nc;
                 return b;
@@ -122,7 +122,7 @@ namespace bolt {
         // Each block's out-entries and their shares of its measure.
         entries_.assign(static_cast<std::size_t>(nc_), {});
         shares_.assign(static_cast<std::size_t>(nc_), {});
-        std::vector<double> measure(static_cast<std::size_t>(nc_), 0.0);
+        std::vector<Real> measure(static_cast<std::size_t>(nc_), 0.0);
         for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
             const std::size_t c = static_cast<std::size_t>(block_[static_cast<std::size_t>(p)]);
             const int KK = itf.squares_of(itf.pieces[static_cast<std::size_t>(p)].cell);
@@ -134,12 +134,12 @@ namespace bolt {
             }
         }
         for (std::size_t c = 0; c < entries_.size(); ++c) {
-            for (double& w : shares_[c]) {
+            for (Real& w : shares_[c]) {
                 w /= measure[c];
             }
         }
         std::vector<int> block_of_entry(static_cast<std::size_t>(N), -1);
-        std::vector<double> share_of_entry(static_cast<std::size_t>(N), 0.0);
+        std::vector<Real> share_of_entry(static_cast<std::size_t>(N), 0.0);
         for (std::size_t c = 0; c < entries_.size(); ++c) {
             for (std::size_t k = 0; k < entries_[c].size(); ++k) {
                 block_of_entry[static_cast<std::size_t>(entries_[c][k])] = static_cast<int>(c);
@@ -152,7 +152,7 @@ namespace bolt {
         // (sized by the entry count, not by threads).
         std::vector<std::vector<int>> cols(static_cast<std::size_t>(nc_));
         std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(nc_));
-        double products = 0.0;
+        Real products = 0.0;
         // In parallel only for a large F (each thread holds two rows of the entries' size).
 #pragma omp parallel if (F.vals.size() > 2000000) reduction(+ : products)
         {
@@ -216,9 +216,9 @@ namespace bolt {
             RT_.vals.insert(RT_.vals.end(), vals[static_cast<std::size_t>(c)].begin(),
                             vals[static_cast<std::size_t>(c)].end());
         }
-        build_count_ = products + static_cast<double>(RT_.vals.size());
-        correction_count_ = static_cast<double>(RT_.vals.size()) +
-                            static_cast<double>(nc_) * nc_ + static_cast<double>(N);
+        build_count_ = products + static_cast<Real>(RT_.vals.size());
+        correction_count_ = static_cast<Real>(RT_.vals.size()) +
+                            static_cast<Real>(nc_) * nc_ + static_cast<Real>(N);
         // A_c = I - (R T) P, a channel.
         const std::size_t n2 = static_cast<std::size_t>(nc_) * static_cast<std::size_t>(nc_);
         for (int ch = 0; ch < 3; ++ch) {
@@ -241,7 +241,7 @@ namespace bolt {
         std::vector<Colour> r(static_cast<std::size_t>(nc_));
         RT_.apply(d, r);
         for (int ch = 0; ch < 3; ++ch) {
-            std::vector<double> b(static_cast<std::size_t>(nc_));
+            std::vector<Real> b(static_cast<std::size_t>(nc_));
             for (int c = 0; c < nc_; ++c) {
                 b[static_cast<std::size_t>(c)] = r[static_cast<std::size_t>(c)][ch];
             }
@@ -250,7 +250,7 @@ namespace bolt {
                 const std::size_t ci = static_cast<std::size_t>(c);
                 for (std::size_t k = 0; k < entries_[ci].size(); ++k) {
                     Colour& v = u[static_cast<std::size_t>(entries_[ci][k])];
-                    const double add = b[ci] * shares_[ci][k];
+                    const Real add = b[ci] * shares_[ci][k];
                     (ch == 0 ? v.x : ch == 1 ? v.y : v.z) += add;
                 }
             }

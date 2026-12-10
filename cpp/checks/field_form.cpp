@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <map>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/field/field_form.hpp"
 #include "bolt/cells/make_cells.hpp"
@@ -33,11 +34,11 @@ namespace {
         return m;
     }
 
-    double max_channel(Colour c) { return std::max({std::abs(c.x), std::abs(c.y), std::abs(c.z)}); }
+    Real max_channel(Colour c) { return std::max({std::abs(c.x), std::abs(c.y), std::abs(c.z)}); }
 
-    double map_difference(const ColourTriplets& a, const ColourTriplets& b) {
+    Real map_difference(const ColourTriplets& a, const ColourTriplets& b) {
         auto ma = as_map(a), mb = as_map(b);
-        double worst = 0.0;
+        Real worst = 0.0;
         for (const auto& [k, v] : ma) {
             auto it = mb.find(k);
             worst = std::max(worst, max_channel(it == mb.end() ? v : v - it->second));
@@ -50,8 +51,8 @@ namespace {
         return worst;
     }
 
-    double vector_difference(const std::vector<Colour>& a, const std::vector<Colour>& b) {
-        double worst = 0.0;
+    Real vector_difference(const std::vector<Colour>& a, const std::vector<Colour>& b) {
+        Real worst = 0.0;
         for (std::size_t e = 0; e < a.size(); ++e) {
             worst = std::max(worst, max_channel(a[e] - b[e]));
         }
@@ -68,7 +69,7 @@ namespace {
                     name, n, K, l_p, l_d, cs.columns, ff.fewest_points, ff.most_points,
                     cs.worst, cs.smallest, cs.cut, cs.lost);
         expect(ff.fewest_points >= 1, "every in-entry has a ray");
-        expect(cs.worst <= 1e-12, "columns sum to 1");
+        expect(cs.worst <= numerics().check_field_columns, "columns sum to 1");
         expect(cs.smallest >= 0.0, "no value negative");
 
         const Scene moved =
@@ -81,15 +82,16 @@ namespace {
             return;
         }
         const FieldForm fm = field_form(itm, make_cells(moved, own_scene(moved)), l_p, l_d);
-        const double d0 = map_difference(ff.F0, fm.F0), d1 = map_difference(ff.F1, fm.F1);
-        const double da = vector_difference(ff.absorbed, fm.absorbed);
+        const Real d0 = map_difference(ff.F0, fm.F0), d1 = map_difference(ff.F1, fm.F1);
+        const Real da = vector_difference(ff.absorbed, fm.absorbed);
         std::printf("    moved (x10, 37 deg): F0 %.2e, F1 %.2e, absorbed %.2e\n", d0, d1, da);
-        expect(std::max({d0, d1, da}) <= 1e-12, "the moved cell has the same tables");
+        expect(std::max({d0, d1, da}) <= numerics().check_field_moved, "the moved cell has the same tables");
     }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     std::printf("field form: columns, non-negativity, rigid motion\n");
     identities("room", 4, 2, 4, 2);
     identities("box", 4, 2, 4, 2);

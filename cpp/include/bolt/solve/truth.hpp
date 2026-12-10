@@ -20,11 +20,11 @@ namespace bolt {
         std::vector<Colour> S_error, u_error, xu_error;
         // The batches' totals of each quantity (S, u, xu; channels summed): their standard
         // error is that of a total.
-        std::vector<std::vector<double>> batch_totals;
+        std::vector<std::vector<Real>> batch_totals;
         long particles = 0;
         int batches = 0;
         // Flux of crossings that find_entry places on no entry, over the emitted power.
-        double unbinned = 0.0;
+        Real unbinned = 0.0;
     };
 
     // `batches` independent batches of `per_batch` particles (read/particles.hpp), the
@@ -44,9 +44,9 @@ namespace bolt {
     // counted, the entries beyond 3 standard errors against those chance allows (Student's
     // t: the errors are estimated from `batches` batches), and the totals by face.
     struct Agreement {
-        double mean_relative = 0.0, solved_total = 0.0, counted_total = 0.0;
+        Real mean_relative = 0.0, solved_total = 0.0, counted_total = 0.0;
         int entries = 0, beyond = 0;
-        double allowed = 0.0;
+        Real allowed = 0.0;
     };
     Agreement agree(const Interface& itf, const std::vector<Colour>& solved,
                     const std::vector<Colour>& counted, const std::vector<Colour>& error,

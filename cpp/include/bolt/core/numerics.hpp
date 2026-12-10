@@ -276,6 +276,24 @@ namespace bolt {
         // Rounding: the solve's two-level iteration stops when the change of a plain
         // round is at most this (relative to the solution's sum, every channel).
         Real solve_stop;
+        // Rounding: check field_form: a column of the field form (F0 + F1 + absorbed + cut +
+        // lost) sums to 1 (absolute, a column's share).
+        Real check_field_columns;
+        // Rounding: checks field_form, lamp_end: a scene moved and turned as a whole gives the
+        // same field form and S (absolute, in units of a column's share).
+        Real check_field_moved;
+        // Rounding: check field_solve: the two-level iteration at every block size equals the
+        // plain one (summed difference, relative to the solution's sum).
+        Real check_two_level;
+        // Rounding: checks field_solve, lamp_end: the field's and the lamp end's ledgers close
+        // (relative to the emitted light).
+        Real check_field_ledger;
+        // Rounding: check field_solve: the furnace's mean radiance against Le rho / (1 - rho)
+        // (relative).
+        Real check_field_furnace;
+        // Rounding: check field_read: the read's walk on the traced numbers equals the traced
+        // estimator (a pixel's channel, relative to the mean pixel).
+        Real check_field_read_same;
         // Rounding: check refine_field: on a light linear in position, D_pos over the
         // piece's own width times the gradient is 1 (relative).
         Real check_dpos_linear;

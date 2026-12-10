@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/cells/guard.hpp"
 #include "bolt/field/field_form.hpp"
 #include "bolt/cells/make_cells.hpp"
@@ -16,6 +17,7 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 6) {
         std::fprintf(stderr, "usage: %s SCENE n K l_p l_d [--splits=FILE]\n", argv[0]);
@@ -34,7 +36,7 @@ int main(int argc, char** argv) {
     const std::string dir = field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d) + sp.tag;
     save_field_form(dir, ff, itf.entry_count());
     const ColumnSums cs = column_sums(itf, ff);
-    auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
+    auto secs = [](auto a, auto b) { return std::chrono::duration<Real>(b - a).count(); };
     std::printf("field_build %s n %d K %d l_p %d l_d %d: %zu pieces, %d entries\n",
                 scene.name.c_str(), n, K, l_p, l_d, itf.pieces.size(), itf.entry_count());
     std::printf("  operator: %d columns, positions a piece %d to %d, %ld rays, F0 %zu values, "

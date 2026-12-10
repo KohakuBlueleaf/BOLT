@@ -13,18 +13,18 @@ namespace bolt {
     namespace {
 
         void write_triplets(const std::string& path, const ColourTriplets& t) {
-            std::vector<double> d;
+            std::vector<Real> d;
             d.reserve(5 * t.vals.size());
             for (std::size_t k = 0; k < t.vals.size(); ++k) {
-                d.insert(d.end(), {static_cast<double>(t.rows[k]),
-                                   static_cast<double>(t.cols[k]), t.vals[k].x,
+                d.insert(d.end(), {static_cast<Real>(t.rows[k]),
+                                   static_cast<Real>(t.cols[k]), t.vals[k].x,
                                    t.vals[k].y, t.vals[k].z});
             }
             write_npy(path, d, {t.vals.size(), 5});
         }
 
         ColourTriplets read_triplets(const std::string& path) {
-            const std::vector<double> d = read_npy_f8(path);
+            const std::vector<Real> d = read_npy_f8(path);
             ColourTriplets t;
             for (std::size_t k = 0; k + 5 <= d.size(); k += 5) {
                 t.rows.push_back(static_cast<int>(d[k]));
@@ -37,7 +37,7 @@ namespace bolt {
     }  // namespace
 
     void write_colours(const std::string& path, const std::vector<Colour>& v) {
-        std::vector<double> d;
+        std::vector<Real> d;
         d.reserve(3 * v.size());
         for (const Colour& c : v) {
             d.insert(d.end(), {c.x, c.y, c.z});
@@ -46,7 +46,7 @@ namespace bolt {
     }
 
     std::vector<Colour> read_colours(const std::string& path) {
-        const std::vector<double> d = read_npy_f8(path);
+        const std::vector<Real> d = read_npy_f8(path);
         std::vector<Colour> v(d.size() / 3);
         for (std::size_t k = 0; k < v.size(); ++k) {
             v[k] = {d[3 * k], d[3 * k + 1], d[3 * k + 2]};
@@ -62,10 +62,10 @@ namespace bolt {
         write_colours(dir + "/cut.npy", ff.cut);
         write_colours(dir + "/lost.npy", ff.lost);
         write_npy(dir + "/counts.npy",
-                  std::vector<double>{static_cast<double>(ff.l_p), static_cast<double>(ff.l_d),
-                                      static_cast<double>(ff.rays),
-                                      static_cast<double>(ff.fewest_points),
-                                      static_cast<double>(ff.most_points)});
+                  std::vector<Real>{static_cast<Real>(ff.l_p), static_cast<Real>(ff.l_d),
+                                      static_cast<Real>(ff.rays),
+                                      static_cast<Real>(ff.fewest_points),
+                                      static_cast<Real>(ff.most_points)});
         std::ofstream h(dir + "/header.json");
         h << "{\"entries\": " << entries << ", \"l_p\": " << ff.l_p << ", \"l_d\": " << ff.l_d
           << ", \"rays\": " << ff.rays
@@ -82,7 +82,7 @@ namespace bolt {
         ff.absorbed = read_colours(dir + "/absorbed.npy");
         ff.cut = read_colours(dir + "/cut.npy");
         ff.lost = read_colours(dir + "/lost.npy");
-        const std::vector<double> counts = read_npy_f8(dir + "/counts.npy");
+        const std::vector<Real> counts = read_npy_f8(dir + "/counts.npy");
         ff.l_p = static_cast<int>(counts[0]);
         ff.l_d = static_cast<int>(counts[1]);
         ff.rays = static_cast<long>(counts[2]);

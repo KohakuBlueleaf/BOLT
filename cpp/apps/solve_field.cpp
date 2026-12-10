@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/field/store.hpp"
@@ -20,6 +21,7 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 12) {
         std::fprintf(stderr, "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d [--splits=FILE]\n",
@@ -45,7 +47,7 @@ int main(int argc, char** argv) {
     const LampEnd le = lamp_end(scene, itf, make_cells(scene, own), cells, lamp_p, lamp_d,
                                 env_p, env_d);
     const auto t1 = std::chrono::steady_clock::now();
-    const Solution s = solve(itf, ff, tr, le.S, 1e-12);
+    const Solution s = solve(itf, ff, tr, le.S, numerics().solve_stop);
     const auto t2 = std::chrono::steady_clock::now();
     const EntryErrors ee = entry_errors(itf, ff, tr, le.S, s);
     const auto t3 = std::chrono::steady_clock::now();
@@ -53,7 +55,7 @@ int main(int argc, char** argv) {
     save_solution(dir, s, le);
     save_entry_errors(dir, ee);
     const Ledger l = ledger(itf, ff, tr, le, s);
-    auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
+    auto secs = [](auto a, auto b) { return std::chrono::duration<Real>(b - a).count(); };
     std::printf("solve_field %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d env %dx%d: %d "
                 "entries; %ld lines of the lamps, %ld of the environment; two-level iteration: block b "
                 "%d (0: a face), %d coarse unknowns, factorisation %.3e against one application "
@@ -64,7 +66,7 @@ int main(int argc, char** argv) {
                 s.correction_count, s.iterations,
                 s.setup_seconds, s.loop_seconds);
     for (int ch = 0; ch < 3; ++ch) {
-        const double e = l.emitted[ch];
+        const Real e = l.emitted[ch];
         std::printf("  channel %d: emitted %.9f + entered %.9f = lamp end (sink %.6f + "
                     "absorbed %.9f + cut %.1e + lost %.1e) + S %.9f; S = field absorbed %.9f + "
                     "sink %.6f + lost %.1e + cut %.1e; residual %.2e\n",

@@ -23,7 +23,7 @@ namespace bolt {
     // factorisation's count n_c^3 / 3 (a channel) is not above eight applications of T
     // (`apply_count`, a channel); one unknown a face if no power of two below the largest
     // grid does. Its n_c in *unknowns.
-    int coarse_block_size(const Interface& itf, double apply_count, int* unknowns);
+    int coarse_block_size(const Interface& itf, Real apply_count, int* unknowns);
 
     class Coarse {
     public:
@@ -39,22 +39,22 @@ namespace bolt {
         // of F each for R F, then each nonzero of R F times the row of H it meets) and A_c
         // (a nonzero of R T each), without the
         // factorisation; and one correction (R T d, the two triangular solves, P e_c).
-        double build_count() const { return build_count_; }
-        double correction_count() const { return correction_count_; }
+        Real build_count() const { return build_count_; }
+        Real correction_count() const { return correction_count_; }
 
     private:
         const Interface& itf_;
         int nc_ = 0;
-        double build_count_ = 0.0, correction_count_ = 0.0;
+        Real build_count_ = 0.0, correction_count_ = 0.0;
         std::vector<int> block_;  // by piece
         // Each block's out-entries and the share of the block's measure each holds.
         std::vector<std::vector<int>> entries_;
-        std::vector<std::vector<double>> shares_;
+        std::vector<std::vector<Real>> shares_;
         // R T: rows blocks, columns out-entries.
         Csr RT_;
         // A_c's LU factors with partial pivoting, a channel: nc x nc row-major and the
         // pivots.
-        std::vector<double> lu_[3];
+        std::vector<Real> lu_[3];
         std::vector<int> pivot_[3];
     };
 

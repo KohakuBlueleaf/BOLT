@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/field/store.hpp"
@@ -24,6 +25,7 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 16) {
         std::fprintf(stderr,
@@ -35,7 +37,7 @@ int main(int argc, char** argv) {
     const int width = std::atoi(argv[2]), height = std::atoi(argv[3]);
     const int g = std::atoi(argv[4]);
     const std::string e_arg = argv[5];
-    const double e = e_arg == "inf" ? INFINITY : std::atof(argv[5]);
+    const Real e = e_arg == "inf" ? INFINITY : std::atof(argv[5]);
     const int n = std::atoi(argv[6]), K = std::atoi(argv[7]);
     const int l_p = std::atoi(argv[8]), l_d = std::atoi(argv[9]);
     const int m = std::atoi(argv[10]), q = std::atoi(argv[11]);
@@ -53,7 +55,7 @@ int main(int argc, char** argv) {
                              s.xu, std::move(ee.D_dir), std::move(ee.D_pos), g, e);
     guard::reset();
     const int pixels = width * height;
-    std::vector<double> rgb(static_cast<std::size_t>(3 * pixels)), err(rgb.size());
+    std::vector<Real> rgb(static_cast<std::size_t>(3 * pixels)), err(rgb.size());
     FieldReadStats total;
 #pragma omp parallel
     {
@@ -92,15 +94,15 @@ int main(int argc, char** argv) {
             total.env_crossings += st.env_crossings;
         }
     }
-    const double secs =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    double mean = 0.0, var = 0.0;
+    const Real secs =
+        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    Real mean = 0.0, var = 0.0;
     for (std::size_t k = 0; k < rgb.size(); ++k) {
         mean += rgb[k];
         var += err[k] * err[k];
     }
-    mean /= static_cast<double>(rgb.size());
-    const double se = std::sqrt(var) / static_cast<double>(rgb.size());
+    mean /= static_cast<Real>(rgb.size());
+    const Real se = std::sqrt(var) / static_cast<Real>(rgb.size());
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_field_n" +
                              std::to_string(n) + "_K" + std::to_string(K) + "_lp" + std::to_string(l_p) + "_ld" +
                              std::to_string(l_d) + "_g" + std::to_string(g) + "_e" + e_arg + sp.tag;
@@ -116,20 +118,20 @@ int main(int argc, char** argv) {
         refused_dir += total.refused_dir[c];
         refused_pos += total.refused_pos[c];
     }
-    const double candidates = static_cast<double>(total.reads + refused_dir + refused_pos);
+    const Real candidates = static_cast<Real>(total.reads + refused_dir + refused_pos);
     std::printf("  a pixel: %.2f segments, %.2f surface events, %.2f shadow rays, %.2f reads; "
                 "the pass for L(p): %.2f segments, %.2f surface events, %.2f shadow rays; "
                 "%.2f face crossings after a read for the environment; candidate reads refused "
                 "by the direction term %.1f %%, by the position term %.1f %%; unreadable %ld, "
                 "sinks %ld, absorbed %ld, cuts %ld; content accesses from outside cells %llu\n",
-                static_cast<double>(total.segments) / pixels,
-                static_cast<double>(total.events) / pixels,
-                static_cast<double>(total.shadow_rays) / pixels,
-                static_cast<double>(total.reads) / pixels,
-                static_cast<double>(total.bare_segments) / pixels,
-                static_cast<double>(total.bare_events) / pixels,
-                static_cast<double>(total.bare_shadow_rays) / pixels,
-                static_cast<double>(total.env_crossings) / pixels,
+                static_cast<Real>(total.segments) / pixels,
+                static_cast<Real>(total.events) / pixels,
+                static_cast<Real>(total.shadow_rays) / pixels,
+                static_cast<Real>(total.reads) / pixels,
+                static_cast<Real>(total.bare_segments) / pixels,
+                static_cast<Real>(total.bare_events) / pixels,
+                static_cast<Real>(total.bare_shadow_rays) / pixels,
+                static_cast<Real>(total.env_crossings) / pixels,
                 candidates > 0 ? 100.0 * refused_dir / candidates : 0.0,
                 candidates > 0 ? 100.0 * refused_pos / candidates : 0.0, total.unreadable,
                 total.sinks, total.absorbed, total.cuts,

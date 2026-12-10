@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/field/store.hpp"
 #include "bolt/core/squares.hpp"
@@ -41,7 +42,7 @@ namespace {
     // The plain iteration u <- F H u + S to tol of the solution's sum: the reference of the
     // two-level iteration (6.1), here and nowhere else. Its count of applications of T.
     std::vector<Colour> plain(const Interface& itf, const FieldForm& ff, const Transport& tr,
-                              const std::vector<Colour>& S, double tol, int* count) {
+                              const std::vector<Colour>& S, Real tol, int* count) {
         const int n = itf.entry_count();
         const std::size_t nn = static_cast<std::size_t>(n);
         ColourTriplets all = ff.F0;
@@ -53,12 +54,12 @@ namespace {
         for (int it = 1;; ++it) {
             tr.H.apply(u, x);
             F.apply(x, next);
-            double worst = 0.0;
+            Real worst = 0.0;
             for (std::size_t e = 0; e < nn; ++e) {
                 next[e] = next[e] + S[e];
             }
             for (int ch = 0; ch < 3; ++ch) {
-                double change = 0.0, total = 0.0;
+                Real change = 0.0, total = 0.0;
                 for (std::size_t e = 0; e < nn; ++e) {
                     change += std::abs(next[e][ch] - u[e][ch]);
                     total += std::abs(next[e][ch]);
@@ -86,7 +87,7 @@ namespace {
     // a face, 0 exactly: one light), and the largest and mean D_dir of the lit in-entries
     // and D_pos of every lit entry.
     struct EpsRow {
-        double out_dir = 0.0, in_dir = 0.0, pos = 0.0, in_dir_mean = 0.0, pos_mean = 0.0;
+        Real out_dir = 0.0, in_dir = 0.0, pos = 0.0, in_dir_mean = 0.0, pos_mean = 0.0;
     };
     EpsRow eps_row(const Run& r) {
         const EntryErrors ee = entry_errors(r.itf, r.ff, r.tr, r.le.S, r.s);
@@ -100,11 +101,11 @@ namespace {
                 continue;
             }
             all += 1;
-            const double m = r.itf.measure(e);
+            const Real m = r.itf.measure(e);
             auto rel = [&](Colour D) {
                 return std::max({D.x * m / v.x, D.y * m / v.y, D.z * m / v.z});
             };
-            const double dpos = rel(ee.D_pos[i]), ddir = rel(ee.D_dir[i]);
+            const Real dpos = rel(ee.D_pos[i]), ddir = rel(ee.D_dir[i]);
             row.pos = std::max(row.pos, dpos);
             row.pos_mean += dpos;
             if (out) {
@@ -133,13 +134,13 @@ namespace {
         r.tr = transport(r.itf, m, q);
         const Transport& tr = r.tr;
         r.le = lamp_end(scene, r.itf, make_cells(scene, own), cells, lamp_p, lamp_d, 0, 0);
-        r.s = solve(r.itf, r.ff, tr, r.le.S, 1e-12);
+        r.s = solve(r.itf, r.ff, tr, r.le.S, numerics().solve_stop);
         const Ledger l = ledger(r.itf, r.ff, tr, r.le, r.s);
         {
             int count = 0;
-            const std::vector<Colour> ref = plain(r.itf, r.ff, tr, r.le.S, 1e-12, &count);
+            const std::vector<Colour> ref = plain(r.itf, r.ff, tr, r.le.S, numerics().solve_stop, &count);
             auto difference = [&](const Solution& x) {
-                double diff = 0.0, total = 0.0;
+                Real diff = 0.0, total = 0.0;
                 for (std::size_t e = 0; e < ref.size(); ++e) {
                     for (int ch = 0; ch < 3; ++ch) {
                         diff += std::abs(x.u[e][ch] - ref[e][ch]);
@@ -152,19 +153,19 @@ namespace {
                         "factorisation %.2e against 8 applications %.2e):",
                         count, r.s.coarse_block, r.s.coarse_unknowns, r.s.factor_count,
                         8.0 * r.s.apply_count);
-            const double d0 = difference(r.s);
-            expect(d0 <= 1e-10, "the two-level iteration equals the plain one");
+            const Real d0 = difference(r.s);
+            expect(d0 <= numerics().check_two_level, "the two-level iteration equals the plain one");
             for (const int b : {1, 2, 4, FACE_BLOCK}) {
-                const Solution x = solve(r.itf, r.ff, tr, r.le.S, 1e-12, b);
-                const double d = difference(x);
+                const Solution x = solve(r.itf, r.ff, tr, r.le.S, numerics().solve_stop, b);
+                const Real d = difference(x);
                 std::printf(" b %s: %d rounds, n_c %d, %.1e;",
                             b == FACE_BLOCK ? "face" : std::to_string(b).c_str(), x.iterations,
                             x.coarse_unknowns, d);
-                expect(d <= 1e-10, "the two-level iteration at every b equals the plain one");
+                expect(d <= numerics().check_two_level, "the two-level iteration at every b equals the plain one");
             }
             std::printf("\n");
         }
-        double worst = 0.0;
+        Real worst = 0.0;
         for (int ch = 0; ch < 3; ++ch) {
             worst = std::max(worst, std::abs(l.residual[ch]) / l.emitted[ch]);
         }
@@ -174,7 +175,7 @@ namespace {
                     scene.name.c_str(), n, K, l_p, l_d, m, q, lamp_p, lamp_d, r.s.iterations,
                     l.emitted.x, l.lamp_sink.x, l.lamp_absorbed.x, l.absorbed.x, l.sink.x,
                     l.lost.x, l.cut.x, worst);
-        expect(worst <= 1e-10, "the ledger closes");
+        expect(worst <= numerics().check_field_ledger, "the ledger closes");
         return r;
     }
 
@@ -196,15 +197,15 @@ int table_row(int argc, char** argv) {
     (void)argc;
     const auto t0 = std::chrono::steady_clock::now();
     int plain_rounds = 0;
-    const std::vector<Colour> ref = plain(itf, ff, tr, le.S, 1e-12, &plain_rounds);
-    const double plain_time =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    const Solution picked = solve(itf, ff, tr, le.S, 1e-12);
-    const Solution one = solve(itf, ff, tr, le.S, 1e-12, 1);
-    const Solution face = solve(itf, ff, tr, le.S, 1e-12, FACE_BLOCK);
-    double worst = 0.0;
+    const std::vector<Colour> ref = plain(itf, ff, tr, le.S, numerics().solve_stop, &plain_rounds);
+    const Real plain_time =
+        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const Solution picked = solve(itf, ff, tr, le.S, numerics().solve_stop);
+    const Solution one = solve(itf, ff, tr, le.S, numerics().solve_stop, 1);
+    const Solution face = solve(itf, ff, tr, le.S, numerics().solve_stop, FACE_BLOCK);
+    Real worst = 0.0;
     for (const Solution* x : {&picked, &one, &face}) {
-        double diff = 0.0, total = 0.0;
+        Real diff = 0.0, total = 0.0;
         for (std::size_t e = 0; e < ref.size(); ++e) {
             for (int ch = 0; ch < 3; ++ch) {
                 diff += std::abs(x->u[e][ch] - ref[e][ch]);
@@ -216,7 +217,7 @@ int table_row(int argc, char** argv) {
     // The counts, a channel: plain = rounds x one application of T; two-level = rounds x one
     // application + (rounds - 1) corrections (the last round stops before it) + the set-up
     // (the products that make R T and A_c, and the factorisation n_c^3 / 3).
-    const double apply = picked.apply_count;
+    const Real apply = picked.apply_count;
     auto total = [&](const Solution& x) {
         return x.iterations * apply + (x.iterations - 1) * x.correction_count + x.build_count +
                x.factor_count;
@@ -234,11 +235,12 @@ int table_row(int argc, char** argv) {
                 picked.correction_count, total(face), total(picked) / (plain_rounds * apply),
                 plain_time, one.setup_seconds + one.loop_seconds, one.setup_seconds,
                 picked.setup_seconds + picked.loop_seconds, picked.setup_seconds, worst);
-    return worst <= 1e-10 ? 0 : 1;
+    return worst <= numerics().check_two_level ? 0 : 1;
 }
 
 // With arguments OUT SCENE n K: one row of the coarse level's table (not part of ctest).
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     if (argc == 5) {
         return table_row(argc, argv);
     }
@@ -253,29 +255,29 @@ int main(int argc, char** argv) {
     run(scene_by_name("prism", 16, 9), 4, 2, 4, 2, 4, 4, 16, 16);
     std::printf("the furnace, Le 1, rho 0.5: u is the reflected part, Le rho / (1 - rho)\n");
     const Scene f = scene_by_name("furnace", 16, 9);
-    double last = 2.0, last_in = 1e300, last_pos = 1e300;
+    Real last = 2.0, last_in = 1e300, last_pos = 1e300;
     for (const auto& [l_p, l_d] : {std::pair{4, 2}, std::pair{8, 4}, std::pair{16, 8}}) {
         const Run r = run(f, 4, 2, l_p, l_d, 4, 16, 4 * l_p, 2 * l_d);
-        const double want = 0.5 / (1.0 - 0.5);
-        double total = 0.0, nu = 0.0, worst = 0.0, mean = 0.0;
+        const Real want = 0.5 / (1.0 - 0.5);
+        Real total = 0.0, nu = 0.0, worst = 0.0, mean = 0.0;
         int lit = 0;
         for (int e = 0; e < r.itf.entry_count(); ++e) {
             const std::size_t i = static_cast<std::size_t>(e);
             if (r.itf.entry_side(e) != SIDE_OUT || r.s.u[i].x == 0.0) {
                 continue;
             }
-            const double radiance = r.s.u[i].x / r.itf.measure(e);
+            const Real radiance = r.s.u[i].x / r.itf.measure(e);
             total += r.s.u[i].x;
             nu += r.itf.measure(e);
             worst = std::max(worst, std::abs(radiance / want - 1.0));
             mean += std::abs(radiance / want - 1.0);
             lit += 1;
         }
-        const double whole = std::abs(total / nu / want - 1.0);
+        const Real whole = std::abs(total / nu / want - 1.0);
         std::printf("    %d lit out-entries; mean radiance of all %.15f (want %.1f, %.2e); by "
                     "entry worst %.3e, mean %.3e\n",
                     lit, total / nu, want, whole, worst, mean / lit);
-        expect(whole <= 1e-10, "the furnace's mean");
+        expect(whole <= numerics().check_field_furnace, "the furnace's mean");
         // By entry the radiance is limited by the lattices' own sampling (the field form's
         // walk directions, the lamp end's lines): it must fall as both grow.
         expect(mean / lit < last, "the furnace by entry falls with the rays");

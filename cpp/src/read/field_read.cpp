@@ -22,7 +22,7 @@ namespace bolt {
                              std::vector<std::unique_ptr<Cell>> world_cells,
                              std::vector<std::unique_ptr<Cell>> cells, std::vector<Colour> u,
                              std::vector<Colour> xu, std::vector<Colour> D_dir,
-                             std::vector<Colour> D_pos, int g, double e)
+                             std::vector<Colour> D_pos, int g, Real e)
         : scene_(scene),
           itf_(itf),
           world_(scene, std::move(world_cells)),
@@ -38,8 +38,8 @@ namespace bolt {
         require_smooth_cells(cells_, "the field form of a cell with a sharp surface is not built yet");
     }
 
-    double FieldReader::b_pos(double t) {
-        const double t2 = t * t;
+    Real FieldReader::b_pos(Real t) {
+        const Real t2 = t * t;
         return 1.0 - std::pow(t2 / (t2 + 0.5), 1.5);
     }
 
@@ -61,9 +61,9 @@ namespace bolt {
                         // The lattice carried into the emitter's solid angle at p
                         // (docs/implementation.md 7): a point carries
                         // Le cos (omega / g^2).
-                        const double ju =
+                        const Real ju =
                             keyed_uniform(stream, k, 0, PURPOSE_LATTICE_U);
-                        const double jv =
+                        const Real jv =
                             keyed_uniform(stream, k, 0, PURPOSE_LATTICE_V);
                         const Vec2 u{(a + ju) / g_, (b + jv) / g_};
                         const EmitterPoint ep =
@@ -72,7 +72,7 @@ namespace bolt {
                             continue;
                         }
                         const Vec3 wn = ep.direction;
-                        const double cos_p = dot(at.surface.normal, wn);
+                        const Real cos_p = dot(at.surface.normal, wn);
                         if (cos_p <= 0.0) {
                             continue;
                         }
@@ -81,8 +81,8 @@ namespace bolt {
                                             ep.normal,           ep.emitted, 0.0,
                                             ep.direction};
                         if (world_.is(world_.trace_from(at, wn), lp)) {
-                            const double share =
-                                ep.solid_angle / (static_cast<double>(g_) * g_);
+                            const Real share =
+                                ep.solid_angle / (static_cast<Real>(g_) * g_);
                             E = E + (cos_p * share) * ep.emitted;
                         }
                     }
@@ -95,7 +95,7 @@ namespace bolt {
     Colour FieldReader::direct_one(const PathEvent& at, std::uint64_t stream,
                                    std::uint64_t sample, int event,
                                    FieldReadStats& stats) const {
-        const double area = world_.total_light_area();
+        const Real area = world_.total_light_area();
         if (area <= 0.0) {
             return {};
         }
@@ -110,7 +110,7 @@ namespace bolt {
             return {};
         }
         const Vec3 wn = lp.direction;
-        const double cos_p = dot(at.surface.normal, wn);
+        const Real cos_p = dot(at.surface.normal, wn);
         if (cos_p <= 0.0) {
             return {};
         }
@@ -134,12 +134,12 @@ namespace bolt {
         stats.bare_events += bare.events;
         stats.bare_shadow_rays += bare.shadow_rays;
         // E_ind of the bare field = pi x the lines' mean radiance.
-        const Colour E_ind = (PI / static_cast<double>(ds.size())) * sum;
+        const Colour E_ind = (PI / static_cast<Real>(ds.size())) * sum;
         return (1.0 / PI) * (E_dir + E_ind);
     }
 
     Colour FieldReader::indirect(const PathEvent& from, Vec3 d, std::uint64_t stream,
-                                 std::uint64_t sample, double e, Colour Lp,
+                                 std::uint64_t sample, Real e, Colour Lp,
                                  FieldReadStats& stats) const {
         Colour L{}, w{1.0, 1.0, 1.0};
         int cell = from.cell, events = 0;
@@ -164,10 +164,10 @@ namespace bolt {
             const PositionPiece& pc =
                 itf_.pieces[static_cast<std::size_t>(itf_.entry_piece(entry))];
             const std::size_t i = static_cast<std::size_t>(entry);
-            const double b = b_pos(std::sqrt(dot(x - origin, x - origin) / pc.area));
+            const Real b = b_pos(std::sqrt(dot(x - origin, x - origin) / pc.area));
             bool ok = true, dir_alone = false;
             for (int ch = 0; ch < 3; ++ch) {
-                const double bound = e * Lp[ch];
+                const Real bound = e * Lp[ch];
                 ok = ok && w[ch] * (b * D_pos_[i][ch] + D_dir_[i][ch]) <= bound;
                 dir_alone = dir_alone || w[ch] * D_dir_[i][ch] > bound;
             }
@@ -295,10 +295,10 @@ namespace bolt {
         // The lattice of g x g directions, shifted for this pixel by one keyed offset
         // (section 7): the place where lines change from reading to going on is never the
         // same line for a row of pixels.
-        const double ou = keyed_uniform(stream, 0, 0, PURPOSE_GATHER_U);
-        const double ov = keyed_uniform(stream, 0, 0, PURPOSE_GATHER_V);
-        auto shifted = [&](int a, double o) {
-            const double x = (a + 0.5) / g_ + o;
+        const Real ou = keyed_uniform(stream, 0, 0, PURPOSE_GATHER_U);
+        const Real ov = keyed_uniform(stream, 0, 0, PURPOSE_GATHER_V);
+        auto shifted = [&](int a, Real o) {
+            const Real x = (a + 0.5) / g_ + o;
             return x - std::floor(x);
         };
         std::vector<Vec3> ds;
@@ -317,7 +317,7 @@ namespace bolt {
             sum = sum + Lin;
             sq = sq + Lin * Lin;
         }
-        const double n = static_cast<double>(g_) * g_;
+        const Real n = static_cast<Real>(g_) * g_;
         const Colour mean = (1.0 / n) * sum;
         // E_ind = pi x the mean radiance over directions uniform in projected solid angle.
         const Colour E_ind = PI * mean;
