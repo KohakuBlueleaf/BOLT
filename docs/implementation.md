@@ -1,0 +1,257 @@
+# The C++ implementation: what each stage computes
+
+This is the specification of `cpp/`: the implementation of BOLT on the CPU, written from the
+mathematics. Equation names in parentheses are those of [`formulation.md`](formulation.md).
+Where this file and the formulation disagree, the formulation is right and this file is
+corrected.
+
+The implementation exists to be right and to be read. Every stage has ONE realisation, the
+plainest one that is exact or converges to the exact value, and every stage has an identity
+that is checked without looking at a picture. Speed is whatever that costs.
+
+## 0. Rules that hold everywhere
+
+1. **Double precision.** Every real number is a `double`. Colour is three independent channels.
+2. **No length is a parameter.** Bins are given as counts; tolerances are relative to the
+   quantity they guard (a part's area against its bin's area, a distance against the cell's
+   extent). A scene scaled by 10 or turned by any rigid motion gives the same result up to
+   rounding and to the sampling pattern's own symmetry.
+3. **No offset stands in for a decision.** A ray is never moved by an epsilon to get off a
+   surface or across a face. Which cell owns a point, which bin holds it and whether a surface
+   in a face's plane is met are decided by exact rules in the face's own two coordinates
+   (sections 2 and 3).
+4. **A point of a face belongs to exactly one bin and one part.** Intervals are half-open
+   (`lo <= u < hi`; the last interval of an axis is closed), and both cells of a face use the
+   same rule on the same coordinates.
+5. **Every stage writes its product to a file** (numpy `.npy` arrays and one `.json` header
+   of sizes and index maps) and can be run alone from the files of the stages before it.
+6. **Determinism.** A sampling pattern is a function of what it samples (the cell's key, the
+   entry's index, the pixel) and of nothing else; two runs give identical bytes.
+7. **Nothing global reads a cell's content.** The stages outside `cells/` see regions, faces,
+   entries and the cell contract's answers. They test no triangle and read no material.
+
+## 1. Scene
+
+- Surfaces: triangles, each with a material and a flag `two_sided`. A closed mesh is one-sided
+  with outward normals; its inside is opaque and black.
+- Material (first stage): a Lambert reflector with albedo `rho` in [0, 1) per channel and an
+  emitted radiance `Le` (zero for most), both constant on a triangle.
+- Camera: a pinhole, `width x height` pixels, one ray through each pixel's centre unless a
+  sub-pixel lattice is asked for.
+- Cells: a list of **regions**. A region is a convex polyhedron; the first kind is an oriented
+  box (a centre, three orthonormal axes, three half-extents). Regions have disjoint interiors
+  and may touch. The scene file gives the regions; nothing here cuts a scene into cells.
+- The **empty space** is one more cell: the complement of the union of the regions. It owns
+  no surface. A ray that leaves every region and meets no other goes to the **sink** (no light
+  comes back; an environment is a later source).
+- (A3): every surface point lies in a region. A scene with a surface in the empty space is
+  refused at load.
+
+## 2. Ownership (A4)
+
+- A surface point strictly inside a region belongs to that region's cell.
+- A triangle that crosses a region's boundary is **clipped** by the region (exact clipping of a
+  polygon by the region's planes); each cell owns its piece. Both cells use the same plane, so
+  the pieces meet without a gap.
+- A surface that **lies in the plane of a face** belongs to the cell out of which its front
+  side looks: it lies "just inside" that cell, and a ray leaving it into the room crosses the
+  face at distance 0. A two-sided surface in a face's plane is two one-sided surfaces, one for
+  each cell.
+- Consequence for tracing: when a ray enters a cell through a face at a point `q`, the cell
+  first asks, in the face's two coordinates, whether one of its own in-plane surfaces holds
+  `q`; if so that is the first event, at distance 0. Only then are the cell's other surfaces
+  tested, for `t > 0` strictly.
+- A ray that starts inside a closed mesh, or meets a one-sided surface from behind, is
+  absorbed: no light is reflected and none passes.
+
+## 3. The interface: faces, parts, bins, entries
+
+**Faces.** Each face of a region is a planar convex polygon with the region's outward normal.
+
+**Parts.** A face is first divided by what is on its other side:
+- for every other region that touches it (a coplanar face with opposite normal), the **shared
+  part** is the intersection of the two polygons, computed exactly; it is ONE object, held
+  once, referred to by both cells;
+- what is left is the **exposed part**, shared with the empty space.
+Every face is thus shared by exactly two cells, part by part (A3).
+
+**Open support.** Within a part, light can cross only where the face is not inside opaque
+matter. The **blocked** set of a part is the cross-section of the closed meshes by the face's
+plane (exact polygons from slicing the meshes), taken on the side of the cell that owns them.
+A surface that lies in the plane does not block: it is content at distance 0 (section 2).
+The open support of a part is the part minus its blocked set.
+
+**Position bins.** Each cell cuts each of its faces by a grid of its own, `n_u x n_v` cells in
+the face's own two axes (counts, not lengths). A **position piece** is the intersection of one
+grid cell with one part's open support. A piece never spans two parts. A piece whose area is
+below `1e-12` of its grid cell's area does not exist; its area belongs to no entry and is
+reported.
+
+**Direction squares.** The hemisphere about a face's normal is cut into `K x K` squares by the
+concentric map of the unit square onto the unit disc lifted to the hemisphere, so every square
+has the same projected solid angle `mu = pi / K^2`. The frame of the squares is a function of
+the face's PLANE alone (section 3.1), so the two cells of a face name the same directions by
+the same square.
+
+**Entries.** An entry is (cell, face, position piece, direction square, in or out). Its
+measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
+radiance over it; its mean radiance is flux / nu.
+
+### 3.1 The frame of a plane
+
+For a unit vector `m`: let `a` be the world axis with the smallest `|m . a|` (ties: x before y
+before z); `t1 = normalize(a - (a . m) m)`, `t2 = m x t1`. A direction `w` that crosses a plane
+of normal `n` (either sign) has the square coordinates of the disc point `(w . t1, w . t2)` in
+the frame of `m = n` if `w . n > 0`, else `m = -n`: they depend on the ray and the plane only,
+so a ray leaving one cell through a face and entering the other is in the same square for
+both. A position grid uses the face's own axes (the region's), not this frame.
+
+### 3.2 The hand-over across a shared part (HAND)
+
+The out-light of cell `c` through a shared part is the in-light of the other cell `c'`: the
+same rays. In entries: flux of the out-entry (piece `i` of `c`, square `k`) goes to the
+in-entries (piece `j` of `c'`, the same square `k`) in the proportions
+`area(i ∩ j) / area(i)`, the intersections exact. The proportions of one out-entry sum to 1.
+When both cells cut the part alike the hand-over is the identity. No light crosses from a
+shared part to the exposed part or back: they are different parts.
+
+## 4. The empty space: its table by geometry
+
+The empty space's operator is free passage (`M_0 = E_x`): light leaving an exposed part of one
+region travels in a straight line and enters the first exposed part of another region it
+meets, or goes to the sink. In entries this is a table `G[in-entry <- out-entry]` and a column
+`sink[out-entry]`, with, for every out-entry, `sum_in G + sink = 1` exactly (TAU).
+
+It is computed by geometry, without a line:
+- A direction square is covered by a `q x q` rule of directions `d`, each weighted by its own
+  exact share of the square's projected solid angle (the concentric map makes them equal).
+- For one out-entry's position piece `P` and one direction `d`: `P` is partitioned, exactly,
+  into the sub-polygons whose parallel projection along `d` first meets each front-facing
+  exposed piece of the other regions (the nearest along `d` wins; a blocked set and a shared
+  part receive nothing: a ray that would land there is inside matter or inside a touching
+  region and cannot occur from the empty space), and the rest, which meets nothing.
+- The area of each sub-polygon over the area of `P`, times the direction's weight, is added to
+  `G` at (receiving position piece, the square of `d` in the RECEIVING face's frame); the rest
+  goes to `sink`.
+The order of two receiving planes along `d` can change only across the line where they meet;
+a sub-polygon crossed by such a line is cut along it before the nearer is chosen, so the
+partition does not depend on a sorting of whole faces.
+
+The lamp needs no method of its own: an emitter's light is its cell's source on its own
+out-entries (section 5), and its first landing on the other cells is this table applied to it.
+
+## 5. A cell: its ray form and its field form
+
+**The contract (ray form).** A cell answers one question: a ray enters its region at a face
+point with a direction (or starts at one of its own surface points); the cell follows it to the
+first event:
+- `exit`: the ray leaves through a face at a point (the face, the two coordinates, the
+  direction);
+- `surface`: an owned surface point (position, shading normal equal to the geometric normal,
+  albedo, emitted radiance toward the ray);
+- `absorbed` (section 2).
+It also gives its emitters: points with a density, for next-event estimation and for the
+source. This is everything the rest of the program may ask (rule 0.7).
+
+**The walk inside a cell** (C-STOCH): from a surface event, a new direction is drawn about the
+normal with density `cos / pi`, the weight is multiplied by `rho`, and the ray is followed by
+the same question, until it exits or is absorbed. No Russian roulette; a walk is cut after 64
+events and the cut weight is reported (it must be below 1e-9 of the total).
+
+**The field form** (FIELD) `F_c = P_h M_c P_h`: for every in-entry, a lattice of `l_p x l_p`
+positions in its piece (uniform in area over the open support) by `l_d x l_d` directions in
+its square (uniform in projected solid angle), each ray carrying `nu / (l_p l_d)^2` of unit
+radiance, pushed through the cell's own walk; where it exits, its weight is added to the
+out-entry that holds the exit (piece by rule 0.4, square in that face's frame). Two tables are
+kept apart: `F0` for the exits that met no surface event inside the cell (free passage through
+it) and `F1` for the others (6.4). Column sums: `F0 + F1 + absorbed = 1` for every in-entry, to
+rounding, `absorbed` booked by the walk.
+
+**The source** `s_c` (SRC): for every emitting surface point of the cell, the light that leaves
+through the cell's faces. `s0`: emitted light that exits with no surface event (for an emitter
+lying in a face and looking out this is exact and needs no ray: `Le x area(piece ∩ emitter) x
+mu` on every square); `s1`: after at least one event inside the cell.
+
+## 6. The solve (CARRY)
+
+With `H` the hand-over of sections 3.2 and 4 (out-entries to in-entries), `F = F0 + F1`:
+
+    y0 = F0 H y0 + s0                 light that has met no surface since it was emitted
+    u  = F H u + F1 H y0 + s1         light that has been reflected at least once
+
+Both are solved by plain iteration until the change is below 1e-12 of the solution's sum; no
+acceleration. `x0 = H y0` and `xu = H u` are the in-fields.
+
+Ledger, to rounding: the power emitted equals the power absorbed in the cells (booked by `F`'s
+`absorbed` columns applied to `x0 + xu`, plus the sources' own absorption) plus the power to
+the sink.
+
+## 7. The read
+
+A camera ray is followed through the cells by the contract's question (the hand-over is the
+identity on rays: at a face the ray continues into the cell on the other side with nothing
+changed) to its first surface event at `p`, in cell `c`. The pixel is
+
+    L = Le(p) + (rho / pi) (E_dir + E_ind)                                      (READ, EIND)
+
+- `E_dir` (class 1): next-event estimation. A lattice of points on every emitter, each
+  connected to `p` by a shadow ray followed through the cells; the emitter's own radiance.
+- `E_ind` (classes 2 and up): a lattice of `g x g` directions about the normal, uniform in
+  projected solid angle. Each is followed inside `c`; at a surface event `q` the walk adds
+  `(rho_q / pi) E_dir(q)` (one emitter point) and continues with weight `rho_q`; when the ray
+  exits `c` through a face it **reads the field**: the mean radiance of `xu` at the in-entry
+  that holds the exit (the same rays, seen from the other side: the out-entry of the neighbour
+  handed over; never `x0`: that light is the direct light already taken at the last event).
+- **The near rule, one number `c_near >= 0`.** A ray that would read an entry after a last
+  segment shorter than `c_near` times the square root of that entry's piece's area does not
+  read it: it goes on through the face into the next cell as a ray, by the same walk, and
+  reads where that rule next allows. `c_near = 0` reads at the first face; `c_near = inf`
+  never reads: it is path tracing with next-event estimation.
+
+Three pictures are made of every scene, by one program:
+1. **path tracing**: one list of all surfaces, no cell (the control);
+2. **traced**: the same estimator with every ray followed through the cells by the contract
+   (`c_near = inf`); with the same random numbers it must equal 1 path by path;
+3. **field**: `c_near` in {0, 1, 2}.
+
+## 8. The truth for the stages
+
+- **Particles.** Light particles from the emitters, followed by the control's own walk, are
+  counted where they cross faces: flux by entry, apart for "no surface event yet" and "at
+  least one". `y0`, `u`, `x0`, `xu` are held against these counts entry by entry, with the
+  counts' own standard errors.
+- **Lines for the table.** `G` is held against dense deterministic lines from each out-entry.
+- **Analytic cases.** A closed box with uniform emission and albedo: every entry's radiance is
+  `Le / (1 - rho)`. Two parallel faces: the table's entries are the form factors' bin
+  integrals.
+
+## 9. Checks, in the order the stages are built
+
+| stage | holds when |
+| --- | --- |
+| geometry | polygon intersection and difference areas add up to 1e-12; the square map's `mu` is `pi / K^2`; frames of `n` and `-n` name one direction by one square |
+| ownership | every surface point has exactly one owner; clipped pieces' areas sum to the triangle's |
+| traced = control | same random numbers: the two pictures agree path by path (to 1e-9 of a pixel) |
+| interface | parts of a face sum to its area; pieces of a part sum to its open support; hand-over columns sum to 1 |
+| empty table | `sum G + sink = 1` to 1e-12 for every out-entry; `G nu` is symmetric under reversal (reciprocity); agrees with dense lines |
+| field form | columns sum to 1 with `absorbed`; non-negative; a rigid motion of the cell gives the same table |
+| solve | the ledger closes; entries agree with the particles within their errors; the furnace box is `Le / (1 - rho)` |
+| read | `c_near = inf` equals the control; `c_near` in {0, 1, 2} are shown beside it |
+| invariance | the whole chain on a scene scaled by 10 and turned by 37 degrees gives the same pictures |
+
+## 10. Scenes, from plain to hard
+
+1. A closed room (six slab cells), one emitting panel lying in the ceiling's face.
+2. A box standing on the floor (its bottom in the floor cell's top face: a sealed contact).
+3. A sphere resting on the floor (a tight region; the surface far from the faces in places,
+   touching them in others).
+4. Two rooms with a wall between and a door.
+5. One wall that passes through two cells (clipped content), and a box whose region is turned
+   by 30 degrees against the floor's bins.
+
+## 11. What is not here yet
+
+Rough and mirror surfaces (the sharp part of an operator, `M^S` beyond free passage), glass,
+media, textures, an environment, stored sides inside a cell and their look-up, instances
+sharing one operator, a cutting of found scenes. Each enters as one cell kind or one module
+behind the contract, with its own identity, after the chain above holds.

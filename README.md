@@ -12,7 +12,8 @@ reuse, on-demand tracing, or a neural network, while global light transport stay
 extreme form in which everything is evaluated by stochastic paths, BOLT is path tracing.
 
 This repository holds the algorithm: the articles, the formulation, a reference implementation on
-toy scenes, and the studies behind each result the articles quote. The renderer that implements
+toy scenes, the implementation in C++ on the CPU, and the studies behind each result the articles
+quote. The renderer that implements
 BOLT on GPUs is a separate repository, Tomoshibi.
 
 ## Layout
@@ -21,9 +22,10 @@ BOLT on GPUs is a separate repository, Tomoshibi.
 | --- | --- |
 | `blog/` | the article, in Traditional Chinese and in English |
 | `paper/` | the technical article in the form of a paper (web edition) |
-| `docs/` | the formulation: notation, the operator of a cell, the cell contract, the mathematics |
+| `docs/` | the formulation: notation, the operator of a cell, the cell contract, the mathematics; the specification of the C++ implementation |
 | `figures/` | the program that makes each figure of the articles |
 | `reference/` | the reference implementation of the algorithm in Python, on toy scenes |
+| `cpp/` | the implementation of the algorithm in C++ on the CPU, stage by stage from the formulation |
 | `studies/` | one folder per result the articles quote: the question, the method, the figure, how to run it |
 | `build/` | the tools that build the articles' pages from their sources |
 
