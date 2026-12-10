@@ -16,15 +16,13 @@ namespace bolt {
         // The face (index into CellGeometry::faces) and the grid cell (iu + nu * iv) it
         // lies in.
         int face = 0, iu = 0, iv = 0;
-        // Its convex polygons in the face's coordinates (a, b), and its area (the
-        // polygons' sum up to the area dropped as slivers).
+        // Its convex polygons in the face's coordinates (s, t), and its area in the
+        // cell's frame (the polygons' sum, times the face's scale, up to the area
+        // dropped as slivers).
         ConvexSet polygons;
         Real area = 0.0;
-        // The face's count K of direction squares (the piece's groups hold K x K
-        // entries).
-        int K = 1;
-        // The leaf of the grid cell (iu, iv) it lies in (the grid cell itself where nothing
-        // is split).
+        // The leaf of the grid cell (iu, iv) it lies in (the grid cell itself where
+        // nothing is split).
         GridLeaf leaf;
     };
 
@@ -40,6 +38,12 @@ namespace bolt {
         int piece = 0, square = 0;
     };
 
+    // A neighbour of a piece: the piece and the length of the edge they share.
+    struct EntryNeighbour {
+        int piece = 0;
+        Real length = 0.0;
+    };
+
     struct CellEntries {
         // The pieces, in the cell's own order (by face, then grid cell, then the
         // piece's rank).
@@ -49,8 +53,12 @@ namespace bolt {
         // By entry: its piece and square; in-entries and out-entries are numbered
         // apart, each from 0 in the order of the groups.
         std::vector<EntryRef> in_ref, out_ref;
-        // By entry: its measure nu = piece area x pi / K^2 (BIN).
+        // By entry: its measure nu = piece area x pi / K^2 (BIN), K the cell's.
         std::vector<Real> in_measure, out_measure;
+        // By piece: the pieces of the same part on the same face that share an edge of
+        // positive length with it, whatever their leaves (specification 3, the first
+        // difference of 6.2), with the length shared (in the cell's frame).
+        std::vector<std::vector<EntryNeighbour>> neighbours;
 
         int in_count() const { return static_cast<int>(in_ref.size()); }
         int out_count() const { return static_cast<int>(out_ref.size()); }

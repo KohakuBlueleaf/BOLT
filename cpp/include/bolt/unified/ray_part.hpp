@@ -25,12 +25,16 @@ namespace bolt {
         // How it starts: enters through a face, starts inside the region, or leaves an
         // event of this cell.
         enum class Start { ENTER, INSIDE, LEAVE };
+        // What the line carries: LIGHT (from a source) or RADIANCE (from the camera:
+        // importance). It decides what the row of an event is (Receiver).
+        enum class Carries { LIGHT, RADIANCE };
         // The `channel` of a line that carries all three channels.
         static constexpr int ALL_CHANNELS = -1;
 
         Start start = Start::ENTER;
+        Carries carries = Carries::LIGHT;
         // ENTER: the face (index into the geometry's faces) and the point's face
-        // coordinates.
+        // coordinates (s, t).
         int face = -1;
         Vec2 st;
         // INSIDE: the start point.
@@ -49,7 +53,14 @@ namespace bolt {
     };
 
     // Where a cell writes the row of an event: its weights on its own unknowns, any
-    // number of times, also none.
+    // number of times, also none. The row is defined by what the line carries. A line
+    // carrying LIGHT: the cell writes where that light goes in the field, weights on
+    // its OUT-entries or private unknowns (the lamp side's receiver adds flux x weight
+    // to the right-hand side): the column of the event in the cell's operator. A line
+    // carrying RADIANCE: the cell writes what the event reads, weights on its
+    // IN-entries, private unknowns or the unknowns of named products (the camera's
+    // receiver adds weight x solution to the pixel): the row of the event. The two are
+    // the column and the row of the same block.
     class Receiver {
     public:
         virtual ~Receiver() = default;
@@ -104,8 +115,8 @@ namespace bolt {
 
     // The i-th line from an event: its direction, its weight and the density with which
     // the direction was drawn (solid angle). i = lines is the field part drawn as one
-    // line by the cell's own law. The weight is per unit weight arriving at the event (the
-    // caller multiplies by the arriving line's weight).
+    // line by the cell's own law. The weight is per unit weight arriving at the event
+    // (the caller multiplies by the arriving line's weight).
     struct LineDraw {
         Vec3 direction{};
         Colour weight{};

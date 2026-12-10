@@ -53,35 +53,49 @@ namespace bolt {
         std::vector<std::vector<GridLeaf>> leaves;
     };
 
-    // One face of the region, with the cell's own bins on it.
+    // One face of the region, with the cell's own bins on it. Its face coordinates are
+    // the program's one form (the PlaneCoords of the assembly): a point is origin + s
+    // eu + t ev, with eu and ev two orthogonal in-plane vectors of any length (the
+    // face's own two axes, specification 3.1; unit vectors give metric coordinates, a
+    // box's full edges the [0, 1]^2 a box always had).
     struct FaceGeometry {
-        // The face's own axes t1, t2 (unit, in the plane; their hand is not assumed)
-        // and its outward unit normal m.
-        Frame frame;
-        // A point of the face's plane: the origin of its face coordinates.
+        // A point of the face's plane and the face's two axes (orthogonal, any length).
         Vec3 origin{};
-        // The face's planar convex polygon in its face coordinates (a, b) =
-        // ((x - origin) . t1, (x - origin) . t2), counter-clockwise in (a, b).
+        Vec3 eu{}, ev{};
+        // The hand of (eu, ev, outward normal): +1 right-handed (the normal is the unit
+        // vector of eu x ev), -1 left-handed (the normal is its opposite). Nothing may
+        // depend on it (specification 1.1).
+        int hand = 1;
+        // The face's planar convex polygon in (s, t), counter-clockwise in (s, t).
         Polygon polygon;
         // The cell's own position grid on this face.
         PositionGrid grid;
-        // The cell's own count of direction squares on this face: K x K squares.
-        int K = 1;
         // Where the face lies inside the cell's own opaque content, as convex polygons
-        // in the face coordinates (empty: nothing blocks).
+        // in (s, t) (empty: nothing blocks).
         ConvexSet blocked;
 
-        // The point of the cell's frame at face coordinates ab, and the face
+        // The outward unit normal, and the face's frame (the unit vectors of eu and ev
+        // and the normal): the frame of its direction squares.
+        Vec3 normal() const {
+            return static_cast<Real>(hand) * normalize(cross(eu, ev));
+        }
+        Frame frame() const { return {normalize(eu), normalize(ev), normal()}; }
+        // The area of one unit of (s, t): |eu| |ev|.
+        Real scale() const { return length(eu) * length(ev); }
+        // The point of the cell's frame at face coordinates st, and the face
         // coordinates of a point of the plane.
-        Vec3 point(Vec2 ab) const { return origin + ab.x * frame.t1 + ab.y * frame.t2; }
+        Vec3 point(Vec2 st) const { return origin + st.x * eu + st.y * ev; }
         Vec2 coords(Vec3 x) const {
-            return {dot(x - origin, frame.t1), dot(x - origin, frame.t2)};
+            const Vec3 r = x - origin;
+            return {dot(r, eu) / dot(eu, eu), dot(r, ev) / dot(ev, ev)};
         }
     };
 
-    // The region: its faces, in the cell's own order (face index = position here).
+    // The region: its faces, in the cell's own order (face index = position here), and
+    // the cell's own count K of direction squares (K x K on every face of the cell).
     struct CellGeometry {
         std::vector<FaceGeometry> faces;
+        int K = 1;
     };
 
 }  // namespace bolt

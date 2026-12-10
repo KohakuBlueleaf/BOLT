@@ -7,12 +7,11 @@
 #include <string>
 #include <vector>
 
+#include "bolt/core/colour.hpp"
 #include "bolt/core/frame.hpp"
 #include "bolt/core/vec.hpp"
 
 namespace bolt {
-
-    using Colour = Vec3;
 
     // A surface's material (docs/implementation.md 1 and 11): a Lambert reflector that
     // may emit (albedo rho in [0, 1) a channel, emitted radiance), or a mirror

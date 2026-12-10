@@ -9,25 +9,25 @@
 #include <variant>
 #include <vector>
 
-#include "bolt/core/vec.hpp"
+#include "bolt/core/colour.hpp"
 
 namespace bolt {
 
-    // Three channels, independent everywhere (the same type as the scene's Colour).
-    using Colour = Vec3;
-
-    // The sets a block goes between: the cell's in-entries, its out-entries, or a
-    // private set of unknowns the cell declares.
-    enum class SetKind { IN, OUT, PRIVATE };
+    // The sets a block goes between: the cell's in-entries, its out-entries, a private
+    // set of unknowns the cell declares, or (a row only: what a line reads) a named
+    // product of one of its callbacks.
+    enum class SetKind { IN, OUT, PRIVATE, PRODUCT };
 
     struct SetId {
         SetKind kind = SetKind::IN;
-        // For PRIVATE: the index into FieldPart::sets; 0 otherwise.
+        // For PRIVATE: the index into FieldPart::sets; for PRODUCT: the index into
+        // Callbacks::product_names(); 0 otherwise.
         int index = 0;
         bool operator==(const SetId&) const = default;
     };
 
-    // One unknown of a cell: an entry of IN or OUT, or one of a private set.
+    // One unknown of a cell: an entry of IN or OUT, one of a private set, or an element
+    // of a named product.
     struct Unknown {
         SetId set;
         int index = 0;

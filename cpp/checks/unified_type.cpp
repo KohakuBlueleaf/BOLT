@@ -37,19 +37,22 @@ namespace {
     bool same(Colour a, Colour b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 
     // The cube [-1, 1]^3: face 2 a + 1 has the normal +e_a, face 2 a the normal -e_a;
-    // its own axes are e_(a+1) and e_(a+2) (the hand is not assumed). One grid cell, K
-    // = 1.
+    // its own axes are the edges 2 e_(a+1) and 2 e_(a+2) from its lowest corner (the
+    // [0, 1]^2 of a box): the faces of the minus sides are left-handed. One grid cell,
+    // K = 1.
     CellGeometry cube() {
         CellGeometry g;
+        g.K = 1;
         for (int a = 0; a < 3; ++a) {
             for (int s = 0; s < 2; ++s) {
                 const Real sign = s == 1 ? 1.0 : -1.0;
                 Vec3 e[3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
                 FaceGeometry f;
-                f.frame = {e[(a + 1) % 3], e[(a + 2) % 3], sign * e[a]};
-                f.origin = sign * e[a];
-                f.polygon = {{-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}};
-                f.K = 1;
+                f.eu = 2.0 * e[(a + 1) % 3];
+                f.ev = 2.0 * e[(a + 2) % 3];
+                f.origin = sign * e[a] - e[(a + 1) % 3] - e[(a + 2) % 3];
+                f.hand = s == 1 ? 1 : -1;
+                f.polygon = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
                 g.faces.push_back(f);
             }
         }
@@ -63,13 +66,13 @@ namespace {
             EntryPiece p;
             p.face = f;
             p.polygons = {g.faces[static_cast<std::size_t>(f)].polygon};
-            p.area = area(p.polygons);
-            p.K = 1;
+            p.area = area(p.polygons) * g.faces[static_cast<std::size_t>(f)].scale();
             e.pieces.push_back(p);
             e.in_group.push_back({f, 1});
             e.out_group.push_back({f, 1});
             e.in_ref.push_back({f, 0});
             e.out_ref.push_back({f, 0});
+            e.neighbours.emplace_back();
             e.in_measure.push_back(p.area * PI);
             e.out_measure.push_back(p.area * PI);
         }
@@ -83,6 +86,15 @@ int main(int argc, char** argv) {
     UnifiedCell cell;
     cell.geometry = cube();
     const CellEntries entries = entries_of(cell.geometry);
+    bool normals = true;
+    for (int f = 0; f < 6; ++f) {
+        const Vec3 m = cell.geometry.faces[static_cast<std::size_t>(f)].normal();
+        const Real sign = f % 2 == 1 ? 1.0 : -1.0;
+        const int a = f / 2;
+        normals = normals && m[a] == sign && m[(a + 1) % 3] == 0.0 &&
+                  m[(a + 2) % 3] == 0.0;
+    }
+    expect(normals, "faces: each normal from the hand and the axes is outward");
     std::printf("cube: %zu faces, %d in-entries, %d out-entries, measure %g\n",
                 cell.geometry.faces.size(), entries.in_count(), entries.out_count(),
                 entries.in_measure[0]);

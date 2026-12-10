@@ -15,9 +15,10 @@
 
 namespace bolt {
 
-    // When a callback runs: once before the solve, inside the solve's loop, once after
-    // it.
-    enum class CallbackWhen { BEFORE_SOLVE, IN_LOOP, AFTER_SOLVE };
+    // When a callback runs: once before the solve or once after it. What a cell does
+    // inside the solve's loop is a block of its field part in the APPLY format (a split
+    // of its operator), never a callback.
+    enum class CallbackWhen { BEFORE_SOLVE, AFTER_SOLVE };
 
     // What a callback takes of the cell's vectors.
     enum class CallbackTakes {
@@ -60,6 +61,16 @@ namespace bolt {
         // `express`: the field part on the entries the assembly gave (empty: the
         // framework's builder, or the cell is only a table).
         std::function<FieldPart(const CellEntries&)> express;
+
+        // The names of all products of the items, in the order of the item names and of
+        // each item's own list (the index of a PRODUCT set).
+        std::vector<std::string> product_names() const {
+            std::vector<std::string> names;
+            for (const auto& [name, item] : items) {
+                names.insert(names.end(), item.products.begin(), item.products.end());
+            }
+            return names;
+        }
 
         // Adds an item; throws std::invalid_argument for the reserved name or a name
         // taken.
