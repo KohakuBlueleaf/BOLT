@@ -1,0 +1,301 @@
+#include "bolt/geometry/polygon.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace bolt {
+
+    double signed_area(const Polygon& p) {
+        if (p.size() < 3) {
+            return 0.0;
+        }
+        double s = 0.0;
+        const Vec2 o = p[0];
+        for (size_t i = 1; i + 1 < p.size(); ++i) {
+            s += cross(p[i] - o, p[i + 1] - o);
+        }
+        return 0.5 * s;
+    }
+
+    double area(const Polygon& p) { return std::fabs(signed_area(p)); }
+
+    double area(const ConvexSet& s) {
+        double a = 0.0;
+        for (const Polygon& p : s) {
+            a += area(p);
+        }
+        return a;
+    }
+
+    Polygon counter_clockwise(Polygon p) {
+        if (signed_area(p) < 0.0) {
+            std::reverse(p.begin(), p.end());
+        }
+        return p;
+    }
+
+    void bounds(const Polygon& p, Vec2& lo, Vec2& hi) {
+        lo = hi = p.empty() ? Vec2{} : p[0];
+        for (const Vec2 v : p) {
+            lo = {std::min(lo.x, v.x), std::min(lo.y, v.y)};
+            hi = {std::max(hi.x, v.x), std::max(hi.y, v.y)};
+        }
+    }
+
+    double extent(const Polygon& p) {
+        Vec2 lo, hi;
+        bounds(p, lo, hi);
+        return std::max(hi.x - lo.x, hi.y - lo.y);
+    }
+
+    HalfPlane left_of(Vec2 a, Vec2 b) {
+        // cross(b - a, p - a) >= 0.
+        const Vec2 e = b - a;
+        return {{-e.y, e.x}, a};
+    }
+
+    Polygon clip(const Polygon& p, const HalfPlane& h) {
+        Polygon out;
+        const size_t n = p.size();
+        if (n == 0) {
+            return out;
+        }
+        out.reserve(n + 2);
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2 a = p[i], b = p[(i + 1) % n];
+            const double fa = h.value(a), fb = h.value(b);
+            if (fa >= 0.0) {
+                out.push_back(a);
+            }
+            if ((fa >= 0.0) != (fb >= 0.0)) {
+                const double t = fa / (fa - fb);
+                out.push_back(a + t * (b - a));
+            }
+        }
+        if (out.size() < 3) {
+            out.clear();
+        }
+        return out;
+    }
+
+    Polygon clip_by_convex(const Polygon& p, const Polygon& convex) {
+        Polygon out = p;
+        const size_t n = convex.size();
+        for (size_t i = 0; i < n && !out.empty(); ++i) {
+            out = clip(out, left_of(convex[i], convex[(i + 1) % n]));
+        }
+        return out;
+    }
+
+    Polygon intersect_convex(const Polygon& a, const Polygon& b) {
+        Polygon out = clip_by_convex(a, b);
+        if (signed_area(out) <= 0.0) {
+            out.clear();
+        }
+        return out;
+    }
+
+    namespace {
+        bool boxes_overlap(const Polygon& a, const Polygon& b) {
+            Vec2 alo, ahi, blo, bhi;
+            bounds(a, alo, ahi);
+            bounds(b, blo, bhi);
+            return alo.x <= bhi.x && blo.x <= ahi.x && alo.y <= bhi.y && blo.y <= ahi.y;
+        }
+    }  // namespace
+
+    ConvexSet minus_convex(const Polygon& a, const Polygon& b) {
+        ConvexSet pieces;
+        if (!boxes_overlap(a, b)) {
+            pieces.push_back(a);
+            return pieces;
+        }
+        Polygon rest = a;
+        const size_t n = b.size();
+        for (size_t i = 0; i < n && !rest.empty(); ++i) {
+            const HalfPlane h = left_of(b[i], b[(i + 1) % n]);
+            Polygon outside = clip(rest, h.flipped());
+            if (signed_area(outside) > 0.0) {
+                pieces.push_back(std::move(outside));
+            }
+            rest = clip(rest, h);
+        }
+        return pieces;
+    }
+
+    ConvexSet intersect(const ConvexSet& a, const ConvexSet& b) {
+        ConvexSet out;
+        for (const Polygon& p : a) {
+            for (const Polygon& q : b) {
+                if (!boxes_overlap(p, q)) {
+                    continue;
+                }
+                Polygon r = intersect_convex(p, q);
+                if (!r.empty()) {
+                    out.push_back(std::move(r));
+                }
+            }
+        }
+        return out;
+    }
+
+    ConvexSet minus(const ConvexSet& a, const ConvexSet& b) {
+        ConvexSet out;
+        for (const Polygon& p : a) {
+            ConvexSet left{p};
+            for (const Polygon& q : b) {
+                ConvexSet next;
+                for (const Polygon& r : left) {
+                    ConvexSet d = minus_convex(r, q);
+                    for (Polygon& s : d) {
+                        next.push_back(std::move(s));
+                    }
+                }
+                left = std::move(next);
+                if (left.empty()) {
+                    break;
+                }
+            }
+            for (Polygon& r : left) {
+                out.push_back(std::move(r));
+            }
+        }
+        return out;
+    }
+
+    ConvexSet trapezoids(const std::vector<Segment>& segments) {
+        std::vector<double> xs;
+        for (const Segment& s : segments) {
+            if (s.a.x != s.b.x) {
+                xs.push_back(s.a.x);
+                xs.push_back(s.b.x);
+            }
+        }
+        std::sort(xs.begin(), xs.end());
+        xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+        ConvexSet out;
+        struct Cut {
+            double y0, y1, ym;
+            int dir;
+        };
+        // The ordinate of a segment at abscissa x: its end point exactly where it ends there,
+        // else interpolated from its left end, whichever way the segment runs.
+        auto at = [](const Segment& s, double x) {
+            if (x == s.a.x) {
+                return s.a.y;
+            }
+            if (x == s.b.x) {
+                return s.b.y;
+            }
+            const Vec2 l = s.a.x < s.b.x ? s.a : s.b, r = s.a.x < s.b.x ? s.b : s.a;
+            return l.y + (x - l.x) / (r.x - l.x) * (r.y - l.y);
+        };
+        std::vector<Cut> cuts;
+        for (size_t k = 0; k + 1 < xs.size(); ++k) {
+            const double x0 = xs[k], x1 = xs[k + 1];
+            cuts.clear();
+            for (const Segment& s : segments) {
+                const double lo = std::min(s.a.x, s.b.x), hi = std::max(s.a.x, s.b.x);
+                if (lo == hi || lo > x0 || hi < x1) {
+                    continue;
+                }
+                const double y0 = at(s, x0), y1 = at(s, x1);
+                cuts.push_back({y0, y1, 0.5 * (y0 + y1), s.b.x > s.a.x ? 1 : -1});
+            }
+            std::sort(cuts.begin(), cuts.end(),
+                      [](const Cut& p, const Cut& q) { return p.ym < q.ym; });
+            int winding = 0;
+            for (size_t i = 0; i + 1 < cuts.size(); ++i) {
+                winding += cuts[i].dir;
+                if (winding == 0) {
+                    continue;
+                }
+                const Cut& lo = cuts[i];
+                const Cut& hi = cuts[i + 1];
+                Polygon t;
+                t.push_back({x0, lo.y0});
+                t.push_back({x1, lo.y1});
+                if (hi.y1 != lo.y1) {
+                    t.push_back({x1, hi.y1});
+                }
+                if (hi.y0 != lo.y0) {
+                    t.push_back({x0, hi.y0});
+                }
+                if (signed_area(t) > 0.0) {
+                    out.push_back(std::move(t));
+                }
+            }
+        }
+        return out;
+    }
+
+    ConvexSet convex_pieces(const Polygon& p) {
+        const Polygon q = counter_clockwise(p);
+        std::vector<Segment> segments;
+        for (size_t i = 0; i < q.size(); ++i) {
+            segments.push_back({q[i], q[(i + 1) % q.size()]});
+        }
+        return trapezoids(segments);
+    }
+
+    ConvexSet minus_polygons(const Polygon& a, const std::vector<Polygon>& holes) {
+        ConvexSet out{a};
+        for (const Polygon& h : holes) {
+            out = minus(out, convex_pieces(h));
+        }
+        return out;
+    }
+
+    namespace {
+        // cross(b - a, p - a), computed in one fixed order of the two end points so that
+        // the two polygons on either side of an edge get exactly opposite values.
+        double orient(Vec2 a, Vec2 b, Vec2 p) {
+            const bool forward = a.x < b.x || (a.x == b.x && a.y < b.y);
+            if (forward) {
+                return cross(b - a, p - a);
+            }
+            return -cross(a - b, p - b);
+        }
+    }  // namespace
+
+    bool holds_half_open(const Polygon& convex, Vec2 p) {
+        const size_t n = convex.size();
+        if (n < 3) {
+            return false;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2 a = convex[i], b = convex[(i + 1) % n];
+            const Vec2 e = b - a;
+            if (e.x == 0.0 && e.y == 0.0) {
+                continue;
+            }
+            const double o = orient(a, b, p);
+            if (o > 0.0) {
+                continue;
+            }
+            if (o < 0.0) {
+                return false;
+            }
+            if (!(e.y < 0.0 || (e.y == 0.0 && e.x > 0.0))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    double inside_margin(const Polygon& convex, Vec2 p) {
+        double m = INFINITY;
+        const size_t n = convex.size();
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2 a = convex[i], b = convex[(i + 1) % n];
+            const Vec2 e = b - a;
+            const double len = std::sqrt(dot(e, e));
+            if (len == 0.0) {
+                continue;
+            }
+            m = std::min(m, orient(a, b, p) / len);
+        }
+        return m;
+    }
+
+}  // namespace bolt

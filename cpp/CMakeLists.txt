@@ -33,8 +33,10 @@ endfunction()
 
 bolt_check(core_squares)
 
-# The ray side: arrays and pictures, the scenes, rays against regions, the cells, the reads.
+# The modules (src/<module>/*.cpp).
 bolt_module(io)
 bolt_module(geometry)
 bolt_module(scene)
+
+bolt_check(geometry_polygons bolt_geometry)
 bolt_check(scene_build bolt_scene)
