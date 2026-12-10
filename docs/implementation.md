@@ -187,8 +187,9 @@ it with a density, for next-event estimation and for the source. This is everyth
 
 **The walk inside a cell** (C-STOCH): from a surface event, a new direction is drawn about the
 normal with density `cos / pi`, the weight is multiplied by `rho`, and the ray is followed by
-the same question, until it exits or is absorbed. No Russian roulette; a walk is cut after 64
-events and the cut weight is reported (it must be below 1e-9 of the total).
+the same question, until it exits or is absorbed. No Russian roulette; a walk is cut after `N`
+events, `N` the least number with `rho_max^N <= 1e-9` for the scene's largest albedo (64 at
+0.72, 128 at 0.85), and the cut weight is reported (it must be below 1e-9 of the total).
 
 **The field form** (FIELD) `F_c = P_h M_c P_h`: every in-entry is covered by rays, uniform in
 its measure, pushed through the cell's own walk; where a ray exits, its weight is added to the
@@ -256,6 +257,12 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
 
 - `E_dir` (class 1): next-event estimation. A lattice of points on every emitter, each
   connected to `p` by a shadow ray followed through the cells; the emitter's own radiance.
+  The points are drawn uniform in the SOLID ANGLE the emitter's triangle subtends at `p`
+  (the area-preserving map of the unit square onto a spherical triangle), not uniform in its
+  area: a point then carries `Le x cos x solid angle`, bounded however close the emitter is,
+  where a point drawn by area carries `1 / r^2` and has no finite variance at an emitter
+  that touches the surface it lights. This is the cell's answer to "a point of your emitter
+  as seen from `p`" (the contract), so every reader has it.
 - `E_ind` (classes 2 and up): a lattice of `g x g` directions about the normal, uniform in
   projected solid angle. Each is followed inside `c`; at a surface event `q` the walk adds
   `(rho_q / pi) E_dir(q)` (one emitter point) and continues with weight `rho_q`; when the ray
