@@ -76,6 +76,13 @@ namespace bolt {
         std::vector<std::vector<int>> face_parts;
         // By face index: the lines that cut it (build_interface's; the files do not hold them).
         std::vector<std::vector<FaceCut>> face_cuts;
+        // Counts of the work build_interface did (not products): face pairs tested for a
+        // shared part, shared parts, shared parts scanned for a face's own, those subtracted, grid cells
+        // intersected with an open support, cut lines.
+        struct Counts {
+            long face_pairs = 0, shared = 0, shared_scanned = 0, subtractions = 0, grid_cells = 0,
+                 cut_lines = 0;
+        } counts;
         std::vector<std::vector<std::vector<int>>> grid;
 
         // By cell: the index of its first face (its faces follow; one more at the end, the

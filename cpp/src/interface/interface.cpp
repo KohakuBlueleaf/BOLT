@@ -172,60 +172,102 @@ namespace bolt {
             }
         }
 
-        // Shared parts: coplanar faces of opposite normals; their rectangles intersected.
-        for (int c = 0; c < R; ++c) {
-            for (int c2 = c + 1; c2 < R; ++c2) {
+        // Shared parts: coplanar faces of opposite normals, their polygons intersected. The
+        // candidates are found by plane: faces sorted by their offset along a canonical
+        // sign of their normal, each tested only against faces of the other sign within a
+        // window of 1e-5 of the scene's size (a superset of the exact test's reach); the
+        // pairs are then tested exactly in the order of the regions and faces.
+        {
+            struct Plane {
+                double offset;
+                int sign, c, f;
+            };
+            std::vector<Plane> planes;
+            const Vec3 generic{1.0, 0.6180339887498949, 0.3819660112501051};
+            double scale = 0.0;
+            for (int c = 0; c < R; ++c) {
                 for (int f = 0; f < itf.face_count(c); ++f) {
-                    const RegionFace fa = itf.regions[c].face(f);
-                    const PlaneCoords pa = itf.plane(c, f);
-                    const double size = std::max(length(fa.eu), length(fa.ev));
-                    for (int g = 0; g < itf.face_count(c2); ++g) {
-                        const RegionFace fb = itf.regions[c2].face(g);
-                        if (dot(fa.normal, fb.normal) > -1.0 + 1e-12) {
-                            continue;
-                        }
-                        const double gap = dot(fb.origin - fa.origin, fa.normal);
-                        const double sz = std::max(size, std::max(length(fb.eu), length(fb.ev)));
-                        if (std::fabs(gap) > 1e-12 * sz) {
-                            continue;
-                        }
-                        // The two faces' polygons intersected, in face a's (s, t).
-                        Polygon b;
-                        for (const Vec2 st : face_polygon_st(itf, c2, g)) {
-                            b.push_back(pa.coords(fb.point(st)));
-                        }
-                        Polygon shared = intersect_convex(face_polygon_st(itf, c, f),
-                                                          counter_clockwise(b));
-                        if (area(shared) <= 1e-12) {
-                            continue;
-                        }
-                        Part p;
-                        p.shared = true;
-                        p.cell_a = c;
-                        p.face_a = f;
-                        p.cell_b = c2;
-                        p.face_b = g;
-                        p.region = {shared};
-                        itf.face_parts[itf.face_index(c, f)].push_back(
-                            static_cast<int>(itf.parts.size()));
-                        itf.face_parts[itf.face_index(c2, g)].push_back(
-                            static_cast<int>(itf.parts.size()));
-                        itf.parts.push_back(std::move(p));
+                    const RegionFace rf = itf.regions[c].face(f);
+                    const int sign = dot(rf.normal, generic) >= 0.0 ? 1 : -1;
+                    planes.push_back({sign * dot(rf.origin, rf.normal), sign, c, f});
+                    scale = std::max({scale, length(rf.eu), length(rf.ev),
+                                      std::fabs(rf.origin.x), std::fabs(rf.origin.y),
+                                      std::fabs(rf.origin.z)});
+                }
+            }
+            std::sort(planes.begin(), planes.end(), [](const Plane& x, const Plane& y) {
+                return x.offset < y.offset;
+            });
+            const double window = 1e-5 * scale;
+            std::vector<std::array<int, 4>> pairs;
+            for (std::size_t i = 0; i < planes.size(); ++i) {
+                for (std::size_t j = i + 1;
+                     j < planes.size() && planes[j].offset - planes[i].offset <= window; ++j) {
+                    const Plane& x = planes[i];
+                    const Plane& y = planes[j];
+                    if (x.sign == y.sign || x.c == y.c) {
+                        continue;
+                    }
+                    if (x.c < y.c) {
+                        pairs.push_back({x.c, y.c, x.f, y.f});
+                    } else {
+                        pairs.push_back({y.c, x.c, y.f, x.f});
                     }
                 }
             }
+            std::sort(pairs.begin(), pairs.end());
+            for (const auto& [c, c2, f, g] : pairs) {
+                itf.counts.face_pairs += 1;
+                const RegionFace fa = itf.regions[c].face(f);
+                const PlaneCoords pa = itf.plane(c, f);
+                const double size = std::max(length(fa.eu), length(fa.ev));
+                const RegionFace fb = itf.regions[c2].face(g);
+                if (dot(fa.normal, fb.normal) > -1.0 + 1e-12) {
+                    continue;
+                }
+                const double gap = dot(fb.origin - fa.origin, fa.normal);
+                const double sz = std::max(size, std::max(length(fb.eu), length(fb.ev)));
+                if (std::fabs(gap) > 1e-12 * sz) {
+                    continue;
+                }
+                // The two faces' polygons intersected, in face a's (s, t).
+                Polygon b;
+                for (const Vec2 st : face_polygon_st(itf, c2, g)) {
+                    b.push_back(pa.coords(fb.point(st)));
+                }
+                Polygon shared =
+                    intersect_convex(face_polygon_st(itf, c, f), counter_clockwise(b));
+                if (area(shared) <= 1e-12) {
+                    continue;
+                }
+                Part p;
+                p.shared = true;
+                p.cell_a = c;
+                p.face_a = f;
+                p.cell_b = c2;
+                p.face_b = g;
+                p.region = {shared};
+                itf.face_parts[itf.face_index(c, f)].push_back(static_cast<int>(itf.parts.size()));
+                itf.face_parts[itf.face_index(c2, g)].push_back(
+                    static_cast<int>(itf.parts.size()));
+                itf.parts.push_back(std::move(p));
+            }
         }
         // Exposed parts: each face minus its shared parts.
-        const size_t n_shared = itf.parts.size();
+        // (Its own shared parts, in the order they were made.)
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < itf.face_count(c); ++f) {
                 const PlaneCoords pc = itf.plane(c, f);
                 ConvexSet rest{face_polygon_st(itf, c, f)};
-                for (size_t k = 0; k < n_shared; ++k) {
+                const std::vector<int> own = itf.face_parts[itf.face_index(c, f)];
+                for (const int k : own) {
+                    itf.counts.shared_scanned += 1;
                     const Part& sp = itf.parts[k];
                     if (sp.cell_a == c && sp.face_a == f) {
+                        itf.counts.subtractions += 1;
                         rest = minus(rest, sp.region);
                     } else if (sp.cell_b == c && sp.face_b == f) {
+                        itf.counts.subtractions += 1;
                         rest = minus(rest, carry(sp.region, itf.plane(sp.cell_a, sp.face_a), pc));
                     }
                 }
@@ -240,12 +282,14 @@ namespace bolt {
                 itf.parts.push_back(std::move(p));
             }
         }
+        const MeshIndex meshes = mesh_index(scene.triangles);
         // Open supports: each part minus the blocked set of its plane (side a's face).
         std::vector<ConvexSet> blocked(itf.face_total());
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < itf.face_count(c); ++f) {
                 blocked[itf.face_index(c, f)] =
-                    intersect(blocked_set(scene.triangles, itf.plane(c, f)), ConvexSet{face_polygon_st(itf, c, f)});
+                    intersect(blocked_set(meshes, itf.plane(c, f)),
+                              ConvexSet{face_polygon_st(itf, c, f)});
             }
         }
         for (Part& p : itf.parts) {
@@ -360,6 +404,7 @@ namespace bolt {
                             const double y0 = static_cast<double>(iv) / nv;
                             const double y1 = static_cast<double>(iv + 1) / nv;
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+                            itf.counts.grid_cells += 1;
                             const ConvexSet in = intersect(open, ConvexSet{cell});
                             // The share divided by the whole of every cut line whose stretch
                             // meets this grid cell: groups by side; components in each group.
@@ -432,6 +477,12 @@ namespace bolt {
                     }
                 }
             }
+        }
+        for (const auto& c : cuts) {
+            itf.counts.cut_lines += static_cast<long>(c.size());
+        }
+        for (const Part& p : itf.parts) {
+            itf.counts.shared += p.shared ? 1 : 0;
         }
         itf.face_cuts = std::move(cuts);
         itf.number_entries();
