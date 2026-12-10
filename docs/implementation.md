@@ -47,6 +47,26 @@ that is checked without looking at a picture. Speed is whatever that costs.
 - (A3): every surface point lies in a region. A scene with a surface in the empty space is
   refused at load.
 
+### 1.1 A region is a convex polyhedron
+
+The oriented box is the first kind and not the only one: a region about an object should lie
+as close to it as its planes allow, and a host's own cells are whatever convex shapes it has.
+
+- A region is the intersection of half-spaces, given as a list of **faces**: a plane (an
+  outward unit normal `n` and a point of it) and the face's own first axis `u`, a unit vector
+  in the plane; the second is `v = n x u`. Nothing about a face refers to the world's axes.
+- A face's polygon is its plane clipped by the region's other planes: convex, computed
+  exactly at load. A plane that leaves no polygon of positive area bounds nothing, and a list
+  of planes that encloses no volume is no region: both are refused at load, saying which.
+- The scene gives the faces. Helpers build the usual shapes with their axes: a box (the six
+  faces and the axes it always had), a prism over a convex polygon, a box with corners or
+  edges cut by planes.
+- Regions have disjoint interiors and touch where two faces lie in one plane with opposite
+  normals, as before; ownership clips by the region's planes, as before; a cell's ray form
+  enters and leaves by the region's planes, and the contract's questions do not change.
+- A box given as a box is the same region as before: every product of a scene of boxes is
+  unchanged, to the bit where the path is the same.
+
 ## 2. Ownership (A4)
 
 - A surface point strictly inside a region belongs to that region's cell.
@@ -89,10 +109,14 @@ A surface that lies in the plane does not block: it is content at distance 0 (se
 The open support of a part is the part minus its blocked set.
 
 **Position bins.** Each cell cuts each of its faces by a grid of its own, `n_u x n_v` cells in
-the face's own two axes (counts, not lengths). A cell is given ONE count `n`; along each of its
-three axes the count is `max(1, round(n * extent / largest extent))`, so its grid cells are as
-near to squares as counts allow and of one size over all its faces, whichever way the cell is
-turned; a face's grid is the two counts of its own axes. A **position piece** is one CONNECTED
+the face's own two axes (counts, not lengths). A cell is given ONE count `n`. The side of its
+grid cells is `s = (the largest extent of any of its faces along either of that face's axes)
+/ n`; a face's grid lies over the bounding rectangle of its polygon in its own two axes, with
+`max(1, round(extent / s))` cells along each. So the grid cells are as near to squares as
+counts allow and of one size over all the cell's faces, whichever way the cell is turned and
+whatever its shape; for a box this is `max(1, round(n * extent / largest extent))` along each
+of its three axes, the rule it had. Grid cells are clipped by the face's polygon like by any
+part. A **position piece** is one CONNECTED
 component of the intersection of one grid cell with one part's open support. A piece never
 spans two parts, and never two pieces of surface that do not touch: where another region's
 face lies across a face (a wall standing on a floor, a wall between two rooms meeting the side
@@ -130,7 +154,7 @@ radiance over it; its mean radiance is flux / nu.
 
 ### 3.1 The frame of a face
 
-A face of a region has its own two axes (for a box: the region's two axes that span it, in
+A face of a region has its own two axes (1.1; for a box: the region's two axes that span it, in
 the order the scene's types give). Its frame is their unit vectors `u, v` and the outward
 normal `n`. Nothing in the frame refers to the world's axes.
 
