@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <stdexcept>
 
 #include "bolt/core/squares.hpp"
 
@@ -35,6 +37,40 @@ namespace bolt {
         }
 
         const Polygon UNIT = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
+
+        // The length (in the scene's units) along which two sets of polygons of one face share
+        // edges: pairs of edges on one line (to tol in (s, t)) overlapping by more than tol.
+        double shared_boundary(const ConvexSet& a, const ConvexSet& b, const PlaneCoords& pc,
+                               double tol) {
+            double total = 0.0;
+            for (const Polygon& pa : a) {
+                for (std::size_t i = 0; i < pa.size(); ++i) {
+                    const Vec2 p1 = pa[i], p2 = pa[(i + 1) % pa.size()];
+                    const Vec2 e = p2 - p1;
+                    const double len = std::sqrt(dot(e, e));
+                    if (len <= tol) {
+                        continue;
+                    }
+                    const Vec2 u = (1.0 / len) * e;
+                    for (const Polygon& pb : b) {
+                        for (std::size_t j = 0; j < pb.size(); ++j) {
+                            const Vec2 q1 = pb[j], q2 = pb[(j + 1) % pb.size()];
+                            if (std::fabs(cross(u, q1 - p1)) > tol ||
+                                std::fabs(cross(u, q2 - p1)) > tol) {
+                                continue;
+                            }
+                            const double a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
+                            const double lo = std::max(0.0, std::min(a0, a1));
+                            const double hi = std::min(len, std::max(a0, a1));
+                            if (hi - lo > tol) {
+                                total += length(pc.point(p1 + hi * u) - pc.point(p1 + lo * u));
+                            }
+                        }
+                    }
+                }
+            }
+            return total;
+        }
 
         // A face's polygon in its own (s, t) (the coordinates of its bounding rectangle),
         // counter-clockwise there: the unit square for a box's face.
@@ -101,6 +137,15 @@ namespace bolt {
         }
     }
 
+    double Interface::leaf_area(int piece) const {
+        const PositionPiece& p = pieces[piece];
+        const int fi = face_index(p.cell, p.face);
+        const PlaneCoords pc = plane(p.cell, p.face);
+        const double k = static_cast<double>(1 << p.leaf.level);
+        return length(pc.eu) * length(pc.ev) /
+               (static_cast<double>(face_nu[fi]) * face_nv[fi] * k * k);
+    }
+
     PlaneCoords Interface::plane(int cell, int face) const {
         const RegionFace f = regions[cell].face(face);
         return {f.origin, f.eu, f.ev};
@@ -116,7 +161,8 @@ namespace bolt {
     }
 
     Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts) {
+                              const std::vector<CellCounts>& counts,
+                              const std::vector<LeafSplit>& splits) {
         Interface itf;
         itf.n = n;
         itf.K = K;
@@ -170,6 +216,32 @@ namespace bolt {
                 const int fi = itf.face_index(c, f);
                 itf.grid[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], {});
             }
+        }
+        // The leaves: every base cell one leaf, then the requested splits in order.
+        itf.leaves.assign(itf.face_total(), {});
+        for (int fi = 0; fi < itf.face_total(); ++fi) {
+            itf.leaves[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], std::vector<Leaf>{Leaf{}});
+        }
+        for (const LeafSplit& sp : splits) {
+            if (sp.cell < 0 || sp.cell >= R || sp.face < 0 || sp.face >= itf.face_count(sp.cell)) {
+                throw std::invalid_argument("leaf split: no such cell or face");
+            }
+            const int fi = itf.face_index(sp.cell, sp.face);
+            if (sp.iu < 0 || sp.iu >= itf.face_nu[fi] || sp.iv < 0 || sp.iv >= itf.face_nv[fi]) {
+                throw std::invalid_argument("leaf split: no such base cell");
+            }
+            std::vector<Leaf>& list = itf.leaves[fi][sp.iu + itf.face_nu[fi] * sp.iv];
+            const auto at = std::find(list.begin(), list.end(), sp.leaf);
+            if (at == list.end()) {
+                throw std::invalid_argument("leaf split: the leaf is not a current leaf");
+            }
+            const Leaf l = *at;
+            const std::vector<Leaf> children = {{l.level + 1, 2 * l.x, 2 * l.y},
+                                                {l.level + 1, 2 * l.x + 1, 2 * l.y},
+                                                {l.level + 1, 2 * l.x, 2 * l.y + 1},
+                                                {l.level + 1, 2 * l.x + 1, 2 * l.y + 1}};
+            const auto pos = list.erase(at);
+            list.insert(pos, children.begin(), children.end());
         }
 
         // Shared parts: coplanar faces of opposite normals, their polygons intersected. The
@@ -385,7 +457,6 @@ namespace bolt {
             for (int f = 0; f < itf.face_count(c); ++f) {
                 const int fi = itf.face_index(c, f);
                 const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
-                const double cell_st = 1.0 / static_cast<double>(nu * nv);
                 const PlaneCoords pc = itf.plane(c, f);
                 for (const int pid : itf.face_parts[fi]) {
                     const Part& p = itf.parts[pid];
@@ -399,10 +470,14 @@ namespace bolt {
                     const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
                     for (int iv = v0; iv <= v1; ++iv) {
                         for (int iu = u0; iu <= u1; ++iu) {
-                            const double x0 = static_cast<double>(iu) / nu;
-                            const double x1 = static_cast<double>(iu + 1) / nu;
-                            const double y0 = static_cast<double>(iv) / nv;
-                            const double y1 = static_cast<double>(iv + 1) / nv;
+                          // Each leaf of the base cell (the base cell itself when unsplit).
+                          for (const Leaf& leaf : itf.leaves[fi][iu + nu * iv]) {
+                            const int k = 1 << leaf.level;
+                            const double x0 = static_cast<double>(iu * k + leaf.x) / (nu * k);
+                            const double x1 = static_cast<double>(iu * k + leaf.x + 1) / (nu * k);
+                            const double y0 = static_cast<double>(iv * k + leaf.y) / (nv * k);
+                            const double y1 = static_cast<double>(iv * k + leaf.y + 1) / (nv * k);
+                            const double cell_st = 1.0 / static_cast<double>(nu * k * nv * k);
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
                             itf.counts.grid_cells += 1;
                             const ConvexSet in = intersect(open, ConvexSet{cell});
@@ -461,7 +536,7 @@ namespace bolt {
                                     continue;
                                 }
                                 found.push_back({c, f, pid, iu, iv, std::move(poly),
-                                                 a * face_scale(pc)});
+                                                 a * face_scale(pc), leaf});
                             }
                             std::sort(found.begin(), found.end(),
                                       [](const PositionPiece& x, const PositionPiece& y) {
@@ -473,6 +548,7 @@ namespace bolt {
                                     static_cast<int>(itf.pieces.size()));
                                 itf.pieces.push_back(std::move(piece));
                             }
+                          }
                         }
                     }
                 }
@@ -670,6 +746,65 @@ namespace bolt {
             }
         }
         return h;
+    }
+
+    std::vector<std::vector<Neighbour>> piece_neighbours(const Interface& itf) {
+        std::vector<std::vector<Neighbour>> out(itf.pieces.size());
+        // The pieces of one (cell, face, part), by base cell.
+        std::map<std::array<int, 3>, std::vector<int>> groups;
+        for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
+            const PositionPiece& q = itf.pieces[p];
+            groups[{q.cell, q.face, q.part}].push_back(p);
+        }
+        for (const auto& [key, members] : groups) {
+            const int fi = itf.face_index(key[0], key[1]);
+            const int nu = itf.face_nu[fi];
+            const PlaneCoords pc = itf.plane(key[0], key[1]);
+            std::map<int, std::vector<int>> by_cell;
+            for (const int p : members) {
+                by_cell[itf.pieces[p].iu + nu * itf.pieces[p].iv].push_back(p);
+            }
+            for (const int a : members) {
+                const PositionPiece& pa = itf.pieces[a];
+                Vec2 alo, ahi;
+                set_bounds(pa.polygons, alo, ahi);
+                for (int dv = -1; dv <= 1; ++dv) {
+                    for (int du = -1; du <= 1; ++du) {
+                        const int iu = pa.iu + du, iv = pa.iv + dv;
+                        if (iu < 0 || iu >= nu || iv < 0 || iv >= itf.face_nv[fi]) {
+                            continue;
+                        }
+                        const auto it = by_cell.find(iu + nu * iv);
+                        if (it == by_cell.end()) {
+                            continue;
+                        }
+                        for (const int b : it->second) {
+                            if (b == a) {
+                                continue;
+                            }
+                            const PositionPiece& pb = itf.pieces[b];
+                            Vec2 blo, bhi;
+                            set_bounds(pb.polygons, blo, bhi);
+                            const double ext = std::max({ahi.x - alo.x, ahi.y - alo.y,
+                                                         bhi.x - blo.x, bhi.y - blo.y});
+                            const double tol = 1e-12 * ext;
+                            if (alo.x > bhi.x + tol || blo.x > ahi.x + tol ||
+                                alo.y > bhi.y + tol || blo.y > ahi.y + tol) {
+                                continue;
+                            }
+                            const double shared =
+                                shared_boundary(pa.polygons, pb.polygons, pc, tol);
+                            if (shared > 0.0) {
+                                out[a].push_back({b, shared});
+                            }
+                        }
+                    }
+                }
+                std::sort(out[a].begin(), out[a].end(),
+                          [](const Neighbour& x, const Neighbour& y) { return x.piece < y.piece; });
+            }
+        }
+        return out;
     }
 
 }  // namespace bolt

@@ -30,6 +30,22 @@ namespace bolt {
     };
 
     // One grid cell of a cell's face intersected with one part's open support.
+    // A leaf of a base grid cell (section 3, "A face's grid may be refined"): at `level` the
+    // base cell is cut into 2^level x 2^level equal cells in the face's own axes; (x, y) is
+    // the leaf's place among them. The base cell unsplit is the leaf (0, 0, 0).
+    struct Leaf {
+        int level = 0, x = 0, y = 0;
+        bool operator==(const Leaf&) const = default;
+    };
+
+    // A request to split the current leaf `leaf` of base cell (iu, iv) of face `face` of
+    // cell `cell` into its four children ((2x, 2y), (2x + 1, 2y), (2x, 2y + 1),
+    // (2x + 1, 2y + 1) at level + 1).
+    struct LeafSplit {
+        int cell = 0, face = 0, iu = 0, iv = 0;
+        Leaf leaf;
+    };
+
     struct PositionPiece {
         int cell = 0, face = 0, part = 0, iu = 0, iv = 0;
         // In the cell's own face coordinates (s, t), in the canonical form (geometry's
@@ -37,6 +53,8 @@ namespace bolt {
         // `area`, so `area` exceeds the polygons' sum by under 1e-12 of itself.
         ConvexSet polygons;
         double area = 0.0;
+        // The leaf of base cell (iu, iv) it lies in.
+        Leaf leaf;
     };
 
     // A grid cell's share of a part's open support too small to exist (under 1e-12 of the
@@ -84,6 +102,9 @@ namespace bolt {
                  cut_lines = 0;
         } counts;
         std::vector<std::vector<std::vector<int>>> grid;
+        // For face index and base cell (iu + n_u * iv): its leaves, in depth-first order
+        // (children (0, 0), (1, 0), (0, 1), (1, 1)); one leaf (0, 0, 0) where nothing was split.
+        std::vector<std::vector<std::vector<Leaf>>> leaves;
 
         // By cell: the index of its first face (its faces follow; one more at the end, the
         // number of faces): cell * 6 + face while every region is a box.
@@ -117,6 +138,8 @@ namespace bolt {
         // The entries' offsets from the pieces and the cells' K (build_interface and the
         // reader call it).
         void number_entries();
+        // The area of the leaf a piece lies in (its base cell's when unsplit).
+        double leaf_area(int piece) const;
         // (BIN) nu = area x pi / K^2, K the entry's cell's own.
         double measure(int e) const;
         // The coordinates of a cell's face as a plane, (s, t) in [0, 1]^2.
@@ -135,8 +158,22 @@ namespace bolt {
 
     // The cell's counts: the run's override for it if set, else the region's own if set, else
     // the run's defaults n and K.
+    // `splits` refine faces' grids: each request splits a current leaf, in order (an unknown
+    // cell, face, base cell or a leaf that is not current throws std::invalid_argument); with
+    // none, the uniform grid.
     Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts = {});
+                              const std::vector<CellCounts>& counts = {},
+                              const std::vector<LeafSplit>& splits = {});
+
+    // A piece's neighbours (for the first difference of 6.2): the pieces of the same part on
+    // the same cell's face that share an edge of positive length with it (two edges on one
+    // line to 1e-12 of the pair's extent, overlapping by more than that), whatever their
+    // leaves, with the length shared (in the scene's units), in increasing piece order.
+    struct Neighbour {
+        int piece = 0;
+        double length = 0.0;
+    };
+    std::vector<std::vector<Neighbour>> piece_neighbours(const Interface& itf);
 
     // The entry of cell `cell` that holds the face point st (face coordinates) and the
     // direction w (out of the cell if w . normal > 0, else in; the square in the face's own

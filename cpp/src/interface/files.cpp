@@ -166,6 +166,45 @@ namespace bolt {
         write_npy(d + "piece_iv.npy", pv);
         write_npy(d + "piece_area.npy", pa);
         write_sets(polys, d + "piece");
+        // Refined grids (written only when a leaf is split): each piece's leaf, and every
+        // face's leaves by base cell in depth-first order.
+        bool refined = false;
+        for (const PositionPiece& p : itf.pieces) {
+            refined = refined || p.leaf.level > 0;
+        }
+        for (const auto& face : itf.leaves) {
+            for (const auto& cell : face) {
+                refined = refined || cell.size() > 1;
+            }
+        }
+        if (refined) {
+            I4 ll, lx, ly;
+            for (const PositionPiece& p : itf.pieces) {
+                ll.push_back(p.leaf.level);
+                lx.push_back(p.leaf.x);
+                ly.push_back(p.leaf.y);
+            }
+            write_npy(d + "piece_leaf_level.npy", ll);
+            write_npy(d + "piece_leaf_x.npy", lx);
+            write_npy(d + "piece_leaf_y.npy", ly);
+            I4 lf, lc, fl, fx, fy;
+            for (std::size_t fi = 0; fi < itf.leaves.size(); ++fi) {
+                for (std::size_t c = 0; c < itf.leaves[fi].size(); ++c) {
+                    for (const Leaf& l : itf.leaves[fi][c]) {
+                        lf.push_back(static_cast<int32_t>(fi));
+                        lc.push_back(static_cast<int32_t>(c));
+                        fl.push_back(l.level);
+                        fx.push_back(l.x);
+                        fy.push_back(l.y);
+                    }
+                }
+            }
+            write_npy(d + "leaf_face.npy", lf);
+            write_npy(d + "leaf_base_cell.npy", lc);
+            write_npy(d + "leaf_level.npy", fl);
+            write_npy(d + "leaf_x.npy", fx);
+            write_npy(d + "leaf_y.npy", fy);
+        }
         // Dropped pieces.
         I4 dc, df, dp, du, dv;
         F8 da;
@@ -337,11 +376,38 @@ namespace bolt {
             itf.grid[f].assign(itf.face_nu[f] * itf.face_nv[f], {});
         }
         for (size_t p = 0; p < pc.size(); ++p) {
-            PositionPiece piece{pc[p], pf[p], pp[p], pu[p],
-                                pv[p], std::move(polys[p]), pa[p]};
+            PositionPiece piece{pc[p],          pf[p], pp[p], pu[p], pv[p],
+                                std::move(polys[p]), pa[p], Leaf{}};
             const int fi = itf.face_index(piece.cell, piece.face);
             itf.grid[fi][piece.iu + itf.face_nu[fi] * piece.iv].push_back(static_cast<int>(p));
             itf.pieces.push_back(std::move(piece));
+        }
+        // Leaves: as written when refined, else every base cell one leaf.
+        itf.leaves.assign(itf.face_total(), {});
+        for (int fi = 0; fi < itf.face_total(); ++fi) {
+            itf.leaves[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], std::vector<Leaf>{});
+        }
+        if (std::filesystem::exists(d + "leaf_face.npy")) {
+            const I4 ll = read_npy_i4(d + "piece_leaf_level.npy");
+            const I4 lx = read_npy_i4(d + "piece_leaf_x.npy");
+            const I4 ly = read_npy_i4(d + "piece_leaf_y.npy");
+            for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
+                itf.pieces[p].leaf = {ll[p], lx[p], ly[p]};
+            }
+            const I4 lf = read_npy_i4(d + "leaf_face.npy");
+            const I4 lc = read_npy_i4(d + "leaf_base_cell.npy");
+            const I4 fl = read_npy_i4(d + "leaf_level.npy");
+            const I4 fx = read_npy_i4(d + "leaf_x.npy");
+            const I4 fy = read_npy_i4(d + "leaf_y.npy");
+            for (std::size_t k = 0; k < lf.size(); ++k) {
+                itf.leaves[lf[k]][lc[k]].push_back({fl[k], fx[k], fy[k]});
+            }
+        } else {
+            for (auto& face : itf.leaves) {
+                for (auto& cell : face) {
+                    cell.push_back(Leaf{});
+                }
+            }
         }
         itf.number_entries();
         const I4 dc = read_npy_i4(d + "dropped_cell.npy"), df = read_npy_i4(d + "dropped_face.npy");
