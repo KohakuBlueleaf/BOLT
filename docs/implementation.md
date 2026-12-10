@@ -127,6 +127,25 @@ an edge of positive length. A piece whose area is
 below `1e-12` of its grid cell's area does not exist; its area belongs to no entry and is
 reported.
 
+**Cut by the planes of the cells that touch a face.** A cell that touches a face brings the
+planes of its own faces to it. Where such a plane crosses the face, the two sides of the
+crossing see different things: one side looks at that cell's face, the other past it. Light
+on the two sides is different light, and the hand-over and the empty space's table are exact
+only for light that is uniform over the piece that sends it: a piece that held both sides
+would send one mean from every point of it, and light would be carried to where it cannot
+go. So no piece lies on both sides of such a crossing:
+- the crossing of one plane with the face is a line; the contacts of ALL cells whose faces
+  lie in that plane are taken together along it;
+- the line cuts from its first contact to its last, the openings between contacts included:
+  a door or a slit between two stretches of wall in one plane is an opening IN that plane,
+  and the floor under it is cut at both of the wall's faces like the floor beside it;
+- beyond the last contact the line cuts nothing;
+- in every grid cell that the cut stretch meets, the grid cell's share is divided by the
+  whole line, and its shares on the two sides belong to different pieces.
+This is a statement about cells and faces and holds whichever way the scene is turned. It
+was missing: pieces reached from a doorway into the room, and the partitions' far faces
+received 3 to 12 % too much light at any count of bins, 5 % of a dark room's picture.
+
 **Direction squares.** The directions through a face are cut into `K x K` squares by the
 concentric map of the unit square onto the unit disc: a direction `w` has the disc point
 `(w . u, w . v)`, with `u, v` the unit vectors of the FACE'S OWN two axes (section 3.1), and
