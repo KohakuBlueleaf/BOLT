@@ -11,6 +11,8 @@
 
 #include "bolt/core/squares.hpp"
 #include "bolt/empty/table.hpp"
+#include "bolt/interface/files.hpp"
+#include <filesystem>
 #include "configs.hpp"
 
 using namespace bolt;
@@ -300,6 +302,21 @@ int main() {
                 failures += 1;
             }
         }
+    }
+    // 5. The interface written to files and read back gives the same table to the bit.
+    {
+        const Interface a = build_interface(gap(), 3, 2);
+        const std::string dir =
+            (std::filesystem::temp_directory_path() / "bolt_check_empty_round_trip").string();
+        write_interface(a, "gap", 32, dir);
+        const Interface b = read_interface(dir);
+        std::filesystem::remove_all(dir);
+        const EmptyTable ta = empty_table(a, 3), tb = empty_table(b, 3);
+        const bool same = ta.G.rows == tb.G.rows && ta.G.cols == tb.G.cols &&
+                          ta.G.vals == tb.G.vals && ta.sink == tb.sink;
+        std::printf("files: the interface read back gives the same table: %s\n",
+                    same ? "yes, to the bit" : "NO");
+        failures += same ? 0 : 1;
     }
     std::printf("failures %d -> %s\n", failures, failures == 0 ? "holds" : "FAILS");
     return failures == 0 ? 0 : 1;

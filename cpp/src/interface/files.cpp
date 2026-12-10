@@ -1,0 +1,273 @@
+#include "bolt/interface/files.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+
+#include "bolt/interface/npy.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        using I4 = std::vector<int32_t>;
+        using F8 = std::vector<double>;
+
+        // A list of convex sets as three arrays: each set's first polygon (and the end),
+        // each polygon's first vertex (and the end), the vertices (s, t).
+        void write_sets(const std::vector<const ConvexSet*>& sets, const std::string& base) {
+            I4 set_start{0}, poly_start{0};
+            F8 st;
+            for (const ConvexSet* s : sets) {
+                for (const Polygon& p : *s) {
+                    for (const Vec2 v : p) {
+                        st.push_back(v.x);
+                        st.push_back(v.y);
+                    }
+                    poly_start.push_back(static_cast<int32_t>(st.size() / 2));
+                }
+                set_start.push_back(static_cast<int32_t>(poly_start.size() - 1));
+            }
+            npy::write(base + "_set_start.npy", set_start);
+            npy::write(base + "_polygon_start.npy", poly_start);
+            npy::write(base + "_vertices_st.npy", st, {static_cast<long>(st.size() / 2), 2});
+        }
+
+        std::vector<ConvexSet> read_sets(const std::string& base) {
+            const I4 set_start = npy::read_i4(base + "_set_start.npy");
+            const I4 poly_start = npy::read_i4(base + "_polygon_start.npy");
+            const F8 st = npy::read_f8(base + "_vertices_st.npy");
+            std::vector<ConvexSet> out(set_start.size() - 1);
+            for (size_t s = 0; s + 1 < set_start.size(); ++s) {
+                for (int p = set_start[s]; p < set_start[s + 1]; ++p) {
+                    Polygon poly;
+                    for (int v = poly_start[p]; v < poly_start[p + 1]; ++v) {
+                        poly.push_back({st[2 * v], st[2 * v + 1]});
+                    }
+                    out[s].push_back(std::move(poly));
+                }
+            }
+            return out;
+        }
+
+    }  // namespace
+
+    void write_triplets(const Triplets& t, const std::string& dir, const std::string& prefix) {
+        npy::write(dir + "/" + prefix + "_rows.npy", I4(t.rows.begin(), t.rows.end()));
+        npy::write(dir + "/" + prefix + "_cols.npy", I4(t.cols.begin(), t.cols.end()));
+        npy::write(dir + "/" + prefix + "_vals.npy", t.vals);
+    }
+
+    void write_interface(const Interface& itf, const std::string& scene_name, int m,
+                         const std::string& dir) {
+        std::filesystem::create_directories(dir);
+        const std::string d = dir + "/";
+        // Regions.
+        F8 centre, axis, half;
+        for (const Region& r : itf.regions) {
+            for (int i = 0; i < 3; ++i) {
+                centre.push_back(r.centre[i]);
+                half.push_back(r.half[i]);
+                for (int j = 0; j < 3; ++j) {
+                    axis.push_back(r.axis[i][j]);
+                }
+            }
+        }
+        const long R = static_cast<long>(itf.regions.size());
+        npy::write(d + "region_centre.npy", centre, {R, 3});
+        npy::write(d + "region_axis.npy", axis, {R, 3, 3});
+        npy::write(d + "region_half.npy", half, {R, 3});
+        npy::write(d + "face_nu.npy", I4(itf.face_nu.begin(), itf.face_nu.end()));
+        npy::write(d + "face_nv.npy", I4(itf.face_nv.begin(), itf.face_nv.end()));
+        // Parts.
+        I4 shared, ca, fa, cb, fb;
+        F8 parea, popen;
+        std::vector<const ConvexSet*> regions, opens;
+        for (const Part& p : itf.parts) {
+            shared.push_back(p.shared ? 1 : 0);
+            ca.push_back(p.cell_a);
+            fa.push_back(p.face_a);
+            cb.push_back(p.cell_b);
+            fb.push_back(p.face_b);
+            parea.push_back(p.area);
+            popen.push_back(p.open_area);
+            regions.push_back(&p.region);
+            opens.push_back(&p.open);
+        }
+        npy::write(d + "part_shared.npy", shared);
+        npy::write(d + "part_cell_a.npy", ca);
+        npy::write(d + "part_face_a.npy", fa);
+        npy::write(d + "part_cell_b.npy", cb);
+        npy::write(d + "part_face_b.npy", fb);
+        npy::write(d + "part_area.npy", parea);
+        npy::write(d + "part_open_area.npy", popen);
+        write_sets(regions, d + "part_region");
+        write_sets(opens, d + "part_open");
+        // Pieces.
+        I4 pc, pf, pp, pu, pv;
+        F8 pa;
+        std::vector<const ConvexSet*> polys;
+        for (const Piece& p : itf.pieces) {
+            pc.push_back(p.cell);
+            pf.push_back(p.face);
+            pp.push_back(p.part);
+            pu.push_back(p.iu);
+            pv.push_back(p.iv);
+            pa.push_back(p.area);
+            polys.push_back(&p.polygons);
+        }
+        npy::write(d + "piece_cell.npy", pc);
+        npy::write(d + "piece_face.npy", pf);
+        npy::write(d + "piece_part.npy", pp);
+        npy::write(d + "piece_iu.npy", pu);
+        npy::write(d + "piece_iv.npy", pv);
+        npy::write(d + "piece_area.npy", pa);
+        write_sets(polys, d + "piece");
+        // Dropped pieces.
+        I4 dc, df, dp, du, dv;
+        F8 da;
+        for (const DroppedPiece& p : itf.dropped) {
+            dc.push_back(p.cell);
+            df.push_back(p.face);
+            dp.push_back(p.part);
+            du.push_back(p.iu);
+            dv.push_back(p.iv);
+            da.push_back(p.area);
+        }
+        npy::write(d + "dropped_cell.npy", dc);
+        npy::write(d + "dropped_face.npy", df);
+        npy::write(d + "dropped_part.npy", dp);
+        npy::write(d + "dropped_iu.npy", du);
+        npy::write(d + "dropped_iv.npy", dv);
+        npy::write(d + "dropped_area.npy", da);
+        // Entries.
+        I4 ec, ef, ep, es, ed;
+        F8 em;
+        for (int e = 0; e < itf.entry_count(); ++e) {
+            const Piece& p = itf.pieces[itf.entry_piece(e)];
+            ec.push_back(p.cell);
+            ef.push_back(p.face);
+            ep.push_back(itf.entry_piece(e));
+            es.push_back(itf.entry_square(e));
+            ed.push_back(itf.entry_side(e));
+            em.push_back(itf.measure(e));
+        }
+        npy::write(d + "entry_cell.npy", ec);
+        npy::write(d + "entry_face.npy", ef);
+        npy::write(d + "entry_piece.npy", ep);
+        npy::write(d + "entry_square.npy", es);
+        npy::write(d + "entry_side.npy", ed);
+        npy::write(d + "entry_measure.npy", em);
+        write_triplets(hand_over(itf, m), dir, "handover");
+        // The header.
+        std::ofstream j(d + "interface.json");
+        j << "{\n"
+          << "  \"scene\": \"" << scene_name << "\",\n"
+          << "  \"n\": " << itf.n << ",\n"
+          << "  \"K\": " << itf.K << ",\n"
+          << "  \"handover_m\": " << m << ",\n"
+          << "  \"regions\": " << itf.regions.size() << ",\n"
+          << "  \"faces_per_region\": " << Region::FACES << ",\n"
+          << "  \"parts\": " << itf.parts.size() << ",\n"
+          << "  \"pieces\": " << itf.pieces.size() << ",\n"
+          << "  \"dropped\": " << itf.dropped.size() << ",\n"
+          << "  \"entries\": " << itf.entry_count() << ",\n"
+          << "  \"empty_space\": " << EMPTY_SPACE << ",\n"
+          << "  \"index\": {\n"
+          << "    \"face\": \"cell * 6 + face; face 2a+1 has normal +axis[a], 2a normal -axis[a]; "
+             "its (s, t) run along axis[(a+1)%3], axis[(a+2)%3]\",\n"
+          << "    \"grid\": \"face_nu x face_nv cells; cell (iu, iv) is [iu/nu, (iu+1)/nu) x "
+             "[iv/nv, (iv+1)/nv), the last closed\",\n"
+          << "    \"entry\": \"(2 * piece + side) * K * K + square; side 0 in, 1 out\",\n"
+          << "    \"square\": \"iu + K * iv of the concentric map of the disc point (w . u, "
+             "w . v), u and v the unit vectors of the entry's own face axes\",\n"
+          << "    \"measure\": \"piece area * pi / K^2\",\n"
+          << "    \"sets\": \"<name>_set_start[i]..[i+1] are polygons; polygon p's vertices "
+             "are <name>_polygon_start[p]..[p+1] of <name>_vertices_st (face s, t)\",\n"
+          << "    \"part_region, part_open\": \"in the coordinates of side a's face\",\n"
+          << "    \"handover\": \"rows in-entries, cols out-entries, vals area(i and j) / "
+             "area(i) times the direction part's share (m x m lattice)\"\n"
+          << "  }\n"
+          << "}\n";
+    }
+
+    Interface read_interface(const std::string& dir) {
+        const std::string d = dir + "/";
+        Interface itf;
+        // n and K from the header.
+        std::ifstream j(d + "interface.json");
+        const std::string text((std::istreambuf_iterator<char>(j)), std::istreambuf_iterator<char>());
+        auto number = [&](const std::string& key) {
+            const auto at = text.find("\"" + key + "\": ");
+            return std::stoi(text.substr(at + key.size() + 4));
+        };
+        itf.n = number("n");
+        itf.K = number("K");
+        const F8 centre = npy::read_f8(d + "region_centre.npy");
+        const F8 axis = npy::read_f8(d + "region_axis.npy");
+        const F8 half = npy::read_f8(d + "region_half.npy");
+        const size_t R = centre.size() / 3;
+        for (size_t r = 0; r < R; ++r) {
+            Region g;
+            g.centre = {centre[3 * r], centre[3 * r + 1], centre[3 * r + 2]};
+            g.half = {half[3 * r], half[3 * r + 1], half[3 * r + 2]};
+            for (int i = 0; i < 3; ++i) {
+                g.axis[i] = {axis[9 * r + 3 * i], axis[9 * r + 3 * i + 1], axis[9 * r + 3 * i + 2]};
+            }
+            itf.regions.push_back(g);
+        }
+        const I4 nu = npy::read_i4(d + "face_nu.npy"), nv = npy::read_i4(d + "face_nv.npy");
+        itf.face_nu.assign(nu.begin(), nu.end());
+        itf.face_nv.assign(nv.begin(), nv.end());
+        const I4 shared = npy::read_i4(d + "part_shared.npy");
+        const I4 ca = npy::read_i4(d + "part_cell_a.npy"), fa = npy::read_i4(d + "part_face_a.npy");
+        const I4 cb = npy::read_i4(d + "part_cell_b.npy"), fb = npy::read_i4(d + "part_face_b.npy");
+        const F8 parea = npy::read_f8(d + "part_area.npy");
+        const F8 popen = npy::read_f8(d + "part_open_area.npy");
+        std::vector<ConvexSet> regions = read_sets(d + "part_region");
+        std::vector<ConvexSet> opens = read_sets(d + "part_open");
+        itf.face_parts.assign(R * Region::FACES, {});
+        for (size_t p = 0; p < shared.size(); ++p) {
+            Part part;
+            part.shared = shared[p] != 0;
+            part.cell_a = ca[p];
+            part.face_a = fa[p];
+            part.cell_b = cb[p];
+            part.face_b = fb[p];
+            part.area = parea[p];
+            part.open_area = popen[p];
+            part.region = std::move(regions[p]);
+            part.open = std::move(opens[p]);
+            itf.face_parts[itf.face_index(part.cell_a, part.face_a)].push_back(static_cast<int>(p));
+            if (part.shared) {
+                itf.face_parts[itf.face_index(part.cell_b, part.face_b)].push_back(
+                    static_cast<int>(p));
+            }
+            itf.parts.push_back(std::move(part));
+        }
+        const I4 pc = npy::read_i4(d + "piece_cell.npy"), pf = npy::read_i4(d + "piece_face.npy");
+        const I4 pp = npy::read_i4(d + "piece_part.npy");
+        const I4 pu = npy::read_i4(d + "piece_iu.npy"), pv = npy::read_i4(d + "piece_iv.npy");
+        const F8 pa = npy::read_f8(d + "piece_area.npy");
+        std::vector<ConvexSet> polys = read_sets(d + "piece");
+        itf.grid.assign(R * Region::FACES, {});
+        for (size_t f = 0; f < itf.grid.size(); ++f) {
+            itf.grid[f].assign(itf.face_nu[f] * itf.face_nv[f], {});
+        }
+        for (size_t p = 0; p < pc.size(); ++p) {
+            Piece piece{pc[p], pf[p], pp[p], pu[p], pv[p], std::move(polys[p]), pa[p]};
+            const int fi = itf.face_index(piece.cell, piece.face);
+            itf.grid[fi][piece.iu + itf.face_nu[fi] * piece.iv].push_back(static_cast<int>(p));
+            itf.pieces.push_back(std::move(piece));
+        }
+        const I4 dc = npy::read_i4(d + "dropped_cell.npy"), df = npy::read_i4(d + "dropped_face.npy");
+        const I4 dp = npy::read_i4(d + "dropped_part.npy");
+        const I4 du = npy::read_i4(d + "dropped_iu.npy"), dv = npy::read_i4(d + "dropped_iv.npy");
+        const F8 da = npy::read_f8(d + "dropped_area.npy");
+        for (size_t p = 0; p < dc.size(); ++p) {
+            itf.dropped.push_back({dc[p], df[p], dp[p], du[p], dv[p], da[p]});
+        }
+        return itf;
+    }
+
+}  // namespace bolt
