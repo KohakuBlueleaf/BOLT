@@ -199,7 +199,9 @@ namespace bolt {
                                 itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                 continue;
                             }
-                            PositionPiece piece{c, f, pid, iu, iv, std::move(in),
+                            // Its polygons in the canonical form; a polygon under 1e-12
+                            // of the piece left out keeps its area in the piece's area.
+                            PositionPiece piece{c, f, pid, iu, iv, canonical(in, 1e-12 * a),
                                                 a * face_scale(pc)};
                             itf.grid[fi][iu + nu * iv].push_back(static_cast<int>(itf.pieces.size()));
                             itf.pieces.push_back(std::move(piece));

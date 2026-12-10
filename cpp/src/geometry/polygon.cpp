@@ -127,7 +127,9 @@ namespace bolt {
 
     ConvexSet minus_convex(const Polygon& a, const Polygon& b) {
         ConvexSet pieces;
-        if (!boxes_overlap(a, b)) {
+        // Polygons whose overlap is under 1e-12 of a's area touch along an edge, left a
+        // rounding sliver: a is not cut (a cut there would split it along b's edge lines).
+        if (!boxes_overlap(a, b) || area(intersect_convex(a, b)) <= 1e-12 * area(a)) {
             pieces.push_back(a);
             return pieces;
         }
@@ -264,6 +266,49 @@ namespace bolt {
         for (const Polygon& h : holes) {
             out = minus(out, convex_pieces(h));
         }
+        return out;
+    }
+
+    double canonical_key(Vec2 p) {
+        constexpr double G = 0.6180339887498949;
+        return p.x + G * p.y;
+    }
+
+    ConvexSet canonical(const ConvexSet& s, double drop_below) {
+        ConvexSet out;
+        for (const Polygon& raw : s) {
+            Polygon p = counter_clockwise(tidy(raw));
+            // Vertices on a line with their neighbours, until none is left.
+            bool changed = true;
+            while (changed && p.size() >= 3) {
+                changed = false;
+                for (size_t i = 0; i < p.size() && p.size() >= 3; ++i) {
+                    const Vec2 a = p[(i + p.size() - 1) % p.size()], v = p[i];
+                    const Vec2 b = p[(i + 1) % p.size()];
+                    const Vec2 e1 = v - a, e2 = b - v;
+                    const double c = std::fabs(cross(e1, e2));
+                    if (c <= 1e-12 * std::sqrt(dot(e1, e1)) * std::sqrt(dot(e2, e2))) {
+                        p.erase(p.begin() + static_cast<long>(i));
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            if (p.size() < 3 || !(area(p) >= drop_below) || signed_area(p) <= 0.0) {
+                continue;
+            }
+            size_t first = 0;
+            for (size_t i = 1; i < p.size(); ++i) {
+                if (canonical_key(p[i]) < canonical_key(p[first])) {
+                    first = i;
+                }
+            }
+            std::rotate(p.begin(), p.begin() + static_cast<long>(first), p.end());
+            out.push_back(std::move(p));
+        }
+        std::sort(out.begin(), out.end(), [](const Polygon& a, const Polygon& b) {
+            return canonical_key(a[0]) < canonical_key(b[0]);
+        });
         return out;
     }
 

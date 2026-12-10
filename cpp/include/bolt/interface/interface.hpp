@@ -32,7 +32,10 @@ namespace bolt {
     // One grid cell of a cell's face intersected with one part's open support.
     struct PositionPiece {
         int cell = 0, face = 0, part = 0, iu = 0, iv = 0;
-        ConvexSet polygons;  // in the cell's own face coordinates (s, t)
+        // In the cell's own face coordinates (s, t), in the canonical form (geometry's
+        // canonical): a polygon under 1e-12 of the piece's area is left out, its area kept in
+        // `area`, so `area` exceeds the polygons' sum by under 1e-12 of itself.
+        ConvexSet polygons;
         double area = 0.0;
     };
 

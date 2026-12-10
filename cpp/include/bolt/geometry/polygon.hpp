@@ -44,7 +44,8 @@ namespace bolt {
     Polygon clip_by_convex(const Polygon& p, const Polygon& convex);
     // Convex polygon intersected with a convex polygon: a convex polygon (empty if none).
     Polygon intersect_convex(const Polygon& a, const Polygon& b);
-    // Convex polygon minus a convex polygon: convex pieces whose areas sum to the difference.
+    // Convex polygon minus a convex polygon: convex pieces whose areas sum to the difference;
+    // a itself when the two overlap by under 1e-12 of a's area (touching along an edge).
     ConvexSet minus_convex(const Polygon& a, const Polygon& b);
     // Convex sets: intersection, and difference of a set by a set.
     ConvexSet intersect(const ConvexSet& a, const ConvexSet& b);
@@ -60,6 +61,15 @@ namespace bolt {
     ConvexSet convex_pieces(const Polygon& p);
     // A convex polygon minus a set of simple polygons, as convex pieces.
     ConvexSet minus_polygons(const Polygon& a, const std::vector<Polygon>& holes);
+
+    // A convex set in one canonical form, the same for the same set however it was cut:
+    // polygons under `drop_below` of area left out; a vertex whose two edges make a sine
+    // under 1e-12 (on a line with its neighbours) left out; each polygon counter-clockwise
+    // and started at its vertex of least s + g t (g the golden ratio's conjugate, an
+    // irrational slope); the polygons ordered by that key of their first vertex.
+    ConvexSet canonical(const ConvexSet& s, double drop_below);
+    // The key of the canonical first vertex: s + g t.
+    double canonical_key(Vec2 p);
 
     // The half-open rule: p belongs to the convex polygon if it is inside, or on an edge that
     // the point p + (eps, eps * eta), eps >> eta > 0 infinitesimal, would put inside. A point

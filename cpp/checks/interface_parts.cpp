@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <string>
 
 #include "bolt/core/squares.hpp"
 #include "bolt/interface/interface.hpp"
@@ -241,7 +242,8 @@ namespace {
         if (a.entry_count() != b.entry_count() || a.pieces.size() != b.pieces.size()) {
             return INFINITY;
         }
-        double worst = 0.0;
+        double worst = 0.0, vertex = 0.0, polys = 0.0;
+        long near_ties = 0, vertices = 0;
         for (size_t i = 0; i < a.pieces.size(); ++i) {
             const PositionPiece& p = a.pieces[i];
             const PositionPiece& q = b.pieces[i];
@@ -249,6 +251,42 @@ namespace {
                 return INFINITY;
             }
             worst = std::max(worst, std::fabs(q.area / (scale * scale) - p.area) / p.area);
+            // The canonical form: the same polygons, vertex by vertex (face coordinates).
+            if (p.polygons.size() != q.polygons.size()) {
+                std::printf("    piece %zu: %zu polygons against %zu\n", i, p.polygons.size(),
+                            q.polygons.size());
+                return INFINITY;
+            }
+            const double scale_st = 1.0 / std::max(a.face_nu[a.face_index(p.cell, p.face)],
+                                                   a.face_nv[a.face_index(p.cell, p.face)]);
+            for (size_t k = 0; k < p.polygons.size(); ++k) {
+                const Polygon& u = p.polygons[k];
+                const Polygon& w = q.polygons[k];
+                if (u.size() != w.size()) {
+                    std::printf("    piece %zu polygon %zu: %zu vertices against %zu\n", i, k,
+                                u.size(), w.size());
+                    return INFINITY;
+                }
+                std::vector<double> keys;
+                for (size_t v = 0; v < u.size(); ++v) {
+                    vertex = std::max({vertex, std::fabs(u[v].x - w[v].x) / scale_st,
+                                       std::fabs(u[v].y - w[v].y) / scale_st});
+                    keys.push_back(canonical_key(u[v]));
+                    vertices += 1;
+                }
+                std::sort(keys.begin(), keys.end());
+                near_ties += (keys.size() > 1 && keys[1] - keys[0] < 1e-12 * scale_st) ? 1 : 0;
+            }
+            const PlaneCoords pc = a.plane(p.cell, p.face);
+            const double held = area(p.polygons) * length(pc.eu) * length(pc.ev);
+            polys = std::max(polys, std::fabs(held - p.area) / p.area);
+        }
+        std::printf("    canonical polygons: %zu pieces, %ld vertices equal one by one, largest "
+                    "difference %.2e of the grid cell's side; start-key near ties %ld; "
+                    "polygons' area against the piece's %.2e\n",
+                    a.pieces.size(), vertices, vertex, near_ties, polys);
+        if (!(vertex <= 1e-12) || near_ties > 0 || !(polys <= 1e-12)) {
+            return INFINITY;
         }
         const Triplets ha = hand_over(a, 32), hb = hand_over(b, 32);
         if (ha.vals.size() != hb.vals.size()) {
@@ -282,10 +320,12 @@ int main() {
         moved = std::max(moved, m);
     }
     // The scenes of the specification (regions and meshes; the camera is not used).
-    for (const char* name : {"room", "box", "sphere"}) {
+    for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box"}) {
         const Scene s = scene_by_name(name, 4, 4);
-        check(s, 8, 4, t, false, true);
-        check(s, 5, 2, t, false, true);
+        // Scene 5 holds a region turned by 30 degrees: its direction parts are no permutation.
+        const bool aligned = std::string(name) != "wall_box";
+        check(s, 8, 4, t, false, aligned);
+        check(s, 5, 2, t, false, aligned);
         const double m = compare_moved(s, 8, 4);
         std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
                     "and |hand-over value| difference %.2e\n", name, m);
