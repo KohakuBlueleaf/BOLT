@@ -50,6 +50,8 @@ bolt_check(ownership bolt_cells)
 bolt_check(traced_control bolt_read)
 bolt_check(invariance bolt_read)
 bolt_check(particles_ledger bolt_read)
+bolt_check(furnace bolt_read)
+bolt_check(direct_forms bolt_read)
 
 # The programs, one a stage; they write under cpp/out/.
 function(bolt_app name)

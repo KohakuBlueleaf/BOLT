@@ -36,6 +36,12 @@ namespace bolt {
 
     constexpr int MAX_EVENTS = 64;
 
+    // How the direct light is taken: by next-event estimation (the estimator), or by
+    // the walk's own form, the emitted radiance counted wherever the walk meets it, at
+    // every event, with no emitter point drawn (docs/implementation.md 7; for checks
+    // only).
+    enum class Direct { NEXT_EVENT, WALK };
+
     // The camera ray through the centre of pixel (i, j).
     Vec3 camera_direction(const Camera& c, int i, int j);
 
@@ -54,7 +60,7 @@ namespace bolt {
     // is(event, light).
     template <class Tracer>
     Colour estimate_path(const Tracer& tr, const Camera& cam, int i, int j, int s,
-                         PathStats& stats) {
+                         PathStats& stats, Direct direct = Direct::NEXT_EVENT) {
         const std::uint64_t stream =
             static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) +
             static_cast<std::uint64_t>(i);
@@ -71,10 +77,10 @@ namespace bolt {
                 return L;
             }
             const SurfaceEvent& at = ev.surface;
-            if (k == 0) {
+            if (k == 0 || direct == Direct::WALK) {
                 L = L + weight * at.emitted;
             }
-            if (area > 0.0) {
+            if (direct == Direct::NEXT_EVENT && area > 0.0) {
                 const LightPoint lp =
                     tr.light(u(k, PURPOSE_EMITTER),
                              {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)});
@@ -111,7 +117,8 @@ namespace bolt {
     };
 
     template <class Tracer>
-    Rendering render(const Tracer& tr, const Camera& cam, int samples) {
+    Rendering render(const Tracer& tr, const Camera& cam, int samples,
+                     Direct direct = Direct::NEXT_EVENT) {
         Rendering out;
         out.width = cam.width;
         out.height = cam.height;
@@ -127,7 +134,7 @@ namespace bolt {
                 const int i = p % cam.width, j = p / cam.width;
                 Colour sum{}, sq{};
                 for (int s = 0; s < samples; ++s) {
-                    const Colour c = estimate_path(tr, cam, i, j, s, local);
+                    const Colour c = estimate_path(tr, cam, i, j, s, local, direct);
                     sum = sum + c;
                     sq = sq + c * c;
                 }
