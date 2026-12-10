@@ -7,6 +7,7 @@
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/cells/surface_law.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/scene/scenes.hpp"
 
 namespace bolt {
@@ -16,7 +17,7 @@ namespace bolt {
         // True if the ray may meet the box [lo, hi] (inclusive; the box is a cull
         // only).
         bool may_meet(Vec3 o, Vec3 d, Vec3 lo, Vec3 hi) {
-            double t0 = 0.0, t1 = std::numeric_limits<double>::infinity();
+            Real t0 = 0.0, t1 = std::numeric_limits<Real>::infinity();
             for (int a = 0; a < 3; ++a) {
                 if (d[a] == 0.0) {
                     if (o[a] < lo[a] || o[a] > hi[a]) {
@@ -24,7 +25,7 @@ namespace bolt {
                     }
                     continue;
                 }
-                double ta = (lo[a] - o[a]) / d[a], tb = (hi[a] - o[a]) / d[a];
+                Real ta = (lo[a] - o[a]) / d[a], tb = (hi[a] - o[a]) / d[a];
                 if (ta > tb) {
                     std::swap(ta, tb);
                 }
@@ -68,7 +69,7 @@ namespace bolt {
             const Material& mat = scene.materials[static_cast<std::size_t>(t.material)];
             const Colour e = mat.emitted;
             if (e.x > 0.0 || e.y > 0.0 || e.z > 0.0) {
-                const double a = triangle_area(t.p);
+                const Real a = triangle_area(t.p);
                 sources_.push_back(static_cast<int>(i));
                 source_cdf_.push_back(source_cdf_.empty() ? a : source_cdf_.back() + a);
                 // Next-event estimation draws the smoothing emitters only (11).
@@ -79,16 +80,18 @@ namespace bolt {
             }
         }
         cut_ = walk_cut(largest_albedo(scene));
-        // The cull boxes widened by 1e-9 of their size: a cull must never decide a hit.
+        sharp_cut_ = sharp_chain_cut(largest_albedo(scene));
+        // The cull boxes widened (control_cull_pad of their size): a cull never
+        // decides.
         for (Group& g : groups_) {
-            const double pad = 1e-9 * length(g.hi - g.lo);
+            const Real pad = numerics().control_cull_pad * length(g.hi - g.lo);
             g.lo = g.lo - Vec3{pad, pad, pad};
             g.hi = g.hi + Vec3{pad, pad, pad};
         }
     }
 
-    int ControlTracer::nearest(Vec3 o, Vec3 d, int skip, double& t, bool& back) const {
-        t = std::numeric_limits<double>::infinity();
+    int ControlTracer::nearest(Vec3 o, Vec3 d, int skip, Real& t, bool& back) const {
+        t = std::numeric_limits<Real>::infinity();
         int hit = -1;
         bool hit_back = false;
         auto test = [&](int i) {
@@ -96,7 +99,7 @@ namespace bolt {
             if (plane_[k] == skip) {
                 return;
             }
-            double ti;
+            Real ti;
             if (!ray_triangle(o, d, scene_.triangles[k].p, ti)) {
                 return;
             }
@@ -163,7 +166,7 @@ namespace bolt {
     PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip) const {
         Passage pass;
         while (true) {
-            double t;
+            Real t;
             bool back = false;
             const int i = nearest(o, d, skip, t, back);
             if (i < 0) {
@@ -176,7 +179,7 @@ namespace bolt {
                 e.passage = pass;
                 return e;
             }
-            if (pass.sharp >= cut_) {
+            if (pass.sharp >= sharp_cut_) {
                 // The (N + 1)-th sharp event of a passage: the line is cut (absorbed).
                 PathEvent cut;
                 cut.kind = PathEvent::ABSORBED;
@@ -206,7 +209,7 @@ namespace bolt {
                                  at.surface.back, u);
     }
 
-    LightPoint ControlTracer::light_by_area(double u, Vec2 uv) const {
+    LightPoint ControlTracer::light_by_area(Real u, Vec2 uv) const {
         const int i =
             sources_[static_cast<std::size_t>(choose_by_area(source_cdf_, u))];
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
@@ -220,22 +223,22 @@ namespace bolt {
                 {}};
     }
 
-    LightPoint ControlTracer::light(double u, Vec2 uv, Vec3 x) const {
+    LightPoint ControlTracer::light(Real u, Vec2 uv, Vec3 x) const {
         const int c = choose_by_area(cdf_, u);
         const int i = lights_[static_cast<std::size_t>(c)];
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
         LightPoint lp;
         lp.piece = i;
         lp.normal = frame_[static_cast<std::size_t>(i)].m;
-        double omega = 0.0;
+        Real omega = 0.0;
         if (!triangle_point_seen(t.p, x, uv, &lp.point, &omega, &lp.direction)) {
             return lp;
         }
         guard::touch();
         lp.emitted = scene_.materials[static_cast<std::size_t>(t.material)].emitted;
-        const double chosen = (cdf_[static_cast<std::size_t>(c)] -
-                               (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) /
-                              cdf_.back();
+        const Real chosen = (cdf_[static_cast<std::size_t>(c)] -
+                             (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) /
+                            cdf_.back();
         lp.weight = omega / chosen;
         return lp;
     }

@@ -1,7 +1,9 @@
-// The reference for the field read: the traced estimator (every ray through the cells by
-// the contract; equal to the control path by path), with each pixel's standard error.
-// Usage: render_reference SCENE WIDTH HEIGHT SAMPLES  (writes
-// out/SCENE_reference_<SAMPLES>.npy and ..._error.npy, linear, height x width x 3).
+// The reference for the field read: the traced estimator (every ray through the cells
+// by the contract; equal to the control path by path), with each pixel's standard
+// error.
+// Usage: render_reference [--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES  (writes
+// out/SCENE_reference_<SAMPLES>.npy, its .numerics and ..._error.npy, linear, height x
+// width x 3).
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -10,6 +12,7 @@
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -17,6 +20,7 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     if (argc != 5) {
         std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT SAMPLES\n", argv[0]);
         return 2;
@@ -27,22 +31,23 @@ int main(int argc, char** argv) {
     const World world(scene, make_cells(scene, own_scene(scene)));
     guard::reset();
     const Rendering r = render(world, scene.camera, samples);
-    const double secs =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    double mean = 0.0, var = 0.0;
+    const Real secs =
+        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    Real mean = 0.0, var = 0.0;
     for (std::size_t k = 0; k < r.mean.size(); ++k) {
         mean += r.mean[k];
         var += r.error[k] * r.error[k];
     }
-    const double N = static_cast<double>(r.mean.size());
-    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_reference_" +
-                             std::to_string(samples);
+    const Real N = static_cast<Real>(r.mean.size());
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name +
+                             "_reference_" + std::to_string(samples);
     const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height),
                                          static_cast<std::size_t>(r.width), 3};
     write_picture(base, r.width, r.height, r.mean);
     write_npy(base + "_error.npy", r.error, shape);
-    std::printf("reference %s %dx%d %d spp: mean pixel %.6f +- %.6f; %.1f s -> %s.npy\n",
-                scene.name.c_str(), r.width, r.height, samples, mean / N, std::sqrt(var) / N,
-                secs, base.c_str());
+    std::printf(
+        "reference %s %dx%d %d spp: mean pixel %.6f +- %.6f; %.1f s -> %s.npy\n",
+        scene.name.c_str(), r.width, r.height, samples, mean / N, std::sqrt(var) / N,
+        secs, base.c_str());
     return guard::outside() == 0 ? 0 : 1;
 }

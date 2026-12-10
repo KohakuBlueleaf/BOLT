@@ -9,13 +9,13 @@
 namespace bolt {
 
     struct Sum {
-        double s = 0.0, c = 0.0;
-        void add(double x) {
-            const double t = s + x;
+        Real s = 0.0, c = 0.0;
+        void add(Real x) {
+            const Real t = s + x;
             c += std::abs(s) >= std::abs(x) ? (s - t) + x : (x - t) + s;
             s = t;
         }
-        double value() const { return s + c; }
+        Real value() const { return s + c; }
     };
 
     struct ColourSum {

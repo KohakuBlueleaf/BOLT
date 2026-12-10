@@ -4,6 +4,7 @@
 #include <limits>
 #include <tuple>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/geometry/region_index.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -17,18 +18,19 @@ namespace bolt {
     World::World(const Scene& scene, std::vector<std::unique_ptr<Cell>> cells)
         : scene_(scene), cells_(std::move(cells)), index_(scene.regions) {
         across_ = faces_across(scene.regions);
-        std::vector<std::tuple<int, int, int, double>> lights;
+        std::vector<std::tuple<int, int, int, Real>> lights;
         for (std::size_t c = 0; c < cells_.size(); ++c) {
             for (int i = 0; i < cells_[c]->emitter_count(); ++i) {
                 lights.emplace_back(cells_[c]->emitter_key(i), static_cast<int>(c), i,
                                     cells_[c]->emitter_area(i));
             }
         }
-        double rho = 0.0;
+        Real rho = 0.0;
         for (const auto& cell : cells_) {
             rho = std::max(rho, cell->largest_albedo());
         }
         cut_ = walk_cut(rho);
+        sharp_cut_ = sharp_chain_cut(rho);
         std::sort(lights.begin(), lights.end());
         for (const auto& [key, c, i, area] : lights) {
             lights_.push_back({c, i});
@@ -54,7 +56,7 @@ namespace bolt {
         while (true) {
             acc.then(e.passage);
             out.passage = acc;
-            if (acc.sharp > cut_) {
+            if (acc.sharp > sharp_cut_) {
                 // The (N + 1)-th sharp event of the line's passage: cut (absorbed).
                 out.kind = PathEvent::ABSORBED;
                 return out;
@@ -108,7 +110,8 @@ namespace bolt {
         for (int ri : near) {
             const std::size_t r = static_cast<std::size_t>(ri);
             const Region& reg = scene_.regions[r];
-            if (region_contains_strictly(reg, o, 1e-12 * region_scale(reg))) {
+            if (region_contains_strictly(
+                    reg, o, numerics().camera_inside * region_scale(reg))) {
                 return carry(ri, cells_[r]->start(o, d));
             }
         }
@@ -124,14 +127,14 @@ namespace bolt {
         return cells_[static_cast<std::size_t>(at.cell)]->sample(at.surface, u);
     }
 
-    LightPoint World::light(double u, Vec2 uv, Vec3 x) const {
+    LightPoint World::light(Real u, Vec2 uv, Vec3 x) const {
         const int k = choose_by_area(cdf_, u);
         const auto [c, i] = lights_[static_cast<std::size_t>(k)];
         const EmitterPoint p =
             cells_[static_cast<std::size_t>(c)]->emitter_seen(i, x, uv);
         LightPoint lp{c, p.piece, p.point, p.normal, p.emitted, 0.0, p.direction};
         if (p.solid_angle > 0.0) {
-            const double chosen =
+            const Real chosen =
                 (cdf_[static_cast<std::size_t>(k)] -
                  (k > 0 ? cdf_[static_cast<std::size_t>(k - 1)] : 0.0)) /
                 cdf_.back();

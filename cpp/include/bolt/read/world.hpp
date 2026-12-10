@@ -29,10 +29,10 @@ namespace bolt {
         Vec3 sample(const PathEvent& at, Vec2 u) const;
         // A point of an emitter chosen by area (u), as its cell gives it seen from x
         // (uniform in its solid angle there, uv): next-event estimation's point.
-        LightPoint light(double u, Vec2 uv, Vec3 x) const;
+        LightPoint light(Real u, Vec2 uv, Vec3 x) const;
         // The walk's cut: walk_cut of the cells' largest albedo.
         int cut() const { return cut_; }
-        double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
+        Real total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
         // True if the shadow ray's first event is on the light's emitter's plane,
         // front.
         bool is(const PathEvent& e, const LightPoint& l) const;
@@ -58,8 +58,8 @@ namespace bolt {
         // The emitters, ordered by (key, cell, index): (cell, index) and cumulative
         // areas.
         std::vector<std::pair<int, int>> lights_;
-        std::vector<double> cdf_;
-        int cut_ = 1;
+        std::vector<Real> cdf_;
+        int cut_ = 1, sharp_cut_ = 1;
         mutable std::atomic<long> ties_{0}, runaways_{0};
     };
 

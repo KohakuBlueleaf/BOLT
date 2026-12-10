@@ -28,17 +28,17 @@ namespace bolt {
         Vec3 sample(const PathEvent& at, Vec2 u) const;
         // A point of an emitter chosen by area (u) seen from x, uniform in its solid
         // angle there (uv): next-event estimation's point (docs/implementation.md 7).
-        LightPoint light(double u, Vec2 uv, Vec3 x) const;
+        LightPoint light(Real u, Vec2 uv, Vec3 x) const;
         // A point of an emitter chosen by area, uniform in area (the particles' start).
-        LightPoint light_by_area(double u, Vec2 uv) const;
+        LightPoint light_by_area(Real u, Vec2 uv) const;
         // The walk's cut: walk_cut of the scene's largest albedo.
         int cut() const { return cut_; }
         // The ties decided so far: two events in one plane facing opposite ways.
         long plane_ties() const { return plane_ties_.load(); }
         // The area of the emitters next-event estimation draws (the smoothing ones).
-        double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
+        Real total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
         // The area of every emitter (light_by_area draws from them all).
-        double total_source_area() const {
+        Real total_source_area() const {
             return source_cdf_.empty() ? 0.0 : source_cdf_.back();
         }
         // True if the shadow ray's first event is on the light's emitter's plane,
@@ -50,7 +50,7 @@ namespace bolt {
         // Of two events in one plane, the one met from behind comes first (section 2).
         // The nearest triangle met by o + t d, t > 0, not of plane skip: its index (or
         // -1), t and whether it was met from behind.
-        int nearest(Vec3 o, Vec3 d, int skip, double& t, bool& back) const;
+        int nearest(Vec3 o, Vec3 d, int skip, Real& t, bool& back) const;
         // The event of meeting triangle i at p.
         PathEvent event(int i, Vec3 p, bool back) const;
 
@@ -72,10 +72,10 @@ namespace bolt {
         std::vector<Group> groups_;
         std::vector<int> loose_;
         std::vector<int> lights_;
-        std::vector<double> cdf_;
+        std::vector<Real> cdf_;
         std::vector<int> sources_;
-        std::vector<double> source_cdf_;
-        int cut_ = 1;
+        std::vector<Real> source_cdf_;
+        int cut_ = 1, sharp_cut_ = 1;
         mutable std::atomic<long> plane_ties_{0};
     };
 

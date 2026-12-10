@@ -37,7 +37,7 @@ namespace bolt {
         int cell = -1, piece = -1;
         Vec3 point, normal;
         Colour emitted;
-        double weight = 0.0;
+        Real weight = 0.0;
         // The unit direction from the point it was drawn for to this point.
         Vec3 direction;
     };
@@ -52,11 +52,10 @@ namespace bolt {
     Vec3 camera_direction(const Camera& c, int i, int j);
 
     // The index of the interval of the cumulative areas cdf that holds u * total.
-    int choose_by_area(const std::vector<double>& cdf, double u);
+    int choose_by_area(const std::vector<Real>& cdf, Real u);
 
     struct PathStats {
-        double cut =
-            0.0;  // the largest channel of the weight carried at the cut, summed
+        Real cut = 0.0;  // the largest channel of the weight carried at the cut, summed
         long paths = 0;
         long shadow_rays = 0;
     };
@@ -79,7 +78,7 @@ namespace bolt {
             return keyed_uniform(stream, sample, static_cast<std::uint64_t>(event), p);
         };
         Colour L{}, weight{1.0, 1.0, 1.0};
-        const double area = tr.total_light_area();
+        const Real area = tr.total_light_area();
         const int cut = cut_events > 0 ? cut_events : tr.cut();
         PathEvent ev = tr.trace_camera(cam.eye, camera_direction(cam, i, j));
         stats.paths += 1;
@@ -110,7 +109,7 @@ namespace bolt {
                     {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)}, at.point);
                 if (lp.weight > 0.0) {
                     const Vec3 wn = lp.direction;
-                    const double cos_p = dot(at.normal, wn);
+                    const Real cos_p = dot(at.normal, wn);
                     if (cos_p > 0.0) {
                         stats.shadow_rays += 1;
                         if (tr.is(tr.trace_from(ev, wn), lp)) {
@@ -136,7 +135,7 @@ namespace bolt {
     // error of that mean, three channels each.
     struct Rendering {
         int width = 0, height = 0, samples = 0;
-        std::vector<double> mean, error;
+        std::vector<Real> mean, error;
         PathStats stats;
     };
 
@@ -164,11 +163,11 @@ namespace bolt {
                     sq = sq + c * c;
                 }
                 for (int ch = 0; ch < 3; ++ch) {
-                    const double m = sum[ch] / samples;
-                    const double var = samples > 1
-                                           ? std::max(0.0, (sq[ch] / samples - m * m)) *
-                                                 samples / (samples - 1)
-                                           : 0.0;
+                    const Real m = sum[ch] / samples;
+                    const Real var = samples > 1
+                                         ? std::max<Real>(0.0, (sq[ch] / samples - m * m)) *
+                                               samples / (samples - 1)
+                                         : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
                     out.error[static_cast<std::size_t>(3 * p + ch)] =
                         std::sqrt(var / samples);

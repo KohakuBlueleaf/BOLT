@@ -1,6 +1,7 @@
 // The traced estimator: the control's estimator with every ray followed through the
-// cells. Usage: render_traced SCENE WIDTH HEIGHT SAMPLES  (writes
-// out/SCENE_traced.{npy,ppm}).
+// cells.
+// Usage: render_traced [--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES  (writes
+// out/SCENE_traced.{npy,ppm,numerics}).
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -15,6 +17,7 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     if (argc != 5) {
         std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT SAMPLES\n", argv[0]);
         return 2;
@@ -25,20 +28,20 @@ int main(int argc, char** argv) {
     const World world(scene, make_cells(scene, own_scene(scene)));
     guard::reset();
     const Rendering r = render(world, scene.camera, samples);
-    const double secs =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    double mean = 0.0;
-    for (double v : r.mean) {
+    const Real secs =
+        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    Real mean = 0.0;
+    for (Real v : r.mean) {
         mean += v;
     }
-    mean /= static_cast<double>(r.mean.size());
+    mean /= static_cast<Real>(r.mean.size());
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_traced";
     write_picture(base, r.width, r.height, r.mean);
     std::printf(
         "traced %s %dx%d %d spp: mean pixel %.6f  cut weight per path %.3e  "
         "ties %ld  %.1f s  -> %s.ppm\n",
         scene.name.c_str(), r.width, r.height, samples, mean,
-        r.stats.cut / static_cast<double>(r.stats.paths), world.ties(), secs,
+        r.stats.cut / static_cast<Real>(r.stats.paths), world.ties(), secs,
         base.c_str());
     std::printf("content accesses from outside cells: %llu (inside: %llu)\n",
                 static_cast<unsigned long long>(guard::outside()),

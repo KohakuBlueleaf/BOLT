@@ -75,14 +75,14 @@ namespace bolt {
         // from a distance.
         void walk_crossings(const Scene& s, const FacesAcross& across,
                             const RegionIndex& index, Vec3 o, Owner own, Vec3 d,
-                            double t_end, const SegmentEnd& end,
+                            Real t_end, const SegmentEnd& end,
                             std::vector<Crossing>& out) {
             const auto& regions = s.regions;
             const int target = end.hit >= 0 && !end.back ? end.owner.face : -1;
             int inside = own.region, face = -1, held = 0;
             Vec2 st;
             Vec3 q = o;
-            double t = 0.0;
+            Real t = 0.0;
             auto step_across = [&](int r, int f, Vec3 at) {
                 out.push_back(crossing(s, r, f, false, at));
                 inside =
@@ -176,8 +176,11 @@ namespace bolt {
     namespace {
 
         // The sphere about the regions' corners: its centre and radius.
-        void bounding_sphere(const Scene& s, Vec3* centre, double* radius) {
-            Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+        void bounding_sphere(const Scene& s, Vec3* centre, Real* radius) {
+            Vec3 lo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max(),
+                    std::numeric_limits<Real>::max()},
+                hi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max(),
+                   -std::numeric_limits<Real>::max()};
             std::vector<Vec3> corners;
             for (const Region& r : s.regions) {
                 std::vector<Vec3> mine;
@@ -230,10 +233,10 @@ namespace bolt {
             out.region_absorbed.assign(nr, {});
             out.region_in.assign(nr, {});
             out.region_out.assign(nr, {});
-            const double area = tr.total_source_area();
+            const Real area = tr.total_source_area();
             const Colour env = s.environment;
             Vec3 centre;
-            double radius = 0.0;
+            Real radius = 0.0;
             bounding_sphere(s, &centre, &radius);
             const bool none = source == Source::LAMPS
                                   ? area <= 0.0
@@ -279,7 +282,7 @@ namespace bolt {
                         const LightPoint lp = tr.light_by_area(
                             u(0, PURPOSE_EMITTER),
                             {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
-                        flux = (PI * area / static_cast<double>(count)) * lp.emitted;
+                        flux = (PI * area / static_cast<Real>(count)) * lp.emitted;
                         ev = tr.event(lp.piece, lp.point, false);
                         own = owner_of(s, lp.piece, lp.point);
                         led.particles += 1;
@@ -300,23 +303,22 @@ namespace bolt {
                     } else {
                         // A direction uniform on the sphere, a point uniform on the
                         // disc of radius R across it, behind the scene.
-                        const double cz = 1.0 - 2.0 * u(START_EVENT, PURPOSE_EMITTER);
-                        const double phi = 2.0 * PI * u(START_EVENT, PURPOSE_EMITTER_U);
-                        const double sz = std::sqrt(std::max(0.0, 1.0 - cz * cz));
+                        const Real cz = 1.0 - 2.0 * u(START_EVENT, PURPOSE_EMITTER);
+                        const Real phi = 2.0 * PI * u(START_EVENT, PURPOSE_EMITTER_U);
+                        const Real sz = std::sqrt(std::max<Real>(0.0, 1.0 - cz * cz));
                         d = {sz * std::cos(phi), sz * std::sin(phi), cz};
                         // Two axes across d (any pair: the disc is uniform about d).
                         const Vec3 a = std::abs(d.x) < 0.5 ? Vec3{1.0, 0.0, 0.0}
                                                            : Vec3{0.0, 1.0, 0.0};
                         const Vec3 t1 = normalize(a - dot(a, d) * d),
                                    t2 = bolt::cross(d, t1);
-                        const double rr =
+                        const Real rr =
                             radius * std::sqrt(u(START_EVENT, PURPOSE_EMITTER_V));
-                        const double psi =
-                            2.0 * PI * u(START_EVENT, PURPOSE_DIRECTION_U);
+                        const Real psi = 2.0 * PI * u(START_EVENT, PURPOSE_DIRECTION_U);
                         o = centre - radius * d + (rr * std::cos(psi)) * t1 +
                             (rr * std::sin(psi)) * t2;
                         flux = (PI * radius * radius * 4.0 * PI /
-                                static_cast<double>(count)) *
+                                static_cast<Real>(count)) *
                                env;
                         led.particles += 1;
                     }
@@ -335,7 +337,7 @@ namespace bolt {
                             skip =
                                 tr.planes()[static_cast<std::size_t>(ev.surface.piece)];
                         }
-                        double t;
+                        Real t;
                         bool back = false;
                         const int hit = tr.nearest(o, d, skip, t, back);
                         const Vec3 p = o + t * d;
@@ -343,7 +345,7 @@ namespace bolt {
                         cross.clear();
                         walk_crossings(
                             s, across, index, o, own, d,
-                            hit >= 0 ? t : std::numeric_limits<double>::infinity(),
+                            hit >= 0 ? t : std::numeric_limits<Real>::infinity(),
                             {hit, p, back, next}, cross);
                         if (!entered) {
                             if (cross.empty()) {
