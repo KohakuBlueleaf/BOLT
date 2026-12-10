@@ -118,7 +118,11 @@ surface lies in its face needs few direction squares (its out-light is the same 
 direction); a region with free space around its content (a ball in its box) needs more,
 because light that crosses it keeps its direction only to a square's width. Across a shared
 part the direction proportion `Q` (3.2) maps the squares of one cell's `K` to the other's;
-the empty space's table lands each direction in the receiving cell's own squares.
+the empty space's table lands each direction in the receiving cell's own squares. A
+direction of the sending cell's rule that falls on an interior boundary of the receiving
+cell's squares (within 1e-12; it happens between aligned faces when the receiving `K` is a
+multiple of the sending rule's count) is shared equally by the two or four squares that meet
+there: rounding decides nothing.
 
 **Entries.** An entry is (cell, face, position piece, direction square, in or out). Its
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
