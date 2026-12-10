@@ -828,6 +828,23 @@ shadows); two lamps and a slim pillar; staggered steps under an overhanging slab
 a floor-to-ceiling slit before a narrow lamp; three rooms in a row lit through two doorways;
 an emitting box standing on the floor; a room open to a constant environment with no lamp.
 
+### 10.1 The scene kit's scenes
+
+Scenes of the kit's own descriptions (sizes, colours, lamps and cameras as data), cut as the
+kit cuts and made of this repository's parts (`scene/kit_scenes.cpp`): a wall, floor or ceiling
+is a slab, a closed box that is its own box region; a wall with an opening is cut into slabs
+around it; an object is in the box round it grown by 2 cm on every side but its bottom
+(standing) or on every side (floating); a lamp is a rectangle 2 mm under the ceiling in a 2 cm
+box touching it, of radiance emission / pi where the kit gives an exitance. A kit diffuse
+surface is a Lambert surface of rho the base colour; its metal of roughness 0 a mirror of
+rho the colour; its emitter has rho 0. Balls are drawn flat, 96 x 192, as the repository's
+own; a camera's field of view is the kit's vertical one, the horizontal one follows the
+picture's aspect. Scenes: mat_diffuse (the stage with a box, a ball and a drum),
+contact_stage, cell_contact (blocks sharing faces), cell_turned (an oriented box region),
+cell_motion_a and _b, cell_motion_free_a and _b (the two poses of a move, each a static scene),
+env_constant, blog_mirror, blog_bleed, blog_nextroom, blog_swap_room, blog_readout_room. A name
+ending `.gltf` or `.glb` is that file with its regions file (1.2).
+
 ## 11. Sharp events (the stage after the diffuse chain)
 
 Formulation 6.4: a vertex is **sharp** when its response is a finite set of branches (free

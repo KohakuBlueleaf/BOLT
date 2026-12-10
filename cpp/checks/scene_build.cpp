@@ -1,10 +1,13 @@
 // Check: every scene builds; every triangle has an area; every closed mesh encloses a
 // positive volume (its normals look out); every region has positive extents.
 #include <cstdio>
+#include <string>
+#include <vector>
 #include <limits>
 #include <map>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -13,10 +16,14 @@ int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     (void)argv;
     int failures = 0;
-    for (const char* name :
-         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
+    std::vector<std::string> names =          {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
           "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
-          "enclosure", "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"}) {
+          "enclosure", "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"};
+    for (const std::string& kit : kit_scene_names()) {
+        names.push_back(kit);
+    }
+    for (const std::string& name_text : names) {
+        const char* name = name_text.c_str();
         const Scene s = scene_by_name(name, 32, 18);
         Real smallest = std::numeric_limits<Real>::max();
         std::map<int, Real> volume;

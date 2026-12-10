@@ -3,11 +3,14 @@
 // exactly one owner.
 #include <cmath>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -16,12 +19,16 @@ int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     (void)argv;
     int failures = 0;
-    for (const char* name :
-         {"room",     "box",          "sphere",     "two_rooms", "wall_box",
+    std::vector<std::string> names =          {"room",     "box",          "sphere",     "two_rooms", "wall_box",
           "furnace",  "big_lamp",     "small_lamp", "two_lamps", "steps",
           "slit",     "three_rooms",  "two_boxes",  "enclosure", "emitting_box",
           "open_sky", "sphere_tight", "prism",      "ramp",      "grid_2",
-          "grid_4",   "grid_8"}) {
+          "grid_4",   "grid_8"};
+    for (const std::string& kit : kit_scene_names()) {
+        names.push_back(kit);
+    }
+    for (const std::string& name_text : names) {
+        const char* name = name_text.c_str();
         for (int moved = 0; moved < 2; ++moved) {
             Scene s = scene_by_name(name, 16, 9);
             if (moved) {

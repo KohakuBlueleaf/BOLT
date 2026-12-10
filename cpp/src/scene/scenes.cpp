@@ -11,6 +11,7 @@
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/regions.hpp"
 
 namespace bolt {
@@ -894,7 +895,7 @@ namespace bolt {
         if (name == "furnace") {
             return scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.5, 0.5, 0.5});
         }
-        throw std::invalid_argument("unknown scene: " + name);
+        return kit_scene_by_name(name, width, height);
     }
 
     int walk_cut(Real rho_max) {

@@ -1,0 +1,483 @@
+// The scenes of the scene kit as scenes of this repository (docs/implementation.md 10.1),
+// in the kit's cutting: a wall, a floor and a ceiling are slabs, each its own box
+// region holding a closed box; a wall with an opening is cut into slabs around it; an
+// object is in the box round it grown by a margin on every side but its bottom
+// (standing) or on every side (floating); a lamp is an emitting rectangle 2 mm under the
+// ceiling in a 2 cm box touching it.
+#include "bolt/scene/kit_scenes.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+#include "bolt/core/squares.hpp"
+#include "bolt/scene/gltf.hpp"
+#include "bolt/scene/scenes.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        constexpr Vec3 X{1.0, 0.0, 0.0};
+        constexpr Vec3 Y{0.0, 1.0, 0.0};
+        constexpr Vec3 Z{0.0, 0.0, 1.0};
+        constexpr Real MARGIN = 0.02;
+
+        struct Rgb {
+            Real r, g, b;
+        };
+
+        // The kit's diffuse surface of base colour c is a Lambert surface of rho c
+        // (the glTF default dielectric, metallic 0 and roughness 1, taken as Lambert);
+        // its metal of roughness 0 is a mirror of rho c; its emissive material has base
+        // colour 0, so rho 0 and the emitted radiance colour x strength.
+        class Kit {
+        public:
+            explicit Kit(const std::string& name) { scene.name = name; }
+            Scene scene;
+
+            int diffuse(Rgb c) { return add({{c.r, c.g, c.b}, {}, false}); }
+            int mirror(Rgb c) { return add({{c.r, c.g, c.b}, {}, true}); }
+            int emissive(Rgb colour, Real strength) {
+                return add({{}, {strength * colour.r, strength * colour.g, strength * colour.b},
+                            false});
+            }
+
+            // The rectangle corner + a ea + b eb as two triangles looking along `front`.
+            void quad(Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material, int mesh) {
+                if (dot(cross(ea, eb), front) < 0.0) {
+                    std::swap(ea, eb);
+                }
+                const Vec3 p0 = corner, p1 = corner + ea, p2 = corner + ea + eb,
+                           p3 = corner + eb;
+                scene.triangles.push_back({{p0, p1, p2}, material, false, mesh});
+                scene.triangles.push_back({{p0, p2, p3}, material, false, mesh});
+            }
+
+            // A closed box (outward normals) of the oriented box; no region.
+            void solid(Vec3 centre, std::array<Vec3, 3> axis, Vec3 half, int material) {
+                const Region r{"", centre, axis, half};
+                const int mesh = meshes++;
+                for (int f = 0; f < Region::FACES; ++f) {
+                    const RegionFace face = r.face(f);
+                    quad(face.origin, face.eu, face.ev, face.normal, material, mesh);
+                }
+            }
+            void solid(Vec3 lo, Vec3 hi, int material) {
+                solid(0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo), material);
+            }
+
+            // A slab: a closed box that is its own region.
+            void slab(const std::string& name, Vec3 lo, Vec3 hi, int material) {
+                solid(lo, hi, material);
+                region(name, lo, hi);
+            }
+
+            void region(const std::string& name, Vec3 lo, Vec3 hi) {
+                scene.regions.push_back({name, 0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo)});
+            }
+
+            // The tessellated ball (96 x 192, as the repository's own balls), a closed
+            // mesh.
+            void ball(Vec3 c, Real r, int material) {
+                const int mesh = meshes++;
+                constexpr int n_lat = 96, n_lon = 192;
+                auto ring = [&](int i, int j) {
+                    const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
+                    return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th),
+                                    -r * std::sin(th) * std::sin(ph)};
+                };
+                const Vec3 top = c + Vec3{0.0, r, 0.0}, bottom = c - Vec3{0.0, r, 0.0};
+                for (int j = 0; j < n_lon; ++j) {
+                    push({top, ring(1, j), ring(1, j + 1)}, material, mesh);
+                    push({bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, material,
+                         mesh);
+                    for (int i = 1; i < n_lat - 1; ++i) {
+                        const Vec3 a = ring(i, j), b = ring(i, j + 1),
+                                   cc = ring(i + 1, j + 1), d = ring(i + 1, j);
+                        push({a, d, cc}, material, mesh);
+                        push({a, cc, b}, material, mesh);
+                    }
+                }
+            }
+
+            // The capped cylinder of radius r from y0 to y1 about the axis through
+            // (cx, cz), 96 segments, a closed mesh.
+            void drum(Real cx, Real cz, Real r, Real y0, Real y1, int material) {
+                const int mesh = meshes++;
+                constexpr int n = 96;
+                auto rim = [&](int j, Real y) {
+                    const Real ph = 2.0 * PI * (j % n) / n;
+                    return Vec3{cx + r * std::cos(ph), y, cz - r * std::sin(ph)};
+                };
+                const Vec3 bottom{cx, y0, cz}, top{cx, y1, cz};
+                for (int j = 0; j < n; ++j) {
+                    push({top, rim(j, y1), rim(j + 1, y1)}, material, mesh);
+                    push({bottom, rim(j + 1, y0), rim(j, y0)}, material, mesh);
+                    push({rim(j, y0), rim(j + 1, y1), rim(j, y1)}, material, mesh);
+                    push({rim(j, y0), rim(j + 1, y0), rim(j + 1, y1)}, material, mesh);
+                }
+            }
+
+            // The region round the triangles from `first` on: the box of their vertices
+            // grown by `margin` on every side, but the bottom when `standing`.
+            void object(const std::string& name, std::size_t first, bool standing,
+                        Real margin = MARGIN) {
+                Vec3 lo = scene.triangles[first].p[0], hi = lo;
+                for (std::size_t i = first; i < scene.triangles.size(); ++i) {
+                    for (const Vec3& p : scene.triangles[i].p) {
+                        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                    }
+                }
+                lo = {lo.x - margin, standing ? lo.y : lo.y - margin, lo.z - margin};
+                hi = hi + Vec3{margin, margin, margin};
+                region(name, lo, hi);
+            }
+            std::size_t mark() const { return scene.triangles.size(); }
+
+            // A wall of the box lo..hi cut by the openings (a, b along `along`, from y0
+            // to y1) into slabs.
+            struct Opening {
+                Real a, b, y0, y1;
+            };
+            void wall(const std::string& name, Vec3 lo, Vec3 hi, int along,
+                      std::vector<Opening> openings, int material) {
+                std::sort(openings.begin(), openings.end(),
+                          [](const Opening& p, const Opening& q) { return p.a < q.a; });
+                int piece = 0;
+                auto add = [&](Real a0, Real a1, Real y0, Real y1) {
+                    if (!(a1 > a0) || !(y1 > y0)) {
+                        return;
+                    }
+                    Vec3 l = lo, h = hi;
+                    (along == 0 ? l.x : l.z) = a0;
+                    (along == 0 ? h.x : h.z) = a1;
+                    l.y = y0;
+                    h.y = y1;
+                    slab(name + "." + std::to_string(piece++), l, h, material);
+                };
+                Real at = along == 0 ? lo.x : lo.z;
+                for (const Opening& o : openings) {
+                    add(at, o.a, lo.y, hi.y);
+                    add(o.a, o.b, lo.y, o.y0);
+                    add(o.a, o.b, o.y1, hi.y);
+                    at = o.b;
+                }
+                add(at, along == 0 ? hi.x : hi.z, lo.y, hi.y);
+            }
+
+            // A camera looking from eye at target with the VERTICAL field of view
+            // fov_y_degrees; up is +y.
+            void camera(Vec3 eye, Vec3 target, Real fov_y_degrees, int width, int height) {
+                Camera c = look_at(eye, target, 90.0, width, height);
+                c.tan_half_y = std::tan(0.5 * fov_y_degrees * PI / 180.0);
+                c.tan_half_x =
+                    c.tan_half_y * static_cast<Real>(width) / static_cast<Real>(height);
+                scene.camera = c;
+            }
+
+            int meshes = 0;
+
+        private:
+            int add(Material m) {
+                scene.materials.push_back(m);
+                return static_cast<int>(scene.materials.size()) - 1;
+            }
+            void push(std::array<Vec3, 3> p, int material, int mesh) {
+                scene.triangles.push_back({p, material, false, mesh});
+            }
+        };
+
+        // The colours of a room's six walls.
+        struct RoomColours {
+            Rgb left, right, back, front, floor, ceiling;
+        };
+
+        // The room of interior [x0, x1] x [0, height] x [z0, z1], each wall a slab of
+        // thickness t outside it; the front wall (at z1) is left out when `front` is
+        // false.
+        void room(Kit& k, Real x0, Real x1, Real height, Real z0, Real z1,
+                  const RoomColours& c, bool front = true, Real t = 0.1) {
+            k.slab("floor", {x0 - t, -t, z0 - t}, {x1 + t, 0.0, z1 + t}, k.diffuse(c.floor));
+            k.slab("ceiling", {x0 - t, height, z0 - t}, {x1 + t, height + t, z1 + t},
+                   k.diffuse(c.ceiling));
+            k.slab("back", {x0 - t, 0.0, z0 - t}, {x1 + t, height, z0}, k.diffuse(c.back));
+            if (front) {
+                k.slab("front", {x0 - t, 0.0, z1}, {x1 + t, height, z1 + t},
+                       k.diffuse(c.front));
+            }
+            k.slab("left", {x0 - t, 0.0, z0}, {x0, height, z1}, k.diffuse(c.left));
+            k.slab("right", {x1, 0.0, z0}, {x1 + t, height, z1}, k.diffuse(c.right));
+        }
+
+        // A rectangle facing down 2 mm under the ceiling at y, centre (cx, cz), half
+        // sides hx, hz, of radiance `radiance` (white), in a cell 2 cm deep touching the
+        // ceiling.
+        void ceiling_lamp(Kit& k, const std::string& name, Real cx, Real cz, Real y,
+                          Real hx, Real hz, Real radiance) {
+            const int lit = k.emissive({1.0, 1.0, 1.0}, radiance);
+            k.quad({cx - hx, Real(y - 0.002), cz - hz}, 2.0 * hx * X, 2.0 * hz * Z, -1.0 * Y, lit,
+                   -1);
+            k.region(name, {cx - hx, Real(y - 0.02), cz - hz}, {cx + hx, y, cz + hz});
+        }
+
+        // The research rooms give a lamp's emission as its exitance.
+        void lamp(Kit& k, Real cx, Real cz, Real y, Real hx, Real hz, Real emission,
+                  const std::string& name = "lamp") {
+            ceiling_lamp(k, name, cx, cz, y, hx, hz, emission / PI);
+        }
+
+        void block(Kit& k, const std::string& name, Vec3 lo, Vec3 hi, Rgb colour,
+                   Real margin = MARGIN) {
+            const std::size_t first = k.mark();
+            k.solid(lo, hi, k.diffuse(colour));
+            k.object(name, first, lo.y == 0.0, margin);
+        }
+
+        void ball(Kit& k, const std::string& name, Vec3 c, Real r, int material) {
+            const std::size_t first = k.mark();
+            k.ball(c, r, material);
+            k.object(name, first, c.y - r == 0.0);
+        }
+
+        // The stage of the feature scenes: interior x in [-1.5, 1.5], z from -1.5 (the
+        // back wall) to the open front at 1.5, height 2.5; the floor slab reaches z = 2.2.
+        void stage(Kit& k, bool walls, bool light) {
+            const int grey = k.diffuse({0.7, 0.7, 0.7});
+            k.slab("floor", {-1.6, -0.1, -1.6}, {1.6, 0.0, 2.2}, grey);
+            if (!walls) {
+                return;
+            }
+            k.slab("back", {-1.6, 0.0, -1.6}, {1.6, 2.5, -1.5}, grey);
+            k.slab("left", {-1.6, 0.0, -1.5}, {-1.5, 2.5, 1.5}, k.diffuse({0.63, 0.08, 0.06}));
+            k.slab("right", {1.5, 0.0, -1.5}, {1.6, 2.5, 1.5}, k.diffuse({0.12, 0.45, 0.12}));
+            k.slab("ceiling", {-1.6, 2.5, -1.6}, {1.6, 2.6, 1.5}, grey);
+            if (light) {
+                // The panel faces down just under the ceiling; its cell touches the
+                // ceiling.
+                k.quad({-0.5, 2.47, -0.5}, 1.0 * X, 1.0 * Z, -1.0 * Y,
+                       k.emissive({1.0, 0.95, 0.88}, 8.0), -1);
+                k.region("ceiling_light", {-0.5, 2.44, -0.5}, {0.5, 2.5, 0.5});
+            }
+        }
+
+        void stage_camera(Kit& k, int w, int h) {
+            k.camera({0.0, 1.3, 4.6}, {0.0, 1.0, 0.0}, 34.0, w, h);
+        }
+
+        constexpr Real SLOT_X[3] = {-0.85, 0.0, 0.85};
+        constexpr Real SLOT_Z = -0.3;
+
+        // The diffuse trio of the stage: a box, a ball, a drum in the three slots.
+        void trio(Kit& k) {
+            const int m[3] = {k.diffuse({0.75, 0.45, 0.15}), k.diffuse({0.8, 0.8, 0.8}),
+                              k.diffuse({0.15, 0.25, 0.65})};
+            std::size_t first = k.mark();
+            k.solid({SLOT_X[0] - 0.25, 0.0, SLOT_Z - 0.25},
+                    {SLOT_X[0] + 0.25, 0.5, SLOT_Z + 0.25}, m[0]);
+            k.object("box", first, true);
+            first = k.mark();
+            k.ball({SLOT_X[1], 0.33, SLOT_Z}, 0.33, m[1]);
+            k.object("ball", first, true);
+            first = k.mark();
+            k.drum(SLOT_X[2], SLOT_Z, 0.25, 0.0, 0.7, m[2]);
+            k.object("drum", first, true);
+        }
+
+        Scene mat_diffuse(int w, int h) {
+            Kit k("mat_diffuse");
+            stage(k, true, true);
+            trio(k);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        Scene contact_stage(int w, int h) {
+            Kit k("contact_stage");
+            stage(k, true, true);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A block on a block, and a third touching the lower one's side: regions that
+        // are the boxes themselves and share parts of faces.
+        Scene cell_contact(int w, int h) {
+            Kit k("cell_contact");
+            stage(k, true, true);
+            auto exact = [&](const char* name, Vec3 lo, Vec3 hi, Rgb c) {
+                k.solid(lo, hi, k.diffuse(c));
+                k.region(name, lo, hi);
+            };
+            exact("lower", {-0.5, 0.0, -0.7}, {0.1, 0.6, -0.1}, {0.8, 0.8, 0.8});
+            exact("upper", {-0.4, 0.6, -0.6}, {0.0, 1.0, -0.2}, {0.75, 0.3, 0.1});
+            exact("side", {0.1, 0.0, -0.65}, {0.5, 0.35, -0.15}, {0.1, 0.3, 0.7});
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A block turned by 30 degrees about the vertical standing on the floor (its
+        // region an oriented box), and a ball.
+        Scene cell_turned(int w, int h) {
+            Kit k("cell_turned");
+            stage(k, true, true);
+            const Real a = 30.0 * PI / 180.0, c = std::cos(a), s = std::sin(a);
+            const std::array<Vec3, 3> axis{Vec3{c, 0.0, -s}, Y, Vec3{s, 0.0, c}};
+            // The placement (-0.4, 0, -0.3) of the block [-0.3, 0.3] x [0, 0.6] x
+            // [-0.2, 0.2].
+            const Vec3 centre{-0.4, 0.3, -0.3}, half{0.3, 0.3, 0.2};
+            k.solid(centre, axis, half, k.diffuse({0.75, 0.45, 0.15}));
+            k.scene.regions.push_back({"turned_block", centre, axis, half});
+            ball(k, "ball", {0.7, 0.3, SLOT_Z}, 0.3, k.diffuse({0.8, 0.8, 0.8}));
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A box and a ball, the ball in one of the two poses of its move: `lift` above
+        // the floor (0: standing on it), at slot 1 (pose a) or slot 2 moved 0.4 forward
+        // (pose b).
+        Scene cell_motion(const std::string& name, Real lift, bool moved, int w, int h) {
+            Kit k(name);
+            stage(k, true, true);
+            std::size_t first = k.mark();
+            k.solid({SLOT_X[0] - 0.25, 0.0, SLOT_Z - 0.25},
+                    {SLOT_X[0] + 0.25, 0.5, SLOT_Z + 0.25}, k.diffuse({0.75, 0.45, 0.15}));
+            k.object("box", first, true);
+            const Real x = moved ? SLOT_X[2] : SLOT_X[1], z = moved ? SLOT_Z + 0.4 : SLOT_Z;
+            first = k.mark();
+            k.ball({x, Real(lift + 0.33), z}, 0.33, k.diffuse({0.8, 0.8, 0.8}));
+            k.object("ball", first, lift == 0.0);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // The floor alone and the trio under a constant environment.
+        Scene env_constant(int w, int h) {
+            Kit k("env_constant");
+            stage(k, false, false);
+            trio(k);
+            k.camera({0.0, 1.6, 4.4}, {0.0, 0.4, -0.3}, 34.0, w, h);
+            k.scene.environment = {0.55, 0.65, 0.85};
+            return k.scene;
+        }
+
+        constexpr Rgb WHITE{0.8, 0.8, 0.8}, BRIGHT{0.85, 0.85, 0.85}, BASE{0.73, 0.73, 0.73};
+        constexpr Rgb RED{0.63, 0.065, 0.05}, GREEN{0.14, 0.45, 0.091};
+        constexpr Rgb TEAL{0.08, 0.42, 0.45}, CREAM{0.78, 0.7, 0.55}, OCHRE{0.7, 0.5, 0.15};
+        constexpr Rgb ROSE{0.72, 0.3, 0.36}, SKY{0.35, 0.55, 0.78};
+        constexpr Rgb T_RED{0.8, 0.08, 0.05}, T_GREEN{0.08, 0.6, 0.08},
+            T_BLUE{0.08, 0.15, 0.75};
+
+        Scene blog_mirror(int w, int h) {
+            Kit k("blog_mirror");
+            room(k, -1.8, 1.8, 2.3, -1.4, 2.2, {ROSE, SKY, CREAM, TEAL, WHITE, WHITE});
+            lamp(k, 0.3, -0.2, 2.3, 0.25, 0.25, 14.0);
+            ball(k, "mirror", {0.0, 0.5, 0.0}, 0.5, k.mirror({0.9, 0.9, 0.9}));
+            block(k, "cube", {-1.3, 0.0, -1.1}, {-0.85, 0.45, -0.65}, OCHRE);
+            k.camera({0.0, 0.95, 1.95}, {0.0, 0.5, 0.0}, 40.0, w, h);
+            return k.scene;
+        }
+
+        Scene blog_bleed(int w, int h) {
+            Kit k("blog_bleed");
+            room(k, -1.7, 1.7, 2.2, -1.3, 2.6, {T_RED, T_GREEN, WHITE, WHITE, WHITE, WHITE});
+            lamp(k, 0.0, 0.0, 2.2, 0.25, 0.25, 15.0);
+            block(k, "white_box", {-1.65, 0.0, -0.55}, {-1.05, 1.1, 0.05}, BRIGHT);
+            ball(k, "white_ball", {1.05, 0.6, -0.25}, 0.6, k.diffuse(BRIGHT));
+            k.camera({0.0, 1.1, 2.5}, {0.0, 0.85, -1.3}, 50.0, w, h);
+            return k.scene;
+        }
+
+        Scene blog_nextroom(int w, int h) {
+            Kit k("blog_nextroom");
+            room(k, -3.2, 1.7, 2.2, -1.3, 1.3, {WHITE, WHITE, WHITE, BASE, BASE, BASE});
+            lamp(k, -2.4, -0.5, 2.2, 0.25, 0.25, 25.0);
+            // The wall across the room at x = -0.9 with a doorway z in (-0.35, 0.55),
+            // y < 1.75.
+            k.wall("door_wall", {-0.95, 0.0, -1.3}, {-0.85, 2.2, 1.3}, 2,
+                   {{-0.35, 0.55, 0.0, 1.75}}, k.diffuse({0.75, 0.62, 0.45}));
+            block(k, "crate", {0.7, 0.0, -1.25}, {1.2, 0.45, -0.75}, {0.7, 0.7, 0.7});
+            ball(k, "ball", {0.25, 0.3, 0.35}, 0.3, k.diffuse({0.75, 0.75, 0.75}));
+            ball(k, "ball_far", {-2.0, 0.35, 0.4}, 0.35, k.diffuse(T_BLUE));
+            k.camera({1.6, 1.5, -0.9}, {-1.5, 0.4, 0.6}, 62.0, w, h);
+            return k.scene;
+        }
+
+        // The operator-swap room (2 x 1.5 x 1.5 m): an open grey box of five boards and
+        // a mirror panel in the middle of the room, a lamp of radiance 10.
+        Scene blog_swap_room(int w, int h) {
+            Kit k("blog_swap_room");
+            room(k, 0.0, 2.0, 1.5, 0.0, 1.5,
+                 {{0.75, 0.15, 0.12}, {0.15, 0.70, 0.20}, {0.75, 0.75, 0.75},
+                  {0.75, 0.75, 0.75}, {0.75, 0.75, 0.75}, {0.75, 0.75, 0.75}});
+            ceiling_lamp(k, "lamp", 0.75, 0.75, 1.5, 0.2, 0.2, 10.0);
+            const Vec3 lo{0.60, 0.55, 0.60}, hi{0.90, 0.85, 0.90};
+            const Real t = 0.01;
+            const int grey = k.diffuse({0.6, 0.6, 0.6});
+            std::size_t first = k.mark();
+            k.solid(lo, {hi.x, lo.y + t, hi.z}, grey);
+            k.solid({lo.x, lo.y + t, lo.z}, {lo.x + t, hi.y, hi.z}, grey);
+            k.solid({hi.x - t, lo.y + t, lo.z}, hi, grey);
+            k.solid({lo.x + t, lo.y + t, lo.z}, {hi.x - t, hi.y, lo.z + t}, grey);
+            k.solid({lo.x + t, lo.y + t, hi.z - t}, {hi.x - t, hi.y, hi.z}, grey);
+            k.object("open_box", first, false);
+            first = k.mark();
+            k.solid({1.2475, 0.5, 0.5}, {1.2525, 1.0, 1.0}, k.mirror({0.9, 0.9, 0.9}));
+            k.object("mirror", first, false);
+            k.camera({0.22, 1.05, 1.38}, {1.30, 0.62, 0.55}, 70.0, w, h);
+            return k.scene;
+        }
+
+        // The read-out comparison's room (4 x 2 x 4 m, walls 5 cm): a box, a floating
+        // plate and a 2 cm leg.
+        Scene blog_readout_room(int w, int h) {
+            Kit k("blog_readout_room");
+            const Rgb rho{0.7, 0.7, 0.7};
+            room(k, -2.0, 2.0, 2.0, -2.0, 2.0, {rho, rho, rho, rho, rho, rho}, true, 0.05);
+            ceiling_lamp(k, "lamp", 0.0, 0.0, 2.0, 0.25, 0.25, 10.0);
+            block(k, "box", {-0.65, 0.0, -0.20}, {-0.25, 0.40, 0.20}, rho);
+            block(k, "plate", {0.25, 0.80, -0.30}, {0.75, 0.81, 0.20}, rho);
+            block(k, "leg", {0.00, 0.0, 0.55}, {0.02, 0.70, 0.57}, rho, 0.01);
+            k.camera({0.05, 1.3, 1.6}, {-0.05, 0.45, -0.6}, 64.0, w, h);
+            return k.scene;
+        }
+
+    }  // namespace
+
+    std::vector<std::string> kit_scene_names() {
+        return {"mat_diffuse",    "contact_stage",     "cell_contact",
+                "cell_turned",    "cell_motion_a",     "cell_motion_b",
+                "cell_motion_free_a", "cell_motion_free_b", "env_constant",
+                "blog_mirror",    "blog_bleed",        "blog_nextroom",
+                "blog_swap_room", "blog_readout_room"};
+    }
+
+    Scene kit_scene_by_name(const std::string& name, int width, int height) {
+        if (name == "mat_diffuse") return mat_diffuse(width, height);
+        if (name == "contact_stage") return contact_stage(width, height);
+        if (name == "cell_contact") return cell_contact(width, height);
+        if (name == "cell_turned") return cell_turned(width, height);
+        if (name == "cell_motion_a") return cell_motion(name, 0.0, false, width, height);
+        if (name == "cell_motion_b") return cell_motion(name, 0.0, true, width, height);
+        if (name == "cell_motion_free_a")
+            return cell_motion(name, 0.6, false, width, height);
+        if (name == "cell_motion_free_b")
+            return cell_motion(name, 0.6, true, width, height);
+        if (name == "env_constant") return env_constant(width, height);
+        if (name == "blog_mirror") return blog_mirror(width, height);
+        if (name == "blog_bleed") return blog_bleed(width, height);
+        if (name == "blog_nextroom") return blog_nextroom(width, height);
+        if (name == "blog_swap_room") return blog_swap_room(width, height);
+        if (name == "blog_readout_room") return blog_readout_room(width, height);
+        // A glTF file (with its regions file beside it) by its path.
+        const auto ends = [&](const std::string& tail) {
+            return name.size() > tail.size() &&
+                   name.compare(name.size() - tail.size(), tail.size(), tail) == 0;
+        };
+        if (ends(".gltf") || ends(".glb")) {
+            return load_gltf(name, width, height).scene;
+        }
+        throw std::invalid_argument("unknown scene: " + name);
+    }
+
+}  // namespace bolt
