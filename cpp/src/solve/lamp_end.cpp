@@ -202,7 +202,7 @@ namespace bolt {
                     from.emitted = it.poly.emitted;
                     from.piece = it.piece;
                     from.st = it.p.st;
-                    const PathEvent start{PathEvent::SURFACE, it.cell, from};
+                    const PathEvent start{PathEvent::SURFACE, it.cell, from, {}};
                     const Colour w = (it.p.weight * PI / (static_cast<double>(lamp_d) * lamp_d)) *
                                      it.poly.emitted;
                     std::uint64_t line = it.first_line;
