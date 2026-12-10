@@ -151,6 +151,28 @@ partition does not depend on a sorting of whole faces.
 The lamp needs no method of its own: an emitter's light is its cell's source on its own
 out-entries (section 5), and its first landing on the other cells is this table applied to it.
 
+### 4.1 The environment: the object beyond the sink
+
+The environment is the object beyond the face at infinity: a radiance `L_env` arriving from
+every direction (constant in the first form; zero unless a scene sets it). It is a boundary
+value of the empty space, in both forms of the same light:
+- **Ray form.** A line that goes to the sink brings `L_env` back along itself. A path of the
+  control or of the traced estimator that reaches the sink adds its weight times `L_env`, in
+  both forms of the direct light (the environment is found by the walk, never sampled).
+- **Field form.** The light the environment sends into an exposed in-entry `e` is
+  `x_env[e] = L_env x nu(e) x sink[r(e)]`, with `r(e)` the out-entry of the same piece and the
+  mirrored square: by the reciprocity of free passage the share of `e`'s lines that come from
+  the sink is the share of `r(e)`'s lines that go to it, which the table already holds. No
+  line is traced for it. It is light that has met no surface: `x0 = H y0 + x_env`, and
+  everything after is unchanged.
+- **The read.** A read's walk that reaches the sink without having read the field adds
+  `L_env`; where it reads the field at an entry, it reads `xu + x_env` there (the lamps' own
+  direct light is `E_dir`'s; the environment's has no other reader).
+- **Truth and ledger.** Particles of the environment start on a disc that covers the scene,
+  across a direction uniform on the sphere, each carrying its share of `L_env x pi R^2 x 4 pi`;
+  only those that enter a region are booked: their power is `sum x_env` of the truth, and
+  emitted + entered = absorbed + sink.
+
 ## 5. A cell: its ray form and its field form
 
 **The contract (ray form).** A cell answers one question: a ray enters its region at a face
@@ -287,10 +309,17 @@ Three pictures are made of every scene, by one program:
 5. One wall that passes through two cells (clipped content), and a box whose region is turned
    by 30 degrees against the floor's bins.
 
+The second set, the scenes on which faults were hunted (diffuse and emitting only; a room is
+slab cells, every object a tight region of its own, a wall with a door or a slit one region a
+part): a lamp as large as the ceiling over a box and a ball; a very small bright lamp (hard
+shadows); two lamps and a slim pillar; staggered steps under an overhanging slab; a wall with
+a floor-to-ceiling slit before a narrow lamp; three rooms in a row lit through two doorways;
+an emitting box standing on the floor; a room open to a constant environment with no lamp.
+
 ## 11. What is not here yet
 
 A two-sided surface lying in a face's plane (refused at load until it is split into its two
 sides) and a two-sided emitter (next-event estimation takes its front only). Rough and mirror surfaces (the sharp part of an operator, `M^S` beyond free passage), glass,
-media, textures, an environment, stored sides inside a cell and their look-up, instances
+media, textures, an environment that varies with direction, stored sides inside a cell and their look-up, instances
 sharing one operator, a cutting of found scenes. Each enters as one cell kind or one module
 behind the contract, with its own identity, after the chain above holds.
