@@ -289,7 +289,8 @@ Three pictures are made of every scene, by one program:
 
 ## 11. What is not here yet
 
-Rough and mirror surfaces (the sharp part of an operator, `M^S` beyond free passage), glass,
+A two-sided surface lying in a face's plane (refused at load until it is split into its two
+sides) and a two-sided emitter (next-event estimation takes its front only). Rough and mirror surfaces (the sharp part of an operator, `M^S` beyond free passage), glass,
 media, textures, an environment, stored sides inside a cell and their look-up, instances
 sharing one operator, a cutting of found scenes. Each enters as one cell kind or one module
 behind the contract, with its own identity, after the chain above holds.
