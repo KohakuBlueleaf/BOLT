@@ -6,9 +6,9 @@
 #include <array>
 #include <vector>
 
+#include "bolt/geometry/convex_region.hpp"
+#include "bolt/geometry/plane.hpp"
 #include "bolt/geometry/polygon.hpp"
-#include "bolt/geometry/slice.hpp"
-#include "bolt/scene/types.hpp"
 
 namespace bolt {
 
@@ -72,6 +72,22 @@ namespace bolt {
         Vec2 a, b;
     };
 
+    // What the assembly gives a cell back (docs/implementation.md 5.1): its final pieces a
+    // face, grouped (the K x K squares of one piece, in or out, are one group), and its own
+    // numbering of entries with the map to the interface's numbering.
+    struct AssembledEntries {
+        int K = 0;
+        // The cell's pieces (interface piece indices), face by face and in the interface's
+        // order within a face; `face_first[f]` is the index in `pieces` of face f's first
+        // piece, one more at the end.
+        std::vector<int> pieces, face_first;
+        // The cell's own numbering of in-entries and of out-entries: the group of
+        // pieces[i] is the entries i K^2 ... (i + 1) K^2 - 1, square k at i K^2 + k.
+        // `in_global[e]` and `out_global[e]` are the interface's entry of the cell's entry e.
+        std::vector<int> in_global, out_global;
+        int group_count() const { return static_cast<int>(pieces.size()); }
+    };
+
     struct Interface {
         // The run's defaults. A cell's own counts are n_of(cell) and K_of(cell); n and K
         // here are the default only (kept for callers not yet moved to K_of).
@@ -105,6 +121,9 @@ namespace bolt {
         // For face index and base cell (iu + n_u * iv): its leaves, in depth-first order
         // (children (0, 0), (1, 0), (0, 1), (1, 1)); one leaf (0, 0, 0) where nothing was split.
         std::vector<std::vector<std::vector<Leaf>>> leaves;
+
+        // By cell: what the assembly gives it back (number_entries makes it).
+        std::vector<AssembledEntries> cell_entries;
 
         // By cell: the index of its first face (its faces follow; one more at the end, the
         // number of faces): cell * 6 + face while every region is a box.
@@ -149,20 +168,46 @@ namespace bolt {
     // A region's counts along its three axes: max(1, round(n * extent / largest extent)).
     std::array<int, 3> axis_counts(const Region& r, int n);
 
-    // Faces, parts, blocked sets, pieces and entries of the scene's regions: each cell given
-    // the count n (its faces' grids by axis_counts), K x K squares.
-    // A cell's counts given by the run: {n, K}; 0 takes the next source.
-    struct CellCounts {
-        int n = 0, K = 0;
+    // A rigid placement: the images of the cell's own three unit vectors and of its origin
+    // in the world. The default is the identity (the region is already given in the world).
+    struct AssemblyPose {
+        std::array<Vec3, 3> axes{Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, Vec3{0.0, 0.0, 1.0}};
+        Vec3 shift{0.0, 0.0, 0.0};
+        bool identity() const {
+            auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+            return same(axes[0], {1.0, 0.0, 0.0}) && same(axes[1], {0.0, 1.0, 0.0}) &&
+                   same(axes[2], {0.0, 0.0, 1.0}) && same(shift, {0.0, 0.0, 0.0});
+        }
+        Vec3 direction(Vec3 d) const { return d.x * axes[0] + d.y * axes[1] + d.z * axes[2]; }
+        Vec3 point(Vec3 p) const { return shift + direction(p); }
     };
 
-    // The cell's counts: the run's override for it if set, else the region's own if set, else
-    // the run's defaults n and K.
-    // `splits` refine faces' grids: each request splits a current leaf, in order (an unknown
-    // cell, face, base cell or a leaf that is not current throws std::invalid_argument); with
-    // none, the uniform grid.
-    Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts = {},
+    // The region carried to the world by a placement: its box centre and axes, its planes,
+    // polygons and rectangles. The identity leaves it as it is.
+    Region place_region(const Region& r, const AssemblyPose& pose);
+
+    // One cell as the assembly takes it (docs/implementation.md 5.1, geometry): its region
+    // (faces, each with its own two axes) in the cell's own frame, its placement, its own
+    // grid (the count n, and the leaves where a face's grid is refined) and K x K direction
+    // squares, and its blocked set a face. Nothing else of the cell is read.
+    struct AssemblyCell {
+        Region region;
+        AssemblyPose pose;
+        int n = 0, K = 0;
+        // By face: where the face lies inside the cell's own opaque content, as convex
+        // polygons in the face's (s, t), within the face's polygon; empty for none.
+        std::vector<ConvexSet> blocked;
+        // By face, by base cell (iu + n_u * iv): its leaves in depth-first order (children
+        // (0, 0), (1, 0), (0, 1), (1, 1)); empty (or an empty face) for the uniform grid.
+        std::vector<std::vector<std::vector<Leaf>>> leaves;
+    };
+
+    // Faces, parts, open supports, pieces and entries of the cells (section 3): from the
+    // cells' placements and geometry alone. `splits` refine faces' grids further: each
+    // request splits a current leaf, in order (an unknown cell, face, base cell or a leaf
+    // that is not current throws std::invalid_argument); with none, the grids the cells
+    // give. `n` and `K` of the result (the run's defaults) are left 0 for the caller.
+    Interface build_interface(const std::vector<AssemblyCell>& cells,
                               const std::vector<LeafSplit>& splits = {});
 
     // A piece's neighbours (for the first difference of 6.2): the pieces of the same part on

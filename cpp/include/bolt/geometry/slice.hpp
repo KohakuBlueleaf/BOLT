@@ -4,18 +4,11 @@
 
 #include <vector>
 
+#include "bolt/geometry/plane.hpp"
 #include "bolt/geometry/polygon.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
-
-    // A plane with its own affine coordinates; eu, ev orthogonal, not necessarily unit.
-    struct PlaneCoords {
-        Vec3 origin, eu, ev;
-        Vec2 coords(Vec3 x) const;
-        Vec3 point(Vec2 st) const { return origin + st.x * eu + st.y * ev; }
-        Vec3 unit_normal() const { return normalize(cross(eu, ev)); }
-    };
 
     // The oriented section (interior on the left in (s, t)) of one closed mesh by the plane
     // moved by +0 (side > 0) or -0 (side < 0): a vertex within 1e-12 of the plane's extent is

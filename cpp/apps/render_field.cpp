@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/make_cells.hpp"

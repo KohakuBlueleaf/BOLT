@@ -7,6 +7,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/geometry/region.hpp"
 
 namespace bolt {
 
@@ -36,8 +37,6 @@ namespace bolt {
             const Real len = std::sqrt(dot(d, d));
             return (t1 - t0) * len > numerics().cut_meets_leaf * std::max(x1 - x0, y1 - y0);
         }
-
-        const Polygon UNIT = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
 
         // The length (in the scene's units) along which two sets of polygons of one face share
         // edges: pairs of edges on one line (to tol in (s, t)) overlapping by more than tol.
@@ -71,21 +70,6 @@ namespace bolt {
                 }
             }
             return total;
-        }
-
-        // A face's polygon in its own (s, t) (the coordinates of its bounding rectangle),
-        // counter-clockwise there: the unit square for a box's face.
-        Polygon face_polygon_st(const Interface& itf, int cell, int face) {
-            const Region& r = itf.regions[cell];
-            if (r.is_box()) {
-                return UNIT;
-            }
-            const PlaneCoords pc = itf.plane(cell, face);
-            Polygon p;
-            for (const Vec3 x : r.polygon(face)) {
-                p.push_back(pc.coords(x));
-            }
-            return counter_clockwise(std::move(p));
         }
 
         // A set in the coordinates of plane `from` carried to those of plane `to` (the same
@@ -136,6 +120,32 @@ namespace bolt {
             piece_entry_start.push_back(piece_entry_start.back() + count);
             entry_piece_of.insert(entry_piece_of.end(), count, static_cast<int>(p));
         }
+        // Each cell's own numbering (AssembledEntries): its pieces face by face, in the order of
+        // the interface's pieces within a face.
+        cell_entries.assign(regions.size(), {});
+        std::vector<std::vector<std::vector<int>>> by_face(regions.size());
+        for (size_t c = 0; c < regions.size(); ++c) {
+            by_face[c].assign(face_count(static_cast<int>(c)), {});
+        }
+        for (size_t p = 0; p < pieces.size(); ++p) {
+            by_face[pieces[p].cell][pieces[p].face].push_back(static_cast<int>(p));
+        }
+        for (size_t c = 0; c < regions.size(); ++c) {
+            AssembledEntries& ce = cell_entries[c];
+            const int KK = squares_of(static_cast<int>(c));
+            ce.K = cell_K[c];
+            for (const std::vector<int>& face : by_face[c]) {
+                ce.face_first.push_back(static_cast<int>(ce.pieces.size()));
+                ce.pieces.insert(ce.pieces.end(), face.begin(), face.end());
+            }
+            ce.face_first.push_back(static_cast<int>(ce.pieces.size()));
+            for (const int p : ce.pieces) {
+                for (int k = 0; k < KK; ++k) {
+                    ce.in_global.push_back(entry(p, SIDE_IN, k));
+                    ce.out_global.push_back(entry(p, SIDE_OUT, k));
+                }
+            }
+        }
     }
 
     Real Interface::leaf_area(int piece) const {
@@ -161,19 +171,46 @@ namespace bolt {
         return out;
     }
 
-    Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts,
+    Region place_region(const Region& r, const AssemblyPose& pose) {
+        if (pose.identity()) {
+            return r;
+        }
+        Region out = r;
+        out.centre = pose.point(r.centre);
+        for (int a = 0; a < 3; ++a) {
+            out.axis[a] = pose.direction(r.axis[a]);
+        }
+        for (RegionPlane& p : out.planes) {
+            p = {pose.direction(p.normal), pose.point(p.point), pose.direction(p.u)};
+        }
+        for (std::vector<Vec3>& poly : out.polygons) {
+            for (Vec3& v : poly) {
+                v = pose.point(v);
+            }
+        }
+        for (RegionFace& f : out.rectangles) {
+            f = {pose.point(f.origin), pose.direction(f.eu), pose.direction(f.ev),
+                 pose.direction(f.normal)};
+        }
+        return out;
+    }
+
+    Interface build_interface(const std::vector<AssemblyCell>& cells,
                               const std::vector<LeafSplit>& splits) {
         Interface itf;
-        itf.n = n;
-        itf.K = K;
-        itf.regions = scene.regions;
-        const int R = static_cast<int>(itf.regions.size());
+        const int R = static_cast<int>(cells.size());
         for (int c = 0; c < R; ++c) {
-            const Region& r = itf.regions[c];
-            const CellCounts given = c < static_cast<int>(counts.size()) ? counts[c] : CellCounts{};
-            itf.cell_n.push_back(given.n > 0 ? given.n : r.n > 0 ? r.n : n);
-            itf.cell_K.push_back(given.K > 0 ? given.K : r.K > 0 ? r.K : K);
+            const AssemblyCell& cell = cells[c];
+            if (cell.n <= 0 || cell.K <= 0) {
+                throw std::invalid_argument("assembly: a cell's counts n and K must be positive");
+            }
+            if (!cell.blocked.empty() &&
+                static_cast<int>(cell.blocked.size()) != cell.region.face_count()) {
+                throw std::invalid_argument("assembly: a blocked set for every face or none");
+            }
+            itf.regions.push_back(place_region(cell.region, cell.pose));
+            itf.cell_n.push_back(cell.n);
+            itf.cell_K.push_back(cell.K);
         }
         itf.face_start.assign(1, 0);
         for (int c = 0; c < R; ++c) {
@@ -222,6 +259,18 @@ namespace bolt {
         itf.leaves.assign(itf.face_total(), {});
         for (int fi = 0; fi < itf.face_total(); ++fi) {
             itf.leaves[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], std::vector<Leaf>{Leaf{}});
+        }
+        for (int c = 0; c < R; ++c) {
+            for (int f = 0; f < static_cast<int>(cells[c].leaves.size()); ++f) {
+                const std::vector<std::vector<Leaf>>& given = cells[c].leaves[f];
+                const int fi = itf.face_index(c, f);
+                if (!given.empty() && given.size() != itf.leaves[fi].size()) {
+                    throw std::invalid_argument("assembly: leaves for every base cell of a face");
+                }
+                if (!given.empty()) {
+                    itf.leaves[fi] = given;
+                }
+            }
         }
         for (const LeafSplit& sp : splits) {
             if (sp.cell < 0 || sp.cell >= R || sp.face < 0 || sp.face >= itf.face_count(sp.cell)) {
@@ -305,11 +354,11 @@ namespace bolt {
                 }
                 // The two faces' polygons intersected, in face a's (s, t).
                 Polygon b;
-                for (const Vec2 st : face_polygon_st(itf, c2, g)) {
+                for (const Vec2 st : face_polygon_st(itf.regions[c2], g)) {
                     b.push_back(pa.coords(fb.point(st)));
                 }
                 Polygon shared =
-                    intersect_convex(face_polygon_st(itf, c, f), counter_clockwise(b));
+                    intersect_convex(face_polygon_st(itf.regions[c], f), counter_clockwise(b));
                 if (area(shared) <= numerics().shared_part_area) {
                     continue;
                 }
@@ -331,7 +380,7 @@ namespace bolt {
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < itf.face_count(c); ++f) {
                 const PlaneCoords pc = itf.plane(c, f);
-                ConvexSet rest{face_polygon_st(itf, c, f)};
+                ConvexSet rest{face_polygon_st(itf.regions[c], f)};
                 const std::vector<int> own = itf.face_parts[itf.face_index(c, f)];
                 for (const int k : own) {
                     itf.counts.shared_scanned += 1;
@@ -355,19 +404,11 @@ namespace bolt {
                 itf.parts.push_back(std::move(p));
             }
         }
-        const MeshIndex meshes = mesh_index(scene.triangles);
-        // Open supports: each part minus the blocked set of its plane (side a's face).
-        std::vector<ConvexSet> blocked(itf.face_total());
-        for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < itf.face_count(c); ++f) {
-                blocked[itf.face_index(c, f)] =
-                    intersect(blocked_set(meshes, itf.plane(c, f)),
-                              ConvexSet{face_polygon_st(itf, c, f)});
-            }
-        }
+        // Open supports: each part minus the blocked set of side a's face.
         for (Part& p : itf.parts) {
             const PlaneCoords pc = itf.plane(p.cell_a, p.face_a);
-            p.open = minus(p.region, blocked[itf.face_index(p.cell_a, p.face_a)]);
+            const std::vector<ConvexSet>& given = cells[p.cell_a].blocked;
+            p.open = minus(p.region, given.empty() ? ConvexSet{} : given[p.face_a]);
             p.area = area(p.region) * face_scale(pc);
             p.open_area = area(p.open) * face_scale(pc);
         }

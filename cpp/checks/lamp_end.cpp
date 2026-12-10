@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/core/squares.hpp"

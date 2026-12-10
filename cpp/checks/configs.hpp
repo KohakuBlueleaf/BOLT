@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/scene/regions.hpp"
 #include "bolt/scene/types.hpp"
 
@@ -97,6 +98,34 @@ namespace bolt::configs {
 
     inline std::vector<Scene> all() {
         return {two_boxes(), twin_boxes(), turned_box(), room(), blocked_cube()};
+    }
+
+    // The cells each in its own frame and placed by a rigid placement of its own (a turn
+    // about an axis of its own by an angle of its own, and a shift): the region of each is
+    // carried to its own frame by the inverse of its placement, so the world is the one the
+    // cells were given in, to rounding.
+    inline std::vector<AssemblyCell> placed_cells(std::vector<AssemblyCell> cells) {
+        for (std::size_t c = 0; c < cells.size(); ++c) {
+            const Real k = static_cast<Real>(c);
+            const Vec3 about = normalize({1.0 + k, 2.0 - 0.3 * k, -0.7 + 0.2 * k});
+            const Real angle = (23.0 + 17.0 * k) * std::acos(-1.0) / 180.0;
+            const Real cs = std::cos(angle), sn = std::sin(angle);
+            auto turn = [&](Vec3 v) {
+                return cs * v + sn * cross(about, v) + ((1.0 - cs) * dot(about, v)) * about;
+            };
+            AssemblyPose pose;
+            pose.axes = {turn({1.0, 0.0, 0.0}), turn({0.0, 1.0, 0.0}), turn({0.0, 0.0, 1.0})};
+            pose.shift = {3.0 - k, -7.0 + 0.5 * k, 11.0};
+            // The inverse: the transpose of the turn, and the shift carried back.
+            AssemblyPose back;
+            for (int j = 0; j < 3; ++j) {
+                back.axes[j] = {pose.axes[0][j], pose.axes[1][j], pose.axes[2][j]};
+            }
+            back.shift = -1.0 * back.direction(pose.shift);
+            cells[c].region = place_region(cells[c].region, back);
+            cells[c].pose = pose;
+        }
+        return cells;
     }
 
     // Every point and axis scaled by `scale`, turned by `angle` about the unit axis `about`,

@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/field/store.hpp"

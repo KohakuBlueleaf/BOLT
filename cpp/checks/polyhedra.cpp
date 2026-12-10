@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/core/keyed.hpp"

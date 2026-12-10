@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/empty/table.hpp"

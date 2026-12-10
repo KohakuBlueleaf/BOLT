@@ -14,6 +14,7 @@
 #include <string>
 #include <sys/resource.h>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/empty/table.hpp"
 #include "bolt/scene/scenes.hpp"

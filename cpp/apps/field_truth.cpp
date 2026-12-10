@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/field/store.hpp"
 #include "bolt/scene/scenes.hpp"

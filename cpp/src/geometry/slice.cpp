@@ -8,11 +8,6 @@
 
 namespace bolt {
 
-    Vec2 PlaneCoords::coords(Vec3 x) const {
-        const Vec3 r = x - origin;
-        return {dot(r, eu) / dot(eu, eu), dot(r, ev) / dot(ev, ev)};
-    }
-
     namespace {
         bool before(Vec3 a, Vec3 b) {
             if (a.x != b.x) {

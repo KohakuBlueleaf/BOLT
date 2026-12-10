@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/field/store.hpp"

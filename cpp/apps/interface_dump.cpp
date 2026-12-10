@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/interface/files.hpp"
 #include "bolt/scene/scenes.hpp"

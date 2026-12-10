@@ -6,7 +6,9 @@
 #include <utility>
 #include <vector>
 
-#include "bolt/scene/types.hpp"
+#include "bolt/geometry/convex_region.hpp"
+#include "bolt/geometry/plane.hpp"
+#include "bolt/geometry/polygon.hpp"
 
 namespace bolt {
 
@@ -57,6 +59,10 @@ namespace bolt {
     // (to face_across_distance of the larger region's scale) with the opposite normal.
     using FacesAcross = std::vector<std::vector<std::vector<std::pair<int, int>>>>;
     FacesAcross faces_across(const std::vector<Region>& regions);
+
+    // Face f's polygon in its own (s, t) (the coordinates of its bounding rectangle),
+    // counter-clockwise there: the unit square for a box's face.
+    Polygon face_polygon_st(const Region& r, int f);
 
     // True if the face coordinates st of face f lie on its polygon (closed): for a box
     // its whole rectangle, for a general region its polygon within the bounding

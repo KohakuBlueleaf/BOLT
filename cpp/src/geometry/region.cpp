@@ -276,6 +276,19 @@ namespace bolt {
         return across;
     }
 
+    Polygon face_polygon_st(const Region& r, int f) {
+        if (r.is_box()) {
+            return {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
+        }
+        const RegionFace rf = r.face(f);
+        const PlaneCoords pc{rf.origin, rf.eu, rf.ev};
+        Polygon p;
+        for (const Vec3 x : r.polygon(f)) {
+            p.push_back(pc.coords(x));
+        }
+        return counter_clockwise(std::move(p));
+    }
+
     bool face_holds(const Region& r, int f, Vec2 st) {
         if (st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0) {
             return false;

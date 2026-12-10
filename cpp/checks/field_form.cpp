@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <map>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/field/field_form.hpp"

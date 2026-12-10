@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/core/numerics.hpp"
 

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <unordered_map>
 
+#include "bolt/cells/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/empty/table.hpp"
@@ -41,6 +42,31 @@ namespace {
             m[static_cast<long>(t.G.rows[k]) * ne + t.G.cols[k]] += t.G.vals[k];
         }
         return m;
+    }
+
+    // The scene's table with every cell in its own frame and its own rigid placement
+    // (configs::placed_cells) against the scene's: the assembly from the placements and the
+    // geometry alone gives the same table. Worst |G - G'|, |sink - sink'| (INFINITY: the
+    // structure differs).
+    Real placed_same(const Scene& s, int n, int K, const std::vector<CellCounts>& c, int q) {
+        const std::vector<AssemblyCell> world = assembly_cells(s, n, K, c);
+        const Interface a = build_interface(world);
+        const Interface b = build_interface(configs::placed_cells(world));
+        const EmptyTable ta = empty_table(a, q), tb = empty_table(b, q);
+        const long ne = a.entry_count();
+        if (ne != b.entry_count() || ta.G.vals.size() != tb.G.vals.size()) {
+            return INFINITY;
+        }
+        const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
+        Real worst = 0.0;
+        for (const auto& [k, v] : ma) {
+            const auto it = mb.find(k);
+            worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
+        }
+        for (int e = 0; e < ne; ++e) {
+            worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+        }
+        return worst;
     }
 
     bool exposed_out(const Interface& itf, int e) {
@@ -307,6 +333,10 @@ int main(int argc, char** argv) {
         std::printf("  gap mixed, scaled by 10, turned by 37 degrees, moved, q 4: worst |G - G'|, "
                     "|sink - sink'| %.2e\n", mg);
         failures += mg <= numerics().check_same_values ? 0 : 1;
+        const Real pg = placed_same(g, 3, 2, cg, 4);
+        std::printf("  gap mixed, every cell in its own frame and placed, q 4: worst |G - G'|, "
+                    "|sink - sink'| %.2e\n", pg);
+        failures += pg <= numerics().check_same_values ? 0 : 1;
         struct Mixed {
             const char* scene;
             const char* special;
@@ -327,6 +357,10 @@ int main(int argc, char** argv) {
             std::printf("  %s scaled by 10, turned by 37 degrees, moved, q 2: worst |G - G'|, "
                         "|sink - sink'| %.2e\n", name, m);
             failures += m <= numerics().check_same_values ? 0 : 1;
+            const Real pm = placed_same(s, 8, 4, c, 2);
+            std::printf("  %s every cell in its own frame and placed, q 2: worst |G - G'|, "
+                        "|sink - sink'| %.2e\n", name, pm);
+            failures += pm <= numerics().check_same_values ? 0 : 1;
         }
     }
     // 2c. Regions that are not boxes: scenes sphere_tight, prism and ramp at n 8 and 16, sum
@@ -362,6 +396,10 @@ int main(int argc, char** argv) {
                     "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
                     tb.G.vals.size(), worst);
         failures += worst <= numerics().check_same_values ? 0 : 1;
+        const Real pw = placed_same(s, 8, 4, {}, 4);
+        std::printf("  %s n 8 q 4, every cell in its own frame and placed: worst |G - G'|, "
+                    "|sink - sink'| %.2e\n", name, pw);
+        failures += pw <= numerics().check_same_values ? 0 : 1;
     }
     // 2d. Refined grids: the interface check's hand-made refinement (the floor's top face
     // under and around a region on it split twice, the last region's face 1 split once, a
