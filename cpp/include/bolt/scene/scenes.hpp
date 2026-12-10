@@ -81,7 +81,8 @@ namespace bolt {
     Scene scene_by_name(const std::string& name, int width, int height);
 
     // The walk's cut (docs/implementation.md 5): the least N with rho_max^N <= 1e-9,
-    // for the largest albedo rho_max (1 when rho_max is 0).
+    // for the largest albedo rho_max (1 when rho_max is 0). Throws std::invalid_argument
+    // for rho_max outside [0, 1): the walk would never be cut.
     int walk_cut(double rho_max);
 
     // The largest albedo, a channel's, of the scene's surfaces.

@@ -36,6 +36,12 @@ namespace bolt {
         std::vector<double> owned_area, area, dropped_area;
     };
 
+    // Refuses a scene the specification does not admit (std::invalid_argument, saying
+    // why): an albedo outside [0, 1) in a channel (docs/implementation.md 1), or two
+    // triangles of one plane facing the same way that overlap with a positive area (one
+    // surface given twice, section 2).
+    void refuse_invalid(const Scene& scene);
+
     // The pieces of every triangle in every region, by exact clipping with the region's
     // planes. Throws std::runtime_error for a two-sided surface lying in a face's
     // plane.
