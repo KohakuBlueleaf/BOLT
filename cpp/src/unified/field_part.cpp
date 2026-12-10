@@ -67,22 +67,21 @@ namespace bolt {
     void apply_block(const Block& block, const std::vector<Colour>& x,
                      std::vector<Colour>& y) {
         switch (block.format()) {
-            case BlockFormat::SPARSE:
-                apply_sparse(std::get<SparseBlock>(block.payload), x, y);
-                return;
-            case BlockFormat::APPLY: {
-                const ApplyBlock& a = std::get<ApplyBlock>(block.payload);
-                if (!a.apply) {
-                    throw std::logic_error(
-                        "apply_block: an APPLY block has no callback");
-                }
-                a.apply(x, y);
-                return;
+        case BlockFormat::SPARSE:
+            apply_sparse(std::get<SparseBlock>(block.payload), x, y);
+            return;
+        case BlockFormat::APPLY: {
+            const ApplyBlock& a = std::get<ApplyBlock>(block.payload);
+            if (!a.apply) {
+                throw std::logic_error("apply_block: an APPLY block has no callback");
             }
-            case BlockFormat::LOW_RANK:
-                throw std::logic_error("apply_block: LOW_RANK is not built yet");
-            case BlockFormat::DENSE:
-                throw std::logic_error("apply_block: DENSE is not built yet");
+            a.apply(x, y);
+            return;
+        }
+        case BlockFormat::LOW_RANK:
+            throw std::logic_error("apply_block: LOW_RANK is not built yet");
+        case BlockFormat::DENSE:
+            throw std::logic_error("apply_block: DENSE is not built yet");
         }
     }
 

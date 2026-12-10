@@ -2,6 +2,7 @@
 // on what premise, at what cost.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace bolt {
@@ -19,6 +20,9 @@ namespace bolt {
     };
 
     struct Declaration {
+        // Equal for cells whose operators are the same in their own frames (set by the
+        // kind); 0: the cell is its own (the field part's cache does not share it).
+        std::uint64_t content = 0;
         Gives gives = Gives::BOTH;
         // For one part alone: the premise (the part left out is zero or small), in
         // words.

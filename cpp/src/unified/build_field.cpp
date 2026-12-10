@@ -1,0 +1,420 @@
+#include "bolt/unified/build_field.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <stdexcept>
+
+#include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
+#include "bolt/unified/locate.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        constexpr std::uint64_t FIELD_STREAM = 2ULL << 60;
+        // What the jitter's numbers decide (event 0 of a ray; a walk's are events >=
+        // 1).
+        constexpr std::uint64_t PURPOSE_POSITION_U = 11, PURPOSE_POSITION_V = 12;
+        constexpr std::uint64_t PURPOSE_SQUARE_U = 13, PURPOSE_SQUARE_V = 14;
+
+        class Discard : public Receiver {
+        public:
+            void add(const Unknown&, Colour) override {}
+        };
+
+        Real largest(Colour c) {
+            return std::max({c.x, c.y, c.z});
+        }
+
+        // A thread's accumulator of one column over the cell's out-entries: a flat
+        // array and the list of the entries touched.
+        struct Column {
+            std::vector<Colour> value;
+            std::vector<char> seen;
+            std::vector<int> touched;
+            explicit Column(int out_count)
+                : value(static_cast<std::size_t>(out_count)),
+                  seen(static_cast<std::size_t>(out_count), 0) {}
+            void add(int out, Colour w) {
+                const std::size_t o = static_cast<std::size_t>(out);
+                if (!seen[o]) {
+                    seen[o] = 1;
+                    touched.push_back(out);
+                }
+                value[o] = value[o] + w;
+            }
+            // The column as (row, value) in increasing row, and the accumulator
+            // cleared.
+            void take(std::vector<int>& rows, std::vector<Colour>& vals) {
+                std::sort(touched.begin(), touched.end());
+                for (const int o : touched) {
+                    rows.push_back(o);
+                    vals.push_back(value[static_cast<std::size_t>(o)]);
+                    value[static_cast<std::size_t>(o)] = {};
+                    seen[static_cast<std::size_t>(o)] = 0;
+                }
+                touched.clear();
+            }
+        };
+
+        struct Fate {
+            Colour absorbed{}, cut{}, lost{};
+        };
+
+        // One line of a walk and the events it has had.
+        struct Pending {
+            Line line;
+            int events = 0;
+        };
+
+        // The walk of one starting line through the cell's ray part: to a pass
+        // (deposited at its out-entry), an end, an emitter, or the cut. An event's
+        // lines are all followed: the ray part's own n and the field part's one line (i
+        // = n) drawn by the cell's law with numbers keyed by the line.
+        void walk(const RayPart& rays, const EntryLocator& locator, const Line& start,
+                  int max_events, Column& column, Fate& fate) {
+            Discard row;
+            const Real floor = numerics().walk_cut_weight * largest(start.weight);
+            std::vector<Pending> stack;
+            stack.push_back({start, 0});
+            while (!stack.empty()) {
+                const Pending cur = stack.back();
+                stack.pop_back();
+                const Answer a = rays.answer(cur.line, row);
+                switch (a.kind) {
+                case Answer::Kind::PASS: {
+                    const int out = locator.find(a.face, a.st, a.direction);
+                    if (out < 0) {
+                        fate.lost = fate.lost + a.weight;
+                    } else {
+                        column.add(out, a.weight);
+                    }
+                    fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
+                    break;
+                }
+                case Answer::Kind::ENDED:
+                case Answer::Kind::EMIT:
+                    fate.absorbed = fate.absorbed + cur.line.weight;
+                    break;
+                case Answer::Kind::EVENT: {
+                    Colour total{};
+                    for (int i = 0; i <= a.lines; ++i) {
+                        const std::uint64_t e = static_cast<std::uint64_t>(cur.events);
+                        const std::uint64_t key = mix64(cur.line.key ^ (e << 20) ^ i);
+                        const LineDraw d =
+                            rays.line(a.handle, i,
+                                      {keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
+                                       keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)});
+                        const Colour w = cur.line.weight * d.weight;
+                        total = total + w;
+                        if (largest(w) <= floor || cur.events + 1 >= max_events) {
+                            fate.cut = fate.cut + w;
+                            continue;
+                        }
+                        Line next;
+                        next.start = Line::Start::LEAVE;
+                        next.carries = cur.line.carries;
+                        next.handle = a.handle;
+                        next.direction = d.direction;
+                        next.weight = w;
+                        next.channel = cur.line.channel;
+                        next.key = key;
+                        stack.push_back({next, cur.events + 1});
+                    }
+                    fate.absorbed = fate.absorbed + (cur.line.weight - total);
+                    break;
+                }
+                }
+            }
+        }
+
+        // The area-preserving map of the unit square onto the triangle (a, b, c).
+        Vec2 triangle_map(Vec2 a, Vec2 b, Vec2 c, Real u, Real v) {
+            const Real su = std::sqrt(u);
+            return (1.0 - su) * a + (su * (1.0 - v)) * b + (su * v) * c;
+        }
+
+        struct WeightedPoint {
+            Vec2 st;
+            Real weight = 0.0;
+        };
+
+        // The area of the leaf a piece lies in, in the cell's frame.
+        Real leaf_area(const FaceGeometry& g, const EntryPiece& pc) {
+            Vec2 lo, hi;
+            bounds(g.polygon, lo, hi);
+            const Real cell =
+                (hi.x - lo.x) / g.grid.nu * ((hi.y - lo.y) / g.grid.nv) * g.scale();
+            return cell / std::pow(4.0, pc.leaf.level);
+        }
+
+        // The positions of a piece: each convex polygon cut into a fan of triangles;
+        // triangle t gets k_t x k_t sub-cells, k_t = max(1, round(l_p sqrt(A_t /
+        // A_leaf))), each jittered by keyed numbers and carried by the area-preserving
+        // map onto the triangle, weight A_t / k_t^2; the weights sum to the piece's
+        // area.
+        std::vector<WeightedPoint> piece_positions(const FaceGeometry& g,
+                                                   const EntryPiece& pc, int l_p,
+                                                   std::uint64_t stream) {
+            const Real leaf = leaf_area(g, pc);
+            std::vector<WeightedPoint> out;
+            std::uint64_t ray = 0;
+            for (const Polygon& poly : pc.polygons) {
+                for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+                    const Vec2 a = poly[0], b = poly[i], c = poly[i + 1];
+                    const Real area_t = 0.5 * std::abs(cross(b - a, c - a)) * g.scale();
+                    if (area_t == 0.0) {
+                        continue;
+                    }
+                    const int k = std::max(1, static_cast<int>(std::lround(
+                                                  l_p * std::sqrt(area_t / leaf))));
+                    const Real w = area_t / (static_cast<Real>(k) * k);
+                    for (int y = 0; y < k; ++y) {
+                        for (int x = 0; x < k; ++x, ++ray) {
+                            const Real u = (x + keyed_uniform(stream, ray, 0,
+                                                              PURPOSE_POSITION_U)) /
+                                           k;
+                            const Real v = (y + keyed_uniform(stream, ray, 0,
+                                                              PURPOSE_POSITION_V)) /
+                                           k;
+                            out.push_back({triangle_map(a, b, c, u, v), w});
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+
+        // The key of a piece's rays: the run's stream, its face, grid cell and rank
+        // among the pieces of its grid cell.
+        std::uint64_t piece_stream(const CellEntries& entries, std::size_t p,
+                                   std::uint64_t run, int rank) {
+            const EntryPiece& pc = entries.pieces[p];
+            std::uint64_t h = mix64(FIELD_STREAM ^ run);
+            h = mix64(h ^ static_cast<std::uint64_t>(pc.face));
+            h = mix64(h ^ static_cast<std::uint64_t>(pc.iu));
+            h = mix64(h ^ static_cast<std::uint64_t>(pc.iv));
+            return mix64(h ^ static_cast<std::uint64_t>(rank));
+        }
+
+        // Every piece's rank among the pieces of its grid cell, in the entries' order.
+        std::vector<int> ranks(const CellEntries& entries) {
+            std::map<std::array<int, 3>, int> next;
+            std::vector<int> out;
+            for (const EntryPiece& pc : entries.pieces) {
+                out.push_back(next[{pc.face, pc.iu, pc.iv}]++);
+            }
+            return out;
+        }
+
+    }  // namespace
+
+    BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries,
+                                    const FieldBuildCounts& counts) {
+        if (!cell.rays.present()) {
+            throw std::invalid_argument("build_field_part: the cell has no ray part");
+        }
+        if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1) {
+            throw std::invalid_argument(
+                "build_field_part: the counts must be at least 1");
+        }
+        const EntryLocator locator(cell.geometry, entries);
+        const int n_in = entries.in_count(), n_out = entries.out_count();
+        const int n_pieces = static_cast<int>(entries.pieces.size());
+        const int K = cell.geometry.K;
+        const std::vector<int> rank = ranks(entries);
+        BuiltFieldPart built;
+        built.losses.absorbed.assign(static_cast<std::size_t>(n_in), {});
+        built.losses.cut = built.losses.absorbed;
+        built.losses.lost = built.losses.absorbed;
+        built.rays.assign(static_cast<std::size_t>(n_in), 0);
+        std::vector<std::vector<int>> col_rows(static_cast<std::size_t>(n_in));
+        std::vector<std::vector<Colour>> col_vals(static_cast<std::size_t>(n_in));
+        long total_rays = 0;
+#pragma omp parallel reduction(+ : total_rays)
+        {
+            Column column(n_out);
+#pragma omp for schedule(dynamic, 1)
+            for (int p = 0; p < n_pieces; ++p) {
+                const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
+                const FaceGeometry& face =
+                    cell.geometry.faces[static_cast<std::size_t>(pc.face)];
+                const Frame frame = face.frame();
+                const std::uint64_t base =
+                    piece_stream(entries, static_cast<std::size_t>(p), counts.stream,
+                                 rank[static_cast<std::size_t>(p)]);
+                const std::vector<WeightedPoint> pts =
+                    piece_positions(face, pc, counts.l_p, base);
+                Real total = 0.0;
+                for (const WeightedPoint& wp : pts) {
+                    total += wp.weight;
+                }
+                const EntryGroup group = entries.in_group[static_cast<std::size_t>(p)];
+                for (int k = 0; k < K * K; ++k) {
+                    const int e = group.first + k;
+                    const std::uint64_t stream =
+                        mix64(base ^ static_cast<std::uint64_t>(k));
+                    Fate fate;
+                    std::uint64_t ray = 0;
+                    for (const WeightedPoint& wp : pts) {
+                        const Real each = wp.weight / (total * counts.l_d * counts.l_d);
+                        for (int b = 0; b < counts.l_d; ++b) {
+                            for (int a = 0; a < counts.l_d; ++a, ++ray) {
+                                const Vec2 s{
+                                    (k % K + (a + keyed_uniform(stream, ray, 0,
+                                                                PURPOSE_SQUARE_U)) /
+                                                 counts.l_d) /
+                                        K,
+                                    (k / K + (b + keyed_uniform(stream, ray, 0,
+                                                                PURPOSE_SQUARE_V)) /
+                                                 counts.l_d) /
+                                        K};
+                                Line line;
+                                line.start = Line::Start::ENTER;
+                                line.face = pc.face;
+                                line.st = wp.st;
+                                line.origin = face.point(wp.st);
+                                line.direction = face_square_direction(frame, s, false);
+                                line.weight = {each, each, each};
+                                line.key = mix64(stream ^ ray);
+                                walk(cell.rays, locator, line, counts.max_events,
+                                     column, fate);
+                            }
+                        }
+                    }
+                    const std::size_t ce = static_cast<std::size_t>(e);
+                    column.take(col_rows[ce], col_vals[ce]);
+                    built.losses.absorbed[ce] = fate.absorbed;
+                    built.losses.cut[ce] = fate.cut;
+                    built.losses.lost[ce] = fate.lost;
+                    built.rays[ce] = static_cast<int>(ray);
+                    total_rays += static_cast<long>(ray);
+                }
+            }
+        }
+        built.total_rays = total_rays;
+        std::vector<int> rows, cols, group_of_column(static_cast<std::size_t>(n_in));
+        std::vector<Colour> vals;
+        for (int e = 0; e < n_in; ++e) {
+            const std::size_t ce = static_cast<std::size_t>(e);
+            group_of_column[ce] = entries.in_ref[ce].piece;
+            for (std::size_t j = 0; j < col_rows[ce].size(); ++j) {
+                rows.push_back(col_rows[ce][j]);
+                cols.push_back(e);
+                vals.push_back(col_vals[ce][j]);
+            }
+        }
+        Block block;
+        block.from = {SetKind::IN, 0};
+        block.to = {SetKind::OUT, 0};
+        block.payload = make_sparse_block(rows, cols, vals, group_of_column, n_pieces);
+        built.part.blocks.push_back(std::move(block));
+        return built;
+    }
+
+    namespace {
+
+        // The words of a key.
+        class Words {
+        public:
+            std::vector<std::uint64_t> out;
+            void put(std::uint64_t w) { out.push_back(w); }
+            void put(int i) { out.push_back(static_cast<std::uint64_t>(i)); }
+            void put(Real r) {
+                std::uint64_t w = 0;
+                std::memcpy(&w, &r, sizeof(Real));
+                out.push_back(w);
+            }
+            void put(Vec3 v) {
+                put(v.x);
+                put(v.y);
+                put(v.z);
+            }
+            void put(Vec2 v) {
+                put(v.x);
+                put(v.y);
+            }
+            void put(const ConvexSet& s) {
+                put(static_cast<int>(s.size()));
+                for (const Polygon& poly : s) {
+                    put(static_cast<int>(poly.size()));
+                    for (const Vec2& v : poly) {
+                        put(v);
+                    }
+                }
+            }
+        };
+
+    }  // namespace
+
+    FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries,
+                       const FieldBuildCounts& counts) {
+        Words w;
+        w.put(
+            cell.declaration.content != 0
+                ? cell.declaration.content
+                : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&cell)));
+        w.put(counts.l_p);
+        w.put(counts.l_d);
+        w.put(counts.max_events);
+        w.put(counts.stream);
+        w.put(cell.geometry.K);
+        w.put(static_cast<int>(cell.geometry.faces.size()));
+        for (const FaceGeometry& f : cell.geometry.faces) {
+            w.put(f.origin);
+            w.put(f.eu);
+            w.put(f.ev);
+            w.put(f.hand);
+            ConvexSet one;
+            one.push_back(f.polygon);
+            w.put(one);
+            w.put(f.grid.nu);
+            w.put(f.grid.nv);
+            w.put(static_cast<int>(f.grid.leaves.size()));
+            for (const auto& cellLeaves : f.grid.leaves) {
+                w.put(static_cast<int>(cellLeaves.size()));
+                for (const GridLeaf& l : cellLeaves) {
+                    w.put(l.level);
+                    w.put(l.x);
+                    w.put(l.y);
+                }
+            }
+            w.put(f.blocked);
+        }
+        w.put(static_cast<int>(entries.pieces.size()));
+        for (const EntryPiece& pc : entries.pieces) {
+            w.put(pc.face);
+            w.put(pc.iu);
+            w.put(pc.iv);
+            w.put(pc.leaf.level);
+            w.put(pc.leaf.x);
+            w.put(pc.leaf.y);
+            w.put(pc.polygons);
+            w.put(pc.area);
+        }
+        return {std::move(w.out)};
+    }
+
+    std::shared_ptr<const BuiltFieldPart>
+    FieldCache::get(const UnifiedCell& cell, const CellEntries& entries,
+                    const FieldBuildCounts& counts) {
+        const FieldKey key = field_key(cell, entries, counts);
+        const auto it = built_.find(key);
+        if (it != built_.end()) {
+            ++hits;
+            return it->second;
+        }
+        ++misses;
+        auto made = std::make_shared<const BuiltFieldPart>(
+            build_field_part(cell, entries, counts));
+        built_.emplace(key, made);
+        return made;
+    }
+
+}  // namespace bolt

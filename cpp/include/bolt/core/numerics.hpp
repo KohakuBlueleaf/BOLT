@@ -292,6 +292,10 @@ namespace bolt {
         // Check refine_field: on a light linear in position, D_pos over the
         // piece's own width times the gradient is 1 (relative).
         Real check_dpos_linear;
+        // Check unified_legal and the legality check of a unified cell: a value is
+        // non-negative, a column sums to at most 1, a closed form is reciprocal, the ray
+        // part is linear (relative to the quantity compared).
+        Real check_legal_round;
     };
 
     // The defaults for Real.

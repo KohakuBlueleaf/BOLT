@@ -113,6 +113,7 @@ namespace bolt {
             {"check_field_furnace", &Numerics::check_field_furnace, 1e-10},
             {"check_field_read_same", &Numerics::check_field_read_same, 1e-12},
             {"check_dpos_linear", &Numerics::check_dpos_linear, 1e-12},
+            {"check_legal_round", &Numerics::check_legal_round, 1e-12},
         };
 
         Numerics& in_force() {

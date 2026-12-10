@@ -98,4 +98,19 @@ namespace bolt {
         int K = 1;
     };
 
+    // Where a line leaves the region.
+    struct RayExit {
+        // The distance along the line (negative by rounding when the point lies on the
+        // face it leaves by), the face, its face coordinates and the point.
+        Real distance = 0.0;
+        int face = -1;
+        Vec2 st;
+        Vec3 point{};
+    };
+
+    // Where the line from the point o (inside the region or on its boundary) along d
+    // leaves it: the face whose plane it reaches first moving outward; false if it
+    // leaves by none. The exit point is computed on that face's plane.
+    bool ray_exit(const CellGeometry& geometry, Vec3 o, Vec3 d, RayExit& out);
+
 }  // namespace bolt

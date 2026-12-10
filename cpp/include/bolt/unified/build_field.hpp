@@ -1,0 +1,88 @@
+// The framework's builder of a field part (docs/implementation.md 5.1, 5.2): for a cell
+// with a ray part and no `express` of its own, regular lines over every in-entry are
+// pushed through the cell's ray part (answer and line only) until they leave or end,
+// and their weights are added to the out-entry they leave by. Every table is in flux: a
+// column is the fate of one in-entry's flux.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <vector>
+
+#include "bolt/unified/unified_cell.hpp"
+
+namespace bolt {
+
+    // The counts of a build: a count is an argument, there is no default.
+    struct FieldBuildCounts {
+        // Positions: l_p x l_p for a piece of average shape (a piece's triangles get
+        // lattices in proportion to their share of the leaf's area, never less than one
+        // point).
+        int l_p = 0;
+        // Directions: l_d x l_d sub-squares of an entry's square.
+        int l_d = 0;
+        // A walk is cut (booked to `cut`) after this many events.
+        int max_events = 0;
+        // The run's key of the random numbers; the numbers are a function of this and
+        // of the cell's own indices only (face, grid cell, rank, square, ray), never of
+        // the cell's number or place.
+        std::uint64_t stream = 0;
+    };
+
+    // Where the lines of each in-entry went besides the out-entries, as fractions of
+    // the in-entry's flux, a channel each; the table and these sum to 1 for a legal
+    // cell.
+    struct FieldLosses {
+        // Weight the cell removed (its lines absorbed or ended, or an emitter they
+        // met).
+        std::vector<Colour> absorbed;
+        // Weight carried at a walk's cut (the weight floor or max_events).
+        std::vector<Colour> cut;
+        // Weight that left by no entry (a point that no piece holds).
+        std::vector<Colour> lost;
+    };
+
+    struct BuiltFieldPart {
+        // One SPARSE block from the in-entries to the out-entries, kept by the pieces.
+        FieldPart part;
+        FieldLosses losses;
+        // By in-entry: the number of lines of its column.
+        std::vector<int> rays;
+        long total_rays = 0;
+    };
+
+    // The field part of a cell with a ray part, by lines. Throws std::invalid_argument
+    // for a cell with no ray part or a count below 1. The cell's ray part is called
+    // from several threads at once and must be const.
+    BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries,
+                                    const FieldBuildCounts& counts);
+
+    // What decides that two cells have the same field part: the words of their content
+    // id (Declaration::content; a cell with content 0 is its own, by its address), the
+    // counts, the cell's K, every face's origin, axes, hand, polygon, grid and blocked
+    // set, and every piece's face, grid cell, leaf, polygons and area, each bit for
+    // bit. The placement, the neighbours and the source do not enter: they do not
+    // change a field part.
+    struct FieldKey {
+        std::vector<std::uint64_t> words;
+        bool operator==(const FieldKey&) const = default;
+        auto operator<=>(const FieldKey&) const = default;
+    };
+    FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries,
+                       const FieldBuildCounts& counts);
+
+    // Builds once per key: a second cell with the same key gets the first one's
+    // product.
+    class FieldCache {
+    public:
+        std::shared_ptr<const BuiltFieldPart> get(const UnifiedCell& cell,
+                                                  const CellEntries& entries,
+                                                  const FieldBuildCounts& counts);
+        long hits = 0, misses = 0;
+
+    private:
+        std::map<FieldKey, std::shared_ptr<const BuiltFieldPart>> built_;
+    };
+
+}  // namespace bolt

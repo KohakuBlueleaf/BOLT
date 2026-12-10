@@ -91,3 +91,4 @@ check_field_ledger = 0.000345266983
 check_field_furnace = 0.000345266983
 check_field_read_same = 0.000345266983
 check_dpos_linear = 0.000345266983
+check_legal_round = 0.000345266983

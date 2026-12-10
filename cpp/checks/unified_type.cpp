@@ -34,7 +34,9 @@ namespace {
         }
     };
 
-    bool same(Colour a, Colour b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+    bool same(Colour a, Colour b) {
+        return a.x == b.x && a.y == b.y && a.z == b.z;
+    }
 
     // The cube [-1, 1]^3: face 2 a + 1 has the normal +e_a, face 2 a the normal -e_a;
     // its own axes are the edges 2 e_(a+1) and 2 e_(a+2) from its lowest corner (the
@@ -91,8 +93,8 @@ int main(int argc, char** argv) {
         const Vec3 m = cell.geometry.faces[static_cast<std::size_t>(f)].normal();
         const Real sign = f % 2 == 1 ? 1.0 : -1.0;
         const int a = f / 2;
-        normals = normals && m[a] == sign && m[(a + 1) % 3] == 0.0 &&
-                  m[(a + 2) % 3] == 0.0;
+        normals =
+            normals && m[a] == sign && m[(a + 1) % 3] == 0.0 && m[(a + 2) % 3] == 0.0;
     }
     expect(normals, "faces: each normal from the hand and the axes is outward");
     std::printf("cube: %zu faces, %d in-entries, %d out-entries, measure %g\n",
@@ -127,8 +129,8 @@ int main(int argc, char** argv) {
         Block applied;
         applied.from = {SetKind::IN, 0};
         applied.to = {SetKind::PRIVATE, 0};
-        applied.payload = ApplyBlock{
-            [](const std::vector<Colour>& x, std::vector<Colour>& y) {
+        applied.payload =
+            ApplyBlock{[](const std::vector<Colour>& x, std::vector<Colour>& y) {
                 for (const Colour& c : x) {
                     y.at(0) = y.at(0) + c;
                 }

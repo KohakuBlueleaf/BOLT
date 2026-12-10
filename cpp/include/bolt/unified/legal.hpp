@@ -1,0 +1,59 @@
+// The legality of a unified cell (docs/implementation.md 5.1), checked on the object
+// alone, whatever made it: its operator is linear, non-negative, creates no light
+// (every column of the field part sums to at most 1) and is reciprocal, all emission is
+// in the source, and where it gives both parts its field part is the bin average of its
+// ray part. Each property is one row of the report.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "bolt/unified/build_field.hpp"
+
+namespace bolt {
+
+    struct LegalOptions {
+        // How the field part as it stands was made: by in-entry the number of lines of
+        // its column (a build's `rays`), or empty for a closed form (then only rounding
+        // is allowed between its two sides of reciprocity).
+        std::vector<int> field_rays;
+        // The counts of the build that a cell giving both parts is compared with.
+        FieldBuildCounts build;
+        // The number of standard errors a sampled quantity may stand from its truth.
+        Real standard_errors = 0.0;
+    };
+
+    struct LegalRow {
+        std::string name;
+        bool ok = false;
+        // The worst value of the row's measure and the bound it is held to.
+        Real worst = 0.0, bound = 0.0;
+        // What the numbers are, in words.
+        std::string note;
+    };
+
+    struct LegalReport {
+        std::vector<LegalRow> rows;
+        bool ok() const {
+            for (const LegalRow& r : rows) {
+                if (!r.ok) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    };
+
+    // The rows, in order: non_negative, column_sums, reciprocity, linearity,
+    // both_parts, emission_in_source. A row that does not apply to the cell (no ray
+    // part, one part alone) is ok and says so in its note.
+    //
+    // The sampling noise of a column's value T made of N lines whose weights lie in [0,
+    // 1] is at most sqrt(p (1 - p) / N), p = (T N + 1) / (N + 2) (the variance of a
+    // flux fraction of N independent lines; a stratified lattice has less); a
+    // comparison involving sampled values is held to standard_errors times the root of
+    // the sum of the variances, plus the rounding threshold times the values.
+    LegalReport legal(const UnifiedCell& cell, const CellEntries& entries,
+                      const LegalOptions& options);
+
+}  // namespace bolt
