@@ -30,7 +30,7 @@ namespace bolt {
     };
 
     // One grid cell of a cell's face intersected with one part's open support.
-    struct Piece {
+    struct PositionPiece {
         int cell = 0, face = 0, part = 0, iu = 0, iv = 0;
         ConvexSet polygons;  // in the cell's own face coordinates (s, t)
         double area = 0.0;
@@ -51,7 +51,7 @@ namespace bolt {
         std::vector<int> face_nu, face_nv;
         std::vector<Region> regions;
         std::vector<Part> parts;
-        std::vector<Piece> pieces;
+        std::vector<PositionPiece> pieces;
         std::vector<DroppedPiece> dropped;
         // For face index cell * 6 + face: the parts on it, and for each grid cell
         // (iu + n_u * iv) the pieces in it.

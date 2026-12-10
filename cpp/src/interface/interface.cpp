@@ -199,7 +199,8 @@ namespace bolt {
                                 itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                 continue;
                             }
-                            Piece piece{c, f, pid, iu, iv, std::move(in), a * face_scale(pc)};
+                            PositionPiece piece{c, f, pid, iu, iv, std::move(in),
+                                                a * face_scale(pc)};
                             itf.grid[fi][iu + nu * iv].push_back(static_cast<int>(itf.pieces.size()));
                             itf.pieces.push_back(std::move(piece));
                         }

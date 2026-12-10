@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     double worst = 0.0, lost = 0.0, sink = 0.0;
     int outs = 0;
     for (int e = 0; e < itf.entry_count(); ++e) {
-        const Piece& p = itf.pieces[itf.entry_piece(e)];
+        const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
         if (itf.entry_side(e) != SIDE_OUT || itf.parts[p.part].shared) {
             continue;
         }

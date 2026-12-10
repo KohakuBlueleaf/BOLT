@@ -72,7 +72,7 @@ namespace bolt {
 
     Landing land(const Interface& itf, int piece_id, Vec3 d) {
         Landing out;
-        const Piece& piece = itf.pieces[piece_id];
+        const PositionPiece& piece = itf.pieces[piece_id];
         const PlaneCoords pe = itf.plane(piece.cell, piece.face);
         const Vec3 ne = itf.regions[piece.cell].face(piece.face).normal;
         const double dne = dot(d, ne);
@@ -215,7 +215,7 @@ namespace bolt {
             for (int iv = v0; iv <= v1; ++iv) {
                 for (int iu = u0; iu <= u1; ++iu) {
                     for (const int pid : grid[iu + nu * iv]) {
-                        const Piece& rp = itf.pieces[pid];
+                        const PositionPiece& rp = itf.pieces[pid];
                         const Part& part = itf.parts[rp.part];
                         if (part.shared) {
                             continue;
@@ -257,7 +257,7 @@ namespace bolt {
         const double w = 1.0 / static_cast<double>(q * q);
 #pragma omp parallel for schedule(dynamic)
         for (int p = 0; p < P; ++p) {
-            const Piece& piece = itf.pieces[p];
+            const PositionPiece& piece = itf.pieces[p];
             if (itf.parts[piece.part].shared) {
                 continue;
             }

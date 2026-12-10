@@ -100,7 +100,7 @@ namespace {
                                           double& sink) {
         std::unordered_map<int, double> out;
         sink = 0.0;
-        const Piece& p = itf.pieces[itf.entry_piece(e)];
+        const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
         const PlaneCoords pe = itf.plane(p.cell, p.face);
         const Frame frame = itf.regions[p.cell].face(p.face).frame();
         const int K = itf.K, k = itf.entry_square(e);

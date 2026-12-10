@@ -107,7 +107,7 @@ namespace bolt {
         I4 pc, pf, pp, pu, pv;
         F8 pa;
         std::vector<const ConvexSet*> polys;
-        for (const Piece& p : itf.pieces) {
+        for (const PositionPiece& p : itf.pieces) {
             pc.push_back(p.cell);
             pf.push_back(p.face);
             pp.push_back(p.part);
@@ -144,7 +144,7 @@ namespace bolt {
         I4 ec, ef, ep, es, ed;
         F8 em;
         for (int e = 0; e < itf.entry_count(); ++e) {
-            const Piece& p = itf.pieces[itf.entry_piece(e)];
+            const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
             ec.push_back(p.cell);
             ef.push_back(p.face);
             ep.push_back(itf.entry_piece(e));
@@ -255,7 +255,8 @@ namespace bolt {
             itf.grid[f].assign(itf.face_nu[f] * itf.face_nv[f], {});
         }
         for (size_t p = 0; p < pc.size(); ++p) {
-            Piece piece{pc[p], pf[p], pp[p], pu[p], pv[p], std::move(polys[p]), pa[p]};
+            PositionPiece piece{pc[p], pf[p], pp[p], pu[p],
+                                pv[p], std::move(polys[p]), pa[p]};
             const int fi = itf.face_index(piece.cell, piece.face);
             itf.grid[fi][piece.iu + itf.face_nu[fi] * piece.iv].push_back(static_cast<int>(p));
             itf.pieces.push_back(std::move(piece));

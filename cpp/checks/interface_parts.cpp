@@ -46,7 +46,7 @@ namespace {
         for (size_t pid = 0; pid < itf.parts.size(); ++pid) {
             const Part& p = itf.parts[pid];
             double side[2] = {0.0, 0.0};
-            for (const Piece& q : itf.pieces) {
+            for (const PositionPiece& q : itf.pieces) {
                 if (q.part == static_cast<int>(pid)) {
                     side[q.cell == p.cell_a ? 0 : 1] += q.area;
                 }
@@ -116,7 +116,7 @@ namespace {
                     if (holding < 1) {
                         not_one += 1;
                     }
-                    const Piece& piece = itf.pieces[itf.entry_piece(e)];
+                    const PositionPiece& piece = itf.pieces[itf.entry_piece(e)];
                     const Part& part = itf.parts[piece.part];
                     if (!part.shared) {
                         continue;
@@ -191,7 +191,7 @@ namespace {
         double columns = 0.0;
         int shared_out = 0;
         for (int e = 0; e < itf.entry_count(); ++e) {
-            const Piece& p = itf.pieces[itf.entry_piece(e)];
+            const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
             if (itf.entry_side(e) != SIDE_OUT || !itf.parts[p.part].shared) {
                 continue;
             }
@@ -243,8 +243,8 @@ namespace {
         }
         double worst = 0.0;
         for (size_t i = 0; i < a.pieces.size(); ++i) {
-            const Piece& p = a.pieces[i];
-            const Piece& q = b.pieces[i];
+            const PositionPiece& p = a.pieces[i];
+            const PositionPiece& q = b.pieces[i];
             if (p.cell != q.cell || p.face != q.face || p.iu != q.iu || p.iv != q.iv) {
                 return INFINITY;
             }
