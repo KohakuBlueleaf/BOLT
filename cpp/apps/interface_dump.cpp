@@ -5,12 +5,14 @@
 #include <cstdio>
 #include <string>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/interface/files.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     if (argc < 4) {
         std::fprintf(stderr, "usage: interface_dump SCENE n K [m] [OUT]\n");
         return 2;
@@ -27,7 +29,7 @@ int main(int argc, char** argv) {
     const auto t1 = std::chrono::steady_clock::now();
     write_interface(itf, name, m, dir);
     const auto t2 = std::chrono::steady_clock::now();
-    double dropped = 0.0;
+    Real dropped = 0.0;
     for (const DroppedPiece& d : itf.dropped) {
         dropped += d.area;
     }
@@ -39,7 +41,7 @@ int main(int argc, char** argv) {
                 "(area %.3e), entries %d; build %.3f s, hand-over and files %.3f s -> %s\n",
                 name.c_str(), n, K, itf.regions.size(), itf.parts.size(), shared,
                 itf.pieces.size(), itf.dropped.size(), dropped, itf.entry_count(),
-                std::chrono::duration<double>(t1 - t0).count(),
-                std::chrono::duration<double>(t2 - t1).count(), dir.c_str());
+                std::chrono::duration<Real>(t1 - t0).count(),
+                std::chrono::duration<Real>(t2 - t1).count(), dir.c_str());
     return 0;
 }

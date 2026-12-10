@@ -7,12 +7,14 @@
 #include <cstdio>
 #include <string>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/empty/files.hpp"
 #include "bolt/interface/files.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     if (argc < 5) {
         std::fprintf(stderr, "usage: empty_table SCENE n K q [OUT]\n");
         return 2;
@@ -29,11 +31,11 @@ int main(int argc, char** argv) {
     const std::string dir = base + "/empty_q" + std::to_string(q);
     write_empty_table(t, itf, dir);
     // sum G + sink = 1 for every exposed out-entry.
-    std::vector<double> col(itf.entry_count(), 0.0);
+    std::vector<Real> col(itf.entry_count(), 0.0);
     for (size_t k = 0; k < t.G.vals.size(); ++k) {
         col[t.G.cols[k]] += t.G.vals[k];
     }
-    double worst = 0.0, lost = 0.0, sink = 0.0;
+    Real worst = 0.0, worst_leaf = 0.0, lost = 0.0, sink = 0.0;
     int outs = 0;
     for (int e = 0; e < itf.entry_count(); ++e) {
         const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
@@ -41,14 +43,18 @@ int main(int argc, char** argv) {
             continue;
         }
         outs += 1;
-        worst = std::max(worst, std::fabs(col[e] + t.sink[e] - 1.0));
-        lost = std::max(lost, t.lost[e]);
+        const Real d = std::fabs(col[e] + t.sink[e] - 1.0);
+        worst = std::max<Real>(worst, d);
+        // Held in units of the out-entry's leaf (section 4).
+        worst_leaf = std::max(worst_leaf,
+                              d * std::min<Real>(1.0, p.area / itf.leaf_area(itf.entry_piece(e))));
+        lost = std::max<Real>(lost, t.lost[e]);
         sink += t.sink[e];
     }
     std::printf("%s n %d K %d q %d: %d exposed out-entries, %zu values; worst |sum G + sink - 1| "
                 "%.2e, worst lost %.2e, mean sink %.4f; read %.3f s, table %.3f s -> %s\n",
                 name.c_str(), n, K, q, outs, t.G.vals.size(), worst, lost, sink / outs,
-                std::chrono::duration<double>(t1 - t0).count(),
-                std::chrono::duration<double>(t2 - t1).count(), dir.c_str());
-    return worst <= 1e-12 ? 0 : 1;
+                std::chrono::duration<Real>(t1 - t0).count(),
+                std::chrono::duration<Real>(t2 - t1).count(), dir.c_str());
+    return worst_leaf <= numerics().check_table_sum ? 0 : 1;
 }

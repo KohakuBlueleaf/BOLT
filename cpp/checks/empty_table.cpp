@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <unordered_map>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/empty/table.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -34,8 +35,8 @@ namespace {
         return s;
     }
 
-    std::unordered_map<long, double> as_map(const EmptyTable& t, long ne) {
-        std::unordered_map<long, double> m;
+    std::unordered_map<long, Real> as_map(const EmptyTable& t, long ne) {
+        std::unordered_map<long, Real> m;
         for (size_t k = 0; k < t.G.vals.size(); ++k) {
             m[static_cast<long>(t.G.rows[k]) * ne + t.G.cols[k]] += t.G.vals[k];
         }
@@ -49,14 +50,14 @@ namespace {
 
     // sum G + sink for every exposed out-entry.
     void sums(const Interface& itf, const EmptyTable& t, const char* name) {
-        std::vector<double> col(itf.entry_count(), 0.0);
+        std::vector<Real> col(itf.entry_count(), 0.0);
         for (size_t k = 0; k < t.G.vals.size(); ++k) {
             col[t.G.cols[k]] += t.G.vals[k];
         }
         // |sum G + sink - 1| of an out-entry, and the same in units of its leaf's area
         // (rounding scales with the face's coordinates, so a piece far smaller than its
         // grid cell carries a larger share of it): the second is the criterion.
-        double worst = 0.0, worst_cell = 0.0, lost = 0.0, sink = 0.0;
+        Real worst = 0.0, worst_cell = 0.0, lost = 0.0, sink = 0.0;
         int count = 0;
         for (int e = 0; e < itf.entry_count(); ++e) {
             if (!exposed_out(itf, e)) {
@@ -64,20 +65,20 @@ namespace {
             }
             count += 1;
             const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
-            const double cell = itf.leaf_area(itf.entry_piece(e));
-            const double d = std::fabs(col[e] + t.sink[e] - 1.0);
-            worst = std::max(worst, d);
-            worst_cell = std::max(worst_cell, d * std::min(1.0, p.area / cell));
-            lost = std::max(lost, t.lost[e]);
+            const Real cell = itf.leaf_area(itf.entry_piece(e));
+            const Real d = std::fabs(col[e] + t.sink[e] - 1.0);
+            worst = std::max<Real>(worst, d);
+            worst_cell = std::max<Real>(worst_cell, d * std::min<Real>(1.0, p.area / cell));
+            lost = std::max<Real>(lost, t.lost[e]);
             sink += t.sink[e];
         }
         std::printf("  %-8s q %d: %d out-entries, %zu values; worst |sum G + sink - 1| %.2e, "
                     "worst lost %.2e, mean sink %.4f\n",
                     name, t.q, count, t.G.vals.size(), worst, lost, sink / count);
-        if (worst > 1e-12) {
+        if (worst > numerics().check_table_sum) {
             std::printf("    in units of the out-entry's leaf: worst %.2e\n", worst_cell);
         }
-        if (!(worst_cell <= 1e-12)) {
+        if (!(worst_cell <= numerics().check_table_sum)) {
             failures += 1;
         }
     }
@@ -89,15 +90,15 @@ namespace {
                                          itf.K_of(itf.pieces[itf.entry_piece(e)].cell)));
     }
 
-    double reciprocity(const Interface& itf, const EmptyTable& t) {
+    Real reciprocity(const Interface& itf, const EmptyTable& t) {
         const long ne = itf.entry_count();
-        const std::unordered_map<long, double> m = as_map(t, ne);
-        double diff = 0.0, total = 0.0;
+        const std::unordered_map<long, Real> m = as_map(t, ne);
+        Real diff = 0.0, total = 0.0;
         for (const auto& [key, v] : m) {
             const int row = static_cast<int>(key / ne), col = static_cast<int>(key % ne);
             const int rrow = reversed(itf, col), rcol = reversed(itf, row);
             const auto it = m.find(static_cast<long>(rrow) * ne + rcol);
-            const double back = it == m.end() ? 0.0 : it->second;
+            const Real back = it == m.end() ? 0.0 : it->second;
             diff += std::fabs(v * itf.measure(col) - back * itf.measure(rcol));
             total += v * itf.measure(col);
         }
@@ -108,9 +109,9 @@ namespace {
     // the piece) by an M x M lattice of square points (M odd, so no line direction is a
     // point of an even q rule); each a plain ray against the faces of the other regions, the
     // nearest hit binned by find_entry.
-    std::unordered_map<int, double> lines(const Interface& itf, int e, int L, int M,
-                                          double& sink) {
-        std::unordered_map<int, double> out;
+    std::unordered_map<int, Real> lines(const Interface& itf, int e, int L, int M,
+                                          Real& sink) {
+        std::unordered_map<int, Real> out;
         sink = 0.0;
         const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
         const PlaneCoords pe = itf.plane(p.cell, p.face);
@@ -136,14 +137,14 @@ namespace {
                 }
             }
         }
-        const double w = 1.0 / (static_cast<double>(starts.size()) * M * M);
+        const Real w = 1.0 / (static_cast<Real>(starts.size()) * M * M);
         const int R = static_cast<int>(itf.regions.size());
         for (int b = 0; b < M; ++b) {
             for (int a = 0; a < M; ++a) {
                 const Vec3 d = face_square_direction(
                     frame, {(k % K + (a + 0.5) / M) / K, (k / K + (b + 0.5) / M) / K}, true);
                 for (const Vec3 x : starts) {
-                    double best = INFINITY;
+                    Real best = INFINITY;
                     int bc = -1, bf = -1;
                     for (int c = 0; c < R; ++c) {
                         if (c == p.cell) {
@@ -151,11 +152,11 @@ namespace {
                         }
                         for (int f = 0; f < itf.face_count(c); ++f) {
                             const RegionFace rf = itf.regions[c].face(f);
-                            const double dn = dot(d, rf.normal);
+                            const Real dn = dot(d, rf.normal);
                             if (!(dn < 0.0)) {
                                 continue;
                             }
-                            const double tt = dot(rf.origin - x, rf.normal) / dn;
+                            const Real tt = dot(rf.origin - x, rf.normal) / dn;
                             if (!(tt > 0.0) || tt >= best) {
                                 continue;
                             }
@@ -183,7 +184,8 @@ namespace {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     // 1. Sums, on every configuration.
     std::printf("sum G + sink = 1:\n");
     std::vector<Scene> scenes = {gap(), configs::room(), configs::turned_box()};
@@ -195,10 +197,10 @@ int main() {
     std::printf("reciprocity, sum |G nu - G' nu'| / sum G nu:\n");
     for (const Scene& s : {gap(), configs::room()}) {
         const Interface itf = build_interface(s, 3, 2);
-        double prev = INFINITY;
+        Real prev = INFINITY;
         for (const int q : {2, 4, 8}) {
             const EmptyTable t = empty_table(itf, q);
-            const double r = reciprocity(itf, t);
+            const Real r = reciprocity(itf, t);
             std::printf("  %-8s n 3 K 2 q %d: %.3e\n", s.name.c_str(), q, r);
             if (!(r < prev)) {
                 failures += 1;
@@ -219,7 +221,7 @@ int main() {
             return c;
         };
         auto moved_same = [](const Scene& s, int n, int K, const std::vector<CellCounts>& c,
-                             int q) -> double {
+                             int q) -> Real {
             const Interface a = build_interface(s, n, K, c);
             const Interface b = build_interface(
                 configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}),
@@ -230,13 +232,13 @@ int main() {
                 return INFINITY;
             }
             const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
-            double worst = 0.0;
+            Real worst = 0.0;
             for (const auto& [k, v] : ma) {
                 const auto it = mb.find(k);
-                worst = std::max(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
+                worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
             }
             for (int e = 0; e < ne; ++e) {
-                worst = std::max(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
             }
             return worst;
         };
@@ -244,19 +246,19 @@ int main() {
         const std::vector<CellCounts> cg = counts_for(g, "block", {0, 4}, {0, 2});
         const Interface itf = build_interface(g, 3, 2, cg);
         sums(itf, empty_table(itf, 3), "gap, block K 4, the rest K 2,");
-        double prev = INFINITY;
+        Real prev = INFINITY;
         for (const int q : {2, 4, 8}) {
-            const double r = reciprocity(itf, empty_table(itf, q));
+            const Real r = reciprocity(itf, empty_table(itf, q));
             std::printf("  gap, block K 4, the rest K 2, n 3, reciprocity q %d: %.3e\n", q, r);
             if (!(r < prev)) {
                 failures += 1;
             }
             prev = r;
         }
-        const double mg = moved_same(g, 3, 2, cg, 4);
+        const Real mg = moved_same(g, 3, 2, cg, 4);
         std::printf("  gap mixed, scaled by 10, turned by 37 degrees, moved, q 4: worst |G - G'|, "
                     "|sink - sink'| %.2e\n", mg);
-        failures += mg <= 1e-12 ? 0 : 1;
+        failures += mg <= numerics().check_same_values ? 0 : 1;
         struct Mixed {
             const char* scene;
             const char* special;
@@ -273,10 +275,10 @@ int main() {
             std::snprintf(name, sizeof(name), "%s, %s n %d K %d, the rest n %d K %d,", run.scene,
                           run.special, run.own.n, run.own.K, run.rest.n, run.rest.K);
             sums(it, empty_table(it, 2), name);
-            const double m = moved_same(s, 8, 4, c, 2);
+            const Real m = moved_same(s, 8, 4, c, 2);
             std::printf("  %s scaled by 10, turned by 37 degrees, moved, q 2: worst |G - G'|, "
                         "|sink - sink'| %.2e\n", name, m);
-            failures += m <= 1e-12 ? 0 : 1;
+            failures += m <= numerics().check_same_values ? 0 : 1;
         }
     }
     // 2c. Regions that are not boxes: scenes sphere_tight, prism and ramp at n 8 and 16, sum
@@ -296,22 +298,22 @@ int main() {
             4);
         const EmptyTable ta = empty_table(a, 4), tb = empty_table(b, 4);
         const long ne = a.entry_count();
-        double worst = INFINITY;
+        Real worst = INFINITY;
         if (ne == b.entry_count() && ta.G.vals.size() == tb.G.vals.size()) {
             worst = 0.0;
             const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
             for (const auto& [k, v] : ma) {
                 const auto it = mb.find(k);
-                worst = std::max(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
+                worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
             }
             for (int e = 0; e < ne; ++e) {
-                worst = std::max(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
             }
         }
         std::printf("  %s n 8 q 4, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
                     "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
                     tb.G.vals.size(), worst);
-        failures += worst <= 1e-12 ? 0 : 1;
+        failures += worst <= numerics().check_same_values ? 0 : 1;
     }
     // 2d. Refined grids: the interface check's hand-made refinement (the floor's top face
     // under and around a region on it split twice, the last region's face 1 split once, a
@@ -358,22 +360,22 @@ int main() {
             4, {}, splits);
         const EmptyTable ta = empty_table(it, 4), tb = empty_table(b, 4);
         const long ne = it.entry_count();
-        double worst = INFINITY;
+        Real worst = INFINITY;
         if (ne == b.entry_count() && ta.G.vals.size() == tb.G.vals.size()) {
             worst = 0.0;
             const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
             for (const auto& [k, v] : ma) {
                 const auto f = mb.find(k);
-                worst = std::max(worst, std::fabs(v - (f == mb.end() ? 0.0 : f->second)));
+                worst = std::max<Real>(worst, std::fabs(v - (f == mb.end() ? 0.0 : f->second)));
             }
             for (int e = 0; e < ne; ++e) {
-                worst = std::max(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
             }
         }
         std::printf("  %s refined, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
                     "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
                     tb.G.vals.size(), worst);
-        failures += worst <= 1e-12 ? 0 : 1;
+        failures += worst <= numerics().check_same_values ? 0 : 1;
     }
     // 3. Dense lines, on every 5th exposed out-entry of the gap. (A) Lines in exactly the q
     // rule's directions, positions refined: the difference is the position partition's alone
@@ -390,15 +392,15 @@ int main() {
         }
         // Mean over the probed out-entries of sum |G - lines| over the column and the sink.
         auto compare = [&](const EmptyTable& t, int L, int M) {
-            const std::unordered_map<long, double> m = as_map(t, ne);
-            std::vector<double> d(probe.size(), 0.0);
+            const std::unordered_map<long, Real> m = as_map(t, ne);
+            std::vector<Real> d(probe.size(), 0.0);
 #pragma omp parallel for schedule(dynamic)
             for (int i = 0; i < static_cast<int>(probe.size()); ++i) {
                 const int e = probe[i];
-                double sink = 0.0;
-                const std::unordered_map<int, double> got = lines(itf, e, L, M, sink);
-                double x = std::fabs(sink - t.sink[e]);
-                std::unordered_map<int, double> col;
+                Real sink = 0.0;
+                const std::unordered_map<int, Real> got = lines(itf, e, L, M, sink);
+                Real x = std::fabs(sink - t.sink[e]);
+                std::unordered_map<int, Real> col;
                 for (const auto& [key, v] : m) {
                     if (key % ne == e) {
                         col[static_cast<int>(key / ne)] = v;
@@ -415,8 +417,8 @@ int main() {
                 }
                 d[i] = x;
             }
-            double mean = 0.0;
-            for (const double x : d) {
+            Real mean = 0.0;
+            for (const Real x : d) {
                 mean += x / probe.size();
             }
             return mean;
@@ -424,10 +426,10 @@ int main() {
         std::printf("against dense lines (%zu out-entries of the gap, n 3 K 2), mean of "
                     "sum |G - lines| with the sink:\n", probe.size());
         const EmptyTable t4 = empty_table(itf, 4);
-        double prev = INFINITY;
+        Real prev = INFINITY;
         std::printf("  (A) q 4, lines in the rule's 4 x 4 directions, L x L positions:");
         for (const int L : {4, 8, 16, 32, 64}) {
-            const double x = compare(t4, L, 4);
+            const Real x = compare(t4, L, 4);
             std::printf("  L %d %.3e", L, x);
             if (!(x < prev)) {
                 failures += 1;
@@ -437,7 +439,7 @@ int main() {
         std::printf("\n  (B) lines 16 x 16 positions by 63 x 63 directions:");
         prev = INFINITY;
         for (const int q : {2, 4, 8, 16}) {
-            const double x = compare(empty_table(itf, q), 16, 63);
+            const Real x = compare(empty_table(itf, q), 16, 63);
             std::printf("  q %d %.3e", q, x);
             if (!(x < prev)) {
                 failures += 1;
@@ -455,30 +457,30 @@ int main() {
         const EmptyTable ta = empty_table(a, 4);
         const long ne = a.entry_count();
         const auto ma = as_map(ta, ne);
-        for (const double angle : {0.0, 37.0}) {
+        for (const Real angle : {0.0, 37.0}) {
             const Interface b = build_interface(
                 configs::moved(s, 10.0, normalize({1, 2, -0.7}), angle * PI / 180.0, {3, -7, 11}),
                 3, 2);
             const EmptyTable tb = empty_table(b, 4);
             const auto mb = as_map(tb, ne);
-            double worst = 0.0;
+            Real worst = 0.0;
             for (const auto& [k, v] : ma) {
                 const auto it = mb.find(k);
-                worst = std::max(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
+                worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
             }
             for (const auto& [k, v] : mb) {
                 if (!ma.count(k)) {
-                    worst = std::max(worst, v);
+                    worst = std::max<Real>(worst, v);
                 }
             }
             for (int e = 0; e < std::min<long>(ne, b.entry_count()); ++e) {
-                worst = std::max(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
             }
             std::printf("  scaled by 10, turned by %.0f degrees, moved: entries %d / %d, values "
                         "%zu / %zu, worst |G - G'| and |sink - sink'| %.2e\n",
                         angle, a.entry_count(), b.entry_count(), ta.G.vals.size(),
                         tb.G.vals.size(), worst);
-            if (!(worst <= 1e-12) || a.entry_count() != b.entry_count() ||
+            if (!(worst <= numerics().check_same_values) || a.entry_count() != b.entry_count() ||
                 ta.G.vals.size() != tb.G.vals.size()) {
                 failures += 1;
             }

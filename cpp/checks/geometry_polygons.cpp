@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <random>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/polygon.hpp"
 #include "bolt/geometry/slice.hpp"
 
@@ -16,41 +17,41 @@ using namespace bolt;
 namespace {
 
     std::mt19937_64 rng(12345);
-    double uni(double a, double b) { return std::uniform_real_distribution<double>(a, b)(rng); }
+    Real uni(Real a, Real b) { return std::uniform_real_distribution<Real>(a, b)(rng); }
 
-    Polygon random_convex(Vec2 c, double r, int n) {
-        std::vector<double> ang(n);
-        for (double& a : ang) {
+    Polygon random_convex(Vec2 c, Real r, int n) {
+        std::vector<Real> ang(n);
+        for (Real& a : ang) {
             a = uni(0.0, 6.283185307179586);
         }
         std::sort(ang.begin(), ang.end());
         Polygon p;
-        for (const double a : ang) {
+        for (const Real a : ang) {
             p.push_back({c.x + r * std::cos(a), c.y + r * std::sin(a)});
         }
         return p;
     }
 
-    Polygon random_star(Vec2 c, double r, int n) {
+    Polygon random_star(Vec2 c, Real r, int n) {
         Polygon p;
         for (int i = 0; i < n; ++i) {
-            const double a = 6.283185307179586 * (i + uni(0.1, 0.9)) / n;
-            const double rr = r * uni(0.2, 1.0);
+            const Real a = 6.283185307179586 * (i + uni(0.1, 0.9)) / n;
+            const Real rr = r * uni(0.2, 1.0);
             p.push_back({c.x + rr * std::cos(a), c.y + rr * std::sin(a)});
         }
         return p;
     }
 
-    Polygon rect(double x0, double y0, double x1, double y1) {
+    Polygon rect(Real x0, Real y0, Real x1, Real y1) {
         return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
     }
 
-    double worst = 0.0;
+    Real worst = 0.0;
     int failures = 0;
-    void expect(const char* what, double got, double want, double scale) {
-        const double e = std::fabs(got - want) / scale;
-        worst = std::max(worst, e);
-        if (!(e <= 1e-12)) {
+    void expect(const char* what, Real got, Real want, Real scale) {
+        const Real e = std::fabs(got - want) / scale;
+        worst = std::max<Real>(worst, e);
+        if (!(e <= numerics().check_polygon_area)) {
             failures += 1;
             std::printf("  FAIL %s: %.17g against %.17g (relative %.3e)\n", what, got, want, e);
         }
@@ -58,11 +59,11 @@ namespace {
 
     // a = (a and b) + (a minus b), for convex a and b.
     void convex_pair(const Polygon& a, const Polygon& b, const char* what) {
-        const double aa = area(a), size = extent(a) * extent(a);
-        const double i = area(intersect_convex(a, b));
-        const double d = area(minus_convex(a, b));
+        const Real aa = area(a), size = extent(a) * extent(a);
+        const Real i = area(intersect_convex(a, b));
+        const Real d = area(minus_convex(a, b));
         expect(what, i + d, aa, size);
-        const double j = area(intersect_convex(b, a));
+        const Real j = area(intersect_convex(b, a));
         expect(what, j, i, size);
     }
 
@@ -87,7 +88,7 @@ namespace {
     }
 
     // A closed octahedron mesh about c with radius r.
-    void octahedron(std::vector<Triangle>& out, Vec3 c, double r, int mesh) {
+    void octahedron(std::vector<Triangle>& out, Vec3 c, Real r, int mesh) {
         const Vec3 px = c + Vec3{r, 0, 0}, nx = c + Vec3{-r, 0, 0};
         const Vec3 py = c + Vec3{0, r, 0}, ny = c + Vec3{0, -r, 0};
         const Vec3 pz = c + Vec3{0, 0, r}, nz = c + Vec3{0, 0, -r};
@@ -103,11 +104,12 @@ namespace {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     // Random convex pairs at several scales and offsets (no absolute length).
     int pairs = 0;
     for (int trial = 0; trial < 4000; ++trial) {
-        const double s = std::pow(10.0, uni(-6.0, 6.0));
+        const Real s = std::pow(10.0, uni(-6.0, 6.0));
         const Vec2 o{uni(-100, 100) * s, uni(-100, 100) * s};
         const Polygon a = random_convex(o, s, 3 + trial % 9);
         const Polygon b = random_convex(o + Vec2{uni(-1.5, 1.5) * s, uni(-1.5, 1.5) * s},
@@ -117,18 +119,18 @@ int main() {
     }
     // Star-shaped polygons clipped by a convex one, and a convex one minus a star.
     for (int trial = 0; trial < 2000; ++trial) {
-        const double s = std::pow(10.0, uni(-6.0, 6.0));
+        const Real s = std::pow(10.0, uni(-6.0, 6.0));
         const Vec2 o{uni(-10, 10) * s, uni(-10, 10) * s};
         const Polygon star = random_star(o, s, 5 + trial % 20);
         const Polygon conv = random_convex(o + Vec2{uni(-1, 1) * s, uni(-1, 1) * s},
                                            s * uni(0.3, 1.5), 3 + trial % 7);
-        const double sa = area(star), ss = extent(star) * extent(star);
+        const Real sa = area(star), ss = extent(star) * extent(star);
         expect("star pieces", area(convex_pieces(star)), sa, ss);
-        const double inside = area(clip_by_convex(star, conv));
-        const double inside2 = area(intersect(convex_pieces(star), ConvexSet{conv}));
+        const Real inside = area(clip_by_convex(star, conv));
+        const Real inside2 = area(intersect(convex_pieces(star), ConvexSet{conv}));
         expect("star clip", inside, inside2, ss);
-        const double ca = area(conv), cs = extent(conv) * extent(conv);
-        const double rest = area(minus_polygons(conv, {star}));
+        const Real ca = area(conv), cs = extent(conv) * extent(conv);
+        const Real rest = area(minus_polygons(conv, {star}));
         expect("convex minus star", rest + inside2, ca, cs);
         pairs += 1;
     }
@@ -208,7 +210,7 @@ int main() {
     octahedron(tris, {2.5, 0.0, 2.5}, 0.5, 2);              // square of area 2 r^2 = 0.5
     const PlaneCoords plane{{0, 0, 0}, {0, 0, 4}, {4, 0, 0}};  // y = 0, s along z, t along x
     const ConvexSet blocked = blocked_set(tris, plane);
-    const double got = area(blocked) * 16.0;
+    const Real got = area(blocked) * 16.0;
     expect("slice area", got, 0.5 * 0.4 + 0.5, 1.0);
     // The same plane seen from the other side.
     const PlaneCoords flip{{0, 0, 0}, {4, 0, 0}, {0, 0, 4}};
@@ -216,7 +218,7 @@ int main() {
     // A plane holding the top face of mesh 1 (y = 0.6) blocks nothing of it.
     const PlaneCoords top{{0, 0.6, 0}, {0, 0, 4}, {4, 0, 0}};
     const ConvexSet top_blocked = blocked_set(tris, top);
-    double top_area = area(top_blocked) * 16.0;
+    Real top_area = area(top_blocked) * 16.0;
     expect("face in plane", top_area, 0.0, 1.0);
     std::printf("slices: blocked %.15f (want 0.7), face in plane %.3e\n", got, top_area);
 

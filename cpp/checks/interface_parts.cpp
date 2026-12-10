@@ -14,6 +14,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/empty/table.hpp"
 #include "bolt/interface/interface.hpp"
@@ -26,7 +27,7 @@ using namespace bolt;
 namespace {
 
     // A face's area: its rectangle's for a box, its polygon's otherwise.
-    double face_area(const Region& r, int f) {
+    Real face_area(const Region& r, int f) {
         if (r.is_box()) {
             return r.face(f).area();
         }
@@ -39,7 +40,7 @@ namespace {
     }
 
     struct Tally {
-        double parts = 0.0, pieces = 0.0, columns = 0.0;
+        Real parts = 0.0, pieces = 0.0, columns = 0.0;
         long samples = 0, not_one = 0, settled = 0, disagree = 0, missing = 0;
         int failures = 0;
     };
@@ -50,22 +51,22 @@ namespace {
         const Interface itf = build_interface(scene, n, K, counts, splits);
         const int R = static_cast<int>(itf.regions.size());
         // Parts of a face sum to its area.
-        double parts = 0.0;
+        Real parts = 0.0;
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < itf.face_count(c); ++f) {
-                double sum = 0.0;
+                Real sum = 0.0;
                 for (const int pid : itf.face_parts[itf.face_index(c, f)]) {
                     sum += itf.parts[pid].area;
                 }
-                const double a = face_area(itf.regions[c], f);
-                parts = std::max(parts, std::fabs(sum - a) / a);
+                const Real a = face_area(itf.regions[c], f);
+                parts = std::max<Real>(parts, std::fabs(sum - a) / a);
             }
         }
         // Pieces of a part, on each of its sides, sum to its open support.
-        double pieces = 0.0, blocked = 0.0, dropped = 0.0;
+        Real pieces = 0.0, blocked = 0.0, dropped = 0.0;
         for (size_t pid = 0; pid < itf.parts.size(); ++pid) {
             const Part& p = itf.parts[pid];
-            double side[2] = {0.0, 0.0};
+            Real side[2] = {0.0, 0.0};
             for (const PositionPiece& q : itf.pieces) {
                 if (q.part == static_cast<int>(pid)) {
                     side[q.cell == p.cell_a ? 0 : 1] += q.area;
@@ -78,13 +79,13 @@ namespace {
                 }
             }
             blocked += p.area - p.open_area;
-            pieces = std::max(pieces, std::fabs(side[0] - p.open_area) / p.area);
+            pieces = std::max<Real>(pieces, std::fabs(side[0] - p.open_area) / p.area);
             if (p.shared) {
-                pieces = std::max(pieces, std::fabs(side[1] - p.open_area) / p.area);
+                pieces = std::max<Real>(pieces, std::fabs(side[1] - p.open_area) / p.area);
             }
         }
         // The direction parts of the shared parts, both ways.
-        std::vector<std::vector<double>> qa(itf.parts.size()), qb(itf.parts.size());
+        std::vector<std::vector<Real>> qa(itf.parts.size()), qb(itf.parts.size());
         for (size_t pid = 0; pid < itf.parts.size(); ++pid) {
             if (itf.parts[pid].shared) {
                 qa[pid] = direction_hand_over(itf, itf.parts[pid], true, 32);
@@ -94,7 +95,7 @@ namespace {
         long off_image = 0;
         // Sampled face points and directions: one entry, both sides agree.
         std::mt19937_64 rng(7);
-        std::uniform_real_distribution<double> u(0.0, 1.0);
+        std::uniform_real_distribution<Real> u(0.0, 1.0);
         // Every piece is one connected component.
         int disconnected = 0;
         for (const PositionPiece& q : itf.pieces) {
@@ -118,8 +119,8 @@ namespace {
                     } else if (s % 4 == 2) {
                         st.y = std::floor(st.y * nv + 1.0) / nv;
                     }
-                    const double z = 2.0 * u(rng) - 1.0, phi = 2.0 * PI * u(rng);
-                    const double r = std::sqrt(1.0 - z * z);
+                    const Real z = 2.0 * u(rng) - 1.0, phi = 2.0 * PI * u(rng);
+                    const Real r = std::sqrt(1.0 - z * z);
                     const Vec3 w{r * std::cos(phi), r * std::sin(phi), z};
                     bool settle = false;
                     const int e = find_entry(itf, c, f, st, w, &settle);
@@ -132,7 +133,7 @@ namespace {
                     for (const int pid : itf.grid[fi][iu + nu * iv]) {
                         bool h = false;
                         for (const Polygon& poly : itf.pieces[pid].polygons) {
-                            h = h || inside_margin(poly, st) >= -1e-12 / std::max(nu, nv);
+                            h = h || inside_margin(poly, st) >= -numerics().entry_settle / std::max(nu, nv);
                         }
                         holding += h ? 1 : 0;
                     }
@@ -158,7 +159,7 @@ namespace {
                     // where the two sides see different parts): not compared.
                     const Vec2 st2 = itf.plane(oc, of).coords(pc.point(st));
                     auto edge = [](Vec2 p) {
-                        return std::min({p.x, p.y, 1.0 - p.x, 1.0 - p.y}) < 1e-9;
+                        return std::min<Real>({p.x, p.y, 1.0 - p.x, 1.0 - p.y}) < numerics().check_face_edge_skip;
                     };
                     if (edge(st) || edge(st2)) {
                         continue;
@@ -173,7 +174,7 @@ namespace {
                     }
                     const bool out = itf.entry_side(e) == SIDE_OUT;
                     const bool from_a = (out == on_a);
-                    const std::vector<double>& q = from_a ? qa[piece.part] : qb[piece.part];
+                    const std::vector<Real>& q = from_a ? qa[piece.part] : qb[piece.part];
                     const int ks = out ? itf.entry_square(e) : itf.entry_square(e2);
                     const int kr = out ? itf.entry_square(e2) : itf.entry_square(e);
                     const Part& pp = itf.parts[piece.part];
@@ -190,7 +191,7 @@ namespace {
         // each; a fine to a coarse each fine square to one coarse one.
         long on_boundary = 0;
         int not_perm = 0, dir_cols = 0, mixed_cols = 0;
-        double dir_sum = 0.0;
+        Real dir_sum = 0.0;
         for (const Part& p : itf.parts) {
             if (!p.shared) {
                 continue;
@@ -200,20 +201,20 @@ namespace {
                 const int Kr = itf.K_of(ab ? p.cell_b : p.cell_a);
                 const int KKs = Ks * Ks, KKr = Kr * Kr;
                 const int r = Kr % Ks == 0 ? Kr / Ks : 1;
-                const double want = 1.0 / (static_cast<double>(r) * r);
+                const Real want = 1.0 / (static_cast<Real>(r) * r);
                 mixed_cols += Ks != Kr ? KKs : 0;
-                const std::vector<double> q = direction_hand_over(itf, p, ab, 32, &on_boundary);
+                const std::vector<Real> q = direction_hand_over(itf, p, ab, 32, &on_boundary);
                 for (int k = 0; k < KKs; ++k) {
-                    double sum = 0.0;
+                    Real sum = 0.0;
                     int hits = 0, nonzero = 0;
                     for (int k2 = 0; k2 < KKr; ++k2) {
-                        const double v = q[k2 + KKr * k];
+                        const Real v = q[k2 + KKr * k];
                         sum += v;
                         hits += v == want ? 1 : 0;
                         nonzero += v != 0.0 ? 1 : 0;
                     }
                     dir_cols += 1;
-                    dir_sum = std::max(dir_sum, std::fabs(sum - 1.0));
+                    dir_sum = std::max<Real>(dir_sum, std::fabs(sum - 1.0));
                     if (Kr % Ks == 0 || Ks % Kr == 0) {
                         not_perm += (hits == r * r && nonzero == r * r) ? 0 : 1;
                     }
@@ -227,14 +228,14 @@ namespace {
         }
         // Hand-over columns sum to 1; identity when both cut alike.
         const Triplets h = hand_over(itf, 32);
-        std::vector<double> col(itf.entry_count(), 0.0);
+        std::vector<Real> col(itf.entry_count(), 0.0);
         std::vector<int> col_n(itf.entry_count(), 0);
         int not_identity = 0;
         for (size_t k = 0; k < h.vals.size(); ++k) {
             col[h.cols[k]] += h.vals[k];
             col_n[h.cols[k]] += 1;
         }
-        double columns = 0.0;
+        Real columns = 0.0;
         int shared_out = 0;
         for (int e = 0; e < itf.entry_count(); ++e) {
             const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
@@ -242,8 +243,8 @@ namespace {
                 continue;
             }
             shared_out += 1;
-            columns = std::max(columns, std::fabs(col[e] - 1.0));
-            if (identity && (col_n[e] != 1 || std::fabs(col[e] - 1.0) > 1e-12)) {
+            columns = std::max<Real>(columns, std::fabs(col[e] - 1.0));
+            if (identity && (col_n[e] != 1 || std::fabs(col[e] - 1.0) > numerics().check_handover_identity)) {
                 not_identity += 1;
             }
         }
@@ -313,9 +314,9 @@ namespace {
             bool left = false, right = false;
             for (const Polygon& poly : q.polygons) {
                 for (const Vec2 v : poly) {
-                    const double x = top.point(v).x;
-                    left = left || x < 1.95 - 1e-9;
-                    right = right || x > 2.05 + 1e-9;
+                    const Real x = top.point(v).x;
+                    left = left || x < 1.95 - numerics().check_partition_side;
+                    right = right || x > 2.05 + numerics().check_partition_side;
                 }
             }
             return left && right ? 0 : left ? -1 : right ? 1 : 2;
@@ -400,9 +401,10 @@ namespace {
                     if (q.empty()) {
                         continue;
                     }
-                    const double a = area(poly);
-                    both = both || (area(clip(q, l.line)) > 1e-12 * a &&
-                                    area(clip(q, l.line.flipped())) > 1e-12 * a);
+                    const Real a = area(poly);
+                    both = both || (area(clip(q, l.line)) > numerics().check_cut_side_area * a &&
+                                    area(clip(q, l.line.flipped())) >
+                                        numerics().check_cut_side_area * a);
                 }
                 bad += both ? 1 : 0;
             }
@@ -421,7 +423,7 @@ namespace {
         };
         struct Line {
             Vec2 n;
-            double c, lo, hi;
+            Real c, lo, hi;
             Vec2 dir, base;
         };
         long bad = 0;
@@ -444,36 +446,36 @@ namespace {
                     for (int g = 0; g < itf.face_count(other); ++g) {
                         const RegionFace rg = itf.regions[other].face(g);
                         Vec2 n{dot(pc.eu, rg.normal), dot(pc.ev, rg.normal)};
-                        double cc = dot(pc.origin - rg.origin, rg.normal);
-                        const double len = std::sqrt(dot(n, n));
-                        if (len <= 1e-9) {
+                        Real cc = dot(pc.origin - rg.origin, rg.normal);
+                        const Real len = std::sqrt(dot(n, n));
+                        if (len <= numerics().cut_plane_parallel) {
                             continue;
                         }
                         n = (1.0 / len) * n;
                         cc /= len;
                         const Vec2 dir{-n.y, n.x}, base = (-cc) * n;
-                        double lo = INFINITY, hi = -INFINITY;
+                        Real lo = INFINITY, hi = -INFINITY;
                         for (const Polygon& poly : pt.region) {
                             for (const Vec2 v0 : poly) {
                                 const Vec2 v = pc.coords(pa.point(v0));
-                                if (std::fabs(dot(n, v) + cc) <= 1e-9) {
+                                if (std::fabs(dot(n, v) + cc) <= numerics().cut_on_contact) {
                                     lo = std::min(lo, dot(dir, v - base));
                                     hi = std::max(hi, dot(dir, v - base));
                                 }
                             }
                         }
-                        if (!(hi - lo > 1e-9)) {
+                        if (!(hi - lo > numerics().cut_stretch_length)) {
                             continue;
                         }
                         bool merged = false;
                         for (Line& l : lines) {
-                            if (std::fabs(l.n.x - n.x) + std::fabs(l.n.y - n.y) < 1e-9 &&
-                                std::fabs(l.c - cc) < 1e-9) {
+                            if (std::fabs(l.n.x - n.x) + std::fabs(l.n.y - n.y) < numerics().cut_same_line &&
+                                std::fabs(l.c - cc) < numerics().cut_same_line) {
                                 l.lo = std::min(l.lo, lo);
                                 l.hi = std::max(l.hi, hi);
                                 merged = true;
-                            } else if (std::fabs(l.n.x + n.x) + std::fabs(l.n.y + n.y) < 1e-9 &&
-                                       std::fabs(l.c + cc) < 1e-9) {
+                            } else if (std::fabs(l.n.x + n.x) + std::fabs(l.n.y + n.y) < numerics().cut_same_line &&
+                                       std::fabs(l.c + cc) < numerics().cut_same_line) {
                                 l.lo = std::min(l.lo, -hi);
                                 l.hi = std::max(l.hi, -lo);
                                 merged = true;
@@ -497,10 +499,10 @@ namespace {
                             if (q.empty()) {
                                 continue;
                             }
-                            const double a = area(poly);
-                            both = both || (area(clip(q, HalfPlane{l.n, l.base})) > 1e-12 * a &&
-                                            area(clip(q, HalfPlane{-1.0 * l.n, l.base})) >
-                                                1e-12 * a);
+                            const Real a = area(poly);
+                            const Real side = numerics().check_cut_side_area * a;
+                            both = both || (area(clip(q, HalfPlane{l.n, l.base})) > side &&
+                                            area(clip(q, HalfPlane{-1.0 * l.n, l.base})) > side);
                         }
                     }
                     bad += both ? 1 : 0;
@@ -538,9 +540,9 @@ namespace {
         auto centre = [](const Interface& itf, const PositionPiece& p) {
             const PlaneCoords pc = itf.plane(p.cell, p.face);
             Vec3 c{};
-            double w = 0.0;
+            Real w = 0.0;
             for (const Polygon& poly : p.polygons) {
-                const double a = area(poly);
+                const Real a = area(poly);
                 Vec2 m{};
                 for (const Vec2 v : poly) {
                     m = m + (1.0 / poly.size()) * v;
@@ -551,28 +553,28 @@ namespace {
             return (1.0 / w) * c;
         };
         std::vector<int> map(ia.pieces.size(), -1);
-        double worst_area = 0.0;
+        Real worst_area = 0.0;
         for (std::size_t i = 0; i < ia.pieces.size(); ++i) {
             const PositionPiece& p = ia.pieces[i];
             const int fi = ia.face_index(p.cell, p.face);
             const int iv = p.face % 2 == 0 ? ia.face_nv[fi] - 1 - p.iv : p.iv;
             const Vec3 cp = centre(ia, p);
-            double best = INFINITY;
+            Real best = INFINITY;
             for (const int j : ib.grid[fi][p.iu + ib.face_nu[fi] * iv]) {
                 if (ib.pieces[j].part != p.part) {
                     continue;
                 }
-                const double d = length(centre(ib, ib.pieces[j]) - cp);
+                const Real d = length(centre(ib, ib.pieces[j]) - cp);
                 if (d < best) {
                     best = d;
                     map[i] = j;
                 }
             }
-            if (map[i] < 0 || best > 1e-9 * std::sqrt(p.area)) {
+            if (map[i] < 0 || best > numerics().check_piece_match * std::sqrt(p.area)) {
                 bad += 1;
                 continue;
             }
-            worst_area = std::max(worst_area, std::fabs(ib.pieces[map[i]].area - p.area) / p.area);
+            worst_area = std::max<Real>(worst_area, std::fabs(ib.pieces[map[i]].area - p.area) / p.area);
         }
         auto entry = [&](int e) {
             const int p = ia.entry_piece(e), K = ia.K_of(ia.pieces[p].cell);
@@ -582,8 +584,8 @@ namespace {
             }
             return ib.entry(map[p], ia.entry_side(e), k);
         };
-        auto compare = [&](const Triplets& ta, const Triplets& tb, double& worst) {
-            std::unordered_map<long, double> mb;
+        auto compare = [&](const Triplets& ta, const Triplets& tb, Real& worst) {
+            std::unordered_map<long, Real> mb;
             const long ne = ib.entry_count();
             for (std::size_t k = 0; k < tb.vals.size(); ++k) {
                 mb[static_cast<long>(tb.rows[k]) * ne + tb.cols[k]] += tb.vals[k];
@@ -592,26 +594,27 @@ namespace {
             for (std::size_t k = 0; k < ta.vals.size(); ++k) {
                 const long key = static_cast<long>(entry(ta.rows[k])) * ne + entry(ta.cols[k]);
                 const auto it = mb.find(key);
-                worst = std::max(worst, std::fabs(ta.vals[k] - (it == mb.end() ? 0.0 : it->second)));
+                worst = std::max<Real>(worst, std::fabs(ta.vals[k] - (it == mb.end() ? 0.0 : it->second)));
                 matched += it == mb.end() ? 0 : 1;
             }
             return matched == static_cast<long>(ta.vals.size()) &&
                    ta.vals.size() == tb.vals.size();
         };
-        double worst_h = 0.0, worst_g = 0.0, worst_s = 0.0;
+        Real worst_h = 0.0, worst_g = 0.0, worst_s = 0.0;
         const bool h_same = compare(hand_over(ia, 32), hand_over(ib, 32), worst_h);
         const EmptyTable ga = empty_table(ia, 4), gb = empty_table(ib, 4);
         const bool g_same = compare(ga.G, gb.G, worst_g);
         for (int e = 0; e < ia.entry_count(); ++e) {
-            worst_s = std::max(worst_s, std::fabs(ga.sink[e] - gb.sink[entry(e)]));
+            worst_s = std::max<Real>(worst_s, std::fabs(ga.sink[e] - gb.sink[entry(e)]));
         }
         std::printf("  box by planes, %-9s n 8 K 4: %zu pieces matched (%d not), worst area %.2e; "
                     "hand-over values %s, worst %.2e; table q 4 values %s, worst %.2e, sink "
                     "%.2e\n", name, ia.pieces.size(), bad, worst_area,
                     h_same ? "all matched" : "NOT matched", worst_h,
                     g_same ? "all matched" : "NOT matched", worst_g, worst_s);
-        const bool ok = bad == 0 && h_same && g_same && worst_area <= 1e-12 &&
-                        worst_h <= 1e-12 && worst_g <= 1e-12 && worst_s <= 1e-12;
+        const Real same = numerics().check_same_values;
+        const bool ok = bad == 0 && h_same && g_same && worst_area <= same &&
+                        worst_h <= same && worst_g <= same && worst_s <= same;
         return ok ? 0 : 1;
     }
 
@@ -683,19 +686,19 @@ namespace {
     // Neighbours: symmetric with the same length, and for each piece the lengths it shares
     // summing to its inner perimeter (its boundary less what lies on its part's open
     // support's boundary on that face). Returns the worst relative difference.
-    double neighbours_hold(const Interface& itf, long& pairs, int& asym) {
+    Real neighbours_hold(const Interface& itf, long& pairs, int& asym) {
         const std::vector<std::vector<Neighbour>> nb = piece_neighbours(itf);
         pairs = 0;
         asym = 0;
         // The length of a set's boundary: its polygons' edges less the parts two of its
         // polygons share (counted from both), in the scene's units.
         auto edge_overlap = [](const Polygon& a, const Polygon& b, const PlaneCoords& pc,
-                               double tol) {
-            double total = 0.0;
+                               Real tol) {
+            Real total = 0.0;
             for (std::size_t i = 0; i < a.size(); ++i) {
                 const Vec2 p1 = a[i], p2 = a[(i + 1) % a.size()];
                 const Vec2 e = p2 - p1;
-                const double len = std::sqrt(dot(e, e));
+                const Real len = std::sqrt(dot(e, e));
                 if (len <= tol) {
                     continue;
                 }
@@ -705,9 +708,9 @@ namespace {
                     if (std::fabs(cross(u, q1 - p1)) > tol || std::fabs(cross(u, q2 - p1)) > tol) {
                         continue;
                     }
-                    const double a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
-                    const double lo = std::max(0.0, std::min(a0, a1));
-                    const double hi = std::min(len, std::max(a0, a1));
+                    const Real a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
+                    const Real lo = std::max<Real>(0.0, std::min(a0, a1));
+                    const Real hi = std::min(len, std::max(a0, a1));
                     if (hi - lo > tol) {
                         total += length(pc.point(p1 + hi * u) - pc.point(p1 + lo * u));
                     }
@@ -715,8 +718,8 @@ namespace {
             }
             return total;
         };
-        auto perimeter = [&](const ConvexSet& s, const PlaneCoords& pc, double tol) {
-            double total = 0.0;
+        auto perimeter = [&](const ConvexSet& s, const PlaneCoords& pc, Real tol) {
+            Real total = 0.0;
             for (std::size_t i = 0; i < s.size(); ++i) {
                 for (std::size_t k = 0; k < s[i].size(); ++k) {
                     total += length(pc.point(s[i][(k + 1) % s[i].size()]) - pc.point(s[i][k]));
@@ -729,14 +732,15 @@ namespace {
             }
             return total;
         };
-        double worst = 0.0;
+        Real worst = 0.0;
         for (std::size_t a = 0; a < nb.size(); ++a) {
             for (const Neighbour& x : nb[a]) {
                 pairs += 1;
                 bool found = false;
                 for (const Neighbour& y : nb[x.piece]) {
                     if (y.piece == static_cast<int>(a)) {
-                        found = std::fabs(y.length - x.length) <= 1e-12 * x.length;
+                        found = std::fabs(y.length - x.length) <=
+                                numerics().check_neighbour_symmetric * x.length;
                     }
                 }
                 asym += found ? 0 : 1;
@@ -762,8 +766,8 @@ namespace {
                 }
                 open = carried;
             }
-            const double ext = extent(p.polygons[0]) + 1.0 / 1024.0 * 0.0;
-            const double tol = 1e-12 * std::max(1.0, ext);
+            const Real ext = extent(p.polygons[0]) + 1.0 / 1024.0 * 0.0;
+            const Real tol = numerics().neighbour_edge * std::max<Real>(1.0, ext);
             // The open support's outer boundary, exactly: along each edge of its polygons, the
             // complement of the intervals that the other polygons' edges cover.
             struct Seg {
@@ -774,12 +778,12 @@ namespace {
                 for (std::size_t k = 0; k < open[i].size(); ++k) {
                     const Vec2 e0 = open[i][k], e1 = open[i][(k + 1) % open[i].size()];
                     const Vec2 e = e1 - e0;
-                    const double len = std::sqrt(dot(e, e));
+                    const Real len = std::sqrt(dot(e, e));
                     if (len <= tol) {
                         continue;
                     }
                     const Vec2 u = (1.0 / len) * e;
-                    std::vector<std::pair<double, double>> cov;
+                    std::vector<std::pair<Real, Real>> cov;
                     for (std::size_t j = 0; j < open.size(); ++j) {
                         if (j == i) {
                             continue;
@@ -790,15 +794,15 @@ namespace {
                                 std::fabs(cross(u, q2 - e0)) > tol) {
                                 continue;
                             }
-                            const double t0 = std::max(0.0, std::min(dot(u, q1 - e0), dot(u, q2 - e0)));
-                            const double t1 = std::min(len, std::max(dot(u, q1 - e0), dot(u, q2 - e0)));
+                            const Real t0 = std::max<Real>(0.0, std::min(dot(u, q1 - e0), dot(u, q2 - e0)));
+                            const Real t1 = std::min(len, std::max(dot(u, q1 - e0), dot(u, q2 - e0)));
                             if (t1 > t0) {
                                 cov.push_back({t0, t1});
                             }
                         }
                     }
                     std::sort(cov.begin(), cov.end());
-                    double at = 0.0;
+                    Real at = 0.0;
                     for (const auto& [t0, t1] : cov) {
                         if (t0 > at + tol) {
                             outer.push_back({e0 + at * u, e0 + t0 * u});
@@ -810,29 +814,29 @@ namespace {
                     }
                 }
             }
-            const double whole = perimeter(p.polygons, pc, tol);
-            double on_support = 0.0;
+            const Real whole = perimeter(p.polygons, pc, tol);
+            Real on_support = 0.0;
             for (const Polygon& poly : p.polygons) {
                 for (const Seg& sg : outer) {
                     on_support += edge_overlap(poly, Polygon{sg.a, sg.b}, pc, tol) / 2.0;
                 }
             }
-            double shared = 0.0;
+            Real shared = 0.0;
             for (const Neighbour& x : nb[a]) {
                 shared += x.length;
             }
-            const double inner = whole - on_support;
-            worst = std::max(worst, std::fabs(shared - inner) / whole);
+            const Real inner = whole - on_support;
+            worst = std::max<Real>(worst, std::fabs(shared - inner) / whole);
         }
         return worst;
     }
 
     // The same configuration scaled, turned and moved: the same pieces (areas scaled by
     // scale^2), the same entries and the same hand-over, to rounding.
-    double compare_moved(const Scene& scene, int n, int K,
+    Real compare_moved(const Scene& scene, int n, int K,
                          const std::vector<CellCounts>& counts = {},
                          const std::vector<LeafSplit>& splits = {}) {
-        const double scale = 10.0;
+        const Real scale = 10.0;
         const Interface a = build_interface(scene, n, K, counts, splits);
         const Interface b = build_interface(
             configs::moved(scene, scale, normalize({1.0, 2.0, -0.7}), 37.0 * PI / 180.0,
@@ -841,7 +845,7 @@ namespace {
         if (a.entry_count() != b.entry_count() || a.pieces.size() != b.pieces.size()) {
             return INFINITY;
         }
-        double worst = 0.0, vertex = 0.0, polys = 0.0;
+        Real worst = 0.0, vertex = 0.0, polys = 0.0;
         long near_ties = 0, vertices = 0;
         for (size_t i = 0; i < a.pieces.size(); ++i) {
             const PositionPiece& p = a.pieces[i];
@@ -850,14 +854,14 @@ namespace {
                 !(p.leaf == q.leaf)) {
                 return INFINITY;
             }
-            worst = std::max(worst, std::fabs(q.area / (scale * scale) - p.area) / p.area);
+            worst = std::max<Real>(worst, std::fabs(q.area / (scale * scale) - p.area) / p.area);
             // The canonical form: the same polygons, vertex by vertex (face coordinates).
             if (p.polygons.size() != q.polygons.size()) {
                 std::printf("    piece %zu: %zu polygons against %zu\n", i, p.polygons.size(),
                             q.polygons.size());
                 return INFINITY;
             }
-            const double scale_st = 1.0 / std::max(a.face_nu[a.face_index(p.cell, p.face)],
+            const Real scale_st = 1.0 / std::max(a.face_nu[a.face_index(p.cell, p.face)],
                                                    a.face_nv[a.face_index(p.cell, p.face)]);
             for (size_t k = 0; k < p.polygons.size(); ++k) {
                 const Polygon& u = p.polygons[k];
@@ -867,7 +871,7 @@ namespace {
                                 u.size(), w.size());
                     return INFINITY;
                 }
-                std::vector<double> keys;
+                std::vector<Real> keys;
                 for (size_t v = 0; v < u.size(); ++v) {
                     vertex = std::max({vertex, std::fabs(u[v].x - w[v].x) / scale_st,
                                        std::fabs(u[v].y - w[v].y) / scale_st});
@@ -875,17 +879,18 @@ namespace {
                     vertices += 1;
                 }
                 std::sort(keys.begin(), keys.end());
-                near_ties += (keys.size() > 1 && keys[1] - keys[0] < 1e-12 * scale_st) ? 1 : 0;
+                near_ties += (keys.size() > 1 && keys[1] - keys[0] < numerics().check_start_key_tie * scale_st) ? 1 : 0;
             }
             const PlaneCoords pc = a.plane(p.cell, p.face);
-            const double held = area(p.polygons) * length(pc.eu) * length(pc.ev);
-            polys = std::max(polys, std::fabs(held - p.area) / p.area);
+            const Real held = area(p.polygons) * length(pc.eu) * length(pc.ev);
+            polys = std::max<Real>(polys, std::fabs(held - p.area) / p.area);
         }
         std::printf("    canonical polygons: %zu pieces, %ld vertices equal one by one, largest "
                     "difference %.2e of the grid cell's side; start-key near ties %ld; "
                     "polygons' area against the piece's %.2e\n",
                     a.pieces.size(), vertices, vertex, near_ties, polys);
-        if (!(vertex <= 1e-12) || near_ties > 0 || !(polys <= 1e-12)) {
+        if (!(vertex <= numerics().check_same_values) || near_ties > 0 ||
+            !(polys <= numerics().check_piece_area)) {
             return INFINITY;
         }
         const Triplets ha = hand_over(a, 32), hb = hand_over(b, 32);
@@ -896,17 +901,18 @@ namespace {
             if (ha.rows[k] != hb.rows[k] || ha.cols[k] != hb.cols[k]) {
                 return INFINITY;
             }
-            worst = std::max(worst, std::fabs(ha.vals[k] - hb.vals[k]));
+            worst = std::max<Real>(worst, std::fabs(ha.vals[k] - hb.vals[k]));
         }
         return worst;
     }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     Tally t;
     const Vec3 axis = normalize({1.0, 2.0, -0.7});
-    double moved = 0.0;
+    Real moved = 0.0;
     for (const Scene& s : configs::all()) {
         const bool twin = s.name == "twin_boxes";
         const bool aligned = s.name != "turned_box";
@@ -914,10 +920,10 @@ int main() {
         check(s, 5, 2, t, false, aligned);
         check(configs::moved(s, 10.0, axis, 37.0 * PI / 180.0, {3.0, -7.0, 11.0}), 4, 3, t, twin,
               aligned);
-        const double m = compare_moved(s, 4, 3);
+        const Real m = compare_moved(s, 4, 3);
         std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
                     "and |hand-over value| difference %.2e\n", s.name.c_str(), m);
-        moved = std::max(moved, m);
+        moved = std::max<Real>(moved, m);
     }
     // The scenes of the specification (regions and meshes; the camera is not used).
     for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box"}) {
@@ -926,10 +932,10 @@ int main() {
         const bool aligned = std::string(name) != "wall_box";
         check(s, 8, 4, t, false, aligned);
         check(s, 5, 2, t, false, aligned);
-        const double m = compare_moved(s, 8, 4);
+        const Real m = compare_moved(s, 8, 4);
         std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
                     "and |hand-over value| difference %.2e\n", name, m);
-        moved = std::max(moved, m);
+        moved = std::max<Real>(moved, m);
     }
     // Each cell its own counts: scene box with the box at K 8 and the slabs at K 2, and the
     // reverse; scene sphere with the ball's box at n 8, K 8 and the slabs at n 16, K 4.
@@ -951,11 +957,11 @@ int main() {
             std::printf("  mixed: scene %s, region %s n %d K %d, the others n %d K %d\n",
                         run.scene, run.special, run.own.n, run.own.K, run.rest.n, run.rest.K);
             check(s, 8, 4, t, false, true, counts);
-            const double m = compare_moved(s, 8, 4, counts);
+            const Real m = compare_moved(s, 8, 4, counts);
             std::printf("  %-14s mixed, scaled by 10, turned by 37 degrees, moved: worst "
                         "relative piece area and |hand-over value| difference %.2e\n",
                         run.scene, m);
-            moved = std::max(moved, m);
+            moved = std::max<Real>(moved, m);
         }
     }
     // The cut by the planes of the cells that touch a face, on every configuration and every
@@ -984,8 +990,8 @@ int main() {
                             s.name.c_str(), n, itf.pieces.size(), lines, bad, disconnected);
                 across += bad + disconnected;
             }
-            const double m = compare_moved(s, 8, 4);
-            moved = std::max(moved, m);
+            const Real m = compare_moved(s, 8, 4);
+            moved = std::max<Real>(moved, m);
         }
         t.failures += static_cast<int>(across);
         // The scenes that would have caught it.
@@ -1023,10 +1029,10 @@ int main() {
         const Scene s = scene_by_name(name, 4, 4);
         check(s, 8, 4, t, false, false);
         check(s, 16, 4, t, false, false);
-        const double m = compare_moved(s, 8, 4);
+        const Real m = compare_moved(s, 8, 4);
         std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
                     "and |hand-over value| difference %.2e\n", name, m);
-        moved = std::max(moved, m);
+        moved = std::max<Real>(moved, m);
     }
     for (const char* name : {"box", "room", "two_rooms"}) {
         t.failures += box_by_planes(name);
@@ -1048,18 +1054,18 @@ int main() {
         }
         long pairs = 0;
         int asym = 0;
-        const double nbw = neighbours_hold(itf, pairs, asym);
-        const double m = compare_moved(s, 8, 4, {}, splits);
+        const Real nbw = neighbours_hold(itf, pairs, asym);
+        const Real m = compare_moved(s, 8, 4, {}, splits);
         std::printf("  leaves: %-10s pieces %zu (uniform %zu); across a cut line %ld, "
                     "disconnected %d; neighbour pairs %ld, not symmetric %d, worst |shared - "
                     "inner perimeter| %.2e of the perimeter; moved %.2e\n",
                     name, itf.pieces.size(), build_interface(s, 8, 4).pieces.size(), across,
                     disconnected, pairs, asym, nbw, m);
-        t.failures += static_cast<int>(across) + disconnected + asym + (nbw <= 1e-12 ? 0 : 1);
-        moved = std::max(moved, m);
+        t.failures += static_cast<int>(across) + disconnected + asym + (nbw <= numerics().check_neighbour_perimeter ? 0 : 1);
+        moved = std::max<Real>(moved, m);
     }
     // A cell whose every face is split once everywhere against the same cell given twice the
-    // count (the twin boxes: cubes, so the counts double exactly): leaf (iu, iv, 1, x, y) is
+    // count (the twin boxes: cubes, so the counts are twice the others exactly): leaf (iu, iv, 1, x, y) is
     // base cell (2 iu + x, 2 iv + y); pieces, entries, hand-over and table compared.
     {
         const Scene s = configs::twin_boxes();
@@ -1077,7 +1083,7 @@ int main() {
         const Interface b = build_interface(s, 4, 3, {{0, 0}, {8, 0}});
         int bad = 0;
         std::vector<int> map(a.pieces.size(), -1);
-        double worst_area = 0.0;
+        Real worst_area = 0.0;
         for (std::size_t i = 0; i < a.pieces.size(); ++i) {
             const PositionPiece& p = a.pieces[i];
             const int fi = a.face_index(p.cell, p.face);
@@ -1092,30 +1098,31 @@ int main() {
                 bad += 1;
                 continue;
             }
-            worst_area = std::max(worst_area, std::fabs(b.pieces[map[i]].area - p.area) / p.area);
+            worst_area = std::max<Real>(worst_area, std::fabs(b.pieces[map[i]].area - p.area) / p.area);
         }
         auto entry = [&](int e) {
             return b.entry(map[a.entry_piece(e)], a.entry_side(e), a.entry_square(e));
         };
-        auto compare = [&](const Triplets& ta, const Triplets& tb, double& worst) {
-            std::unordered_map<long, double> mb;
+        auto compare = [&](const Triplets& ta, const Triplets& tb, Real& worst) {
+            std::unordered_map<long, Real> mb;
             const long ne = b.entry_count();
             for (std::size_t k = 0; k < tb.vals.size(); ++k) {
                 mb[static_cast<long>(tb.rows[k]) * ne + tb.cols[k]] += tb.vals[k];
             }
             for (std::size_t k = 0; k < ta.vals.size(); ++k) {
                 const auto it = mb.find(static_cast<long>(entry(ta.rows[k])) * ne + entry(ta.cols[k]));
-                worst = std::max(worst, std::fabs(ta.vals[k] - (it == mb.end() ? 0.0 : it->second)));
+                worst = std::max<Real>(worst, std::fabs(ta.vals[k] - (it == mb.end() ? 0.0 : it->second)));
             }
             return ta.vals.size() == tb.vals.size();
         };
-        double wh = 0.0, wg = 0.0, ws = 0.0;
+        Real wh = 0.0, wg = 0.0, ws = 0.0;
         const bool hs = compare(hand_over(a, 32), hand_over(b, 32), wh);
         const EmptyTable ga = empty_table(a, 3), gb = empty_table(b, 3);
         const bool gs = compare(ga.G, gb.G, wg);
         for (int e = 0; e < a.entry_count(); ++e) {
-            ws = std::max(ws, std::fabs(ga.sink[e] - gb.sink[entry(e)]));
+            ws = std::max<Real>(ws, std::fabs(ga.sink[e] - gb.sink[entry(e)]));
         }
+        const Real same = numerics().check_same_values;
         std::printf("  leaves: a cell split once everywhere against the cell at twice the count: "
                     "pieces %zu / %zu, unmatched %d, worst area %.2e; hand-over %s %.2e; table "
                     "%s %.2e, sink %.2e\n",
@@ -1123,7 +1130,7 @@ int main() {
                     hs ? "same sparsity, worst" : "OTHER sparsity", wh,
                     gs ? "same sparsity, worst" : "OTHER sparsity", wg, ws);
         t.failures += (bad == 0 && a.pieces.size() == b.pieces.size() && hs && gs &&
-                       worst_area <= 1e-12 && wh <= 1e-12 && wg <= 1e-12 && ws <= 1e-12)
+                       worst_area <= same && wh <= same && wg <= same && ws <= same)
                           ? 0
                           : 1;
     }
@@ -1141,7 +1148,10 @@ int main() {
             std::printf("\n");
         }
     }
-    const bool ok = moved <= 1e-12 && t.parts < 1e-12 && t.pieces < 1e-12 && t.columns < 1e-12 &&
+    const bool ok = moved <= numerics().check_same_values &&
+                    t.parts < numerics().check_parts_area &&
+                    t.pieces < numerics().check_pieces_area &&
+                    t.columns < numerics().check_handover_columns &&
                     t.not_one == 0 && t.disagree == 0 && t.missing == 0 && t.failures == 0;
     std::printf("worst: moved %.3e parts %.3e pieces %.3e hand-over %.3e; samples %ld not-one %ld "
                 "settled %ld missing %ld disagree %ld identity failures %d -> %s\n",

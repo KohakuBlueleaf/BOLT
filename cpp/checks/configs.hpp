@@ -11,8 +11,8 @@
 
 namespace bolt::configs {
 
-    inline Region box(const std::string& name, Vec3 centre, Vec3 half, double turn_y = 0.0) {
-        const double c = std::cos(turn_y), s = std::sin(turn_y);
+    inline Region box(const std::string& name, Vec3 centre, Vec3 half, Real turn_y = 0.0) {
+        const Real c = std::cos(turn_y), s = std::sin(turn_y);
         Region r;
         r.name = name;
         r.centre = centre;
@@ -101,8 +101,8 @@ namespace bolt::configs {
 
     // Every point and axis scaled by `scale`, turned by `angle` about the unit axis `about`,
     // then moved by `shift`.
-    inline Scene moved(const Scene& in, double scale, Vec3 about, double angle, Vec3 shift) {
-        const double c = std::cos(angle), s = std::sin(angle);
+    inline Scene moved(const Scene& in, Real scale, Vec3 about, Real angle, Vec3 shift) {
+        const Real c = std::cos(angle), s = std::sin(angle);
         auto turn = [&](Vec3 v) {
             return c * v + s * cross(about, v) + ((1.0 - c) * dot(about, v)) * about;
         };

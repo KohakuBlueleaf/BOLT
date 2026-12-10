@@ -13,12 +13,14 @@
 #include <string>
 #include <sys/resource.h>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/empty/table.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     if (argc < 6) {
         std::fprintf(stderr, "usage: scale_counts n K q m SCENE...\n");
         return 2;
@@ -85,7 +87,7 @@ int main(int argc, char** argv) {
         getrusage(RUSAGE_SELF, &ru);
         const auto& c = itf.counts;
         const auto& e = t.counts;
-        auto s = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
+        auto s = [](auto a, auto b) { return std::chrono::duration<Real>(b - a).count(); };
         std::printf("%-13s %4zu %6d %7zu %8d %7ld %6ld | %12ld %9ld %9ld %9ld | %9zu %12ld %12ld "
                     "%12ld %12ld %12ld %12ld %13ld %11ld | %7.0f %6.2f %6.2f %7.2f\n",
                     (std::string(argv[i]) + (feet ? "+feet" : "")).c_str(), itf.regions.size(), itf.face_total(), itf.pieces.size(),
