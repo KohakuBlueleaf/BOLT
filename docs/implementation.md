@@ -219,6 +219,13 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   reads where that rule next allows. `c_near = 0` reads at the first face; `c_near = inf`
   never reads: it is path tracing with next-event estimation.
 
+**The walk's own form of the direct light (for checks).** The same integral without next-event
+estimation: the emitted radiance is counted wherever the walk meets it, at every event, and
+no emitter point is drawn. It is the control's and the traced estimator's second form and is
+used by checks only: in the furnace every path is then `Le (1 + rho + rho^2 + ...)` exactly,
+with no variance, whereas next-event estimation by area has no finite variance where emitter
+and receiver meet at an edge; and on the scenes the two forms must agree within their noise.
+
 Three pictures are made of every scene, by one program:
 1. **path tracing**: one list of all surfaces, no cell (the control);
 2. **traced**: the same estimator with every ray followed through the cells by the contract
@@ -232,8 +239,9 @@ Three pictures are made of every scene, by one program:
   least one". `y0`, `u`, `x0`, `xu` are held against these counts entry by entry, with the
   counts' own standard errors.
 - **Lines for the table.** `G` is held against dense deterministic lines from each out-entry.
-- **Analytic cases.** A closed box with uniform emission and albedo: every entry's radiance is
-  `Le / (1 - rho)`. Two parallel faces: the table's entries are the form factors' bin
+- **Analytic cases.** The furnace, a closed room with uniform emission and albedo: every
+  pixel is `Le (1 - rho^N) / (1 - rho)` for walks cut after `N` events, to rounding, by the
+  walk's own form of the direct light; every entry's radiance of the solve is `Le / (1 - rho)`. Two parallel faces: the table's entries are the form factors' bin
   integrals.
 
 ## 9. Checks, in the order the stages are built
@@ -242,7 +250,7 @@ Three pictures are made of every scene, by one program:
 | --- | --- |
 | geometry | polygon intersection and difference areas add up to 1e-12; the square map's `mu` is `pi / K^2`; a direction and its reverse are in mirrored squares |
 | ownership | every surface point has exactly one owner; clipped pieces' areas sum to the triangle's |
-| traced = control | same random numbers: the two pictures agree path by path (to 1e-9 of a pixel) |
+| traced = control | same random numbers: the two pictures agree path by path (to 1e-9 of a pixel); the furnace by the walk's own form is exact to rounding; next-event estimation and the walk's own form agree within their noise on every scene |
 | interface | parts of a face sum to its area; pieces of a part sum to its open support; hand-over columns sum to 1; the direction hand-over is a permutation for the eight symmetries; a scene turned and moved as a whole gives the same entries and tables to rounding |
 | empty table | `sum G + sink = 1` to 1e-12 for every out-entry; `G nu` is symmetric under reversal (reciprocity); agrees with dense lines |
 | field form | columns sum to 1 with `absorbed`; non-negative; a rigid motion of the cell gives the same table |
