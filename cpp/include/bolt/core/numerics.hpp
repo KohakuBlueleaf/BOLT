@@ -122,6 +122,127 @@ namespace bolt {
         // Check of scene mirror_wall's flush sharp surface: A = k B with the same keys
         // (a channel, relative to the mean).
         Real check_mirror_same_keys;
+        // Rounding: after a clip, vertices closer than this (relative to the polygon's
+        // extent) are one.
+        Real polygon_vertex_merge;
+        // Rounding: a convex polygon minus one it overlaps by less than this of its area
+        // is not cut (they touch).
+        Real convex_touch_overlap;
+        // Rounding: in a piece's canonical form, vertices closer than this (relative to
+        // the polygon's extent) are one.
+        Real canonical_vertex_merge;
+        // Rounding: a vertex whose two edges make a sine at most this lies on a line and
+        // is left out.
+        Real canonical_collinear;
+        // Rounding: two polygons share an edge (on one line and overlapping by more than
+        // this, relative to the set's extent).
+        Real component_edge;
+        // Rounding: a mesh vertex lies on a face's plane (its distance, relative to the
+        // face's longer side).
+        Real slice_on_plane;
+        // Rounding: the mesh index's boxes are widened by this of their size, so a skip
+        // never decides a slice.
+        Real mesh_box_pad;
+        // Rounding: the window of the shared-part search by plane offset (relative to the
+        // scene's size; a superset of the exact test).
+        Real shared_plane_window;
+        // Rounding: two faces face each other (1 + n_a . n_b at most this).
+        Real shared_normal_opposite;
+        // Rounding: two faces lie in one plane (their distance, relative to the larger
+        // face's side).
+        Real shared_plane_gap;
+        // Rounding: two faces' polygons share a part (its area in face a's (s, t),
+        // relative to the unit square).
+        Real shared_part_area;
+        // Rounding: a face keeps an exposed part (its area in the face's (s, t), relative
+        // to the unit square).
+        Real exposed_part_area;
+        // Rounding: a cut stretch runs through a leaf over a positive length (relative to
+        // the leaf's longer side).
+        Real cut_meets_leaf;
+        // Rounding: a touching cell's plane is parallel to the face (its normal's part in
+        // the face, absolute).
+        Real cut_plane_parallel;
+        // Rounding: a contact's vertex lies on a cut line (its distance in the face's (s,
+        // t)).
+        Real cut_on_contact;
+        // Rounding: a contact runs along a cut line over a positive length (in the face's
+        // (s, t)).
+        Real cut_stretch_length;
+        // Rounding: two cut lines are one (their normals and offsets, in the face's (s,
+        // t)).
+        Real cut_same_line;
+        // Rounding: a leaf's share of a part is too small to be a piece (its area,
+        // relative to the leaf's).
+        Real piece_sliver;
+        // Rounding: a polygon of a piece is left out of its canonical form (its area,
+        // relative to the piece's).
+        Real piece_polygon_sliver;
+        // Rounding: find_entry takes the nearest piece when rounding left a point on none
+        // (its margin, relative to the base cell's side).
+        Real entry_settle;
+        // Rounding: a direction lies on a square's interior boundary (its square
+        // coordinate, relative to the square's side).
+        Real square_boundary;
+        // Rounding: two pieces across a shared part only touch (their overlap, relative to
+        // the smaller's area).
+        Real handover_touch_overlap;
+        // Rounding: two pieces share an edge (on one line and overlapping by more than
+        // this, relative to the pair's extent).
+        Real neighbour_edge;
+        // Rounding: the table's tree boxes over the regions are widened by this of their
+        // size, so a cull never decides a receiver.
+        Real receiver_tree_pad;
+        // Rounding: a landing fragment is too small to place (its share of the out-piece)
+        // and is booked as lost.
+        Real landing_fragment_sliver;
+        // Rounding: a fragment only touches a receiving piece (their overlap, relative to
+        // the smaller) and is booked as lost.
+        Real landing_touch_overlap;
+        // Rounding: checks empty_table, the program empty_table: sum G + sink = 1 (in
+        // units of the out-entry's leaf).
+        Real check_table_sum;
+        // Rounding: check geometry_polygons: intersection and difference areas add up
+        // (relative to the polygon's size).
+        Real check_polygon_area;
+        // Rounding: check interface_parts: the parts of a face sum to its area (relative).
+        Real check_parts_area;
+        // Rounding: check interface_parts: the pieces of a part sum to its open support
+        // (relative to the part's area).
+        Real check_pieces_area;
+        // Rounding: check interface_parts: a piece's polygons' area against the piece's
+        // area (relative).
+        Real check_piece_area;
+        // Rounding: check interface_parts: hand-over and direction columns sum to 1
+        // (absolute).
+        Real check_handover_columns;
+        // Rounding: check interface_parts: the hand-over of two faces cut alike is 1
+        // (absolute).
+        Real check_handover_identity;
+        // Rounding: checks interface_parts, empty_table: two builds of one thing (moved, a
+        // box by planes, twice the count) agree (relative or absolute as printed).
+        Real check_same_values;
+        // Rounding: check interface_parts: a point within this of a face's edge is on the
+        // part's boundary (in (s, t)) and not compared.
+        Real check_face_edge_skip;
+        // Rounding: check interface_parts: a floor point is beside the partition, not
+        // under it (its distance, in the scene's units).
+        Real check_partition_side;
+        // Rounding: check interface_parts: a piece has area on both sides of a cut line
+        // (relative to the polygon's area).
+        Real check_cut_side_area;
+        // Rounding: check interface_parts: two builds' pieces are one (their centres'
+        // distance, relative to the piece's side).
+        Real check_piece_match;
+        // Rounding: check interface_parts: A lists B with the length B lists A with
+        // (relative).
+        Real check_neighbour_symmetric;
+        // Rounding: check interface_parts: shared lengths sum to the inner perimeter
+        // (relative to the perimeter).
+        Real check_neighbour_perimeter;
+        // Rounding: check interface_parts: two canonical start keys tie (their gap,
+        // relative to the base cell's side).
+        Real check_start_key_tie;
     };
 
     // The defaults for Real.
