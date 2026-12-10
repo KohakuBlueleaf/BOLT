@@ -68,6 +68,7 @@ bolt_check(polyhedra bolt_read bolt_interface)
 bolt_check(particle_visits bolt_read)
 bolt_check(region_index bolt_geometry bolt_scene)
 bolt_check(mirrors bolt_read)
+bolt_check(caustic bolt_read)
 bolt_check(sharp_contained)
 bolt_check(numerics)
 target_compile_definitions(check_numerics PRIVATE

@@ -178,6 +178,10 @@ namespace {
         "checks/solid_angle.cpp",
         "checks/traced_control.cpp",
         "checks/walk_cut.cpp",
+        "checks/caustic.cpp",
+        "apps/render_reference_caustic.cpp",
+        "src/read/caustic.cpp",
+        "include/bolt/read/caustic.hpp",
         "checks/numerics.cpp",
     };
 
