@@ -4,15 +4,15 @@
 #include <fstream>
 
 #include "bolt/interface/files.hpp"
-#include "bolt/interface/npy.hpp"
+#include "bolt/io/npy.hpp"
 
 namespace bolt {
 
     void write_empty_table(const EmptyTable& t, const Interface& itf, const std::string& dir) {
         std::filesystem::create_directories(dir);
         write_triplets(t.G, dir, "empty");
-        npy::write(dir + "/empty_sink.npy", t.sink);
-        npy::write(dir + "/empty_lost.npy", t.lost);
+        write_npy(dir + "/empty_sink.npy", t.sink);
+        write_npy(dir + "/empty_lost.npy", t.lost);
         std::ofstream j(dir + "/empty.json");
         j << "{\n"
           << "  \"q\": " << t.q << ",\n"

@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <fstream>
 
-#include "bolt/interface/npy.hpp"
+#include "bolt/io/npy.hpp"
 
 namespace bolt {
 
@@ -28,15 +28,15 @@ namespace bolt {
                 }
                 set_start.push_back(static_cast<int32_t>(poly_start.size() - 1));
             }
-            npy::write(base + "_set_start.npy", set_start);
-            npy::write(base + "_polygon_start.npy", poly_start);
-            npy::write(base + "_vertices_st.npy", st, {static_cast<long>(st.size() / 2), 2});
+            write_npy(base + "_set_start.npy", set_start);
+            write_npy(base + "_polygon_start.npy", poly_start);
+            write_npy(base + "_vertices_st.npy", st, {st.size() / 2, 2});
         }
 
         std::vector<ConvexSet> read_sets(const std::string& base) {
-            const I4 set_start = npy::read_i4(base + "_set_start.npy");
-            const I4 poly_start = npy::read_i4(base + "_polygon_start.npy");
-            const F8 st = npy::read_f8(base + "_vertices_st.npy");
+            const I4 set_start = read_npy_i4(base + "_set_start.npy");
+            const I4 poly_start = read_npy_i4(base + "_polygon_start.npy");
+            const F8 st = read_npy_f8(base + "_vertices_st.npy");
             std::vector<ConvexSet> out(set_start.size() - 1);
             for (size_t s = 0; s + 1 < set_start.size(); ++s) {
                 for (int p = set_start[s]; p < set_start[s + 1]; ++p) {
@@ -53,9 +53,9 @@ namespace bolt {
     }  // namespace
 
     void write_triplets(const Triplets& t, const std::string& dir, const std::string& prefix) {
-        npy::write(dir + "/" + prefix + "_rows.npy", I4(t.rows.begin(), t.rows.end()));
-        npy::write(dir + "/" + prefix + "_cols.npy", I4(t.cols.begin(), t.cols.end()));
-        npy::write(dir + "/" + prefix + "_vals.npy", t.vals);
+        write_npy(dir + "/" + prefix + "_rows.npy", I4(t.rows.begin(), t.rows.end()));
+        write_npy(dir + "/" + prefix + "_cols.npy", I4(t.cols.begin(), t.cols.end()));
+        write_npy(dir + "/" + prefix + "_vals.npy", t.vals);
     }
 
     void write_interface(const Interface& itf, const std::string& scene_name, int m,
@@ -73,12 +73,12 @@ namespace bolt {
                 }
             }
         }
-        const long R = static_cast<long>(itf.regions.size());
-        npy::write(d + "region_centre.npy", centre, {R, 3});
-        npy::write(d + "region_axis.npy", axis, {R, 3, 3});
-        npy::write(d + "region_half.npy", half, {R, 3});
-        npy::write(d + "face_nu.npy", I4(itf.face_nu.begin(), itf.face_nu.end()));
-        npy::write(d + "face_nv.npy", I4(itf.face_nv.begin(), itf.face_nv.end()));
+        const std::size_t R = itf.regions.size();
+        write_npy(d + "region_centre.npy", centre, {R, 3});
+        write_npy(d + "region_axis.npy", axis, {R, 3, 3});
+        write_npy(d + "region_half.npy", half, {R, 3});
+        write_npy(d + "face_nu.npy", I4(itf.face_nu.begin(), itf.face_nu.end()));
+        write_npy(d + "face_nv.npy", I4(itf.face_nv.begin(), itf.face_nv.end()));
         // Parts.
         I4 shared, ca, fa, cb, fb;
         F8 parea, popen;
@@ -94,13 +94,13 @@ namespace bolt {
             regions.push_back(&p.region);
             opens.push_back(&p.open);
         }
-        npy::write(d + "part_shared.npy", shared);
-        npy::write(d + "part_cell_a.npy", ca);
-        npy::write(d + "part_face_a.npy", fa);
-        npy::write(d + "part_cell_b.npy", cb);
-        npy::write(d + "part_face_b.npy", fb);
-        npy::write(d + "part_area.npy", parea);
-        npy::write(d + "part_open_area.npy", popen);
+        write_npy(d + "part_shared.npy", shared);
+        write_npy(d + "part_cell_a.npy", ca);
+        write_npy(d + "part_face_a.npy", fa);
+        write_npy(d + "part_cell_b.npy", cb);
+        write_npy(d + "part_face_b.npy", fb);
+        write_npy(d + "part_area.npy", parea);
+        write_npy(d + "part_open_area.npy", popen);
         write_sets(regions, d + "part_region");
         write_sets(opens, d + "part_open");
         // Pieces.
@@ -116,12 +116,12 @@ namespace bolt {
             pa.push_back(p.area);
             polys.push_back(&p.polygons);
         }
-        npy::write(d + "piece_cell.npy", pc);
-        npy::write(d + "piece_face.npy", pf);
-        npy::write(d + "piece_part.npy", pp);
-        npy::write(d + "piece_iu.npy", pu);
-        npy::write(d + "piece_iv.npy", pv);
-        npy::write(d + "piece_area.npy", pa);
+        write_npy(d + "piece_cell.npy", pc);
+        write_npy(d + "piece_face.npy", pf);
+        write_npy(d + "piece_part.npy", pp);
+        write_npy(d + "piece_iu.npy", pu);
+        write_npy(d + "piece_iv.npy", pv);
+        write_npy(d + "piece_area.npy", pa);
         write_sets(polys, d + "piece");
         // Dropped pieces.
         I4 dc, df, dp, du, dv;
@@ -134,12 +134,12 @@ namespace bolt {
             dv.push_back(p.iv);
             da.push_back(p.area);
         }
-        npy::write(d + "dropped_cell.npy", dc);
-        npy::write(d + "dropped_face.npy", df);
-        npy::write(d + "dropped_part.npy", dp);
-        npy::write(d + "dropped_iu.npy", du);
-        npy::write(d + "dropped_iv.npy", dv);
-        npy::write(d + "dropped_area.npy", da);
+        write_npy(d + "dropped_cell.npy", dc);
+        write_npy(d + "dropped_face.npy", df);
+        write_npy(d + "dropped_part.npy", dp);
+        write_npy(d + "dropped_iu.npy", du);
+        write_npy(d + "dropped_iv.npy", dv);
+        write_npy(d + "dropped_area.npy", da);
         // Entries.
         I4 ec, ef, ep, es, ed;
         F8 em;
@@ -152,12 +152,12 @@ namespace bolt {
             ed.push_back(itf.entry_side(e));
             em.push_back(itf.measure(e));
         }
-        npy::write(d + "entry_cell.npy", ec);
-        npy::write(d + "entry_face.npy", ef);
-        npy::write(d + "entry_piece.npy", ep);
-        npy::write(d + "entry_square.npy", es);
-        npy::write(d + "entry_side.npy", ed);
-        npy::write(d + "entry_measure.npy", em);
+        write_npy(d + "entry_cell.npy", ec);
+        write_npy(d + "entry_face.npy", ef);
+        write_npy(d + "entry_piece.npy", ep);
+        write_npy(d + "entry_square.npy", es);
+        write_npy(d + "entry_side.npy", ed);
+        write_npy(d + "entry_measure.npy", em);
         write_triplets(hand_over(itf, m), dir, "handover");
         // The header.
         std::ofstream j(d + "interface.json");
@@ -203,9 +203,9 @@ namespace bolt {
         };
         itf.n = number("n");
         itf.K = number("K");
-        const F8 centre = npy::read_f8(d + "region_centre.npy");
-        const F8 axis = npy::read_f8(d + "region_axis.npy");
-        const F8 half = npy::read_f8(d + "region_half.npy");
+        const F8 centre = read_npy_f8(d + "region_centre.npy");
+        const F8 axis = read_npy_f8(d + "region_axis.npy");
+        const F8 half = read_npy_f8(d + "region_half.npy");
         const size_t R = centre.size() / 3;
         for (size_t r = 0; r < R; ++r) {
             Region g;
@@ -216,14 +216,14 @@ namespace bolt {
             }
             itf.regions.push_back(g);
         }
-        const I4 nu = npy::read_i4(d + "face_nu.npy"), nv = npy::read_i4(d + "face_nv.npy");
+        const I4 nu = read_npy_i4(d + "face_nu.npy"), nv = read_npy_i4(d + "face_nv.npy");
         itf.face_nu.assign(nu.begin(), nu.end());
         itf.face_nv.assign(nv.begin(), nv.end());
-        const I4 shared = npy::read_i4(d + "part_shared.npy");
-        const I4 ca = npy::read_i4(d + "part_cell_a.npy"), fa = npy::read_i4(d + "part_face_a.npy");
-        const I4 cb = npy::read_i4(d + "part_cell_b.npy"), fb = npy::read_i4(d + "part_face_b.npy");
-        const F8 parea = npy::read_f8(d + "part_area.npy");
-        const F8 popen = npy::read_f8(d + "part_open_area.npy");
+        const I4 shared = read_npy_i4(d + "part_shared.npy");
+        const I4 ca = read_npy_i4(d + "part_cell_a.npy"), fa = read_npy_i4(d + "part_face_a.npy");
+        const I4 cb = read_npy_i4(d + "part_cell_b.npy"), fb = read_npy_i4(d + "part_face_b.npy");
+        const F8 parea = read_npy_f8(d + "part_area.npy");
+        const F8 popen = read_npy_f8(d + "part_open_area.npy");
         std::vector<ConvexSet> regions = read_sets(d + "part_region");
         std::vector<ConvexSet> opens = read_sets(d + "part_open");
         itf.face_parts.assign(R * Region::FACES, {});
@@ -245,10 +245,10 @@ namespace bolt {
             }
             itf.parts.push_back(std::move(part));
         }
-        const I4 pc = npy::read_i4(d + "piece_cell.npy"), pf = npy::read_i4(d + "piece_face.npy");
-        const I4 pp = npy::read_i4(d + "piece_part.npy");
-        const I4 pu = npy::read_i4(d + "piece_iu.npy"), pv = npy::read_i4(d + "piece_iv.npy");
-        const F8 pa = npy::read_f8(d + "piece_area.npy");
+        const I4 pc = read_npy_i4(d + "piece_cell.npy"), pf = read_npy_i4(d + "piece_face.npy");
+        const I4 pp = read_npy_i4(d + "piece_part.npy");
+        const I4 pu = read_npy_i4(d + "piece_iu.npy"), pv = read_npy_i4(d + "piece_iv.npy");
+        const F8 pa = read_npy_f8(d + "piece_area.npy");
         std::vector<ConvexSet> polys = read_sets(d + "piece");
         itf.grid.assign(R * Region::FACES, {});
         for (size_t f = 0; f < itf.grid.size(); ++f) {
@@ -260,10 +260,10 @@ namespace bolt {
             itf.grid[fi][piece.iu + itf.face_nu[fi] * piece.iv].push_back(static_cast<int>(p));
             itf.pieces.push_back(std::move(piece));
         }
-        const I4 dc = npy::read_i4(d + "dropped_cell.npy"), df = npy::read_i4(d + "dropped_face.npy");
-        const I4 dp = npy::read_i4(d + "dropped_part.npy");
-        const I4 du = npy::read_i4(d + "dropped_iu.npy"), dv = npy::read_i4(d + "dropped_iv.npy");
-        const F8 da = npy::read_f8(d + "dropped_area.npy");
+        const I4 dc = read_npy_i4(d + "dropped_cell.npy"), df = read_npy_i4(d + "dropped_face.npy");
+        const I4 dp = read_npy_i4(d + "dropped_part.npy");
+        const I4 du = read_npy_i4(d + "dropped_iu.npy"), dv = read_npy_i4(d + "dropped_iv.npy");
+        const F8 da = read_npy_f8(d + "dropped_area.npy");
         for (size_t p = 0; p < dc.size(); ++p) {
             itf.dropped.push_back({dc[p], df[p], dp[p], du[p], dv[p], da[p]});
         }
