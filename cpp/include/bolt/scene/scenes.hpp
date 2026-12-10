@@ -70,19 +70,35 @@ namespace bolt {
     // open to a constant environment of radiance 1.
     Scene scene_open_sky(int width, int height);
 
+    // Regions that are not boxes (docs/implementation.md 1.1).
+
+    // Scene sphere with the ball's region a box with its eight corners cut, each as
+    // close as leaves the ball inside (14 faces).
+    Scene scene_sphere_tight(int width, int height);
+
+    // Scene 1's room and an octagonal pillar (a closed mesh) in an octagonal-prism
+    // region standing on the floor slab; the pillar's surfaces lie in its region's
+    // faces.
+    Scene scene_prism(int width, int height);
+
+    // Scene 1's room and a wedge standing on the floor: a diffuse surface lies in its
+    // slanted face (a face on no axis), others in its back and its two ends.
+    Scene scene_ramp(int width, int height);
+
     // The furnace: scene 1's room with no panel, every surface emitting le and of
     // albedo rho.
     Scene scene_furnace(int width, int height, Colour le, Colour rho);
 
     // The scene by its name: room, box, sphere, two_rooms, wall_box, big_lamp,
     // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure,
-    // emitting_box, open_sky, furnace (le 1, rho 0.5). An unknown name throws
+    // emitting_box, open_sky, sphere_tight, prism, ramp, furnace (le 1, rho 0.5). An
+    // unknown name throws
     // std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);
 
     // The walk's cut (docs/implementation.md 5): the least N with rho_max^N <= 1e-9,
-    // for the largest albedo rho_max (1 when rho_max is 0). Throws std::invalid_argument
-    // for rho_max outside [0, 1): the walk would never be cut.
+    // for the largest albedo rho_max (1 when rho_max is 0). Throws
+    // std::invalid_argument for rho_max outside [0, 1): the walk would never be cut.
     int walk_cut(double rho_max);
 
     // The largest albedo, a channel's, of the scene's surfaces.

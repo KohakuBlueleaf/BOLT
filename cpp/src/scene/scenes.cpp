@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "bolt/core/squares.hpp"
+#include "bolt/scene/regions.hpp"
 
 namespace bolt {
 
@@ -598,6 +599,92 @@ namespace bolt {
         return s;
     }
 
+    // Regions as convex polyhedra (docs/implementation.md 1.1).
+    namespace {
+
+        // Surfaces lying in faces of a region: each listed face's polygon as a fan of
+        // triangles facing out of the region (counter-clockwise about the face's
+        // normal).
+        void add_faces(Scene& s, const Region& r, const std::vector<int>& faces,
+                       int material, int mesh) {
+            for (int f : faces) {
+                const std::vector<Vec3> poly = r.polygon(f);
+                for (std::size_t k = 1; k + 1 < poly.size(); ++k) {
+                    s.triangles.push_back(
+                        {{poly[0], poly[k], poly[k + 1]}, material, false, mesh});
+                }
+            }
+        }
+
+    }  // namespace
+
+    Scene scene_sphere_tight(int width, int height) {
+        Scene s = scene_sphere(width, height);
+        s.name = "sphere_tight";
+        Region& box = s.regions.back();
+        // Each corner cut by the plane across its diagonal through the ball's farthest
+        // vertex that way: as close as leaves the ball inside.
+        std::vector<std::pair<Vec3, Vec3>> cuts;
+        for (int k = 0; k < 8; ++k) {
+            const Vec3 n = normalize(((k & 1) ? 1.0 : -1.0) * box.axis[0] +
+                                     ((k & 2) ? 1.0 : -1.0) * box.axis[1] +
+                                     ((k & 4) ? 1.0 : -1.0) * box.axis[2]);
+            Vec3 far = s.triangles.back().p[0];
+            for (const Triangle& t : s.triangles) {
+                if (t.mesh != 0) {
+                    continue;
+                }
+                for (const Vec3& p : t.p) {
+                    if (dot(n, p) > dot(n, far)) {
+                        far = p;
+                    }
+                }
+            }
+            cuts.push_back({n, far});
+        }
+        box = cut_box_region(box, cuts);
+        return s;
+    }
+
+    Scene scene_prism(int width, int height) {
+        Scene s = room_content("prism");
+        const int m = add_material(s, {0.62, 0.48, 0.66});
+        const double cx = 1.4, cz = 1.8, r = 0.38, h = 1.1;
+        std::vector<Vec3> base;
+        for (int k = 0; k < 8; ++k) {
+            const double a = 2.0 * PI * k / 8.0 + PI / 8.0;
+            base.push_back({cx + r * std::cos(a), 0.0, cz - r * std::sin(a)});
+        }
+        const Region pillar = prism_region("pillar", base, Y, h);
+        // The pillar: a closed mesh of its region's ten faces.
+        std::vector<int> all;
+        for (int f = 0; f < pillar.face_count(); ++f) {
+            all.push_back(f);
+        }
+        add_faces(s, pillar, all, m, 0);
+        s.regions.push_back(pillar);
+        s.camera = room_camera(width, height);
+        return s;
+    }
+
+    Scene scene_ramp(int width, int height) {
+        Scene s = room_content("ramp");
+        const int slope = add_material(s, {0.66, 0.58, 0.40});
+        const int sides = add_material(s, {0.50, 0.56, 0.62});
+        const double x0 = 0.6, x1 = 2.2, h = 0.9, z0 = 1.2, z1 = 2.6;
+        // A wedge: the right triangle (x0, 0), (x1, 0), (x0, h) across z, from z0 to
+        // z1.
+        const Region wedge = prism_region(
+            "wedge", {{x0, 0.0, z0}, {x1, 0.0, z0}, {x0, h, z0}}, Z, z1 - z0);
+        // Faces: 0 the end at z0, 1 the end at z1, 2 the bottom (sealed on the floor),
+        // 3 the slanted face, 4 the back.
+        add_faces(s, wedge, {3}, slope, -1);
+        add_faces(s, wedge, {0, 1, 4}, sides, -1);
+        s.regions.push_back(wedge);
+        s.camera = look_at({3.6, 1.7, 4.6}, {1.2, 0.4, 1.8}, 70.0, width, height);
+        return s;
+    }
+
     Scene scene_by_name(const std::string& name, int width, int height) {
         if (name == "room") {
             return scene_room(width, height);
@@ -625,7 +712,10 @@ namespace bolt {
             {"two_boxes", scene_two_boxes},
             {"enclosure", scene_enclosure},
             {"emitting_box", scene_emitting_box},
-            {"open_sky", scene_open_sky}};
+            {"open_sky", scene_open_sky},
+            {"sphere_tight", scene_sphere_tight},
+            {"prism", scene_prism},
+            {"ramp", scene_ramp}};
         for (const auto& [n, build] : second) {
             if (name == n) {
                 return build(width, height);
@@ -671,6 +761,18 @@ namespace bolt {
             }
         }
         for (Region& r : out.regions) {
+            if (!r.is_box()) {
+                // A region of planes moves by its planes, its polygons made again.
+                std::vector<RegionPlane> planes = r.planes;
+                for (RegionPlane& p : planes) {
+                    p = {dir(p.normal), point(p.point), dir(p.u)};
+                }
+                const int n = r.n, K = r.K;
+                r = make_region(r.name, planes);
+                r.n = n;
+                r.K = K;
+                continue;
+            }
             r.centre = point(r.centre);
             for (Vec3& ax : r.axis) {
                 ax = dir(ax);
