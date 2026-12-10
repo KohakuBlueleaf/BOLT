@@ -382,7 +382,7 @@ namespace bolt {
             const int m = add_material(s, rho);
             const int mesh = static_cast<int>(s.regions.size());
             const Vec3 c = bottom + Vec3{0.0, r, 0.0},
-                       top = bottom + Vec3{0.0, 2.0 * r, 0.0};
+                       top = bottom + Vec3{0.0, Real(2.0 * r), 0.0};
             const int n_lat = 96, n_lon = 192;
             auto ring = [&](int i, int j) {
                 const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
@@ -827,10 +827,10 @@ namespace bolt {
                 const Real h = side * (0.5 + 1.5 * keyed_uniform(index, k, 0, 1));
                 const int m =
                     albedo[static_cast<int>(3.0 * keyed_uniform(index, k, 0, 2))];
-                const Vec3 centre{x0 + side * (1.5 * i + 0.5), 0.5 * h,
-                                  z0 + side * (1.5 * j + 0.5)};
+                const Vec3 centre{Real(x0 + side * (1.5 * i + 0.5)), Real(0.5 * h),
+                                  Real(z0 + side * (1.5 * j + 0.5))};
                 add_box(s, "box_" + std::to_string(i) + "_" + std::to_string(j), centre,
-                        {X, Y, Z}, {0.5 * side, 0.5 * h, 0.5 * side}, m,
+                        {X, Y, Z}, {Real(0.5 * side), Real(0.5 * h), Real(0.5 * side)}, m,
                         static_cast<int>(index));
             }
         }

@@ -249,7 +249,7 @@ namespace bolt {
             out.columns += 1;
             const Colour total = sum[e] + ff.absorbed[e] + ff.cut[e] + ff.lost[e];
             for (int ch = 0; ch < 3; ++ch) {
-                out.worst = std::max(out.worst, std::abs(total[ch] - 1.0));
+                out.worst = std::max(out.worst, std::abs(total[ch] - Real(1)));
                 out.smallest = std::min(out.smallest, ff.absorbed[e][ch]);
                 out.cut = std::max(out.cut, ff.cut[e][ch]);
                 out.lost = std::max(out.lost, ff.lost[e][ch]);

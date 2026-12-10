@@ -52,7 +52,7 @@ namespace bolt {
             b = -r;
             a = -(phi - 3.0 * PI / 2.0) * b / (PI / 4.0);
         }
-        return {0.5 * (a + 1.0), 0.5 * (b + 1.0)};
+        return {Real(0.5 * (a + 1.0)), Real(0.5 * (b + 1.0))};
     }
 
     // The unit direction of the square point s about the frame's m (density cos / pi

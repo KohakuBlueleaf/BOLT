@@ -11,20 +11,47 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(OpenMP REQUIRED)
 
-# The one real type (docs/implementation.md 0.1).
-set(BOLT_REAL double CACHE STRING "the real type of every real number")
-message(STATUS "BOLT_REAL (the real type): ${BOLT_REAL}")
+# The one real type (docs/implementation.md 0.1) is the user's choice at start-up: every
+# library is built twice from the same source, with the suffix _fp64 (BOLT_REAL=double)
+# and _fp32 (BOLT_REAL=float); every program NAME is built as NAME.fp64 and NAME.fp32 and
+# NAME itself is a launcher that reads --dtype=fp64|fp32 and runs the sibling.
+set(BOLT_TYPES fp64 fp32)
+set(BOLT_REAL_fp64 double)
+set(BOLT_REAL_fp32 float)
 
-# One static library a module (src/<module>/*.cpp), headers under include/bolt/<module>/.
-add_library(bolt_core STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core/numerics.cpp)
-target_include_directories(bolt_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_compile_definitions(bolt_core PUBLIC BOLT_REAL=${BOLT_REAL})
+# The libraries and programs whose fp32 variant waits for the solve's sources to be
+# converted to Real (lamp_end, solve, refine, entry_errors still hold a double).
+set(BOLT_FP32_WAITS solve solve_field field_truth render_field refine_field)
+
+# Appends _<type> to each name of a list.
+function(bolt_suffixed out type)
+    set(result "")
+    foreach(n ${ARGN})
+        list(APPEND result ${n}_${type})
+    endforeach()
+    set(${out} ${result} PARENT_SCOPE)
+endfunction()
+
+# One static library a module (src/<module>/*.cpp), headers under include/bolt/<module>/;
+# its dependencies are named without a suffix.
+foreach(T ${BOLT_TYPES})
+    add_library(bolt_core_${T} STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core/numerics.cpp)
+    target_include_directories(bolt_core_${T} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_definitions(bolt_core_${T} PUBLIC BOLT_REAL=${BOLT_REAL_${T}})
+endforeach()
 
 function(bolt_module name)
     file(GLOB sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/${name}/*.cpp)
     if(sources)
-        add_library(bolt_${name} STATIC ${sources})
-        target_link_libraries(bolt_${name} PUBLIC bolt_core OpenMP::OpenMP_CXX ${ARGN})
+        foreach(T ${BOLT_TYPES})
+            if(T STREQUAL fp32 AND name IN_LIST BOLT_FP32_WAITS)
+                continue()
+            endif()
+            bolt_suffixed(deps ${T} ${ARGN})
+            add_library(bolt_${name}_${T} STATIC ${sources})
+            target_link_libraries(bolt_${name}_${T} PUBLIC bolt_core_${T}
+                                  OpenMP::OpenMP_CXX ${deps})
+        endforeach()
     endif()
 endfunction()
 
@@ -32,7 +59,8 @@ endfunction()
 enable_testing()
 function(bolt_check name)
     add_executable(check_${name} checks/${name}.cpp)
-    target_link_libraries(check_${name} PRIVATE bolt_core ${ARGN})
+    bolt_suffixed(deps fp64 ${ARGN})
+    target_link_libraries(check_${name} PRIVATE bolt_core_fp64 ${deps})
     add_test(NAME ${name} COMMAND check_${name})
 endfunction()
 
@@ -84,12 +112,26 @@ bolt_check(lamp_end bolt_solve bolt_scene)
 bolt_check(field_read bolt_read bolt_solve bolt_scene)
 bolt_check(refine_field bolt_solve bolt_scene)
 
-# The programs, one a stage; they write under cpp/out/.
+# The programs, one a stage; they write under cpp/out/. Each is built for both types
+# (NAME.fp64, NAME.fp32) and NAME is the launcher (apps/launcher.cpp).
 function(bolt_app name)
-    add_executable(${name} apps/${name}.cpp)
-    target_link_libraries(${name} PRIVATE bolt_core ${ARGN})
-    target_compile_definitions(${name} PRIVATE
-                               BOLT_OUT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/out")
+    foreach(T ${BOLT_TYPES})
+        if(T STREQUAL fp32 AND name IN_LIST BOLT_FP32_WAITS)
+            continue()
+        endif()
+        bolt_suffixed(deps ${T} ${ARGN})
+        add_executable(${name}_${T} apps/${name}.cpp)
+        set_target_properties(${name}_${T} PROPERTIES OUTPUT_NAME ${name}.${T})
+        target_link_libraries(${name}_${T} PRIVATE bolt_core_${T} ${deps})
+        target_compile_definitions(${name}_${T} PRIVATE
+                                   BOLT_OUT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/out")
+    endforeach()
+    add_executable(${name} apps/launcher.cpp)
+    target_compile_definitions(${name} PRIVATE BOLT_APP_NAME="${name}")
+    add_dependencies(${name} ${name}_fp64)
+    if(NOT name IN_LIST BOLT_FP32_WAITS)
+        add_dependencies(${name} ${name}_fp32)
+    endif()
 endfunction()
 bolt_app(render_control bolt_read bolt_io)
 bolt_app(render_traced bolt_read bolt_io)

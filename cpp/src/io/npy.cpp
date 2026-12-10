@@ -126,7 +126,7 @@ namespace bolt {
         // The header: the numerical thresholds in force (docs/implementation.md 0.1),
         // in the loader's own format.
         std::ofstream header(base + ".numerics");
-        header << numerics_text();
+        header << "dtype = " << real_type_name() << "\n" << numerics_text();
         if (!header) {
             throw std::runtime_error("write_picture: cannot write " + base +
                                      ".numerics");

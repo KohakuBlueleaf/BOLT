@@ -323,9 +323,9 @@ namespace bolt {
         const Colour E_ind = PI * mean;
         if (error && n > 1.0) {
             Colour var = (1.0 / n) * sq - mean * mean;
-            var = {std::max(0.0, var.x), std::max(0.0, var.y), std::max(0.0, var.z)};
-            const Colour sd{std::sqrt(var.x / (n - 1.0)), std::sqrt(var.y / (n - 1.0)),
-                            std::sqrt(var.z / (n - 1.0))};
+            var = {std::max(Real(0), var.x), std::max(Real(0), var.y), std::max(Real(0), var.z)};
+            const Colour sd{std::sqrt(var.x / Real(n - 1)), std::sqrt(var.y / Real(n - 1)),
+                            std::sqrt(var.z / Real(n - 1))};
             *error = at.rho * sd;
         }
         return at.emitted + (1.0 / PI) * (at.rho * (E_dir + E_ind));

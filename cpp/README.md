@@ -34,4 +34,8 @@ stage; `checks/` holds one program an identity; `scenes/` the scene descriptions
     cmake --build cpp/out/build -j 8
     ctest --test-dir cpp/out/build
 
+Every program is built for both real types; `NAME --dtype=fp64|fp32 ...` (default `fp64`)
+runs the one asked for, and `--numerics=FILE` sets thresholds (`configs/numerics_fp32.txt` is
+an example to start from in single precision).
+
 Outputs go under `cpp/out/`, which is not tracked.

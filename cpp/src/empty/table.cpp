@@ -418,7 +418,7 @@ namespace bolt {
                 std::vector<Vec3> sub(static_cast<std::size_t>(s) * s);
                 for (int b = 0; b < q; ++b) {
                     for (int a = 0; a < q; ++a) {
-                        const Vec2 c{(ku + (a + 0.5) / q) / K, (kv + (b + 0.5) / q) / K};
+                        const Vec2 c{Real((ku + (a + 0.5) / q) / K), Real((kv + (b + 0.5) / q) / K)};
                         const Landing l =
                             land(itf, index, p, face_square_direction(frame, c, true));
                         EmptyTable::Counts& n = counted[p];
@@ -438,8 +438,8 @@ namespace bolt {
                             // for; each landed share divided among their receiving squares.
                             for (int j = 0; j < s; ++j) {
                                 for (int i = 0; i < s; ++i) {
-                                    const Vec2 u{(ku + (a + (i + 0.5) / s) / q) / K,
-                                                 (kv + (b + (j + 0.5) / s) / q) / K};
+                                    const Vec2 u{Real((ku + (a + (i + 0.5) / s) / q) / K),
+                                                 Real((kv + (b + (j + 0.5) / s) / q) / K)};
                                     sub[i + s * j] = face_square_direction(frame, u, true);
                                 }
                             }

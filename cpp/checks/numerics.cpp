@@ -1,10 +1,7 @@
 // Check: the real type and the numerical thresholds are adjustable
 // (docs/implementation.md 0.1).
-// (1) Every member's default follows its kind from its documented value v at the 64-bit
-//     type (the table below, values and kinds as written; c = eps(Real) / eps(64-bit)):
-//     rounding v c but not above max(v, sqrt(eps(Real))), step v c^p with its own
-//     power p, truncation v; every member is listed. At the 64-bit type every default
-//     is v.
+// (1) Every member's default is its written value (the table below), under every type:
+//     nothing is rescaled; every member is listed.
 // (2) A file sets a member and the program reports it: read_numerics, --numerics=FILE
 //     taken off argv, numerics_text; an unknown name and a value that is not a number
 //     are refused in words.
@@ -35,104 +32,102 @@ namespace {
     struct Documented {
         const char* name;
         const char* value;
-        // rounding, truncation, or step with its power ("step 1/3").
-        const char* kind;
     };
 
-    // The documented values at the 64-bit type (docs: numerics.hpp says what each
+    // The written defaults (docs: numerics.hpp says what each
     // guards).
     const Documented DOCUMENTED[] = {
-        {"walk_cut_weight", "1e-9", "truncation"},
-        {"sharp_chain_cut_weight", "1e-9", "truncation"},
-        {"region_unit_length", "1e-12", "rounding"},
-        {"region_axes_orthogonal", "1e-12", "rounding"},
-        {"region_corner_determinant", "1e-12", "rounding"},
-        {"region_corner_distance", "1e-12", "rounding"},
-        {"region_scale_floor", "1e-300", "rounding"},
-        {"region_face_area", "1e-12", "rounding"},
-        {"region_closure", "1e-9", "rounding"},
-        {"face_across_distance", "1e-12", "rounding"},
-        {"face_across_normal", "1e-12", "rounding"},
-        {"camera_inside", "1e-12", "rounding"},
-        {"caustic_connect", "1e-9", "rounding"},
-        {"region_tree_pad", "1e-9", "rounding"},
-        {"piece_tree_pad", "1e-9", "rounding"},
-        {"control_cull_pad", "1e-9", "rounding"},
-        {"owner_face_plane", "1e-12", "rounding"},
-        {"plane_group_distance", "1e-12", "rounding"},
-        {"plane_group_normal", "1e-12", "rounding"},
-        {"plane_group_grid", "1e-4", "step 1/2"},
-        {"surface_twice_overlap", "1e-12", "rounding"},
-        {"owned_sliver", "1e-14", "rounding"},
-        {"check_squares_round", "1e-12", "rounding"},
-        {"check_squares_step", "1e-5", "step 1/3"},
-        {"check_squares_measure", "1e-6", "rounding"},
-        {"check_traced_control", "1e-9", "rounding"},
-        {"check_invariance", "1e-9", "rounding"},
-        {"check_plane_ties", "1e-9", "rounding"},
-        {"check_exact_walk", "1e-12", "rounding"},
-        {"check_ledger", "1e-12", "rounding"},
-        {"check_visits", "1e-12", "rounding"},
-        {"check_visits_empty", "1e-12", "rounding"},
-        {"check_emitters", "1e-12", "rounding"},
-        {"check_ownership_area", "1e-12", "rounding"},
-        {"check_gltf_vertices", "1e-12", "rounding"},
-        {"check_polyhedra_plane", "1e-12", "rounding"},
-        {"check_polyhedra_area", "1e-12", "rounding"},
-        {"check_solid_angle_outside", "1e-12", "rounding"},
-        {"check_mirror_bounds", "1e-9", "rounding"},
-        {"check_mirror_same_keys", "1e-12", "rounding"},
-        {"polygon_vertex_merge", "1e-14", "rounding"},
-        {"convex_touch_overlap", "1e-12", "rounding"},
-        {"canonical_vertex_merge", "1e-12", "rounding"},
-        {"canonical_collinear", "1e-12", "rounding"},
-        {"component_edge", "1e-12", "rounding"},
-        {"slice_on_plane", "1e-12", "rounding"},
-        {"mesh_box_pad", "1e-9", "rounding"},
-        {"shared_plane_window", "1e-5", "rounding"},
-        {"shared_normal_opposite", "1e-12", "rounding"},
-        {"shared_plane_gap", "1e-12", "rounding"},
-        {"shared_part_area", "1e-12", "rounding"},
-        {"exposed_part_area", "1e-12", "rounding"},
-        {"cut_meets_leaf", "1e-12", "rounding"},
-        {"cut_plane_parallel", "1e-9", "rounding"},
-        {"cut_on_contact", "1e-9", "rounding"},
-        {"cut_stretch_length", "1e-9", "rounding"},
-        {"cut_same_line", "1e-9", "rounding"},
-        {"piece_sliver", "1e-12", "rounding"},
-        {"piece_polygon_sliver", "1e-12", "rounding"},
-        {"entry_settle", "1e-12", "rounding"},
-        {"square_boundary", "1e-12", "rounding"},
-        {"handover_touch_overlap", "1e-12", "rounding"},
-        {"neighbour_edge", "1e-12", "rounding"},
-        {"receiver_tree_pad", "1e-9", "rounding"},
-        {"landing_fragment_sliver", "1e-12", "rounding"},
-        {"landing_touch_overlap", "1e-12", "rounding"},
-        {"check_table_sum", "1e-12", "rounding"},
-        {"check_polygon_area", "1e-12", "rounding"},
-        {"check_parts_area", "1e-12", "rounding"},
-        {"check_pieces_area", "1e-12", "rounding"},
-        {"check_piece_area", "1e-12", "rounding"},
-        {"check_handover_columns", "1e-12", "rounding"},
-        {"check_handover_identity", "1e-12", "rounding"},
-        {"check_same_values", "1e-12", "rounding"},
-        {"check_face_edge_skip", "1e-9", "rounding"},
-        {"check_partition_side", "1e-9", "rounding"},
-        {"check_cut_side_area", "1e-12", "rounding"},
-        {"check_piece_match", "1e-9", "rounding"},
-        {"check_neighbour_symmetric", "1e-12", "rounding"},
-        {"check_neighbour_perimeter", "1e-12", "rounding"},
-        {"check_start_key_tie", "1e-12", "rounding"},
-        {"check_rows_class_mean", "3e-3", "truncation"},
-        {"check_rows_same_rule", "1e-12", "rounding"},
-        {"solve_stop", "1e-12", "rounding"},
-        {"check_field_columns", "1e-12", "rounding"},
-        {"check_field_moved", "1e-12", "rounding"},
-        {"check_two_level", "1e-10", "rounding"},
-        {"check_field_ledger", "1e-10", "rounding"},
-        {"check_field_furnace", "1e-10", "rounding"},
-        {"check_field_read_same", "1e-12", "rounding"},
-        {"check_dpos_linear", "1e-12", "rounding"},
+        {"walk_cut_weight", "1e-9"},
+        {"sharp_chain_cut_weight", "1e-9"},
+        {"region_unit_length", "1e-12"},
+        {"region_axes_orthogonal", "1e-12"},
+        {"region_corner_determinant", "1e-12"},
+        {"region_corner_distance", "1e-12"},
+        {"region_scale_floor", "1e-300"},
+        {"region_face_area", "1e-12"},
+        {"region_closure", "1e-9"},
+        {"face_across_distance", "1e-12"},
+        {"face_across_normal", "1e-12"},
+        {"camera_inside", "1e-12"},
+        {"caustic_connect", "1e-9"},
+        {"region_tree_pad", "1e-9"},
+        {"piece_tree_pad", "1e-9"},
+        {"control_cull_pad", "1e-9"},
+        {"owner_face_plane", "1e-12"},
+        {"plane_group_distance", "1e-12"},
+        {"plane_group_normal", "1e-12"},
+        {"plane_group_grid", "1e-4"},
+        {"surface_twice_overlap", "1e-12"},
+        {"owned_sliver", "1e-14"},
+        {"check_squares_round", "1e-12"},
+        {"check_squares_step", "1e-5"},
+        {"check_squares_measure", "1e-6"},
+        {"check_traced_control", "1e-9"},
+        {"check_invariance", "1e-9"},
+        {"check_plane_ties", "1e-9"},
+        {"check_exact_walk", "1e-12"},
+        {"check_ledger", "1e-12"},
+        {"check_visits", "1e-12"},
+        {"check_visits_empty", "1e-12"},
+        {"check_emitters", "1e-12"},
+        {"check_ownership_area", "1e-12"},
+        {"check_gltf_vertices", "1e-12"},
+        {"check_polyhedra_plane", "1e-12"},
+        {"check_polyhedra_area", "1e-12"},
+        {"check_solid_angle_outside", "1e-12"},
+        {"check_mirror_bounds", "1e-9"},
+        {"check_mirror_same_keys", "1e-12"},
+        {"polygon_vertex_merge", "1e-14"},
+        {"convex_touch_overlap", "1e-12"},
+        {"canonical_vertex_merge", "1e-12"},
+        {"canonical_collinear", "1e-12"},
+        {"component_edge", "1e-12"},
+        {"slice_on_plane", "1e-12"},
+        {"mesh_box_pad", "1e-9"},
+        {"shared_plane_window", "1e-5"},
+        {"shared_normal_opposite", "1e-12"},
+        {"shared_plane_gap", "1e-12"},
+        {"shared_part_area", "1e-12"},
+        {"exposed_part_area", "1e-12"},
+        {"cut_meets_leaf", "1e-12"},
+        {"cut_plane_parallel", "1e-9"},
+        {"cut_on_contact", "1e-9"},
+        {"cut_stretch_length", "1e-9"},
+        {"cut_same_line", "1e-9"},
+        {"piece_sliver", "1e-12"},
+        {"piece_polygon_sliver", "1e-12"},
+        {"entry_settle", "1e-12"},
+        {"square_boundary", "1e-12"},
+        {"handover_touch_overlap", "1e-12"},
+        {"neighbour_edge", "1e-12"},
+        {"receiver_tree_pad", "1e-9"},
+        {"landing_fragment_sliver", "1e-12"},
+        {"landing_touch_overlap", "1e-12"},
+        {"check_table_sum", "1e-12"},
+        {"check_polygon_area", "1e-12"},
+        {"check_parts_area", "1e-12"},
+        {"check_pieces_area", "1e-12"},
+        {"check_piece_area", "1e-12"},
+        {"check_handover_columns", "1e-12"},
+        {"check_handover_identity", "1e-12"},
+        {"check_same_values", "1e-12"},
+        {"check_face_edge_skip", "1e-9"},
+        {"check_partition_side", "1e-9"},
+        {"check_cut_side_area", "1e-12"},
+        {"check_piece_match", "1e-9"},
+        {"check_neighbour_symmetric", "1e-12"},
+        {"check_neighbour_perimeter", "1e-12"},
+        {"check_start_key_tie", "1e-12"},
+        {"check_rows_class_mean", "3e-3"},
+        {"check_rows_same_rule", "1e-12"},
+        {"solve_stop", "1e-12"},
+        {"check_field_columns", "1e-12"},
+        {"check_field_moved", "1e-12"},
+        {"check_two_level", "1e-10"},
+        {"check_field_ledger", "1e-10"},
+        {"check_field_furnace", "1e-10"},
+        {"check_field_read_same", "1e-12"},
+        {"check_dpos_linear", "1e-12"},
     };
 
     // The folders and files of this line's modules, programs and checks.
@@ -264,35 +259,11 @@ namespace {
     bool defaults() {
         const Numerics n = default_numerics();
         const std::string text = numerics_text(n);
-        const Real eps = std::numeric_limits<Real>::epsilon();
-        const Real c =
-            eps / static_cast<Real>(std::stod("2.220446049250313080847e-16"));
-        long wrong = 0, listed = 0, rounding = 0, step = 0, truncation = 0;
+        long wrong = 0, listed = 0;
         for (const Documented& d : DOCUMENTED) {
-            // The member's default by its kind (rule 0.1), read back by its name from
+            // The member's default is its written value, read back by its name from
             // numerics_text.
-            const Real v = static_cast<Real>(std::stod(d.value));
-            const std::string kind = d.kind;
-            Real expected = v;
-            if (kind == "rounding") {
-                ++rounding;
-                expected = std::min(v * c, std::max(v, std::sqrt(eps)));
-            } else if (kind.rfind("step ", 0) == 0) {
-                ++step;
-                const std::string pw = kind.substr(5);
-                const std::size_t slash = pw.find('/');
-                const Real power =
-                    slash == std::string::npos
-                        ? static_cast<Real>(std::stod(pw))
-                        : static_cast<Real>(std::stod(pw.substr(0, slash))) /
-                              static_cast<Real>(std::stod(pw.substr(slash + 1)));
-                expected = v * std::pow(c, power);
-            } else if (kind == "truncation") {
-                ++truncation;
-            } else {
-                ++wrong;
-                std::printf("  %s: unknown kind %s\n", d.name, d.kind);
-            }
+            const Real expected = static_cast<Real>(std::stod(d.value));
             const std::string line = std::string(d.name) + " = ";
             listed += text.find(line) != std::string::npos;
             std::istringstream lines(text);
@@ -305,8 +276,8 @@ namespace {
                     const auto got = std::stod(word);
                     if (static_cast<Real>(got) != expected) {
                         ++wrong;
-                        std::printf("  %s: default %.17g, documented %s, %s\n", d.name,
-                                    got, d.value, d.kind);
+                        std::printf("  %s: default %.17g, written %s\n", d.name, got,
+                                    d.value);
                     }
                 }
             }
@@ -317,12 +288,10 @@ namespace {
             static_cast<long>(sizeof(DOCUMENTED) / sizeof(DOCUMENTED[0]));
         const bool ok = wrong == 0 && listed == documented && members == documented;
         std::printf(
-            "(1) %ld members, %ld documented (rounding %ld, step %ld, truncation %ld), "
-            "%ld listed in numerics_text, %ld defaults differ from their kind's "
-            "formula "
-            "(the real type has %d mantissa bits)  %s\n",
-            members, documented, rounding, step, truncation, listed, wrong,
-            std::numeric_limits<Real>::digits, ok ? "ok" : "FAIL");
+            "(1) %ld members, %ld documented, %ld listed in numerics_text, %ld defaults "
+            "differ from their written value (the real type has %d mantissa bits)  %s\n",
+            members, documented, listed, wrong, std::numeric_limits<Real>::digits,
+            ok ? "ok" : "FAIL");
         return ok;
     }
 

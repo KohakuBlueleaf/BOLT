@@ -11,30 +11,19 @@ that is checked without looking at a picture. Speed is whatever that costs.
 
 ## 0. Rules that hold everywhere
 
-1. **One real type and one list of numerical thresholds, both adjustable.** Every real
-   number is a `Real` (`core/real.hpp`), a `double` unless the build is given another type
-   (`BOLT_REAL`); no other floating type is written anywhere. Every number that exists
-   because of rounding or truncation (a sliver's area against its grid cell, the distance
-   below which two vertices are one, a tie at a plane or at a square's boundary, the weight
-   at which a walk or a chain of sharp events is cut, the tolerance an identity is held to)
-   is a NAMED member of one structure (`core/numerics.hpp`), says in one line what it guards
-   and relative to what, and is used by name: no such literal stands in the code or in a
-   check. A member is of one of three kinds, and its default follows its kind (in double
-   precision every default is its documented value: nothing moves): a ROUNDING tolerance
-   (what rounding may add: a sliver, a tie, an identity held path by path) is its
-   double-precision value times the ratio `c` of `Real`'s machine epsilon to a `double`'s,
-   but not above the larger of that value and `sqrt(epsilon of Real)`: a tolerance looser
-   than the square root of the type's precision guards nothing; a STEP (a width
-   that follows a power of the precision) is its value times `c^p`, `p` the member's own
-   and said with it: `1/3` for a central difference's step, `1/2` for a width that must
-   stay above the square root of a rounding tolerance; a TRUNCATION (the weight at which a walk or
-   a chain of sharp events is cut: a bound on what is left out, not on rounding) does not
-   depend on the type. These are starting values for another type, not a claim that the
-   chain holds in it: single precision compiles and runs, and what holds in it is
-   measured and reported, never tuned for. A program takes
-   `--numerics=FILE` (lines `name = value`) to set any of them, and a product's header
-   records the values that made it. Statistical bounds (a number of standard errors) and
-   counts are not of this list. Colour is three independent channels.
+1. **One real type and one list of numerical thresholds, both the user's choice.** Every
+   real number is a `Real` (`core/real.hpp`); no other floating type is written anywhere.
+   Every number that exists because of rounding or truncation (a sliver's area against its
+   grid cell, the distance below which two vertices are one, a tie at a plane or at a
+   square's boundary, the weight at which a walk or a chain of sharp events is cut, the
+   tolerance an identity is held to) is a NAMED member of one structure
+   (`core/numerics.hpp`), says in one line what it guards and relative to what, and is used
+   by name: no such literal stands in the code or in a check. Every threshold has one
+   written default, the same under every type. The user chooses the type with
+   `--dtype=fp64|fp32` (default `fp64`) and any threshold with `--numerics=FILE` (lines
+   `name = value`) at start-up; nothing is rescaled for the user. A product's header
+   records the type and the values that made it. Statistical bounds (a number of standard
+   errors) and counts are not of this list. Colour is three independent channels.
 2. **No length is a parameter.** Bins are given as counts; tolerances are relative to the
    quantity they guard (a part's area against its bin's area, a distance against the cell's
    extent). A scene scaled by 10 or turned by any rigid motion gives the same result up to

@@ -48,7 +48,7 @@ namespace bolt {
 
     // Writes a linear picture (height x width x 3, row-major from the top) as base.npy
     // and, displayed with gamma 2.2 and clipped to [0, 1], as base.ppm; its header, the
-    // numerical thresholds in force (numerics_text), as base.numerics.
+    // type and the numerical thresholds in force (numerics_text), as base.numerics.
     void write_picture(const std::string& base, int width, int height,
                        const std::vector<Real>& rgb);
 
