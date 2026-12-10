@@ -273,6 +273,9 @@ namespace bolt {
         // Rounding: check empty_table: a table at s 8 against s 1 where the two rules give the
         // same squares (K 2; the flux between opposite faces), relative or absolute as printed.
         Real check_rows_same_rule;
+        // Rounding: the solve's two-level iteration stops when the change of a plain
+        // round is at most this (relative to the solution's sum, every channel).
+        Real solve_stop;
     };
 
     // The defaults for Real.
