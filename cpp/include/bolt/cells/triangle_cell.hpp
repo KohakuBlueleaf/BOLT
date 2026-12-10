@@ -9,6 +9,7 @@
 
 #include "bolt/cells/cell.hpp"
 #include "bolt/cells/ownership.hpp"
+#include "bolt/cells/piece_tree.hpp"
 
 namespace bolt {
 
@@ -40,8 +41,9 @@ namespace bolt {
         std::vector<Piece> pieces_;
         std::vector<Material> materials_;
         std::array<std::vector<int>, Region::FACES> in_face_;
-        std::vector<int> inner_;
         std::vector<int> emitters_;
+        // The pieces not in a face, in a tree: the cell's private acceleration.
+        PieceTree tree_;
     };
 
 }  // namespace bolt

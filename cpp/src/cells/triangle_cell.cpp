@@ -8,19 +8,33 @@
 
 namespace bolt {
 
+    namespace {
+
+        // The indices of the pieces that do not lie in a face.
+        std::vector<int> inner_pieces(const std::vector<Piece>& pieces) {
+            std::vector<int> inner;
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                if (pieces[i].face < 0) {
+                    inner.push_back(static_cast<int>(i));
+                }
+            }
+            return inner;
+        }
+
+    }  // namespace
+
     TriangleCell::TriangleCell(const Region& region, std::vector<Piece> pieces,
                                std::vector<Material> materials)
         : region_(region),
           pieces_(std::move(pieces)),
-          materials_(std::move(materials)) {
+          materials_(std::move(materials)),
+          tree_(pieces_, inner_pieces(pieces_)) {
         guard::CellScope scope;
         for (std::size_t i = 0; i < pieces_.size(); ++i) {
             const Piece& pc = pieces_[i];
             if (pc.face >= 0) {
                 in_face_[static_cast<std::size_t>(pc.face)].push_back(
                     static_cast<int>(i));
-            } else {
-                inner_.push_back(static_cast<int>(i));
             }
             guard::touch();
             const Colour e = materials_[static_cast<std::size_t>(pc.material)].emitted;
@@ -55,18 +69,7 @@ namespace bolt {
         const RegionExit ex =
             region_exit(region_, lo, region_local_direction(region_, d));
         double best = ex.t;
-        int hit = -1;
-        for (int i : inner_) {
-            const Piece& pc = pieces_[static_cast<std::size_t>(i)];
-            if (pc.plane == skip_plane) {
-                continue;
-            }
-            double t;
-            if (ray_triangle(o, d, pc.p, t) && t < best) {
-                best = t;
-                hit = i;
-            }
-        }
+        const int hit = tree_.nearest(pieces_, o, d, skip_plane, &best);
         if (hit >= 0) {
             const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
             return surface(hit, o + best * d, dot(d, pc.frame.m) > 0.0, {});
