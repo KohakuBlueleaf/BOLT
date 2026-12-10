@@ -11,6 +11,7 @@
 #include "bolt/cells/primitive.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/geometry/region.hpp"
+#include "bolt/geometry/region_index.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/sum.hpp"
 
@@ -71,8 +72,9 @@ namespace bolt {
         // reaches, into the region across that face point, else through the empty space
         // to the first face entered; the segment's ends are taken from the owners, not
         // from a distance.
-        void walk_crossings(const Scene& s, const FacesAcross& across, Vec3 o,
-                            Owner own, Vec3 d, double t_end, const SegmentEnd& end,
+        void walk_crossings(const Scene& s, const FacesAcross& across,
+                            const RegionIndex& index, Vec3 o, Owner own, Vec3 d,
+                            double t_end, const SegmentEnd& end,
                             std::vector<Crossing>& out) {
             const auto& regions = s.regions;
             const int target = end.hit >= 0 && !end.back ? end.owner.face : -1;
@@ -82,7 +84,8 @@ namespace bolt {
             double t = 0.0;
             auto step_across = [&](int r, int f, Vec3 at) {
                 out.push_back(crossing(s, r, f, false, at));
-                inside = region_across(regions, across, r, f, at, &face, &st, &held);
+                inside =
+                    region_across(regions, across, index, r, f, at, &face, &st, &held);
                 if (inside >= 0) {
                     out.push_back(crossing(s, inside, face, true, at));
                 }
@@ -115,16 +118,8 @@ namespace bolt {
                     step_across(inside, ex.face, at);
                     continue;
                 }
-                double best = std::numeric_limits<double>::infinity();
-                int hit = -1;
-                RegionExit entry, e;
-                for (std::size_t ri = 0; ri < regions.size(); ++ri) {
-                    if (region_entry(regions[ri], q, d, e) && e.t < best) {
-                        best = e.t;
-                        hit = static_cast<int>(ri);
-                        entry = e;
-                    }
-                }
+                RegionExit entry;
+                const int hit = index.first_entry(q, d, &entry);
                 if (hit < 0) {
                     return;
                 }
@@ -226,6 +221,7 @@ namespace bolt {
             const std::function<void(int, const Crossing&)>& on_crossing) {
             const ControlTracer tr(s);
             const FacesAcross across = faces_across(s.regions);
+            const RegionIndex index(s.regions);
             const std::size_t nr = s.regions.size();
             Tally total(nr);
             ParticleLedger out;
@@ -338,7 +334,7 @@ namespace bolt {
                         const Owner next = hit >= 0 ? owner_of(s, hit, p) : Owner{};
                         cross.clear();
                         walk_crossings(
-                            s, across, o, own, d,
+                            s, across, index, o, own, d,
                             hit >= 0 ? t : std::numeric_limits<double>::infinity(),
                             {hit, p, back, next}, cross);
                         if (!entered) {

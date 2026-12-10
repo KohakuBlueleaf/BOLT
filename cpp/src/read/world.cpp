@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "bolt/geometry/region.hpp"
+#include "bolt/geometry/region_index.hpp"
 #include "bolt/scene/scenes.hpp"
 
 namespace bolt {
@@ -14,7 +15,7 @@ namespace bolt {
     }  // namespace
 
     World::World(const Scene& scene, std::vector<std::unique_ptr<Cell>> cells)
-        : scene_(scene), cells_(std::move(cells)) {
+        : scene_(scene), cells_(std::move(cells)), index_(scene.regions) {
         across_ = faces_across(scene.regions);
         std::vector<std::tuple<int, int, int, double>> lights;
         for (std::size_t c = 0; c < cells_.size(); ++c) {
@@ -36,16 +37,8 @@ namespace bolt {
     }
 
     PathEvent World::from_empty(Vec3 q, Vec3 d, int* crossings) const {
-        double best = std::numeric_limits<double>::infinity();
-        int hit = -1;
-        RegionExit entry, e;
-        for (std::size_t r = 0; r < scene_.regions.size(); ++r) {
-            if (region_entry(scene_.regions[r], q, d, e) && e.t < best) {
-                best = e.t;
-                hit = static_cast<int>(r);
-                entry = e;
-            }
-        }
+        RegionExit entry;
+        const int hit = index_.first_entry(q, d, &entry);
         if (hit < 0) {
             return {};
         }
@@ -77,8 +70,8 @@ namespace bolt {
             const Vec3 q = e.exit.point;
             int next_face = -1, held = 0;
             Vec2 next_st;
-            const int next = region_across(scene_.regions, across_, cell, e.exit.face,
-                                           q, &next_face, &next_st, &held);
+            const int next = region_across(scene_.regions, across_, index_, cell,
+                                           e.exit.face, q, &next_face, &next_st, &held);
             if (held > 1) {
                 ++ties_;
             }
@@ -91,10 +84,13 @@ namespace bolt {
     }
 
     PathEvent World::trace_camera(Vec3 o, Vec3 d) const {
-        for (std::size_t r = 0; r < scene_.regions.size(); ++r) {
+        thread_local std::vector<int> near;
+        index_.near(o, &near);
+        for (int ri : near) {
+            const std::size_t r = static_cast<std::size_t>(ri);
             const Region& reg = scene_.regions[r];
             if (region_contains_strictly(reg, o, 1e-12 * region_scale(reg))) {
-                return carry(static_cast<int>(r), cells_[r]->start(o, d), d);
+                return carry(ri, cells_[r]->start(o, d), d);
             }
         }
         int crossings = 0;

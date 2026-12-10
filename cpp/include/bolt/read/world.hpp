@@ -13,6 +13,7 @@
 
 #include "bolt/cells/cell.hpp"
 #include "bolt/geometry/region.hpp"
+#include "bolt/geometry/region_index.hpp"
 #include "bolt/read/estimator.hpp"
 #include "bolt/scene/types.hpp"
 
@@ -50,6 +51,8 @@ namespace bolt {
         const Scene& scene_;
         std::vector<std::unique_ptr<Cell>> cells_;
         FacesAcross across_;
+        // The regions' tree: the first region entered, the regions at a point.
+        RegionIndex index_;
         // The emitters, ordered by (key, cell, index): (cell, index) and cumulative
         // areas.
         std::vector<std::pair<int, int>> lights_;
