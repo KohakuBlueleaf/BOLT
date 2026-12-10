@@ -280,9 +280,17 @@ about the mean albedo: the slow part is smooth (the room's total energy, one roo
 next through a door), and it is slow whatever the bins. It is removed on a coarse level; a
 round stays one application of `T`.
 
-- **Coarse unknowns:** one for every out position piece: the sum of `u` over its direction
-  squares. `R` sums an out-entry's values into its piece's unknown; `P` gives each square of a
-  piece the same share of the unknown, so `R P = I`.
+- **Coarse unknowns:** one for every block of out position pieces: the sum of `u` over the
+  direction squares of the pieces of one face whose grid cells lie in one `b x b` block of
+  that face's grid (`b = 1`: one unknown a piece). `R` sums an out-entry's values into its
+  block's unknown; `P` gives each entry of a block the share of the block's measure that is
+  its own, so `R P = I`.
+- **The block's size is set by the counts, once a scene:** the factorisation of `A_c` costs
+  `n_c^3 / 3` a channel and the loop it serves costs its rounds times the products of `T`;
+  `b` is the smallest power of two for which the factorisation's count is not above eight
+  applications of `T` (the loop it leaves). A coarse level may never cost more than the
+  rounds it saves: with one unknown a piece on a scene of 5,237 pieces the set-up was twenty
+  times the whole plain solve.
 - **Once, when the operators are made:** the coarse rows `R T` (sparse) and the coarse matrix
   `A_c = I - (R T) P`, factored (dense, a channel).
 - **A round:** `u' = T u + S` (the plain round); `d = u' - u`; the coarse residual
