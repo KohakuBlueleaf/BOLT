@@ -749,44 +749,62 @@ namespace bolt {
         return s;
     }
 
-    Scene scene_mirror_tilt(int width, int height) {
-        Scene s;
-        s.name = "mirror_tilt";
-        const RoomMaterials m = room_materials(s);
-        add_room_slabs(s, W, H, D);
-        // A small bright lamp in the ceiling.
-        const Real lx = 1.0, lz = 1.2, lh = 0.07;
-        add_quad(s, {0.0, 0.0, 0.0}, W * X, D * Z, Y, m.floor);
-        add_quad(s, {W, 0.0, 0.0}, H * Y, D * Z, -1.0 * X, m.x1);
-        add_quad(s, {0.0, 0.0, 0.0}, W * X, H * Y, Z, m.z0);
-        add_quad(s, {0.0, 0.0, D}, W * X, H * Y, -1.0 * Z, m.z1);
-        add_ceiling(s, W, H, D, m.ceiling, lx - lh, lx + lh, lz - lh, lz + lh);
-        const int lamp = add_material(s, {0.0, 0.0, 0.0}, {300.0, 290.0, 270.0});
-        add_quad(s, {lx - lh, H, lz - lh}, 2.0 * lh * X, 2.0 * lh * Z, -1.0 * Y, lamp);
-        // The second mirror, lying in the left wall's face.
-        const int wall_mirror = add_mirror(s, {0.84, 0.84, 0.84});
-        add_holed_wall(s, {0.0, 0.0, 0.0}, D * Z, H * Y, X, m.x0, 0.2, 0.8, 0.07, 0.6,
-                       wall_mirror);
-        // The tilted plate: a thin prism whose top is a mirror turned to send the
-        // lamp's light to the floor point `target`.
-        const Vec3 c{2.4, 1.5, 1.4}, lamp_point{lx, H, lz}, target{3.0, 0.0, 3.0};
-        const Vec3 n = normalize(normalize(lamp_point - c) + normalize(target - c));
-        const Vec3 u = normalize(cross(n, Y)), v = cross(n, u);
-        const Real a = 0.35, b = 0.22, thick = 0.03;
-        const Vec3 base = c - thick * n;
-        std::vector<Vec3> rect{base - a * u - b * v, base + a * u - b * v,
-                               base + a * u + b * v, base - a * u + b * v};
-        if (dot(cross(rect[1] - rect[0], rect[2] - rect[0]), n) < 0.0) {
-            std::reverse(rect.begin(), rect.end());
+    namespace {
+
+        // Scene mirror_tilt with a square lamp of half side lh whose emitted radiance
+        // is scaled so its power is the small lamp's (half side 0.07, radiance 300 290
+        // 270).
+        Scene mirror_tilt(const char* name, Real lh, int width, int height) {
+            Scene s;
+            s.name = name;
+            const RoomMaterials m = room_materials(s);
+            add_room_slabs(s, W, H, D);
+            // A bright lamp in the ceiling.
+            const Real lx = 1.0, lz = 1.2;
+            const Real power = (0.07 / lh) * (0.07 / lh);
+            add_quad(s, {0.0, 0.0, 0.0}, W * X, D * Z, Y, m.floor);
+            add_quad(s, {W, 0.0, 0.0}, H * Y, D * Z, -1.0 * X, m.x1);
+            add_quad(s, {0.0, 0.0, 0.0}, W * X, H * Y, Z, m.z0);
+            add_quad(s, {0.0, 0.0, D}, W * X, H * Y, -1.0 * Z, m.z1);
+            add_ceiling(s, W, H, D, m.ceiling, lx - lh, lx + lh, lz - lh, lz + lh);
+            const int lamp =
+                add_material(s, {0.0, 0.0, 0.0}, power * Colour{300.0, 290.0, 270.0});
+            add_quad(s, {lx - lh, H, lz - lh}, 2.0 * lh * X, 2.0 * lh * Z, -1.0 * Y,
+                     lamp);
+            // The second mirror, lying in the left wall's face.
+            const int wall_mirror = add_mirror(s, {0.84, 0.84, 0.84});
+            add_holed_wall(s, {0.0, 0.0, 0.0}, D * Z, H * Y, X, m.x0, 0.2, 0.8, 0.07,
+                           0.6, wall_mirror);
+            // The tilted plate: a thin prism whose top is a mirror turned to send the
+            // lamp's light to the floor point `target`.
+            const Vec3 c{2.4, 1.5, 1.4}, lamp_point{lx, H, lz}, target{3.0, 0.0, 3.0};
+            const Vec3 n = normalize(normalize(lamp_point - c) + normalize(target - c));
+            const Vec3 u = normalize(cross(n, Y)), v = cross(n, u);
+            const Real a = 0.35, b = 0.22, thick = 0.03;
+            const Vec3 base = c - thick * n;
+            std::vector<Vec3> rect{base - a * u - b * v, base + a * u - b * v,
+                                   base + a * u + b * v, base - a * u + b * v};
+            if (dot(cross(rect[1] - rect[0], rect[2] - rect[0]), n) < 0.0) {
+                std::reverse(rect.begin(), rect.end());
+            }
+            const Region plate = prism_region("plate", rect, n, thick);
+            const int mirror = add_mirror(s, {0.86, 0.86, 0.86});
+            const int back = add_material(s, {0.3, 0.3, 0.32});
+            add_faces(s, plate, {1}, mirror, 0);
+            add_faces(s, plate, {0, 2, 3, 4, 5}, back, 0);
+            s.regions.push_back(plate);
+            s.camera = look_at({2.2, 1.7, 4.85}, {2.0, 0.6, 1.6}, 72.0, width, height);
+            return s;
         }
-        const Region plate = prism_region("plate", rect, n, thick);
-        const int mirror = add_mirror(s, {0.86, 0.86, 0.86});
-        const int back = add_material(s, {0.3, 0.3, 0.32});
-        add_faces(s, plate, {1}, mirror, 0);
-        add_faces(s, plate, {0, 2, 3, 4, 5}, back, 0);
-        s.regions.push_back(plate);
-        s.camera = look_at({2.2, 1.7, 4.85}, {2.0, 0.6, 1.6}, 72.0, width, height);
-        return s;
+
+    }  // namespace
+
+    Scene scene_mirror_tilt(int width, int height) {
+        return mirror_tilt("mirror_tilt", 0.07, width, height);
+    }
+
+    Scene scene_mirror_tilt_wide(int width, int height) {
+        return mirror_tilt("mirror_tilt_wide", 0.6, width, height);
     }
 
     Scene scene_grid(int k, int width, int height) {
@@ -853,7 +871,8 @@ namespace bolt {
             {"ramp", scene_ramp},
             {"mirror_wall", scene_mirror_wall},
             {"mirror_box", scene_mirror_box},
-            {"mirror_tilt", scene_mirror_tilt}};
+            {"mirror_tilt", scene_mirror_tilt},
+            {"mirror_tilt_wide", scene_mirror_tilt_wide}};
         for (const auto& [n, build] : second) {
             if (name == n) {
                 return build(width, height);
