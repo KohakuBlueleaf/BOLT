@@ -11,6 +11,7 @@
 
 #include "bolt/core/squares.hpp"
 #include "bolt/interface/interface.hpp"
+#include "bolt/scene/scenes.hpp"
 #include "configs.hpp"
 
 using namespace bolt;
@@ -67,13 +68,15 @@ namespace {
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < Region::FACES; ++f) {
                 const PlaneCoords pc = itf.plane(c, f);
+                const int fi = itf.face_index(c, f);
+                const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
                 for (int s = 0; s < 4000; ++s) {
                     // Random points, and points on the grid lines and on the face's edges.
                     Vec2 st{u(rng), u(rng)};
                     if (s % 4 == 1) {
-                        st.x = std::floor(st.x * n) / n;
+                        st.x = std::floor(st.x * nu) / nu;
                     } else if (s % 4 == 2) {
-                        st.y = std::floor(st.y * n + 1.0) / n;
+                        st.y = std::floor(st.y * nv + 1.0) / nv;
                     }
                     const double z = 2.0 * u(rng) - 1.0, phi = 2.0 * PI * u(rng);
                     const double r = std::sqrt(1.0 - z * z);
@@ -84,12 +87,12 @@ namespace {
                     settled += settle ? 1 : 0;
                     // Exactly one tile of the grid cell by the half-open rule (closed on the
                     // grid cell's own sides): counted directly.
-                    const int iu = interval_of(st.x, n), iv = interval_of(st.y, n);
+                    const int iu = interval_of(st.x, nu), iv = interval_of(st.y, nv);
                     int holding = 0;
-                    for (const int pid : itf.grid[itf.face_index(c, f)][iu + n * iv]) {
+                    for (const int pid : itf.grid[fi][iu + nu * iv]) {
                         bool h = false;
                         for (const Polygon& poly : itf.pieces[pid].polygons) {
-                            h = h || inside_margin(poly, st) >= -1e-12 / n;
+                            h = h || inside_margin(poly, st) >= -1e-12 / std::max(nu, nv);
                         }
                         holding += h ? 1 : 0;
                     }
@@ -179,6 +182,26 @@ int main() {
         check(s, 4, 3, t, twin);
         check(s, 5, 2, t, false);
         check(configs::moved(s, 10.0, axis, 37.0 * PI / 180.0, {3.0, -7.0, 11.0}), 4, 3, t, twin);
+    }
+    // The scenes of the specification (regions and meshes; the camera is not used).
+    for (const char* name : {"room", "box", "sphere"}) {
+        const Scene s = scene_by_name(name, 4, 4);
+        check(s, 8, 4, t, false);
+        check(s, 5, 2, t, false);
+    }
+    // The grid counts a face, for one scene.
+    {
+        const Scene s = scene_by_name("box", 4, 4);
+        const Interface itf = build_interface(s, 8, 4);
+        std::printf("grid counts (n = 8), scene box:\n");
+        for (size_t c = 0; c < itf.regions.size(); ++c) {
+            std::printf("  %-10s", itf.regions[c].name.c_str());
+            for (int f = 0; f < Region::FACES; ++f) {
+                const int fi = itf.face_index(static_cast<int>(c), f);
+                std::printf(" f%d %dx%d", f, itf.face_nu[fi], itf.face_nv[fi]);
+            }
+            std::printf("\n");
+        }
     }
     const bool ok = t.parts < 1e-12 && t.pieces < 1e-12 && t.columns < 1e-12 &&
                     t.not_one == 0 && t.disagree == 0 && t.missing == 0 && t.failures == 0;

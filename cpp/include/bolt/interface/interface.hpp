@@ -3,6 +3,7 @@
 // across a shared part (HAND).
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "bolt/geometry/polygon.hpp"
@@ -46,14 +47,17 @@ namespace bolt {
     };
 
     struct Interface {
-        int n = 0;  // position grid n x n on every face, in the face's own (s, t)
+        int n = 0;  // the count a cell is given (section 3, position bins)
         int K = 0;  // direction squares K x K
+        // A face's grid, by face index: n_u x n_v in its own (s, t), the counts of the
+        // region's two axes along s and t.
+        std::vector<int> face_nu, face_nv;
         std::vector<Region> regions;
         std::vector<Part> parts;
         std::vector<Piece> pieces;
         std::vector<DroppedPiece> dropped;
         // For face index cell * 6 + face: the parts on it, and for each grid cell
-        // (iu + n * iv) the pieces in it.
+        // (iu + n_u * iv) the pieces in it.
         std::vector<std::vector<int>> face_parts;
         std::vector<std::vector<std::vector<int>>> grid;
 
@@ -73,8 +77,11 @@ namespace bolt {
         PlaneCoords plane(int cell, int face) const;
     };
 
-    // Faces, parts, blocked sets, pieces and entries of the scene's regions, grid n x n on
-    // every face, K x K squares.
+    // A region's counts along its three axes: max(1, round(n * extent / largest extent)).
+    std::array<int, 3> axis_counts(const Region& r, int n);
+
+    // Faces, parts, blocked sets, pieces and entries of the scene's regions: each cell given
+    // the count n (its faces' grids by axis_counts), K x K squares.
     Interface build_interface(const Scene& scene, int n, int K);
 
     // The entry of cell `cell` that holds the face point st (face coordinates) and the

@@ -41,4 +41,4 @@ bolt_module(interface bolt_geometry)
 
 bolt_check(geometry_polygons bolt_geometry)
 bolt_check(scene_build bolt_scene)
-bolt_check(interface_parts bolt_interface)
+bolt_check(interface_parts bolt_interface bolt_scene)

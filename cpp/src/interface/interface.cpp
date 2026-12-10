@@ -55,6 +55,15 @@ namespace bolt {
         return {f.origin, f.eu, f.ev};
     }
 
+    std::array<int, 3> axis_counts(const Region& r, int n) {
+        const double largest = std::max({r.half.x, r.half.y, r.half.z});
+        std::array<int, 3> out{};
+        for (int a = 0; a < 3; ++a) {
+            out[a] = std::max(1, static_cast<int>(std::lround(n * r.half[a] / largest)));
+        }
+        return out;
+    }
+
     Interface build_interface(const Scene& scene, int n, int K) {
         Interface itf;
         itf.n = n;
@@ -63,7 +72,19 @@ namespace bolt {
         const int R = static_cast<int>(itf.regions.size());
         const int F = Region::FACES;
         itf.face_parts.assign(R * F, {});
-        itf.grid.assign(R * F, std::vector<std::vector<int>>(n * n));
+        itf.face_nu.assign(R * F, 0);
+        itf.face_nv.assign(R * F, 0);
+        itf.grid.assign(R * F, {});
+        for (int c = 0; c < R; ++c) {
+            const std::array<int, 3> counts = axis_counts(itf.regions[c], n);
+            for (int f = 0; f < F; ++f) {
+                // Face f's own axes are axis[(a + 1) % 3] (s) and axis[(a + 2) % 3] (t).
+                const int a = f / 2, fi = itf.face_index(c, f);
+                itf.face_nu[fi] = counts[(a + 1) % 3];
+                itf.face_nv[fi] = counts[(a + 2) % 3];
+                itf.grid[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], {});
+            }
+        }
 
         // Shared parts: coplanar faces of opposite normals; their rectangles intersected.
         for (int c = 0; c < R; ++c) {
@@ -148,10 +169,11 @@ namespace bolt {
             p.open_area = area(p.open) * face_scale(pc);
         }
         // Pieces: each grid cell of each face intersected with each part's open support.
-        const double cell_st = 1.0 / static_cast<double>(n * n);
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < F; ++f) {
                 const int fi = itf.face_index(c, f);
+                const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
+                const double cell_st = 1.0 / static_cast<double>(nu * nv);
                 const PlaneCoords pc = itf.plane(c, f);
                 for (const int pid : itf.face_parts[fi]) {
                     const Part& p = itf.parts[pid];
@@ -161,14 +183,14 @@ namespace bolt {
                             : carry(p.open, itf.plane(p.cell_a, p.face_a), pc);
                     Vec2 lo, hi;
                     set_bounds(open, lo, hi);
-                    const int u0 = interval_of(lo.x, n), u1 = interval_of(hi.x, n);
-                    const int v0 = interval_of(lo.y, n), v1 = interval_of(hi.y, n);
+                    const int u0 = interval_of(lo.x, nu), u1 = interval_of(hi.x, nu);
+                    const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
                     for (int iv = v0; iv <= v1; ++iv) {
                         for (int iu = u0; iu <= u1; ++iu) {
-                            const double x0 = static_cast<double>(iu) / n;
-                            const double x1 = static_cast<double>(iu + 1) / n;
-                            const double y0 = static_cast<double>(iv) / n;
-                            const double y1 = static_cast<double>(iv + 1) / n;
+                            const double x0 = static_cast<double>(iu) / nu;
+                            const double x1 = static_cast<double>(iu + 1) / nu;
+                            const double y0 = static_cast<double>(iv) / nv;
+                            const double y1 = static_cast<double>(iv + 1) / nv;
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
                             ConvexSet in = intersect(open, ConvexSet{cell});
                             const double a = area(in);
@@ -180,7 +202,7 @@ namespace bolt {
                                 continue;
                             }
                             Piece piece{c, f, pid, iu, iv, std::move(in), a * face_scale(pc)};
-                            itf.grid[fi][iu + n * iv].push_back(static_cast<int>(itf.pieces.size()));
+                            itf.grid[fi][iu + nu * iv].push_back(static_cast<int>(itf.pieces.size()));
                             itf.pieces.push_back(std::move(piece));
                         }
                     }
@@ -203,11 +225,12 @@ namespace bolt {
             return -1;
         }
         const int side = wn > 0.0 ? SIDE_OUT : SIDE_IN;
-        const int n = itf.n;
-        const int iu = interval_of(st.x, n), iv = interval_of(st.y, n);
-        const std::vector<int>& here = itf.grid[itf.face_index(cell, face)][iu + n * iv];
+        const int fi = itf.face_index(cell, face);
+        const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
+        const int iu = interval_of(st.x, nu), iv = interval_of(st.y, nv);
+        const std::vector<int>& here = itf.grid[fi][iu + nu * iv];
         // The tiles that hold the point closed; of several, the one the half-open rule names;
-        // of none (a rounding gap), the nearest within 1e-12 of the grid cell's side.
+        // of none (a rounding gap), the nearest within 1e-12 of the grid cell's shorter side.
         int found = -1, closed = 0, open = 0, open_piece = -1;
         double best = -INFINITY;
         int best_piece = -1;
@@ -236,7 +259,7 @@ namespace bolt {
             piece = found;
         } else if (closed > 1 && open == 1) {
             piece = open_piece;
-        } else if (best_piece >= 0 && best >= -1e-12 / n) {
+        } else if (best_piece >= 0 && best >= -1e-12 / std::max(nu, nv)) {
             piece = best_piece;
             if (settled) {
                 *settled = true;
