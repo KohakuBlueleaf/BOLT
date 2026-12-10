@@ -1,5 +1,7 @@
 // The field form of every cell of a scene (docs/implementation.md 5).
-// Usage: field_build SCENE n K l_p l_d  (writes out/field/SCENE_n<n>_K<K>_lp<l_p>_ld<l_d>/).
+// Usage: field_build SCENE n K l_p l_d [--splits=FILE]  (writes
+// out/field/SCENE_n<n>_K<K>_lp<l_p>_ld<l_d>/; with --splits the interface refined by FILE's
+// leaf splits, written by refine_field, and the directory's name ends in _splits-<FILE's name>).
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,21 +16,22 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 6) {
-        std::fprintf(stderr, "usage: %s SCENE n K l_p l_d\n", argv[0]);
+        std::fprintf(stderr, "usage: %s SCENE n K l_p l_d [--splits=FILE]\n", argv[0]);
         return 2;
     }
     const int n = std::atoi(argv[2]), K = std::atoi(argv[3]);
     const int l_p = std::atoi(argv[4]), l_d = std::atoi(argv[5]);
     const Scene scene = scene_by_name(argv[1], 16, 9);
     const auto t0 = std::chrono::steady_clock::now();
-    const Interface itf = build_interface(scene, n, K);
+    const Interface itf = build_interface(scene, n, K, {}, sp.splits);
     const auto cells = make_cells(scene, own_scene(scene));
     const auto t1 = std::chrono::steady_clock::now();
     guard::reset();
     const FieldForm ff = field_form(itf, cells, l_p, l_d);
     const auto t2 = std::chrono::steady_clock::now();
-    const std::string dir = field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d);
+    const std::string dir = field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d) + sp.tag;
     save_field_form(dir, ff, itf.entry_count());
     const ColumnSums cs = column_sums(itf, ff);
     auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };

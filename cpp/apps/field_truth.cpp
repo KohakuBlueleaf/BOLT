@@ -1,7 +1,8 @@
 // The solution held against light particles entry by entry (docs/implementation.md 8).
 // Usage: field_truth SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE PER_BATCH BATCHES
 // [FIRST_BATCH], SOURCE lamps or environment (reads the lamp end and the solution written
-// by solve_field; u and xu are held only where all the light is of that source).
+// by solve_field; u and xu are held only where all the light is of that source). With
+// --splits=FILE the refined interface and the products solve_field wrote with that option.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,10 +15,11 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 15 && argc != 16) {
         std::fprintf(stderr,
                      "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE "
-                     "PER_BATCH BATCHES [FIRST_BATCH]\n",
+                     "PER_BATCH BATCHES [FIRST_BATCH] [--splits=FILE]\n",
                      argv[0]);
         return 2;
     }
@@ -32,8 +34,8 @@ int main(int argc, char** argv) {
     const int first = argc == 16 ? std::atoi(argv[15]) : 0;
     const Scene scene = scene_by_name(argv[1], 16, 9);
     const auto t0 = std::chrono::steady_clock::now();
-    const Interface itf = build_interface(scene, n, K);
-    const std::string dir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m,
+    const Interface itf = build_interface(scene, n, K, {}, sp.splits);
+    const std::string dir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d) + sp.tag, m,
                                       q, lamp_p, lamp_d, env_p, env_d);
     const Solution s = load_solution(dir);
     const LampEnd le = load_lamp_end(dir);

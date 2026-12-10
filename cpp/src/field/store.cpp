@@ -97,4 +97,47 @@ namespace bolt {
                "_lp" + std::to_string(l_p) + "_ld" + std::to_string(l_d);
     }
 
+    void write_splits(const std::string& path, const std::vector<LeafSplit>& splits) {
+        std::vector<std::int32_t> d;
+        d.reserve(7 * splits.size());
+        for (const LeafSplit& q : splits) {
+            d.insert(d.end(), {q.cell, q.face, q.iu, q.iv, q.leaf.level, q.leaf.x, q.leaf.y});
+        }
+        write_npy(path, d, {splits.size(), 7});
+    }
+
+    std::vector<LeafSplit> read_splits(const std::string& path) {
+        const std::vector<std::int32_t> d = read_npy_i4(path);
+        if (d.size() % 7 != 0) {
+            throw std::runtime_error("read_splits: " + path + " is not (splits, 7)");
+        }
+        std::vector<LeafSplit> out;
+        for (std::size_t k = 0; k < d.size(); k += 7) {
+            out.push_back({d[k], d[k + 1], d[k + 2], d[k + 3], {d[k + 4], d[k + 5], d[k + 6]}});
+        }
+        return out;
+    }
+
+    SplitsOption take_splits_option(int& argc, char** argv) {
+        const std::string flag = "--splits=";
+        SplitsOption out;
+        int kept = 0;
+        for (int i = 0; i < argc; ++i) {
+            const std::string a = argv[i];
+            if (i > 0 && a.rfind(flag, 0) == 0) {
+                const std::string path = a.substr(flag.size());
+                out.splits = read_splits(path);
+                std::string stem = std::filesystem::path(path).filename().string();
+                if (stem.size() > 4 && stem.substr(stem.size() - 4) == ".npy") {
+                    stem = stem.substr(0, stem.size() - 4);
+                }
+                out.tag = "_splits-" + stem;
+                continue;
+            }
+            argv[kept++] = argv[i];
+        }
+        argc = kept;
+        return out;
+    }
+
 }  // namespace bolt

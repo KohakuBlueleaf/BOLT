@@ -3,7 +3,8 @@
 // table, with the ledger.
 // Usage: solve_field SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d  (reads
 // out/field/SCENE_n<n>_K<K>_lp<l_p>_ld<l_d>/, writes solve_m<m>_q<q>_lamp<p>x<d>_env<p>x<d>/
-// in it).
+// in it). With --splits=FILE (anywhere among the arguments) the interface refined by FILE's
+// leaf splits and the field form of field_build with the same option.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -19,8 +20,9 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 12) {
-        std::fprintf(stderr, "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d\n",
+        std::fprintf(stderr, "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d [--splits=FILE]\n",
                      argv[0]);
         return 2;
     }
@@ -31,9 +33,9 @@ int main(int argc, char** argv) {
     const int env_p = std::atoi(argv[10]), env_d = std::atoi(argv[11]);
     const Scene scene = scene_by_name(argv[1], 16, 9);
     const auto t0 = std::chrono::steady_clock::now();
-    const std::string fdir = field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d);
+    const std::string fdir = field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d) + sp.tag;
     const FieldForm ff = load_field_form(fdir);
-    const Interface itf = build_interface(scene, n, K);
+    const Interface itf = build_interface(scene, n, K, {}, sp.splits);
     const auto ti = std::chrono::steady_clock::now();
     const Transport tr = transport(itf, m, q);
     const auto tt = std::chrono::steady_clock::now();
