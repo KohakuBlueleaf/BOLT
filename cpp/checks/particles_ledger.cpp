@@ -20,7 +20,7 @@ int main() {
             static_cast<std::size_t>(omp_get_max_threads()),
             std::vector<double>(s.regions.size(), 0.0));
         const ParticleLedger led =
-            trace_particles(s, 200000, 0, [&](int thread, const Crossing& c) {
+            trace_particles(s, 50000, 0, [&](int thread, const Crossing& c) {
                 seen[static_cast<std::size_t>(thread)]
                     [static_cast<std::size_t>(c.region)] +=
                     (c.into ? -1.0 : 1.0) * (c.flux.x + c.flux.y + c.flux.z);

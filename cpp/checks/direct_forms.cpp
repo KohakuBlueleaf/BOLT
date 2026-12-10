@@ -1,13 +1,17 @@
 // Check: next-event estimation and the walk's own form of the direct light are the same
-// integral (docs/implementation.md 7): on every scene the traced pictures' means by the
-// two forms agree within 4 standard errors of their difference, and each mean is known
-// to half a per cent. A mean's error is taken from the spread of 16 batch means (the
-// samples split by their index), not from the pixels' own errors: the walk's form is
-// skewed (rare large hits on the lamp), so a pixel's sample variance is small exactly
-// when its mean is, and pooled pixel errors would lean the difference to one side. The
-// samples of each form start at SAMPLES and only that form's are added, by the factor
-// its error asks for, until it is below half a per cent. Arguments: [WIDTH HEIGHT
-// SAMPLES] (16 9 256).
+// integral (docs/implementation.md 7), compared on the light of the paths with at most
+// three surface events before the emitter: next-event estimation cut after 3 events
+// (the camera's emission and one estimate at each event) and the walk's form cut after
+// 4 (the emission met at each) hold exactly those classes, where the two forms differ.
+// On every scene the traced pictures' means by the two forms agree within 4 standard
+// errors of their difference. A mean's error is taken from the spread of 16 batch
+// means; the two forms draw from different keys, so their errors are independent (keys
+// are shared between scenes, so the scenes' deviations are not). Next-event estimation
+// starts at 8 SAMPLES and is held to half a per cent; the walk's form starts at 16
+// SAMPLES and is held to a quarter of a per cent: it is skewed (most of its paths never
+// meet a lamp), and its batch errors understate the spread until they are that small.
+// Samples are added past those drawn, by the factor the error asks for. Short walks
+// keep this cheap. Arguments: [WIDTH HEIGHT SAMPLES] (16 9 256).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +26,9 @@ using namespace bolt;
 namespace {
 
     constexpr int BATCHES = 16;
+    constexpr int WALK_SAMPLES = 1 << 29;
+    // The cuts that make the two forms hold the same classes (0 to 3).
+    constexpr int NEE_CUT = 3, WALK_CUT = 4;
 
     struct Mean {
         double value = 0.0, error = 0.0;
@@ -46,8 +53,12 @@ namespace {
 #pragma omp for schedule(dynamic, 4)
             for (int p = 0; p < n; ++p) {
                 for (int s = from; s < to; ++s) {
-                    const Colour c = estimate_path(world, cam, p % cam.width,
-                                                   p / cam.width, s, stats, direct);
+                    // The two forms draw from different keys (their own sample
+                    // numbers), so their errors are independent.
+                    const int key = direct == Direct::WALK ? s + WALK_SAMPLES : s;
+                    const Colour c = estimate_path(
+                        world, cam, p % cam.width, p / cam.width, key, stats, direct,
+                        direct == Direct::WALK ? WALK_CUT : NEE_CUT);
                     local[static_cast<std::size_t>(s % BATCHES)] += c.x + c.y + c.z;
                 }
             }
@@ -83,17 +94,17 @@ namespace {
         return m;
     }
 
-    // Adds samples until the mean's error is below half a per cent (at most four
+    // Adds samples until the mean's error is below `target` of the mean (at most four
     // rounds).
     Mean converge(const World& world, const Camera& cam, int start, Direct direct,
-                  int* samples) {
+                  double target, int* samples) {
         Tally t;
         int to = start;
         Mean m;
         for (int round = 0; round < 4; ++round) {
             add_samples(world, cam, to, direct, t);
             m = mean_of(t);
-            const double need = m.error / (0.005 * m.value);
+            const double need = m.error / (target * m.value);
             if (need <= 1.0) {
                 break;
             }
@@ -110,15 +121,17 @@ int main(int argc, char** argv) {
     const int h = argc > 3 ? std::atoi(argv[2]) : 9;
     const int spp = argc > 3 ? std::max(BATCHES, std::atoi(argv[3])) : 256;
     int failures = 0;
-    for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box"}) {
+    for (const char* name :
+         {"room", "box", "sphere", "two_rooms", "wall_box", "emitting_box"}) {
         const Scene s = scene_by_name(name, w, h);
         const World world(s, make_cells(s, own_scene(s)));
         int na = 0, nb = 0;
-        const Mean a = converge(world, s.camera, spp, Direct::NEXT_EVENT, &na);
-        const Mean b = converge(world, s.camera, spp, Direct::WALK, &nb);
+        const Mean a =
+            converge(world, s.camera, 8 * spp, Direct::NEXT_EVENT, 0.005, &na);
+        const Mean b = converge(world, s.camera, 16 * spp, Direct::WALK, 0.0025, &nb);
         const double z = (b.value - a.value) / std::hypot(a.error, b.error);
         const bool ok = std::abs(z) < 4.0 && a.error <= 0.005 * a.value &&
-                        b.error <= 0.005 * b.value;
+                        b.error <= 0.0025 * b.value;
         std::printf(
             "%-10s %dx%d  next-event %d spp %.6f +- %.6f (%.2f%%)  walk %d spp %.6f +- "
             "%.6f (%.2f%%)  difference %+.2f standard errors  %s\n",
