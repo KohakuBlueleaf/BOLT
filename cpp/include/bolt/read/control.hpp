@@ -1,0 +1,51 @@
+// The control (docs/implementation.md 7, picture 1): path tracing over one list of all
+// surfaces, no cell. A ray's first event is the nearest triangle met for t > 0
+// strictly, skipping the plane the ray leaves (a ray leaving a plane meets nothing of
+// it again).
+#pragma once
+
+#include <array>
+#include <vector>
+
+#include "bolt/read/estimator.hpp"
+#include "bolt/scene/types.hpp"
+
+namespace bolt {
+
+    class ControlTracer {
+    public:
+        explicit ControlTracer(const Scene& scene);
+
+        PathEvent trace_camera(Vec3 o, Vec3 d) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d) const;
+        Vec3 sample(const PathEvent& at, Vec2 u) const;
+        LightPoint light(double u, Vec2 uv) const;
+        double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
+        bool is(const PathEvent& e, const LightPoint& l) const;
+
+        // The nearest triangle met by o + t d, t > 0, not of plane skip: its index (or
+        // -1), t and whether it was met from behind.
+        int nearest(Vec3 o, Vec3 d, int skip, double& t, bool& back) const;
+        // The event of meeting triangle i at p.
+        PathEvent event(int i, Vec3 p, bool back) const;
+
+        const Scene& scene() const { return scene_; }
+        const std::vector<int>& planes() const { return plane_; }
+        const std::vector<Frame>& frames() const { return frame_; }
+
+    private:
+        const Scene& scene_;
+        std::vector<Frame> frame_;
+        std::vector<int> plane_;
+        // The triangles of each closed mesh, and the box around them (a cull only).
+        struct Group {
+            Vec3 lo, hi;
+            std::vector<int> triangles;
+        };
+        std::vector<Group> groups_;
+        std::vector<int> loose_;
+        std::vector<int> lights_;
+        std::vector<double> cdf_;
+    };
+
+}  // namespace bolt

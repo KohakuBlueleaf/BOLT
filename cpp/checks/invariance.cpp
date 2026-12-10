@@ -1,0 +1,62 @@
+// Check: a scene scaled by 10, turned by 37 degrees about (1, 2, 3) and shifted gives
+// the same traced picture with the same keyed numbers, to rounding (1e-9 of the mean
+// pixel); the control likewise. Arguments: [WIDTH HEIGHT SAMPLES] (64 36 2).
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+#include "bolt/cells/make_cells.hpp"
+#include "bolt/read/control.hpp"
+#include "bolt/read/world.hpp"
+#include "bolt/scene/scenes.hpp"
+
+using namespace bolt;
+
+namespace {
+
+    double difference(const Rendering& a, const Rendering& b, double* mean,
+                      long* parted) {
+        double m = 0.0, worst = 0.0;
+        for (double v : a.mean) {
+            m += v;
+        }
+        m /= static_cast<double>(a.mean.size());
+        *parted = 0;
+        for (std::size_t k = 0; k < a.mean.size(); ++k) {
+            const double d = std::abs(a.mean[k] - b.mean[k]);
+            worst = std::max(worst, d);
+            *parted += d > 1e-9 * m;
+        }
+        *mean = m;
+        return worst / m;
+    }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const int w = argc > 3 ? std::atoi(argv[1]) : 64,
+              h = argc > 3 ? std::atoi(argv[2]) : 36;
+    const int spp = argc > 3 ? std::atoi(argv[3]) : 2;
+    int failures = 0;
+    for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box"}) {
+        const Scene s = scene_by_name(name, w, h);
+        const Scene m =
+            transform_scene(s, 10.0, {1.0, 2.0, 3.0}, 37.0, {3.0, -2.0, 5.0});
+        const World ws(s, make_cells(s, own_scene(s))),
+            wm(m, make_cells(m, own_scene(m)));
+        double mean;
+        long parted_t, parted_c;
+        const double dt = difference(render(ws, s.camera, spp),
+                                     render(wm, m.camera, spp), &mean, &parted_t);
+        const double dc =
+            difference(render(ControlTracer(s), s.camera, spp),
+                       render(ControlTracer(m), m.camera, spp), &mean, &parted_c);
+        const bool ok = dt <= 1e-9 && dc <= 1e-9;
+        std::printf(
+            "%-10s mean %.6f  traced: largest difference %.3e of the mean, channels "
+            "parted %ld  control: %.3e, parted %ld  %s\n",
+            name, mean, dt, parted_t, dc, parted_c, ok ? "ok" : "FAIL");
+        failures += ok ? 0 : 1;
+    }
+    return failures == 0 ? 0 : 1;
+}

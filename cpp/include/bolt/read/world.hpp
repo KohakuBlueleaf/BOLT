@@ -1,0 +1,52 @@
+// The global walk (docs/implementation.md 5 and 7, picture 2): a ray is carried from
+// cell to cell. In the empty space it goes to the first region face it enters (t > 0
+// strictly) or to the sink; at an exit it continues, unchanged, into the region whose
+// coplanar face holds the exit point, else into the empty space. It sees regions, faces
+// and the cells' answers only: it tests no triangle and reads no material.
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "bolt/cells/cell.hpp"
+#include "bolt/geometry/region.hpp"
+#include "bolt/read/estimator.hpp"
+#include "bolt/scene/types.hpp"
+
+namespace bolt {
+
+    class World {
+    public:
+        World(const Scene& scene, std::vector<std::unique_ptr<Cell>> cells);
+
+        // The tracer of the estimator.
+        PathEvent trace_camera(Vec3 o, Vec3 d) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d) const;
+        Vec3 sample(const PathEvent& at, Vec2 u) const;
+        LightPoint light(double u, Vec2 uv) const;
+        double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
+        bool is(const PathEvent& e, const LightPoint& l) const;
+
+        // Exit points held by more than one coplanar face across (ties, taken by the
+        // first), and walks that crossed faces more than a million times.
+        long ties() const { return ties_.load(); }
+        long runaways() const { return runaways_.load(); }
+
+    private:
+        PathEvent carry(int cell, CellEvent e, Vec3 d) const;
+        PathEvent from_empty(Vec3 q, Vec3 d, int* crossings) const;
+
+        const Scene& scene_;
+        std::vector<std::unique_ptr<Cell>> cells_;
+        FacesAcross across_;
+        // The emitters, ordered by (key, cell, index): (cell, index) and cumulative
+        // areas.
+        std::vector<std::pair<int, int>> lights_;
+        std::vector<double> cdf_;
+        mutable std::atomic<long> ties_{0}, runaways_{0};
+    };
+
+}  // namespace bolt
