@@ -53,7 +53,7 @@ namespace {
         for (size_t k = 0; k < t.G.vals.size(); ++k) {
             col[t.G.cols[k]] += t.G.vals[k];
         }
-        // |sum G + sink - 1| of an out-entry, and the same in units of its grid cell's area
+        // |sum G + sink - 1| of an out-entry, and the same in units of its leaf's area
         // (rounding scales with the face's coordinates, so a piece far smaller than its
         // grid cell carries a larger share of it): the second is the criterion.
         double worst = 0.0, worst_cell = 0.0, lost = 0.0, sink = 0.0;
@@ -64,10 +64,7 @@ namespace {
             }
             count += 1;
             const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
-            const int fi = itf.face_index(p.cell, p.face);
-            const PlaneCoords pc = itf.plane(p.cell, p.face);
-            const double cell = length(pc.eu) * length(pc.ev) /
-                                (static_cast<double>(itf.face_nu[fi]) * itf.face_nv[fi]);
+            const double cell = itf.leaf_area(itf.entry_piece(e));
             const double d = std::fabs(col[e] + t.sink[e] - 1.0);
             worst = std::max(worst, d);
             worst_cell = std::max(worst_cell, d * std::min(1.0, p.area / cell));
@@ -78,7 +75,7 @@ namespace {
                     "worst lost %.2e, mean sink %.4f\n",
                     name, t.q, count, t.G.vals.size(), worst, lost, sink / count);
         if (worst > 1e-12) {
-            std::printf("    in units of the out-entry's grid cell: worst %.2e\n", worst_cell);
+            std::printf("    in units of the out-entry's leaf: worst %.2e\n", worst_cell);
         }
         if (!(worst_cell <= 1e-12)) {
             failures += 1;
@@ -312,6 +309,68 @@ int main() {
             }
         }
         std::printf("  %s n 8 q 4, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
+                    "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
+                    tb.G.vals.size(), worst);
+        failures += worst <= 1e-12 ? 0 : 1;
+    }
+    // 2d. Refined grids: the interface check's hand-made refinement (the floor's top face
+    // under and around a region on it split twice, the last region's face 1 split once, a
+    // ceiling leaf three times) on room, box and prism: sum G + sink in the leaf's units, the
+    // moved scene value by value.
+    std::printf("refined grids (leaves):\n");
+    for (const char* name : {"room", "box", "prism"}) {
+        const Scene s = scene_by_name(name, 4, 4);
+        const Interface base = build_interface(s, 8, 4);
+        std::vector<LeafSplit> splits;
+        int floor = -1, ceiling = -1;
+        for (std::size_t r = 0; r < base.regions.size(); ++r) {
+            floor = base.regions[r].name == "floor" ? static_cast<int>(r) : floor;
+            ceiling = base.regions[r].name == "ceiling" ? static_cast<int>(r) : ceiling;
+        }
+        {
+            const int fi = base.face_index(floor, 3);
+            const int nu = base.face_nu[fi], nv = base.face_nv[fi];
+            for (int iv = nv / 2 - 1; iv <= nv / 2 + 1; ++iv) {
+                for (int iu = nu / 2 - 1; iu <= nu / 2 + 1; ++iu) {
+                    splits.push_back({floor, 3, iu, iv, {0, 0, 0}});
+                    for (int c = 0; c < 4; ++c) {
+                        splits.push_back({floor, 3, iu, iv, {1, c % 2, c / 2}});
+                    }
+                }
+            }
+        }
+        const int last = static_cast<int>(base.regions.size()) - 1;
+        const int fl = base.face_index(last, 1);
+        for (int iv = 0; iv < base.face_nv[fl]; ++iv) {
+            for (int iu = 0; iu < base.face_nu[fl]; ++iu) {
+                splits.push_back({last, 1, iu, iv, {0, 0, 0}});
+            }
+        }
+        splits.push_back({ceiling, 2, 0, 0, {0, 0, 0}});
+        splits.push_back({ceiling, 2, 0, 0, {1, 0, 0}});
+        splits.push_back({ceiling, 2, 0, 0, {2, 0, 0}});
+        const Interface it = build_interface(s, 8, 4, {}, splits);
+        char label[64];
+        std::snprintf(label, sizeof(label), "%s refined", name);
+        sums(it, empty_table(it, 4), label);
+        const Interface b = build_interface(
+            configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}), 8,
+            4, {}, splits);
+        const EmptyTable ta = empty_table(it, 4), tb = empty_table(b, 4);
+        const long ne = it.entry_count();
+        double worst = INFINITY;
+        if (ne == b.entry_count() && ta.G.vals.size() == tb.G.vals.size()) {
+            worst = 0.0;
+            const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
+            for (const auto& [k, v] : ma) {
+                const auto f = mb.find(k);
+                worst = std::max(worst, std::fabs(v - (f == mb.end() ? 0.0 : f->second)));
+            }
+            for (int e = 0; e < ne; ++e) {
+                worst = std::max(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+            }
+        }
+        std::printf("  %s refined, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
                     "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
                     tb.G.vals.size(), worst);
         failures += worst <= 1e-12 ? 0 : 1;
