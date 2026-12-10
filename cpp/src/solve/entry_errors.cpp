@@ -119,7 +119,7 @@ namespace bolt {
         // the solved u (F1 xu + S at the fixed point, so that an entry of one light has D_dir
         // 0 exactly).
         const Csr F0 = csr_of(N, ff.F0);
-#pragma omp parallel for schedule(dynamic, 256)
+#pragma omp parallel for schedule(dynamic, 256) if (N > 200000)
         for (int e = 0; e < N; ++e) {
             if (itf.entry_side(e) != SIDE_OUT) {
                 continue;
@@ -147,7 +147,7 @@ namespace bolt {
 
         // Out-entries, in position: the first difference over edge-sharing pieces.
         const std::vector<std::vector<int>> nb = edge_neighbours(itf);
-#pragma omp parallel for schedule(dynamic, 256)
+#pragma omp parallel for schedule(dynamic, 256) if (N > 200000)
         for (int e = 0; e < N; ++e) {
             if (itf.entry_side(e) != SIDE_OUT) {
                 continue;
@@ -163,7 +163,7 @@ namespace bolt {
         }
 
         // In-entries, through the hand-over (rows of H: in-entries).
-#pragma omp parallel for schedule(dynamic, 256)
+#pragma omp parallel for schedule(dynamic, 256) if (N > 200000)
         for (int E = 0; E < N; ++E) {
             if (itf.entry_side(E) != SIDE_IN) {
                 continue;

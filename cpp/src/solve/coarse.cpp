@@ -33,7 +33,10 @@ namespace bolt {
                 }
                 const double* row = &a[static_cast<std::size_t>(k) * n];
                 const double inv = 1.0 / row[k];
-#pragma omp parallel for schedule(static)
+                // In parallel only where a step's update is large enough to pay for the
+                // threads (about a million multiply-adds).
+                const long work = static_cast<long>(n - k) * static_cast<long>(n - k);
+#pragma omp parallel for schedule(static) if (work > 1000000)
                 for (int i = k + 1; i < n; ++i) {
                     double* r = &a[static_cast<std::size_t>(i) * n];
                     const double l = r[k] * inv;
@@ -80,7 +83,8 @@ namespace bolt {
         // dense row of each thread's own (sized by the entry count, not by threads).
         std::vector<std::vector<int>> cols(static_cast<std::size_t>(np_));
         std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(np_));
-#pragma omp parallel
+        // In parallel only for a large F (each thread holds a row of the entries' size).
+#pragma omp parallel if (F.vals.size() > 2000000)
         {
             std::vector<Colour> acc(static_cast<std::size_t>(N));
             std::vector<char> used(static_cast<std::size_t>(N), 0);

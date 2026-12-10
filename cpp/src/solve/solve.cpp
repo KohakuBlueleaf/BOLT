@@ -44,7 +44,8 @@ namespace bolt {
     }  // namespace
 
     void Csr::apply(const std::vector<Colour>& x, std::vector<Colour>& y) const {
-#pragma omp parallel for schedule(static)
+        // In parallel only where the product is large enough to pay for the threads.
+#pragma omp parallel for schedule(static) if (vals.size() > 500000)
         for (int i = 0; i < rows; ++i) {
             Colour s{};
             for (int k = start[static_cast<std::size_t>(i)];

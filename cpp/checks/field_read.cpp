@@ -3,8 +3,8 @@
 // traced estimator (render over the World) path by path, every pixel to 1e-12 of the
 // picture's mean (open_sky too: the environment is found where the walk's line reaches the
 // sink, the same line the traced estimator follows); and the field read with e = 0 (path tracing with next-event
-// estimation behind a g x g gather) agrees with the control within their noise; the count of
-// lines that read does not rise as e falls (none at e = 0): the
+// estimation behind a g x g gather) agrees with the control within their noise; the
+// segments and surface events a pixel do not fall as e falls, e = 0 the most: the
 // pictures' means with their standard errors and the difference in standard errors, under
 // 4 for a pass.
 // Usage: check_field_read [SCENE WIDTH HEIGHT g SAMPLES]  (default: room and box, 48 x 27,
@@ -99,9 +99,10 @@ namespace {
         return worst <= 1e-12 * mean;
     }
 
-    // The boundary between field and rays: the count of lines that read does not rise when e
-    // falls (room, the whole chain at small counts, 48 x 27).
-    bool reads_fall(const std::string& name) {
+    // The boundary between field and rays: the segments and the surface events a pixel do
+    // not fall when e falls, and e = 0 (path tracing through the cells) has the most (room,
+    // box: the whole chain at small counts, 48 x 27).
+    bool cost_rises(const std::string& name) {
         const Scene scene = scene_by_name(name, 48, 27);
         const Interface itf = build_interface(scene, 4, 2);
         const Ownership own = own_scene(scene);
@@ -111,25 +112,28 @@ namespace {
         const LampEnd le = lamp_end(scene, itf, make_cells(scene, own), cells, 16, 16, 16, 16);
         const Solution sol = solve(itf, ff, tr, le.S, 1e-12);
         const EntryErrors ee = entry_errors(itf, ff, tr, le.S, sol);
-        long last = -1;
+        long last_seg = -1, last_ev = -1;
         bool ok = true;
-        std::printf("  %-4s reads a pixel at e =", name.c_str());
+        std::printf("  %-4s segments / surface events a pixel at e =", name.c_str());
         for (const double e : {static_cast<double>(INFINITY), 0.05, 0.02, 0.01, 0.0}) {
             const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own),
                                      sol.u, sol.xu, ee.D_dir, ee.D_pos, 4, e);
-            long reads = 0;
-#pragma omp parallel for schedule(dynamic, 8) reduction(+ : reads)
+            long seg = 0, ev = 0;
+#pragma omp parallel for schedule(dynamic, 8) reduction(+ : seg, ev)
             for (int p = 0; p < 48 * 27; ++p) {
                 FieldReadStats st;
                 reader.pixel(p % 48, p / 48, nullptr, st);
-                reads += st.reads;
+                seg += st.segments;
+                ev += st.events;
             }
-            std::printf(" %g: %.2f", e, static_cast<double>(reads) / (48 * 27));
-            ok = ok && (last < 0 || reads <= last);
-            last = reads;
+            std::printf(" %g: %.1f / %.1f", e, static_cast<double>(seg) / (48 * 27),
+                        static_cast<double>(ev) / (48 * 27));
+            ok = ok && seg >= last_seg && ev >= last_ev;
+            last_seg = seg;
+            last_ev = ev;
         }
         std::printf("\n");
-        return ok && last == 0;
+        return ok;
     }
 
 }  // namespace
@@ -141,7 +145,7 @@ int main(int argc, char** argv) {
             ok = identity(s, 48, 27, 4) && ok;
         }
         for (const char* s : {"room", "box"}) {
-            ok = reads_fall(s) && ok;
+            ok = cost_rises(s) && ok;
         }
     }
     if (argc == 6) {
