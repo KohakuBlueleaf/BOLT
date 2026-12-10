@@ -8,6 +8,7 @@
 #include <omp.h>
 
 #include "bolt/read/particles.hpp"
+#include "bolt/read/sum.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -16,14 +17,14 @@ int main() {
     int failures = 0;
     for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box"}) {
         const Scene s = scene_by_name(name, 16, 9);
-        std::vector<std::vector<double>> seen(
+        std::vector<std::vector<Sum>> seen(
             static_cast<std::size_t>(omp_get_max_threads()),
-            std::vector<double>(s.regions.size(), 0.0));
+            std::vector<Sum>(s.regions.size()));
         const ParticleLedger led =
             trace_particles(s, 50000, 0, [&](int thread, const Crossing& c) {
                 seen[static_cast<std::size_t>(thread)]
-                    [static_cast<std::size_t>(c.region)] +=
-                    (c.into ? -1.0 : 1.0) * (c.flux.x + c.flux.y + c.flux.z);
+                    [static_cast<std::size_t>(c.region)]
+                        .add((c.into ? -1.0 : 1.0) * (c.flux.x + c.flux.y + c.flux.z));
             });
         auto sum = [](Colour c) { return c.x + c.y + c.z; };
         const double e = sum(led.emitted);
@@ -37,7 +38,7 @@ int main() {
                                         e);
             double cb = 0.0;
             for (const auto& t : seen) {
-                cb += t[r];
+                cb += t[r].value();
             }
             worst_seen = std::max(worst_seen, std::abs(cb - net) / e);
         }

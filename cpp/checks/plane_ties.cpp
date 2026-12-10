@@ -15,6 +15,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include <omp.h>
+
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/read/control.hpp"
@@ -107,7 +109,9 @@ int main() {
                 box = static_cast<int>(r);
             }
         }
-        std::vector<double> out_bottom(64, 0.0), out_all(64, 0.0);
+        // One tally a thread: as many as OpenMP may start.
+        const std::size_t threads = static_cast<std::size_t>(omp_get_max_threads());
+        std::vector<double> out_bottom(threads, 0.0), out_all(threads, 0.0);
         const ParticleLedger led = trace_environment_particles(
             s, 200000, 0, [&](int thread, const Crossing& c) {
                 if (c.region == box && !c.into) {

@@ -22,6 +22,7 @@
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/particles.hpp"
+#include "bolt/read/sum.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -105,17 +106,16 @@ int main(int argc, char** argv) {
     }
 
     // (3) The environment's particles.
-    std::vector<std::vector<double>> seen(
-        static_cast<std::size_t>(omp_get_max_threads()),
-        std::vector<double>(s.regions.size(), 0.0));
+    std::vector<std::vector<Sum>> seen(static_cast<std::size_t>(omp_get_max_threads()),
+                                       std::vector<Sum>(s.regions.size()));
     long flagged = 0, all = 0;
     std::vector<long> flags(static_cast<std::size_t>(omp_get_max_threads()), 0);
     std::vector<long> counts(static_cast<std::size_t>(omp_get_max_threads()), 0);
     const ParticleLedger led =
         trace_environment_particles(s, 400000, 0, [&](int thread, const Crossing& c) {
             const std::size_t t = static_cast<std::size_t>(thread);
-            seen[t][static_cast<std::size_t>(c.region)] +=
-                (c.into ? -1.0 : 1.0) * (c.flux.x + c.flux.y + c.flux.z);
+            seen[t][static_cast<std::size_t>(c.region)].add(
+                (c.into ? -1.0 : 1.0) * (c.flux.x + c.flux.y + c.flux.z));
             flags[t] += c.environment;
             counts[t] += 1;
         });
@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
                                     e);
         double cb = 0.0;
         for (const auto& t : seen) {
-            cb += t[r];
+            cb += t[r].value();
         }
         worst_seen = std::max(worst_seen, std::abs(cb - net) / e);
     }

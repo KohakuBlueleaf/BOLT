@@ -12,6 +12,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/read/control.hpp"
+#include "bolt/read/sum.hpp"
 
 namespace bolt {
 
@@ -141,8 +142,37 @@ namespace bolt {
             }
         }
 
-        void add(std::vector<Colour>& v, int r, Colour c) {
-            v[static_cast<std::size_t>(r)] = v[static_cast<std::size_t>(r)] + c;
+        // A ledger in compensated sums (its identity holds to the rounding of its terms
+        // at any thread count).
+        struct Tally {
+            long particles = 0, unowned_events = 0;
+            ColourSum emitted, entered, absorbed, sink, cut;
+            std::vector<ColourSum> region_emitted, region_absorbed, region_in,
+                region_out;
+            explicit Tally(std::size_t nr)
+                : region_emitted(nr),
+                  region_absorbed(nr),
+                  region_in(nr),
+                  region_out(nr) {}
+            void merge(const Tally& o) {
+                particles += o.particles;
+                unowned_events += o.unowned_events;
+                emitted.add(o.emitted.value());
+                entered.add(o.entered.value());
+                absorbed.add(o.absorbed.value());
+                sink.add(o.sink.value());
+                cut.add(o.cut.value());
+                for (std::size_t r = 0; r < region_in.size(); ++r) {
+                    region_emitted[r].add(o.region_emitted[r].value());
+                    region_absorbed[r].add(o.region_absorbed[r].value());
+                    region_in[r].add(o.region_in[r].value());
+                    region_out[r].add(o.region_out[r].value());
+                }
+            }
+        };
+
+        void add(std::vector<ColourSum>& v, int r, Colour c) {
+            v[static_cast<std::size_t>(r)].add(c);
         }
 
     }  // namespace
@@ -183,12 +213,13 @@ namespace bolt {
             const std::function<void(int, const Crossing&)>& on_crossing) {
             const ControlTracer tr(s);
             const FacesAcross across = faces_across(s.regions);
-            ParticleLedger total;
             const std::size_t nr = s.regions.size();
-            total.region_emitted.assign(nr, {});
-            total.region_absorbed.assign(nr, {});
-            total.region_in.assign(nr, {});
-            total.region_out.assign(nr, {});
+            Tally total(nr);
+            ParticleLedger out;
+            out.region_emitted.assign(nr, {});
+            out.region_absorbed.assign(nr, {});
+            out.region_in.assign(nr, {});
+            out.region_out.assign(nr, {});
             const double area = tr.total_light_area();
             const Colour env = s.environment;
             Vec3 centre;
@@ -198,15 +229,11 @@ namespace bolt {
                                   ? area <= 0.0
                                   : (env.x <= 0.0 && env.y <= 0.0 && env.z <= 0.0);
             if (none || count <= 0) {
-                return total;
+                return out;
             }
 #pragma omp parallel
             {
-                ParticleLedger led;
-                led.region_emitted.assign(nr, {});
-                led.region_absorbed.assign(nr, {});
-                led.region_in.assign(nr, {});
-                led.region_out.assign(nr, {});
+                Tally led(nr);
                 const int thread = omp_get_thread_num();
                 std::vector<Crossing> cross;
 #pragma omp for schedule(dynamic, 256)
@@ -232,7 +259,7 @@ namespace bolt {
                         ev = tr.event(lp.piece, lp.point, false);
                         own = owner_of(s, lp.piece, lp.point);
                         led.particles += 1;
-                        led.emitted = led.emitted + flux;
+                        led.emitted.add(flux);
                         if (own.region >= 0) {
                             add(led.region_emitted, own.region, flux);
                         } else {
@@ -289,7 +316,7 @@ namespace bolt {
                                 break;  // it meets no region: not booked
                             }
                             entered = true;
-                            led.entered = led.entered + flux;
+                            led.entered.add(flux);
                         }
                         if (hit >= 0 && next.region < 0) {
                             led.unowned_events += 1;
@@ -304,7 +331,7 @@ namespace bolt {
                             on_crossing(thread, c);
                         }
                         if (hit < 0) {
-                            led.sink = led.sink + flux;
+                            led.sink.add(flux);
                             break;
                         }
                         ev = tr.event(hit, p, back);
@@ -312,7 +339,7 @@ namespace bolt {
                             if (next.region >= 0) {
                                 add(led.region_absorbed, next.region, flux);
                             }
-                            led.absorbed = led.absorbed + flux;
+                            led.absorbed.add(flux);
                             break;
                         }
                         const Colour kept = flux * ev.surface.rho;
@@ -320,37 +347,34 @@ namespace bolt {
                         if (next.region >= 0) {
                             add(led.region_absorbed, next.region, lost);
                         }
-                        led.absorbed = led.absorbed + lost;
+                        led.absorbed.add(lost);
                         flux = kept;
                         scattered = true;
                         own = next;
                         if (k + 1 == tr.cut()) {
-                            led.cut = led.cut + flux;
+                            led.cut.add(flux);
                             break;
                         }
                     }
                 }
                 guard::flush();
 #pragma omp critical
-                {
-                    total.particles += led.particles;
-                    total.emitted = total.emitted + led.emitted;
-                    total.entered = total.entered + led.entered;
-                    total.absorbed = total.absorbed + led.absorbed;
-                    total.sink = total.sink + led.sink;
-                    total.cut = total.cut + led.cut;
-                    total.unowned_events += led.unowned_events;
-                    for (std::size_t r = 0; r < nr; ++r) {
-                        total.region_emitted[r] =
-                            total.region_emitted[r] + led.region_emitted[r];
-                        total.region_absorbed[r] =
-                            total.region_absorbed[r] + led.region_absorbed[r];
-                        total.region_in[r] = total.region_in[r] + led.region_in[r];
-                        total.region_out[r] = total.region_out[r] + led.region_out[r];
-                    }
-                }
+                total.merge(led);
             }
-            return total;
+            out.particles = total.particles;
+            out.unowned_events = total.unowned_events;
+            out.emitted = total.emitted.value();
+            out.entered = total.entered.value();
+            out.absorbed = total.absorbed.value();
+            out.sink = total.sink.value();
+            out.cut = total.cut.value();
+            for (std::size_t r = 0; r < nr; ++r) {
+                out.region_emitted[r] = total.region_emitted[r].value();
+                out.region_absorbed[r] = total.region_absorbed[r].value();
+                out.region_in[r] = total.region_in[r].value();
+                out.region_out[r] = total.region_out[r].value();
+            }
+            return out;
         }
 
     }  // namespace
