@@ -16,6 +16,7 @@ namespace bolt {
         std::ofstream j(dir + "/empty.json");
         j << "{\n"
           << "  \"q\": " << t.q << ",\n"
+          << "  \"s\": " << t.s << ",\n"
           << "  \"entries\": " << itf.entry_count() << ",\n"
           << "  \"values\": " << t.G.vals.size() << ",\n"
           << numerics_json()

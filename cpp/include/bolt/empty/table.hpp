@@ -11,6 +11,9 @@ namespace bolt {
 
     struct EmptyTable {
         int q = 0;
+        // The s x s rule of sub-directions that divides a direction's weight among the
+        // receiving squares (1: the square of the direction's centre).
+        int s = 1;
         Triplets G;                // rows in-entries, columns out-entries on exposed parts
         std::vector<Real> sink;  // by entry: the share of an out-entry that meets nothing
         // By entry: the share that lands on a receiving face where it has no entry (a shared
@@ -32,8 +35,11 @@ namespace bolt {
     // K; a direction within 1e-12 of a receiving square's interior boundary shared equally
     // by the squares that meet there): for each direction the
     // out-entry's piece is partitioned exactly into the parts whose parallel projection
-    // first meets each receiving face, and those by the receiving pieces.
-    EmptyTable empty_table(const Interface& itf, int q);
+    // first meets each receiving face, and those by the receiving pieces. Each landed share is
+    // divided among the receiving face's squares by an s x s rule of sub-directions over the
+    // sub-square the direction stands for (section 4; s = 1: the centre's square alone, the
+    // landing always the centre's).
+    EmptyTable empty_table(const Interface& itf, int q, int s = 8);
 
     // The part of the computation for one out-piece and one direction d (d . normal > 0):
     // for each receiving in-entry, the share of the piece's area; and the shares to the

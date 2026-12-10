@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <stdexcept>
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
@@ -386,9 +387,13 @@ namespace bolt {
         return out;
     }
 
-    EmptyTable empty_table(const Interface& itf, int q) {
+    EmptyTable empty_table(const Interface& itf, int q, int s) {
+        if (s < 1) {
+            throw std::invalid_argument("empty_table: s must be at least 1");
+        }
         EmptyTable t;
         t.q = q;
+        t.s = s;
         const int ne = itf.entry_count();
         t.sink.assign(ne, 0.0);
         t.lost.assign(ne, 0.0);
@@ -410,11 +415,12 @@ namespace bolt {
                 const int ku = k % K, kv = k / K;
                 std::map<int, Real> column;
                 Real sink = 0.0, lost = 0.0;
+                std::vector<Vec3> sub(static_cast<std::size_t>(s) * s);
                 for (int b = 0; b < q; ++b) {
                     for (int a = 0; a < q; ++a) {
-                        const Vec2 s{(ku + (a + 0.5) / q) / K, (kv + (b + 0.5) / q) / K};
+                        const Vec2 c{(ku + (a + 0.5) / q) / K, (kv + (b + 0.5) / q) / K};
                         const Landing l =
-                            land(itf, index, p, face_square_direction(frame, s, true));
+                            land(itf, index, p, face_square_direction(frame, c, true));
                         EmptyTable::Counts& n = counted[p];
                         n.directions += 1;
                         n.faces_tested += l.faces_tested;
@@ -423,8 +429,33 @@ namespace bolt {
                         n.splits += l.splits;
                         n.splits_idle += l.splits_idle;
                         n.piece_tests += l.piece_tests;
-                        for (size_t i = 0; i < l.entries.size(); ++i) {
-                            column[l.entries[i]] += w * l.shares[i];
+                        if (s == 1) {
+                            for (size_t i = 0; i < l.entries.size(); ++i) {
+                                column[l.entries[i]] += w * l.shares[i];
+                            }
+                        } else {
+                            // The sub-directions of the sub-square this direction stands
+                            // for; each landed share divided among their receiving squares.
+                            for (int j = 0; j < s; ++j) {
+                                for (int i = 0; i < s; ++i) {
+                                    const Vec2 u{(ku + (a + (i + 0.5) / s) / q) / K,
+                                                 (kv + (b + (j + 0.5) / s) / q) / K};
+                                    sub[i + s * j] = face_square_direction(frame, u, true);
+                                }
+                            }
+                            const Real ws = w / static_cast<Real>(s * s);
+                            for (size_t i = 0; i < l.entries.size(); ++i) {
+                                const int rp = itf.entry_piece(l.entries[i]);
+                                const PositionPiece& r = itf.pieces[rp];
+                                const Frame fr = itf.regions[r.cell].frame(r.face);
+                                const int Kr = itf.K_of(r.cell);
+                                for (const Vec3 dsub : sub) {
+                                    for (const auto& [sq, sw] : squares_holding(fr, dsub, Kr)) {
+                                        column[itf.entry(rp, SIDE_IN, sq)] +=
+                                            ws * sw * l.shares[i];
+                                    }
+                                }
+                            }
                         }
                         sink += w * l.sink;
                         lost += w * l.lost;
