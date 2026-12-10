@@ -85,7 +85,8 @@ namespace bolt {
             }
         }
 
-        // The key of a piece's rays: its face, grid indices and rank in its grid cell.
+        // The key of a piece's rays: its face, grid indices and rank among the pieces of its
+        // grid cell's leaves.
         std::uint64_t piece_stream(const Interface& itf, int piece) {
             const PositionPiece& pc = itf.pieces[static_cast<std::size_t>(piece)];
             const int fi = itf.face_index(pc.cell, pc.face);
@@ -110,11 +111,9 @@ namespace bolt {
     std::vector<WeightedPoint> piece_positions(const Interface& itf, int piece, int l_p,
                                                std::uint64_t stream) {
         const PositionPiece& pc = itf.pieces[static_cast<std::size_t>(piece)];
-        const int fi = itf.face_index(pc.cell, pc.face);
         const PlaneCoords plane = itf.plane(pc.cell, pc.face);
         const double scale = length(cross(plane.eu, plane.ev));
-        const double grid_area =
-            scale / (static_cast<double>(itf.face_nu[fi]) * itf.face_nv[fi]);
+        const double leaf_area = itf.leaf_area(piece);
         std::vector<WeightedPoint> out;
         std::uint64_t ray = 0;
         for (const Polygon& poly : pc.polygons) {
@@ -125,7 +124,7 @@ namespace bolt {
                     continue;
                 }
                 const int k = std::max(
-                    1, static_cast<int>(std::lround(l_p * std::sqrt(area_t / grid_area))));
+                    1, static_cast<int>(std::lround(l_p * std::sqrt(area_t / leaf_area))));
                 const double w = area_t / (static_cast<double>(k) * k);
                 for (int y = 0; y < k; ++y) {
                     for (int x = 0; x < k; ++x, ++ray) {

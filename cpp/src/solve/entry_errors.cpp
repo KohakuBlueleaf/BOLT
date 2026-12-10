@@ -30,74 +30,20 @@ namespace bolt {
 
         Colour absolute(Colour c) { return {std::abs(c.x), std::abs(c.y), std::abs(c.z)}; }
 
-        // The stretches [lo, hi] of the polygons' edges lying on the line where coordinate
-        // `axis` (0: s, 1: t) equals `at`.
-        std::vector<std::pair<double, double>> on_line(const ConvexSet& set, int axis, double at,
-                                                       double tol) {
-            std::vector<std::pair<double, double>> out;
-            for (const Polygon& p : set) {
-                for (std::size_t i = 0; i < p.size(); ++i) {
-                    const Vec2 a = p[i], b = p[(i + 1) % p.size()];
-                    const double ca = axis == 0 ? a.x : a.y, cb = axis == 0 ? b.x : b.y;
-                    if (std::abs(ca - at) <= tol && std::abs(cb - at) <= tol) {
-                        const double oa = axis == 0 ? a.y : a.x, ob = axis == 0 ? b.y : b.x;
-                        out.push_back({std::min(oa, ob), std::max(oa, ob)});
-                    }
-                }
-            }
-            return out;
-        }
-
-        bool overlap(const std::vector<std::pair<double, double>>& a,
-                     const std::vector<std::pair<double, double>>& b, double tol) {
-            for (const auto& [a0, a1] : a) {
-                for (const auto& [b0, b1] : b) {
-                    if (std::min(a1, b1) - std::max(a0, b0) > tol) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
     }  // namespace
 
     std::vector<std::vector<int>> edge_neighbours(const Interface& itf) {
-        const int np = static_cast<int>(itf.pieces.size());
-        std::vector<std::vector<int>> nb(static_cast<std::size_t>(np));
-        for (int a = 0; a < np; ++a) {
-            const PositionPiece& A = itf.pieces[static_cast<std::size_t>(a)];
-            const int fi = itf.face_index(A.cell, A.face);
-            const int nu = itf.face_nu[static_cast<std::size_t>(fi)];
-            const int nv = itf.face_nv[static_cast<std::size_t>(fi)];
-            // The neighbouring grid cells across A's four grid lines.
-            const int du[4] = {1, -1, 0, 0}, dv[4] = {0, 0, 1, -1};
-            for (int k = 0; k < 4; ++k) {
-                const int iu = A.iu + du[k], iv = A.iv + dv[k];
-                if (iu < 0 || iu >= nu || iv < 0 || iv >= nv) {
+        const std::vector<std::vector<Neighbour>> all = piece_neighbours(itf);
+        std::vector<std::vector<int>> nb(all.size());
+        for (std::size_t a = 0; a < all.size(); ++a) {
+            const PositionPiece& A = itf.pieces[a];
+            for (const Neighbour& n : all[a]) {
+                const PositionPiece& B = itf.pieces[static_cast<std::size_t>(n.piece)];
+                // Two pieces of one part in one leaf meet only along a cut line.
+                if (B.iu == A.iu && B.iv == A.iv && B.leaf == A.leaf) {
                     continue;
                 }
-                const int axis = du[k] != 0 ? 0 : 1;
-                const int cells = axis == 0 ? nu : nv;
-                const double at =
-                    static_cast<double>(axis == 0 ? std::max(A.iu, iu) : std::max(A.iv, iv)) /
-                    cells;
-                const double tol = 1e-12;
-                const double len_tol = 1e-9 / (axis == 0 ? nv : nu);
-                const auto sa = on_line(A.polygons, axis, at, tol);
-                if (sa.empty()) {
-                    continue;
-                }
-                for (const int b : itf.grid[static_cast<std::size_t>(fi)]
-                                           [static_cast<std::size_t>(iu + nu * iv)]) {
-                    const PositionPiece& B = itf.pieces[static_cast<std::size_t>(b)];
-                    if (B.part != A.part) {
-                        continue;
-                    }
-                    if (overlap(sa, on_line(B.polygons, axis, at, tol), len_tol)) {
-                        nb[static_cast<std::size_t>(a)].push_back(b);
-                    }
-                }
+                nb[a].push_back(n.piece);
             }
         }
         return nb;

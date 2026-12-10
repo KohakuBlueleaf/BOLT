@@ -41,7 +41,7 @@ namespace bolt {
 
     // The positions of a piece: each convex polygon cut into a fan of triangles; triangle t
     // gets k_t x k_t sub-cells of the unit square, k_t = max(1, round(l_p sqrt(A_t / A_g)))
-    // with A_g the area of the piece's grid cell, each jittered by keyed numbers of
+    // with A_g the area of the piece's leaf (its grid cell where unsplit), each jittered by keyed numbers of
     // (stream, ray) and carried by the area-preserving map onto the triangle, weight
     // A_t / k_t^2. The weights sum to the piece's area (in face coordinates times the
     // face's scale).
@@ -50,7 +50,8 @@ namespace bolt {
 
     // The field form of every cell: for each in-entry the piece's positions by
     // l_d x l_d sub-cells of its square, every ray jittered by numbers keyed by (face,
-    // the piece's grid indices and rank in its grid cell, square, ray), indices inside the
+    // the piece's grid indices and rank among the pieces of its grid cell's leaves, square,
+    // ray), indices inside the
     // cell only.
     FieldForm field_form(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,
                          int l_p, int l_d);
