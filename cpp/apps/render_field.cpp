@@ -1,7 +1,8 @@
 // The field read (docs/implementation.md 7): the picture from the solved field.
-// Usage: render_field SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d env_p env_d
-// (reads the solution written by solve_field; c_near "inf" never reads; writes
-// out/SCENE_field_n<n>_K<K>_lp<l_p>_ld<l_d>_g<g>_c<c_near>.{npy,ppm} and _error.npy, each
+// Usage: render_field SCENE WIDTH HEIGHT g e n K l_p l_d m q lamp_p lamp_d env_p env_d
+// (reads the solution and what each entry cannot hold, written by solve_field; e is the
+// boundary between field and rays, section 7: 0 never reads, "inf" reads at the first face;
+// writes out/SCENE_field_n<n>_K<K>_lp<l_p>_ld<l_d>_g<g>_e<e>.{npy,ppm} and _error.npy, each
 // pixel's error from its gather lattice's spread).
 #include <chrono>
 #include <cmath>
@@ -15,6 +16,7 @@
 #include "bolt/io/npy.hpp"
 #include "bolt/read/field_read.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "bolt/solve/entry_errors.hpp"
 #include "bolt/solve/solve.hpp"
 
 using namespace bolt;
@@ -22,15 +24,15 @@ using namespace bolt;
 int main(int argc, char** argv) {
     if (argc != 16) {
         std::fprintf(stderr,
-                     "usage: %s SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d "
+                     "usage: %s SCENE WIDTH HEIGHT g e n K l_p l_d m q lamp_p lamp_d "
                      "env_p env_d\n",
                      argv[0]);
         return 2;
     }
     const int width = std::atoi(argv[2]), height = std::atoi(argv[3]);
     const int g = std::atoi(argv[4]);
-    const std::string c_arg = argv[5];
-    const double c_near = c_arg == "inf" ? INFINITY : std::atof(argv[5]);
+    const std::string e_arg = argv[5];
+    const double e = e_arg == "inf" ? INFINITY : std::atof(argv[5]);
     const int n = std::atoi(argv[6]), K = std::atoi(argv[7]);
     const int l_p = std::atoi(argv[8]), l_d = std::atoi(argv[9]);
     const int m = std::atoi(argv[10]), q = std::atoi(argv[11]);
@@ -39,12 +41,13 @@ int main(int argc, char** argv) {
     const Scene scene = scene_by_name(argv[1], width, height);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = build_interface(scene, n, K);
-    const Solution s =
-        load_solution(solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m, q,
-                                lamp_p, lamp_d, env_p, env_d));
+    const std::string sdir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m,
+                                       q, lamp_p, lamp_d, env_p, env_d);
+    const Solution s = load_solution(sdir);
+    EntryErrors ee = load_entry_errors(sdir);
     const Ownership own = own_scene(scene);
     const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own), s.u,
-                             s.xu, g, c_near);
+                             s.xu, std::move(ee.eps_dir), std::move(ee.eps_pos), g, e);
     guard::reset();
     const int pixels = width * height;
     std::vector<double> rgb(static_cast<std::size_t>(3 * pixels)), err(rgb.size());
@@ -54,18 +57,26 @@ int main(int argc, char** argv) {
         FieldReadStats st;
 #pragma omp for schedule(dynamic, 8)
         for (int p = 0; p < pixels; ++p) {
-            Colour e;
-            const Colour c = reader.pixel(p % width, p / width, &e, st);
+            Colour se;
+            const Colour c = reader.pixel(p % width, p / width, &se, st);
             for (int ch = 0; ch < 3; ++ch) {
                 rgb[static_cast<std::size_t>(3 * p + ch)] = c[ch];
-                err[static_cast<std::size_t>(3 * p + ch)] = e[ch];
+                err[static_cast<std::size_t>(3 * p + ch)] = se[ch];
             }
         }
         guard::flush();
 #pragma omp critical
         {
             total.reads += st.reads;
-            total.near_passes += st.near_passes;
+            total.events += st.events;
+            if (total.refused_dir.empty()) {
+                total.refused_dir.assign(scene.regions.size(), 0);
+                total.refused_pos.assign(scene.regions.size(), 0);
+            }
+            for (std::size_t c = 0; c < st.refused_dir.size(); ++c) {
+                total.refused_dir[c] += st.refused_dir[c];
+                total.refused_pos[c] += st.refused_pos[c];
+            }
             total.unreadable += st.unreadable;
             total.sinks += st.sinks;
             total.cuts += st.cuts;
@@ -86,23 +97,39 @@ int main(int argc, char** argv) {
     const double se = std::sqrt(var) / static_cast<double>(rgb.size());
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_field_n" +
                              std::to_string(n) + "_K" + std::to_string(K) + "_lp" + std::to_string(l_p) + "_ld" +
-                             std::to_string(l_d) + "_g" + std::to_string(g) + "_c" + c_arg;
+                             std::to_string(l_d) + "_g" + std::to_string(g) + "_e" + e_arg;
     write_picture(base, width, height, rgb);
     write_npy(base + "_error.npy", err,
               {static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3});
-    std::printf("field %s %dx%d g %d c_near %s (n %d K %d l_p %d l_d %d m %d q %d): mean pixel "
+    std::printf("field %s %dx%d g %d e %s (n %d K %d l_p %d l_d %d m %d q %d): mean pixel "
                 "%.6f +- %.6f; %.1f s -> %s.ppm\n",
-                scene.name.c_str(), width, height, g, c_arg.c_str(), n, K, l_p, l_d, m, q,
+                scene.name.c_str(), width, height, g, e_arg.c_str(), n, K, l_p, l_d, m, q,
                 mean, se, secs, base.c_str());
-    std::printf("  a pixel: %.1f segments walked + %.1f shadow rays, %.2f reads, %.2f face "
-                "crossings after a read for the environment; near passes %ld, unreadable %ld, "
+    long refused_dir = 0, refused_pos = 0;
+    for (std::size_t c = 0; c < total.refused_dir.size(); ++c) {
+        refused_dir += total.refused_dir[c];
+        refused_pos += total.refused_pos[c];
+    }
+    const double candidates = static_cast<double>(total.reads + refused_dir + refused_pos);
+    std::printf("  a pixel: %.2f segments, %.2f surface events, %.2f shadow rays, %.2f reads, "
+                "%.2f face crossings after a read for the environment; candidate reads refused "
+                "by the direction term %.1f %%, by the position term %.1f %%; unreadable %ld, "
                 "sinks %ld, absorbed %ld, cuts %ld; content accesses from outside cells %llu\n",
                 static_cast<double>(total.segments) / pixels,
+                static_cast<double>(total.events) / pixels,
                 static_cast<double>(total.shadow_rays) / pixels,
                 static_cast<double>(total.reads) / pixels,
-                static_cast<double>(total.env_crossings) / pixels, total.near_passes,
-                total.unreadable,
+                static_cast<double>(total.env_crossings) / pixels,
+                candidates > 0 ? 100.0 * refused_dir / candidates : 0.0,
+                candidates > 0 ? 100.0 * refused_pos / candidates : 0.0, total.unreadable,
                 total.sinks, total.absorbed, total.cuts,
                 static_cast<unsigned long long>(guard::outside()));
+    for (std::size_t c = 0; c < total.refused_dir.size(); ++c) {
+        if (total.refused_dir[c] + total.refused_pos[c] > 0) {
+            std::printf("    refused at %-14s by direction %ld, by position %ld\n",
+                        scene.regions[c].name.c_str(), total.refused_dir[c],
+                        total.refused_pos[c]);
+        }
+    }
     return guard::outside() == 0 ? 0 : 1;
 }

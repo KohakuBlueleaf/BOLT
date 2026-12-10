@@ -20,7 +20,8 @@ namespace bolt {
     FieldReader::FieldReader(const Scene& scene, const Interface& itf,
                              std::vector<std::unique_ptr<Cell>> world_cells,
                              std::vector<std::unique_ptr<Cell>> cells, std::vector<Colour> u,
-                             std::vector<Colour> xu, int g, double c_near)
+                             std::vector<Colour> xu, std::vector<double> eps_dir,
+                             std::vector<double> eps_pos, int g, double e)
         : scene_(scene),
           itf_(itf),
           world_(scene, std::move(world_cells)),
@@ -28,8 +29,15 @@ namespace bolt {
           across_(faces_across(scene.regions)),
           u_(std::move(u)),
           xu_(std::move(xu)),
+          eps_dir_(std::move(eps_dir)),
+          eps_pos_(std::move(eps_pos)),
           g_(g),
-          c_near_(c_near) {}
+          e_(e) {}
+
+    double FieldReader::b_pos(double t) {
+        const double t2 = t * t;
+        return 1.0 - std::pow(t2 / (t2 + 0.5), 1.5);
+    }
 
     Colour FieldReader::radiance(const std::vector<Colour>& field, int entry) const {
         return (1.0 / itf_.measure(entry)) * field[static_cast<std::size_t>(entry)];
@@ -116,19 +124,33 @@ namespace bolt {
         Vec3 origin = from.surface.point;
         CellEvent ev = cells_[static_cast<std::size_t>(cell)]->leave(from.surface, d);
         stats.segments += 1;
-        // Reads the field at an entry if the near rule allows: the segment from its origin
-        // to x at least c_near times the square root of the entry's piece's area.
+        // Reads the field at an entry where the boundary between field and rays lets it
+        // (section 7): b_pos(t) eps_pos + eps_dir <= e, t the last segment over the square
+        // root of the entry's piece's area; e = 0 never reads, e = inf reads at once.
         auto may_read = [&](int entry, Vec3 x) {
             if (entry < 0) {
                 stats.unreadable += 1;
                 return false;
             }
-            const double piece =
-                itf_.pieces[static_cast<std::size_t>(itf_.entry_piece(entry))].area;
-            if (length(x - origin) >= c_near_ * std::sqrt(piece)) {
+            if (e_ == 0.0) {
+                return false;
+            }
+            if (std::isinf(e_)) {
                 return true;
             }
-            stats.near_passes += 1;
+            const PositionPiece& pc =
+                itf_.pieces[static_cast<std::size_t>(itf_.entry_piece(entry))];
+            const std::size_t i = static_cast<std::size_t>(entry);
+            const double t = length(x - origin) / std::sqrt(pc.area);
+            if (b_pos(t) * eps_pos_[i] + eps_dir_[i] <= e_) {
+                return true;
+            }
+            if (stats.refused_dir.empty()) {
+                stats.refused_dir.assign(scene_.regions.size(), 0);
+                stats.refused_pos.assign(scene_.regions.size(), 0);
+            }
+            (eps_dir_[i] > e_ ? stats.refused_dir : stats.refused_pos)[static_cast<std::size_t>(
+                pc.cell)] += 1;
             return false;
         };
         // After a read, where the scene has an environment, the line goes on as a line to
@@ -148,6 +170,7 @@ namespace bolt {
             if (ev.kind == CellEvent::SURFACE) {
                 const PathEvent at{PathEvent::SURFACE, cell, ev.surface};
                 ++events;
+                stats.events += 1;
                 L = L + (1.0 / PI) * (w * ev.surface.rho *
                                       direct_one(at, stream, sample, events, stats));
                 w = w * ev.surface.rho;

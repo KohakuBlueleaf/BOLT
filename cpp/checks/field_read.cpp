@@ -1,9 +1,10 @@
-// Check (docs/implementation.md 9, read): THE IDENTITY: the read's walk with c_near = inf,
+// Check (docs/implementation.md 9, read): THE IDENTITY: the read's walk with e = 0,
 // drawing the traced estimator's own keyed numbers (FieldReader::pixel_paths), equals the
 // traced estimator (render over the World) path by path, every pixel to 1e-12 of the
 // picture's mean (open_sky too: the environment is found where the walk's line reaches the
-// sink, the same line the traced estimator follows); and the field read with c_near = inf (path tracing with next-event
-// estimation behind a g x g gather) agrees with the control within their noise: the
+// sink, the same line the traced estimator follows); and the field read with e = 0 (path tracing with next-event
+// estimation behind a g x g gather) agrees with the control within their noise; the count of
+// lines that read does not rise as e falls (none at e = 0): the
 // pictures' means with their standard errors and the difference in standard errors, under
 // 4 for a pass.
 // Usage: check_field_read [SCENE WIDTH HEIGHT g SAMPLES]  (default: room and box, 48 x 27,
@@ -17,6 +18,8 @@
 #include "bolt/read/control.hpp"
 #include "bolt/read/field_read.hpp"
 #include "bolt/read/world.hpp"
+#include "bolt/solve/entry_errors.hpp"
+#include "bolt/solve/solve.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -36,12 +39,13 @@ namespace {
         cm /= N;
         const double cse = std::sqrt(cv) / N;
 
-        // c_near = inf reads nothing: the field may be zero.
+        // e = 0 reads nothing: the field may be zero.
         const Interface itf = build_interface(scene, 2, 1);
         const std::vector<Colour> zero(static_cast<std::size_t>(itf.entry_count()));
         const Ownership own = own_scene(scene);
         const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own),
-                                 zero, zero, g, INFINITY);
+                                 zero, zero, std::vector<double>(zero.size()),
+                                 std::vector<double>(zero.size()), g, 0.0);
         const int pixels = width * height;
         double fm = 0.0, fv = 0.0;
         long reads = 0;
@@ -57,7 +61,7 @@ namespace {
         fm /= N;
         const double fse = std::sqrt(fv) / N;
         const double z = (fm - cm) / std::sqrt(cse * cse + fse * fse);
-        std::printf("  %-4s %dx%d: control (%d spp) %.6f +- %.6f; field c_near inf (g %d) "
+        std::printf("  %-4s %dx%d: control (%d spp) %.6f +- %.6f; field e 0 (g %d) "
                     "%.6f +- %.6f; difference %+.2f standard errors (%+.3f %%); reads %ld\n",
                     name.c_str(), width, height, samples, cm, cse, g, fm, fse, z,
                     100.0 * (fm / cm - 1.0), reads);
@@ -72,7 +76,8 @@ namespace {
         const Interface itf = build_interface(scene, 2, 1);
         const std::vector<Colour> zero(static_cast<std::size_t>(itf.entry_count()));
         const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own),
-                                 zero, zero, 1, INFINITY);
+                                 zero, zero, std::vector<double>(zero.size()),
+                                 std::vector<double>(zero.size()), 1, 0.0);
         const int pixels = width * height;
         double worst = 0.0, mean = 0.0;
         long parted = 0;
@@ -96,6 +101,39 @@ namespace {
         return worst <= 1e-12 * mean;
     }
 
+    // The boundary between field and rays: the count of lines that read does not rise when e
+    // falls (room, the whole chain at small counts, 48 x 27).
+    bool reads_fall(const std::string& name) {
+        const Scene scene = scene_by_name(name, 48, 27);
+        const Interface itf = build_interface(scene, 4, 2);
+        const Ownership own = own_scene(scene);
+        const auto cells = make_cells(scene, own);
+        const FieldForm ff = field_form(itf, cells, 4, 2);
+        const Transport tr = transport(itf, 4, 8);
+        const LampEnd le = lamp_end(scene, itf, make_cells(scene, own), cells, 16, 16, 16, 16);
+        const Solution sol = solve(itf, ff, tr, le.S, 1e-12);
+        const EntryErrors ee = entry_errors(itf, ff, tr, le.S, sol);
+        long last = -1;
+        bool ok = true;
+        std::printf("  %-4s reads a pixel at e =", name.c_str());
+        for (const double e : {static_cast<double>(INFINITY), 0.05, 0.02, 0.01, 0.0}) {
+            const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own),
+                                     sol.u, sol.xu, ee.eps_dir, ee.eps_pos, 4, e);
+            long reads = 0;
+#pragma omp parallel for schedule(dynamic, 8) reduction(+ : reads)
+            for (int p = 0; p < 48 * 27; ++p) {
+                FieldReadStats st;
+                reader.pixel(p % 48, p / 48, nullptr, st);
+                reads += st.reads;
+            }
+            std::printf(" %g: %.2f", e, static_cast<double>(reads) / (48 * 27));
+            ok = ok && (last < 0 || reads <= last);
+            last = reads;
+        }
+        std::printf("\n");
+        return ok && last == 0;
+    }
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -103,6 +141,9 @@ int main(int argc, char** argv) {
     if (argc == 1) {
         for (const char* s : {"room", "box", "two_rooms", "wall_box", "open_sky"}) {
             ok = identity(s, 48, 27, 4) && ok;
+        }
+        for (const char* s : {"room", "box"}) {
+            ok = reads_fall(s) && ok;
         }
     }
     if (argc == 6) {

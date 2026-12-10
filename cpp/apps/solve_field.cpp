@@ -13,6 +13,7 @@
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/field/store.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "bolt/solve/entry_errors.hpp"
 #include "bolt/solve/solve.hpp"
 
 using namespace bolt;
@@ -44,8 +45,11 @@ int main(int argc, char** argv) {
     const auto t1 = std::chrono::steady_clock::now();
     const Solution s = solve(itf, ff, tr, le.S, 1e-12);
     const auto t2 = std::chrono::steady_clock::now();
+    const EntryErrors ee = entry_errors(itf, ff, tr, le.S, s);
+    const auto t3 = std::chrono::steady_clock::now();
     const std::string dir = solve_dir(fdir, m, q, lamp_p, lamp_d, env_p, env_d);
     save_solution(dir, s, le);
+    save_entry_errors(dir, ee);
     const Ledger l = ledger(itf, ff, tr, le, s);
     auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
     std::printf("solve_field %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d env %dx%d: %d "
@@ -61,6 +65,14 @@ int main(int argc, char** argv) {
                     l.lamp_lost[ch], l.S[ch], l.absorbed[ch], l.sink[ch], l.lost[ch],
                     l.cut[ch], l.residual[ch] / (e + l.entered[ch]));
     }
+    std::printf("  what an entry cannot hold (6.2), %.2f s, a cell:\n", secs(t2, t3));
+    std::vector<char> lit(static_cast<std::size_t>(itf.entry_count()), 0);
+    for (int e = 0; e < itf.entry_count(); ++e) {
+        const Colour v = itf.entry_side(e) == SIDE_OUT ? s.u[static_cast<std::size_t>(e)]
+                                                       : s.xu[static_cast<std::size_t>(e)];
+        lit[static_cast<std::size_t>(e)] = v.x + v.y + v.z > 0.0;
+    }
+    print_entry_errors(itf, ee, lit, 0.02);
     std::printf("  interface %.2f s (%zu pieces, %d entries); hand-over and empty table %.2f s "
                 "(%zu values); lamp end %.2f s; solve %.3f s (%zu + %zu values of F); "
                 "content accesses from outside cells %llu -> %s\n",

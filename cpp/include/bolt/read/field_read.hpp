@@ -2,7 +2,8 @@
 // event p; L = Le(p) + (rho / pi) (E_dir + E_ind), E_dir by a lattice of points on every
 // emitter with shadow rays through the cells, E_ind by a g x g lattice of directions about
 // the normal, each walked by the contract and reading the solved field u where it crosses
-// a face, unless the near rule sends it on as a ray. Under an environment (4.1) a line
+// a face where the boundary between field and rays lets it (section 7: b_pos(t) eps_pos +
+// eps_dir <= e), and going on as a ray otherwise. Under an environment (4.1) a line
 // that reaches the sink brings L_env back, and after a read the line goes on to its first
 // surface event or the sink.
 #pragma once
@@ -19,8 +20,13 @@
 namespace bolt {
 
     struct FieldReadStats {
-        long reads = 0, near_passes = 0, unreadable = 0, sinks = 0, cuts = 0, absorbed = 0;
+        long reads = 0, unreadable = 0, sinks = 0, cuts = 0, absorbed = 0;
         long shadow_rays = 0;
+        // Surface events met by the read's walks (p not counted).
+        long events = 0;
+        // Candidate reads refused, by the entry's cell: by the direction term alone
+        // (eps_dir > e) and otherwise by the position term.
+        std::vector<long> refused_dir, refused_pos;
         // Straight segments walked: the camera ray, every gather direction and every new
         // direction after a surface event (a segment that crosses faces is one segment).
         long segments = 0;
@@ -32,22 +38,28 @@ namespace bolt {
     class FieldReader {
     public:
         // The cells twice (one set for the world's camera and shadow rays, one walked
-        // here); u and xu by entry (the solve's products); g; c_near (infinity: never
-        // read).
+        // here); u and xu by entry and what each entry cannot hold of them (eps_dir,
+        // eps_pos: the solve's products, 6.2); g; e (0: never read; infinity: read at the
+        // first face).
         FieldReader(const Scene& scene, const Interface& itf,
                     std::vector<std::unique_ptr<Cell>> world_cells,
                     std::vector<std::unique_ptr<Cell>> cells, std::vector<Colour> u,
-                    std::vector<Colour> xu, int g, double c_near);
+                    std::vector<Colour> xu, std::vector<double> eps_dir,
+                    std::vector<double> eps_pos, int g, double e);
+
+        // The fall of a point reader's density over a square piece seen head-on at t sides:
+        // b_pos(t) = 1 - (t^2 / (t^2 + 1/2))^(3/2) (section 7).
+        static double b_pos(double t);
 
         // The pixel (i, j): its value, and the standard error of the E_ind lattice's mean
         // taken as independent samples (a guide to its noise).
         Colour pixel(int i, int j, Colour* error, FieldReadStats& stats) const;
 
         // For checks: the traced estimator's own estimate of pixel (i, j), the mean of
-        // `samples` paths, written on this read's walk with c_near as given: at p one
-        // emitter point and one direction drawn by the numbers the traced estimator draws
-        // (keyed by pixel, sample, event, purpose), the walk as in E_ind. With c_near = inf it
-        // must equal render(World) on the same scene path by path, to rounding.
+        // `samples` paths, written on this read's walk with e as given: at p one emitter
+        // point and one direction drawn by the numbers the traced estimator draws (keyed by
+        // pixel, sample, event, purpose), the walk as in E_ind. With e = 0 it must equal
+        // render(World) on the same scene path by path, to rounding.
         Colour pixel_paths(int i, int j, int samples, FieldReadStats& stats) const;
 
     private:
@@ -71,8 +83,9 @@ namespace bolt {
         std::vector<std::unique_ptr<Cell>> cells_;
         FacesAcross across_;
         std::vector<Colour> u_, xu_;
+        std::vector<double> eps_dir_, eps_pos_;
         int g_;
-        double c_near_;
+        double e_;
     };
 
 }  // namespace bolt
