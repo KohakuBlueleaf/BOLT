@@ -45,6 +45,27 @@ int main() {
             }
         }
     }
+    // A face's own squares: a direction and its reverse are in mirrored squares; a direction
+    // made from a square point falls back in that square, out of the cell and into it.
+    int mirrored = 0, back = 0, faces = 0;
+    const Frame own{normalize(Vec3{1, 1, 0}), normalize(Vec3{-1, 1, 0}), Vec3{0, 0, 1}};
+    for (int k = 0; k < 36; ++k) {
+        for (int a = 0; a < 5; ++a) {
+            for (int b = 0; b < 5; ++b) {
+                const Vec2 s{(k % 6 + (a + 0.5) / 5) / 6.0, (k / 6 + (b + 0.5) / 5) / 6.0};
+                for (const bool out : {true, false}) {
+                    const Vec3 w = face_square_direction(own, s, out);
+                    faces += 1;
+                    back += face_square_of(own, w, 6) == k ? 1 : 0;
+                    mirrored += face_square_of(own, -w, 6) == reversed_square(k, 6) ? 1 : 0;
+                }
+            }
+        }
+    }
+    std::printf("own squares: back %d / %d  mirrored %d / %d\n", back, faces, mirrored, faces);
+    if (back != faces || mirrored != faces) {
+        bad += 1;
+    }
     std::printf("round trip %.3e  jacobian %.3e  one square both sides %d / %d  bad %d\n",
                 worst_round, worst_mu, same, total, bad);
     return (worst_round < 1e-12 && worst_mu < 1e-6 && same == total && bad == 0) ? 0 : 1;

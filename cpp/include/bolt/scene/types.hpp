@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "bolt/core/frame.hpp"
 #include "bolt/core/vec.hpp"
 
 namespace bolt {
@@ -33,6 +34,8 @@ namespace bolt {
         Vec3 origin, eu, ev, normal;
         double area() const;
         Vec3 point(Vec2 st) const { return origin + st.x * eu + st.y * ev; }
+        // The face's own frame: the unit vectors of its two axes and the outward normal.
+        Frame frame() const { return {normalize(eu), normalize(ev), normal}; }
     };
 
     // A convex region: an oriented box (a centre, three orthonormal axes, three half-extents).

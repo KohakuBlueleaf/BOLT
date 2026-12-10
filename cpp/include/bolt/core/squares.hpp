@@ -78,4 +78,26 @@ namespace bolt {
         return interval_of(s.x, K) + K * interval_of(s.y, K);
     }
 
+    // --- A face's own squares (docs/implementation.md 3, 3.1): f.t1, f.t2 the unit vectors of
+    // the face's two axes, f.m its outward normal. ---
+
+    // The square (iu + K * iv) of a direction w through the face: the disc point
+    // (w . t1, w . t2), whichever side of the face w goes to.
+    inline int face_square_of(const Frame& f, Vec3 w, int K) {
+        const Vec2 s = disc_to_square({dot(w, f.t1), dot(w, f.t2)});
+        return interval_of(s.x, K) + K * interval_of(s.y, K);
+    }
+
+    // The unit direction of the square point s: out of the cell (along +m) or into it.
+    inline Vec3 face_square_direction(const Frame& f, Vec2 s, bool out) {
+        const Vec2 d = square_to_disc(s);
+        const double z = std::sqrt(std::max(0.0, 1.0 - d.x * d.x - d.y * d.y));
+        return d.x * f.t1 + d.y * f.t2 + (out ? z : -z) * f.m;
+    }
+
+    // The square of the reverse of every direction of square k: k mirrored through the centre.
+    inline int reversed_square(int k, int K) {
+        return (K - 1 - k % K) + K * (K - 1 - k / K);
+    }
+
 }  // namespace bolt

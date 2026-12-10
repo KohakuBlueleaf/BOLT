@@ -90,33 +90,41 @@ grid cell with one part's open support. A piece never spans two parts. A piece w
 below `1e-12` of its grid cell's area does not exist; its area belongs to no entry and is
 reported.
 
-**Direction squares.** The hemisphere about a face's normal is cut into `K x K` squares by the
-concentric map of the unit square onto the unit disc lifted to the hemisphere, so every square
-has the same projected solid angle `mu = pi / K^2`. The frame of the squares is a function of
-the face's PLANE alone (section 3.1), so the two cells of a face name the same directions by
-the same square.
+**Direction squares.** The directions through a face are cut into `K x K` squares by the
+concentric map of the unit square onto the unit disc: a direction `w` has the disc point
+`(w . u, w . v)`, with `u, v` the unit vectors of the FACE'S OWN two axes (section 3.1), and
+every square has the same projected solid angle `mu = pi / K^2`. The squares are the cell's
+own, as its position grid is: they turn with the cell, so a cell's tables do not depend on
+where the cell stands or how it is turned (EQV). Directions into the cell and out of it use
+the same axes; the reverse of a direction is in the square mirrored through the centre.
 
 **Entries.** An entry is (cell, face, position piece, direction square, in or out). Its
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
 radiance over it; its mean radiance is flux / nu.
 
-### 3.1 The frame of a plane
+### 3.1 The frame of a face
 
-For a unit vector `m`: let `a` be the world axis with the smallest `|m . a|` (ties: x before y
-before z); `t1 = normalize(a - (a . m) m)`, `t2 = m x t1`. A direction `w` that crosses a plane
-of normal `n` (either sign) has the square coordinates of the disc point `(w . t1, w . t2)` in
-the frame of `m = n` if `w . n > 0`, else `m = -n`: they depend on the ray and the plane only,
-so a ray leaving one cell through a face and entering the other is in the same square for
-both. A position grid uses the face's own axes (the region's), not this frame.
+A face of a region has its own two axes (for a box: the region's two axes that span it, in
+the order the scene's types give). Its frame is their unit vectors `u, v` and the outward
+normal `n`. Nothing in the frame refers to the world's axes.
 
 ### 3.2 The hand-over across a shared part (HAND)
 
 The out-light of cell `c` through a shared part is the in-light of the other cell `c'`: the
-same rays. In entries: flux of the out-entry (piece `i` of `c`, square `k`) goes to the
-in-entries (piece `j` of `c'`, the same square `k`) in the proportions
-`area(i ∩ j) / area(i)`, the intersections exact. The proportions of one out-entry sum to 1.
-When both cells cut the part alike the hand-over is the identity. No light crosses from a
-shared part to the exposed part or back: they are different parts.
+same rays. Each cell names them by its own position pieces and its own squares, so the
+hand-over is the product of two partitions:
+- **position**: flux of piece `i` of `c` goes to the pieces `j` of `c'` in the proportions
+  `area(i and j) / area(i)`, the intersections exact;
+- **direction** (the `Q` of the formulation): the two faces' axes differ by an isometry `S` of
+  the plane (`disc' = S disc`); flux of square `k` of `c` goes to the squares `k'` of `c'` in
+  the proportions `mu(k and S^-1 k') / mu`. It is computed by a lattice of `m x m` midpoints
+  in each square of `c` (uniform in projected solid angle), each counted in the square of `c'`
+  that holds its image, so a column sums to 1 exactly. When `S` is one of the eight symmetries
+  of the square the result is a permutation, and it must come out as one exactly.
+The value for (piece `j`, square `k'`) from (piece `i`, square `k`) is the product of the two
+proportions; the proportions of one out-entry sum to 1. When both cells cut the part alike
+and their axes agree the hand-over is the identity. No light crosses from a shared part to
+the exposed part or back: they are different parts.
 
 ## 4. The empty space: its table by geometry
 
@@ -232,10 +240,10 @@ Three pictures are made of every scene, by one program:
 
 | stage | holds when |
 | --- | --- |
-| geometry | polygon intersection and difference areas add up to 1e-12; the square map's `mu` is `pi / K^2`; frames of `n` and `-n` name one direction by one square |
+| geometry | polygon intersection and difference areas add up to 1e-12; the square map's `mu` is `pi / K^2`; a direction and its reverse are in mirrored squares |
 | ownership | every surface point has exactly one owner; clipped pieces' areas sum to the triangle's |
 | traced = control | same random numbers: the two pictures agree path by path (to 1e-9 of a pixel) |
-| interface | parts of a face sum to its area; pieces of a part sum to its open support; hand-over columns sum to 1 |
+| interface | parts of a face sum to its area; pieces of a part sum to its open support; hand-over columns sum to 1; the direction hand-over is a permutation for the eight symmetries; a scene turned and moved as a whole gives the same entries and tables to rounding |
 | empty table | `sum G + sink = 1` to 1e-12 for every out-entry; `G nu` is symmetric under reversal (reciprocity); agrees with dense lines |
 | field form | columns sum to 1 with `absorbed`; non-negative; a rigid motion of the cell gives the same table |
 | solve | the ledger closes; entries agree with the particles within their errors; the furnace box is `Le / (1 - rho)` |
