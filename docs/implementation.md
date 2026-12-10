@@ -24,8 +24,10 @@ that is checked without looking at a picture. Speed is whatever that costs.
    (what rounding may add: a sliver, a tie, an identity held path by path) is its
    double-precision value times the ratio `c` of `Real`'s machine epsilon to a `double`'s,
    but not above the larger of that value and `sqrt(epsilon of Real)`: a tolerance looser
-   than the square root of the type's precision guards nothing; a STEP (a finite
-   difference's) is its value times `sqrt(c)`; a TRUNCATION (the weight at which a walk or
+   than the square root of the type's precision guards nothing; a STEP (a width
+   that follows a power of the precision) is its value times `c^p`, `p` the member's own
+   and said with it: `1/3` for a central difference's step, `1/2` for a width that must
+   stay above the square root of a rounding tolerance; a TRUNCATION (the weight at which a walk or
    a chain of sharp events is cut: a bound on what is left out, not on rounding) does not
    depend on the type. These are starting values for another type, not a claim that the
    chain holds in it: single precision compiles and runs, and what holds in it is
