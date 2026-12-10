@@ -290,6 +290,36 @@ round stays one application of `T`.
 
 The plain iteration stays in the check as the reference and nowhere else.
 
+### 6.2 What an entry cannot hold of the solved light (once, after the loop)
+
+The solve knows more about the light in an entry than its mean: an operator's row says which
+lights the entry is made of. This is made once after the loop, from the solved `u` and the
+operators' own rows, and stored an entry (the larger over the channels); the read looks it up.
+
+- **In direction, `eps_dir`.** An out-entry `e` of a cell holds `u_e = sum_j P[e,j] xu_j +
+  (scattered part)`, where `P` is the cell's passage (`F0`; for the empty space its table
+  `G`, with the sink's share as one more light, `L_env`). Radiance is unchanged along a free
+  line, so the passing part of `e` is a set of lights of radiance `L_j = xu_j / m_j`, each
+  over the share `P[e,j] m_j` of `e`'s measure; the scattered part (`F1 xu + S`) is one more
+  light over the rest of the measure. With `Lbar_e = u_e / m_e`,
+
+      eps_dir(e) = sum over the lights k of  share_k |L_k - Lbar_e|  /  (m_e L_ref)
+
+  the L1 distance of the entry's lights to their mean. A face in which a diffuse surface
+  lies has one light: 0. An entry that mixes light passing a region's free space with light
+  scattered by its content, or the lights of several far entries, has what it mixes.
+- **In position, `eps_pos`.** The first difference of the solved light: the largest
+  `|Lbar_n - Lbar_E| / L_ref` over the entries `n` of the same direction square in the
+  pieces of the same part that share an edge with `E`'s piece.
+- **An in-entry** takes both through the hand-over: the shares of the out-entries it is
+  handed, each with its own value, and for `eps_dir` their distance to the in-entry's mean
+  as further lights.
+- `L_ref` of a cell: the mean radiance entering it (the sum of `xu` over its in-entries
+  over the sum of their measures), a channel.
+
+Both are pure numbers: nothing is a length. Finer bins make them smaller where the light is
+smooth, and then more lines read earlier: that is all finer bins do.
+
 ## 7. The read
 
 A camera ray is followed through the cells by the contract's question (the hand-over is the
@@ -313,11 +343,37 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   that holds the exit (the same rays, seen from the other side: the out-entry of the neighbour
   handed over; unreflected light is never read from a table: it is the direct light already
   taken at the last event).
-- **The near rule, one number `c_near >= 0`.** A ray that would read an entry after a last
-  segment shorter than `c_near` times the square root of that entry's piece's area does not
-  read it: it goes on through the face into the next cell as a ray, by the same walk, and
-  reads where that rule next allows. `c_near = 0` reads at the first face; `c_near = inf`
-  never reads: it is path tracing with next-event estimation.
+- **The boundary between field and rays, one number `e >= 0`.** Bins decide only WHERE a
+  line stops being a ray and reads the field; they never decide what the picture is. Coarse
+  or badly cut bins mean that more lines go on as rays (a cost), never a picture with the
+  bins in it. The rule is the identity of a field read: an entry `E` holds the mean of the
+  light over it, and a reader of weight `w` that reads the mean instead of the light errs by
+
+      I - I_field = sum over E of  integral over E of (w - mean_E w)(L - mean_E L)
+
+  exactly: the covariance of reader and light INSIDE each entry, zero when either is uniform
+  there. That error is a bias with the entry's outline (neighbouring pixels read the same
+  entry with the same sign), so it is not traded against noise: a line reads an entry only
+  where its bias stays below `e`, the fraction at which an outline is seen, and goes on as a
+  ray otherwise: through the face into the next cell, by the same walk, reading where the
+  rule next allows. For a line that would read in-entry `E` after a last segment `d`:
+
+      b_pos(t) eps_pos(E) + eps_dir(E) <= e,        t = d / sqrt(area of E's piece)
+
+  - `b_pos(t) = 1 - (t^2 / (t^2 + 1/2))^(3/2)` is what the piece cannot hold of the READER
+    in position: the fall of a point reader's density from the centre to the corner of a
+    square piece seen head-on at `t` sides (1 at the face itself, 0.46 at one side, 0.16 at
+    two, 0.05 at four). In direction a point reader is never uniform in a square (from one
+    point every position of the piece is seen in one direction), so the direction term
+    carries no such factor.
+  - `eps_pos(E)` and `eps_dir(E)` are what the entry cannot hold of the LIGHT, in position
+    and in direction, relative to the mean radiance entering the cell: products of the
+    solve (6.2), looked up by the read.
+  - `e = 0` never reads: path tracing with next-event estimation, followed through the
+    cells. `e = inf` reads at the first face: the bare field, a diagnostic and not a
+    read-out. There is no other number: no distance in bin widths is given by hand.
+  - The lattice of directions is shifted for each pixel by a keyed offset, so that the place
+    where lines change from reading to going on is never the same line for a row of pixels.
 
 **The walk's own form of the direct light (for checks).** The same integral without next-event
 estimation: the emitted radiance is counted wherever the walk meets it, at every event, and
@@ -329,8 +385,8 @@ and receiver meet at an edge; and on the scenes the two forms must agree within 
 Three pictures are made of every scene, by one program:
 1. **path tracing**: one list of all surfaces, no cell (the control);
 2. **traced**: the same estimator with every ray followed through the cells by the contract
-   (`c_near = inf`); with the same random numbers it must equal 1 path by path;
-3. **field**: `c_near` in {0, 1, 2}.
+   (`e = 0`); with the same random numbers it must equal 1 path by path;
+3. **field**: `e` in {0.01, 0.02, 0.05}, and `e = inf` as the diagnostic.
 
 ## 8. The truth for the stages
 
@@ -357,7 +413,7 @@ Three pictures are made of every scene, by one program:
 | empty table | `sum G + sink = 1` to 1e-12 for every out-entry; `G nu` is symmetric under reversal (reciprocity); agrees with dense lines |
 | field form | columns sum to 1 with `absorbed`; non-negative; a rigid motion of the cell gives the same table |
 | solve | the ledger closes; entries agree with the particles within their errors; the furnace box is `Le / (1 - rho)` |
-| read | `c_near = inf` equals the control; `c_near` in {0, 1, 2} are shown beside it |
+| read | `e = 0` equals the control; `e` in {0.01, 0.02, 0.05} are shown beside it with their counts of segments; in the furnace every `eps` is 0 |
 | invariance | the whole chain on a scene scaled by 10 and turned by 37 degrees gives the same pictures |
 
 ## 10. Scenes, from plain to hard
@@ -416,7 +472,7 @@ Everything below is that sentence applied at each stage.
   one else reads: the unreflected light of a lamp arriving through the mirror (the caustic
   seen at `p`). So after a sharp surface the line is followed as a line to its first
   smoothing event, emitter or the sink, and adds the emitted radiance (or `L_env`) it finds,
-  with its weight; where it crosses a face and the near rule lets it read, it also adds the
+  with its weight; where it crosses a face and the rule of section 7 lets it read, it also adds the
   field there, once. Before any sharp surface the rule of section 7 stands (the lamps'
   straight light is `E_dir`'s).
 - **Identities.** Traced = control path by path, mirrors in the scene. The mirror furnace:
