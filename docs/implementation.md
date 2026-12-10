@@ -383,9 +383,10 @@ round stays one application of `T`.
   `F` are summed into their blocks first, then multiplied by `H`; made as `R (F H)` the
   products are those of every row of `F`, the same for every block size, and came to up to
   27 applications of `T` (measured), more than the loop they are meant to shorten.
-  Measured with blocks sized by the rule: 15 to 40 rounds where the plain iteration takes 31
-  to 107, the whole count 0.36 to 1.09 of the plain iteration's; one unknown a piece takes 6
-  to 10 rounds at 10 to 100 times the plain count (its factorisation).
+  Measured with blocks sized by the rule and the rows made as `(R F) H` (the set-up's
+  products fall 5 to 14 times): 15 to 40 rounds where the plain iteration takes 31 to 107,
+  the whole count 0.36 to 0.96 of the plain iteration's, never above it; one unknown a piece
+  takes 6 to 10 rounds at 10 to 100 times the plain count (its factorisation).
 - **A round:** `u' = T u + S` (the plain round); `d = u' - u`; the coarse residual
   `r_c = (R T) d`; `e_c = A_c^-1 r_c`; `u <- u' + P e_c`. (The error `e` of `u'` obeys
   `(I - T) e = T d`; `P e_c` is its Galerkin solution in the coarse space.)
