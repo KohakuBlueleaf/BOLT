@@ -1,0 +1,157 @@
+// Check: the environment's ray form (docs/implementation.md 4.1) on scene open_sky.
+// (1) The traced estimator equals the control path by path (1e-9 of the mean pixel),
+// with
+//     no content access from outside the cells.
+// (2) The sky furnace, exact: every surface of albedo rho = 0.5 emitting (1 - rho)
+// L_env.
+//     By the walk's own form a path that meets m surfaces and then reaches the sink is
+//     (1 - rho) L_env (1 + ... + rho^(m-1)) + rho^m L_env = L_env, so every pixel is
+//     L_env to rounding (paths cut after MAX_EVENTS lose rho^MAX_EVENTS of it): a line
+//     that goes to the sink must bring back exactly its weight times L_env, at every
+//     depth.
+// (3) The environment's particles: entered = absorbed + sink + cut, and per region
+//     out - in = -absorbed, to 1e-12 of the entered power.
+// Arguments: [WIDTH HEIGHT SAMPLES] (64 36 4).
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#include <omp.h>
+
+#include "bolt/cells/guard.hpp"
+#include "bolt/cells/make_cells.hpp"
+#include "bolt/read/control.hpp"
+#include "bolt/read/particles.hpp"
+#include "bolt/read/world.hpp"
+#include "bolt/scene/scenes.hpp"
+
+using namespace bolt;
+
+namespace {
+
+    double mean_of(const Rendering& r) {
+        double m = 0.0;
+        for (double v : r.mean) {
+            m += v;
+        }
+        return m / static_cast<double>(r.mean.size());
+    }
+
+    double largest_difference(const Rendering& a, const Rendering& b, long* parted) {
+        const double mean = mean_of(a);
+        double worst = 0.0;
+        *parted = 0;
+        for (std::size_t k = 0; k < a.mean.size(); ++k) {
+            const double d = std::abs(a.mean[k] - b.mean[k]);
+            worst = std::max(worst, d);
+            *parted += d > 1e-9 * mean;
+        }
+        return worst / mean;
+    }
+
+    // The largest relative distance of a pixel channel from the value.
+    double from_value(const Rendering& r, double value) {
+        double worst = 0.0;
+        for (double v : r.mean) {
+            worst = std::max(worst, std::abs(v - value) / value);
+        }
+        return worst;
+    }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const int w = argc > 3 ? std::atoi(argv[1]) : 64;
+    const int h = argc > 3 ? std::atoi(argv[2]) : 36;
+    const int spp = argc > 3 ? std::atoi(argv[3]) : 4;
+    bool ok = true;
+
+    // (1) traced = control.
+    const Scene s = scene_open_sky(w, h);
+    const ControlTracer control(s);
+    const World world(s, make_cells(s, own_scene(s)));
+    for (const Direct form : {Direct::NEXT_EVENT, Direct::WALK}) {
+        const Rendering a = render(control, s.camera, spp, form);
+        guard::reset();
+        const Rendering b = render(world, s.camera, spp, form);
+        const unsigned long long outside = guard::outside();
+        long parted = 0;
+        const double d = largest_difference(a, b, &parted);
+        const bool good = d <= 1e-9 && parted == 0 && outside == 0;
+        std::printf(
+            "open_sky %s: traced = control: mean %.6f, largest difference %.3e of "
+            "the mean, parted %ld, content accesses from outside cells %llu  %s\n",
+            form == Direct::WALK ? "walk's form " : "next-event  ", mean_of(a), d,
+            parted, outside, good ? "ok" : "FAIL");
+        ok = ok && good;
+    }
+
+    // (2) The sky furnace.
+    Scene f = s;
+    const double rho = 0.5, env = 1.0;
+    f.environment = {env, env, env};
+    for (Material& m : f.materials) {
+        m.rho = {rho, rho, rho};
+        m.emitted = {(1.0 - rho) * env, (1.0 - rho) * env, (1.0 - rho) * env};
+    }
+    const ControlTracer fc(f);
+    const World fw(f, make_cells(f, own_scene(f)));
+    for (const auto& [what, r] :
+         {std::pair{"control", render(fc, f.camera, spp, Direct::WALK)},
+          std::pair{"traced ", render(fw, f.camera, spp, Direct::WALK)}}) {
+        const double d = from_value(r, env);
+        const bool good = d <= 1e-12;
+        std::printf(
+            "sky furnace %s: every pixel L_env = %.1f: largest difference %.3e  %s\n",
+            what, env, d, good ? "ok" : "FAIL");
+        ok = ok && good;
+    }
+
+    // (3) The environment's particles.
+    std::vector<std::vector<double>> seen(
+        static_cast<std::size_t>(omp_get_max_threads()),
+        std::vector<double>(s.regions.size(), 0.0));
+    long flagged = 0, all = 0;
+    std::vector<long> flags(static_cast<std::size_t>(omp_get_max_threads()), 0);
+    std::vector<long> counts(static_cast<std::size_t>(omp_get_max_threads()), 0);
+    const ParticleLedger led =
+        trace_environment_particles(s, 400000, 0, [&](int thread, const Crossing& c) {
+            const std::size_t t = static_cast<std::size_t>(thread);
+            seen[t][static_cast<std::size_t>(c.region)] +=
+                (c.into ? -1.0 : 1.0) * (c.flux.x + c.flux.y + c.flux.z);
+            flags[t] += c.environment;
+            counts[t] += 1;
+        });
+    for (std::size_t t = 0; t < flags.size(); ++t) {
+        flagged += flags[t];
+        all += counts[t];
+    }
+    auto sum = [](Colour c) { return c.x + c.y + c.z; };
+    const double e = sum(led.entered);
+    const double global = std::abs(e + sum(led.emitted) - sum(led.absorbed) -
+                                   sum(led.sink) - sum(led.cut)) /
+                          e;
+    double worst = 0.0, worst_seen = 0.0;
+    for (std::size_t r = 0; r < s.regions.size(); ++r) {
+        const double net = sum(led.region_out[r]) - sum(led.region_in[r]);
+        worst = std::max(worst, std::abs(net - sum(led.region_emitted[r]) +
+                                         sum(led.region_absorbed[r])) /
+                                    e);
+        double cb = 0.0;
+        for (const auto& t : seen) {
+            cb += t[r];
+        }
+        worst_seen = std::max(worst_seen, std::abs(cb - net) / e);
+    }
+    const bool good = global <= 1e-12 && worst <= 1e-12 && worst_seen <= 1e-12 &&
+                      flagged == all && sum(led.emitted) == 0.0 && e > 0.0;
+    std::printf(
+        "environment particles %ld: entered power %.6f, sink %.3e and cut %.3e of "
+        "it; ledger %.2e, worst region %.2e, callback %.2e, crossings flagged %ld of "
+        "%ld, unowned events %ld  %s\n",
+        led.particles, e, sum(led.sink) / e, sum(led.cut) / e, global, worst,
+        worst_seen, flagged, all, led.unowned_events, good ? "ok" : "FAIL");
+    ok = ok && good;
+    return ok ? 0 : 1;
+}

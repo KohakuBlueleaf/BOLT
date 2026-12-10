@@ -17,7 +17,9 @@ using namespace bolt;
 int main() {
     int failures = 0;
     for (const char* name :
-         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace"}) {
+         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
+          "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
+          "enclosure", "emitting_box", "open_sky"}) {
         for (int moved = 0; moved < 2; ++moved) {
             Scene s = scene_by_name(name, 16, 9);
             if (moved) {
@@ -66,9 +68,10 @@ int main() {
                     }
                 }
             }
-            const double sums =
-                std::max(std::abs(polygons - areas), std::abs(polygons - scene_area)) /
-                scene_area;
+            // A scene with no emitter has every sum 0 exactly.
+            const double gap =
+                std::max(std::abs(polygons - areas), std::abs(polygons - scene_area));
+            const double sums = scene_area > 0.0 ? gap / scene_area : gap;
             const bool ok = sums <= 1e-12 && own_area <= 1e-12 && back <= 1e-12;
             std::printf(
                 "%-10s %-5s emitters %ld (in a face %ld)  areas %.2e  own area %.2e  "

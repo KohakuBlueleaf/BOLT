@@ -10,7 +10,9 @@ using namespace bolt;
 int main() {
     int failures = 0;
     for (const char* name :
-         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace"}) {
+         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
+          "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
+          "enclosure", "emitting_box", "open_sky"}) {
         const Scene s = scene_by_name(name, 32, 18);
         double smallest = 1e300;
         std::map<int, double> volume;

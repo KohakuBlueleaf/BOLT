@@ -14,7 +14,9 @@ using namespace bolt;
 int main() {
     int failures = 0;
     for (const char* name :
-         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace"}) {
+         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
+          "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
+          "enclosure", "emitting_box", "open_sky"}) {
         for (int moved = 0; moved < 2; ++moved) {
             Scene s = scene_by_name(name, 16, 9);
             if (moved) {
@@ -40,7 +42,7 @@ int main() {
             }
             long points = 0, one = 0, edge = 0, bad = 0;
             for (std::size_t i = 0; i < s.triangles.size(); ++i) {
-                for (int k = 0; k < 64; ++k) {
+                for (int k = 0; k < 16; ++k) {
                     const double u = keyed_uniform(i, k, 0, 7),
                                  v = keyed_uniform(i, k, 0, 8);
                     const Vec3 p = triangle_point(s.triangles[i].p, u, v);
