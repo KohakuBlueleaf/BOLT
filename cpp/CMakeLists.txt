@@ -48,3 +48,13 @@ bolt_check(ownership bolt_cells)
 bolt_check(traced_control bolt_read)
 bolt_check(invariance bolt_read)
 bolt_check(particles_ledger bolt_read)
+
+# The programs, one a stage; they write under cpp/out/.
+function(bolt_app name)
+    add_executable(${name} apps/${name}.cpp)
+    target_link_libraries(${name} PRIVATE bolt_core ${ARGN})
+    target_compile_definitions(${name} PRIVATE
+                               BOLT_OUT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/out")
+endfunction()
+bolt_app(render_control bolt_read bolt_io)
+bolt_app(render_traced bolt_read bolt_io)
