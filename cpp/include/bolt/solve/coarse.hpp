@@ -35,8 +35,9 @@ namespace bolt {
         void correct(const std::vector<Colour>& d, std::vector<Colour>& u) const;
 
         int unknowns() const { return nc_; }
-        // The counts, a channel: the set-up's products that make R T (each nonzero of F
-        // times the row of H it meets) and A_c (a nonzero of R T each), without the
+        // The counts, a channel: the set-up's products that make R T = (R F) H (a nonzero
+        // of F each for R F, then each nonzero of R F times the row of H it meets) and A_c
+        // (a nonzero of R T each), without the
         // factorisation; and one correction (R T d, the two triangular solves, P e_c).
         double build_count() const { return build_count_; }
         double correction_count() const { return correction_count_; }

@@ -146,36 +146,53 @@ namespace bolt {
                 share_of_entry[static_cast<std::size_t>(entries_[c][k])] = shares_[c][k];
             }
         }
-        // R T row c = sum over c's out-entries e of F's row e, times H: accumulated in a
-        // dense row of each thread's own (sized by the entry count, not by threads).
+        // R T = (R F) H: F's rows summed into their block first (a product a nonzero of
+        // F), then the block's row of R F times H (a product a nonzero of R F times the row
+        // of H it meets). Both rows are accumulated in dense rows of each thread's own
+        // (sized by the entry count, not by threads).
         std::vector<std::vector<int>> cols(static_cast<std::size_t>(nc_));
         std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(nc_));
         double products = 0.0;
-        // In parallel only for a large F (each thread holds a row of the entries' size).
+        // In parallel only for a large F (each thread holds two rows of the entries' size).
 #pragma omp parallel if (F.vals.size() > 2000000) reduction(+ : products)
         {
-            std::vector<Colour> acc(static_cast<std::size_t>(N));
-            std::vector<char> used(static_cast<std::size_t>(N), 0);
-            std::vector<int> touched;
+            std::vector<Colour> rf(static_cast<std::size_t>(N)), acc(static_cast<std::size_t>(N));
+            std::vector<char> rf_used(static_cast<std::size_t>(N), 0), used(static_cast<std::size_t>(N), 0);
+            std::vector<int> rf_touched, touched;
 #pragma omp for schedule(dynamic, 4)
             for (int c = 0; c < nc_; ++c) {
+                // (R F)'s row c.
                 for (const int ei : entries_[static_cast<std::size_t>(c)]) {
                     const std::size_t e = static_cast<std::size_t>(ei);
                     for (int a = F.start[e]; a < F.start[e + 1]; ++a) {
                         const std::size_t j = static_cast<std::size_t>(F.cols[static_cast<std::size_t>(a)]);
-                        const Colour f = F.vals[static_cast<std::size_t>(a)];
-                        products += H.start[j + 1] - H.start[j];
-                        for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
-                            const std::size_t o =
-                                static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
-                            if (!used[o]) {
-                                used[o] = 1;
-                                touched.push_back(static_cast<int>(o));
-                            }
-                            acc[o] = acc[o] + f * H.vals[static_cast<std::size_t>(bb)];
+                        if (!rf_used[j]) {
+                            rf_used[j] = 1;
+                            rf_touched.push_back(static_cast<int>(j));
                         }
+                        rf[j] = rf[j] + F.vals[static_cast<std::size_t>(a)];
+                        products += 1.0;
                     }
                 }
+                // Times H, in increasing column of R F (a fixed order of the sums).
+                std::sort(rf_touched.begin(), rf_touched.end());
+                for (const int ji : rf_touched) {
+                    const std::size_t j = static_cast<std::size_t>(ji);
+                    const Colour f = rf[j];
+                    products += H.start[j + 1] - H.start[j];
+                    for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
+                        const std::size_t o =
+                            static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
+                        if (!used[o]) {
+                            used[o] = 1;
+                            touched.push_back(static_cast<int>(o));
+                        }
+                        acc[o] = acc[o] + f * H.vals[static_cast<std::size_t>(bb)];
+                    }
+                    rf[j] = {};
+                    rf_used[j] = 0;
+                }
+                rf_touched.clear();
                 std::sort(touched.begin(), touched.end());
                 for (const int o : touched) {
                     cols[static_cast<std::size_t>(c)].push_back(o);
