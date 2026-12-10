@@ -490,6 +490,18 @@ operators' own rows, and stored an entry and a channel, as radiances; the read l
   for `D_dir` their distance to the in-entry's mean as further lights; the share of its
   measure that no out-entry reaches (the sink's) is a light of radiance 0 in `u`.
 
+- **The scatter of the estimate is not the light's.** The lamp end is made by a finite
+  lattice of lines, so every entry's mean carries a scatter, larger where pieces are smaller
+  (fewer lines reach each), and a first difference of scattered means is not a property of
+  the light. It is measured, not guessed: the lamp end keeps, beside `S`, the same sum with
+  the sign alternating from one line of its lattice to the next, `dS` (the half difference
+  of the two interleaved half lattices; `S` itself is made as before). The solve is linear,
+  so one more solve, `du = F H du + dS`, carries that scatter to every entry: `du` is one
+  draw of the solved light's own scatter. `D_scatter` of an out-entry is the first
+  difference of `du`, by the rule of `D_pos` above (the same neighbours, the same widths).
+  It is stored beside `D_pos`. (The field form's own lattice gives about a tenth of the lamp
+  end's scatter and is left out.)
+
 They are radiances and the read divides by the reader's own light: nothing is a length,
 and no scale is a cell's. Finer bins make them smaller where the light is
 smooth, and then more lines read earlier: that is all finer bins do.
@@ -505,10 +517,14 @@ as in-entries only by the hand-over (6.2: an in-entry's `D_pos` is its senders')
 position in which that light is held is the sending cell's to refine, and a cell judges
 each of its pieces by the light it sends through it, by its own light alone:
 
-    r(P) = sum over the squares k of D_pos(E_Pk)  /  sum over k of Lbar(E_Pk)
+    r(P) = sum over the squares k of max(0, D_pos(E_Pk) - D_scatter(E_Pk))
+           /  sum over k of Lbar(E_Pk)
 
 over the OUT-entries `E_Pk` of the piece `P` (the three channels summed in both sums): the
-first difference of the light leaving through `P` against that light itself. Halving a
+first difference of the light leaving through `P`, less what the estimate's scatter alone
+gives there (6.2), against that light itself. Without the subtraction a small piece's `r`
+is its scatter (measured on the faces of small boxes: 0.24 of 0.26), "settled" and "at an
+edge" are both decided by chance, and the loop splits without end. Halving a
 piece halves it where the light is smooth. The cell splits the leaf of `P` when
 `r(P) > tau`, with `tau = (4/3) e T^2`: `T` is the zone a piece may keep, in its own widths,
 a pure number and the one knob (lines against entries). A piece through which no light
@@ -523,11 +539,6 @@ round splits nothing, or after the rounds the program is given. Nothing here is 
 budget, no criterion over cells, no length; a cell given the same light makes the same
 leaves wherever it stands. The splits are a product (a file, in order); every later stage
 takes it and builds the same interface from it.
-
-The knob has a lower end that is not the light's: the lamp end's lines give every entry's
-mean a scatter, larger as pieces get smaller, and `r` cannot fall below what that scatter
-gives it; a `tau` under it splits to that floor and settles nothing. Measured at 64 x 64
-lamp lines on a room with a box: `r` stops near 0.08 (`T` about 1.7 at `e` 0.02).
 
 (The first form of this rule took the in-entries. Measured on four scenes it split nearly
 every leaf once and then froze it: the ratio fell by about 0.8 a split, not by half, because
