@@ -36,13 +36,17 @@ namespace bolt {
 
     ControlTracer::ControlTracer(const Scene& scene) : scene_(scene) {
         plane_ = plane_groups(scene);
-        std::map<int, int> group_of_mesh;
+        // A mesh is culled by runs of CHUNK triangles in index order, each in its box.
+        constexpr int CHUNK = 64;
+        std::map<std::pair<int, int>, int> group_of_run;
+        std::map<int, int> seen_of_mesh;
         for (std::size_t i = 0; i < scene.triangles.size(); ++i) {
             const Triangle& t = scene.triangles[i];
             frame_.push_back(triangle_frame(t.p));
             if (t.mesh >= 0) {
-                auto [it, fresh] =
-                    group_of_mesh.try_emplace(t.mesh, static_cast<int>(groups_.size()));
+                const int run = seen_of_mesh[t.mesh]++ / CHUNK;
+                auto [it, fresh] = group_of_run.try_emplace(
+                    {t.mesh, run}, static_cast<int>(groups_.size()));
                 if (fresh) {
                     groups_.push_back({t.p[0], t.p[0], {}});
                 }

@@ -37,7 +37,9 @@ namespace bolt {
         const Scene& scene_;
         std::vector<Frame> frame_;
         std::vector<int> plane_;
-        // The triangles of each closed mesh, and the box around them (a cull only).
+        // The triangles of each closed mesh in runs of consecutive indices, and the box
+        // around each run (a cull only: the same triangles are tested in the same
+        // order).
         struct Group {
             Vec3 lo, hi;
             std::vector<int> triangles;
