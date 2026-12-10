@@ -29,6 +29,8 @@ namespace bolt {
         LightPoint light(double u, Vec2 uv) const;
         double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
         bool is(const PathEvent& e, const LightPoint& l) const;
+        // The environment's radiance, brought back by a line that goes to the sink.
+        Colour environment() const { return scene_.environment; }
 
         // Exit points held by more than one coplanar face across (ties, taken by the
         // first), and walks that crossed faces more than a million times.

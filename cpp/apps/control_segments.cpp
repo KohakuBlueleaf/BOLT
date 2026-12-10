@@ -29,6 +29,7 @@ namespace {
         LightPoint light(double u, Vec2 uv) const { return tr.light(u, uv); }
         double total_light_area() const { return tr.total_light_area(); }
         bool is(const PathEvent& e, const LightPoint& l) const { return tr.is(e, l); }
+        Colour environment() const { return tr.environment(); }
     };
 
 }  // namespace

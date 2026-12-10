@@ -74,6 +74,10 @@ namespace bolt {
         stats.paths += 1;
         for (int k = 0; k < MAX_EVENTS; ++k) {
             if (ev.kind != PathEvent::SURFACE) {
+                // The environment comes back along a line that goes to the sink (4.1).
+                if (ev.kind == PathEvent::SINK) {
+                    L = L + weight * tr.environment();
+                }
                 return L;
             }
             const SurfaceEvent& at = ev.surface;

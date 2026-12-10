@@ -22,11 +22,15 @@ namespace bolt {
         Vec3 direction;
         Colour flux;
         bool scattered = false;
+        // Light of the environment (else of the lamps).
+        bool environment = false;
     };
 
     struct ParticleLedger {
         long particles = 0;
-        Colour emitted, absorbed, sink, cut;
+        // emitted (by the lamps) + entered (the environment's particles that enter a
+        // region) = absorbed + sink + cut.
+        Colour emitted, entered, absorbed, sink, cut;
         // Per region: flux emitted by and absorbed in its cell, flux crossing into and
         // out of its faces.
         std::vector<Colour> region_emitted, region_absorbed, region_in, region_out;
@@ -40,6 +44,15 @@ namespace bolt {
     // number, for per-thread accumulators). Each particle carries pi * total emitter
     // area * Le / count.
     ParticleLedger trace_particles(
+        const Scene& scene, long count, long first,
+        const std::function<void(int, const Crossing&)>& on_crossing);
+
+    // Particles of the environment (docs/implementation.md 4.1): from a disc of radius
+    // R covering the scene (R the radius of the sphere about the regions' corners),
+    // across a direction uniform on the sphere, each carrying L_env pi R^2 4 pi /
+    // count; only those that enter a region are booked (`entered`), then followed as
+    // the lamps' are. Their crossings carry environment = true.
+    ParticleLedger trace_environment_particles(
         const Scene& scene, long count, long first,
         const std::function<void(int, const Crossing&)>& on_crossing);
 

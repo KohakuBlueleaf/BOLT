@@ -22,6 +22,8 @@ namespace bolt {
         LightPoint light(double u, Vec2 uv) const;
         double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
         bool is(const PathEvent& e, const LightPoint& l) const;
+        // The environment's radiance, brought back by a line that goes to the sink.
+        Colour environment() const { return scene_.environment; }
 
         // The nearest triangle met by o + t d, t > 0, not of plane skip: its index (or
         // -1), t and whether it was met from behind.
