@@ -1,0 +1,92 @@
+// The field read (docs/implementation.md 7): the picture from the solved field.
+// Usage: render_field SCENE WIDTH HEIGHT g c_near n K l_p l_d m q  (reads the solution
+// written by solve_field; c_near "inf" never reads; writes
+// out/SCENE_field_g<g>_c<c_near>.{npy,ppm}).
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#include "bolt/cells/guard.hpp"
+#include "bolt/cells/make_cells.hpp"
+#include "bolt/field/store.hpp"
+#include "bolt/io/npy.hpp"
+#include "bolt/read/field_read.hpp"
+#include "bolt/scene/scenes.hpp"
+#include "bolt/solve/solve.hpp"
+
+using namespace bolt;
+
+int main(int argc, char** argv) {
+    if (argc != 12) {
+        std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT g c_near n K l_p l_d m q\n",
+                     argv[0]);
+        return 2;
+    }
+    const int width = std::atoi(argv[2]), height = std::atoi(argv[3]);
+    const int g = std::atoi(argv[4]);
+    const std::string c_arg = argv[5];
+    const double c_near = c_arg == "inf" ? INFINITY : std::atof(argv[5]);
+    const int n = std::atoi(argv[6]), K = std::atoi(argv[7]);
+    const int l_p = std::atoi(argv[8]), l_d = std::atoi(argv[9]);
+    const int m = std::atoi(argv[10]), q = std::atoi(argv[11]);
+    const Scene scene = scene_by_name(argv[1], width, height);
+    const auto t0 = std::chrono::steady_clock::now();
+    const Interface itf = build_interface(scene, n, K);
+    const Solution s =
+        load_solution(solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m, q));
+    const Ownership own = own_scene(scene);
+    const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own), s.u,
+                             s.xu, g, c_near);
+    guard::reset();
+    const int pixels = width * height;
+    std::vector<double> rgb(static_cast<std::size_t>(3 * pixels)), err(rgb.size());
+    FieldReadStats total;
+#pragma omp parallel
+    {
+        FieldReadStats st;
+#pragma omp for schedule(dynamic, 8)
+        for (int p = 0; p < pixels; ++p) {
+            Colour e;
+            const Colour c = reader.pixel(p % width, p / width, &e, st);
+            for (int ch = 0; ch < 3; ++ch) {
+                rgb[static_cast<std::size_t>(3 * p + ch)] = c[ch];
+                err[static_cast<std::size_t>(3 * p + ch)] = e[ch];
+            }
+        }
+        guard::flush();
+#pragma omp critical
+        {
+            total.reads += st.reads;
+            total.near_passes += st.near_passes;
+            total.unreadable += st.unreadable;
+            total.sinks += st.sinks;
+            total.cuts += st.cuts;
+            total.absorbed += st.absorbed;
+            total.shadow_rays += st.shadow_rays;
+        }
+    }
+    const double secs =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    double mean = 0.0, var = 0.0;
+    for (std::size_t k = 0; k < rgb.size(); ++k) {
+        mean += rgb[k];
+        var += err[k] * err[k];
+    }
+    mean /= static_cast<double>(rgb.size());
+    const double se = std::sqrt(var) / static_cast<double>(rgb.size());
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_field_g" +
+                             std::to_string(g) + "_c" + c_arg;
+    write_picture(base, width, height, rgb);
+    std::printf("field %s %dx%d g %d c_near %s (n %d K %d l_p %d l_d %d m %d q %d): mean pixel "
+                "%.6f +- %.6f; %.1f s -> %s.ppm\n",
+                scene.name.c_str(), width, height, g, c_arg.c_str(), n, K, l_p, l_d, m, q,
+                mean, se, secs, base.c_str());
+    std::printf("  reads %ld, near passes %ld, unreadable %ld, sinks %ld, absorbed %ld, cuts "
+                "%ld, shadow rays %ld; content accesses from outside cells %llu\n",
+                total.reads, total.near_passes, total.unreadable, total.sinks, total.absorbed,
+                total.cuts, total.shadow_rays,
+                static_cast<unsigned long long>(guard::outside()));
+    return guard::outside() == 0 ? 0 : 1;
+}

@@ -57,6 +57,7 @@ bolt_check(furnace bolt_read)
 bolt_check(direct_forms bolt_read)
 bolt_check(field_form bolt_field bolt_scene)
 bolt_check(field_solve bolt_solve bolt_scene)
+bolt_check(field_read bolt_read bolt_solve bolt_scene)
 
 # The programs, one a stage; they write under cpp/out/.
 function(bolt_app name)
@@ -72,3 +73,4 @@ bolt_app(empty_table bolt_empty)
 bolt_app(field_build bolt_field bolt_scene)
 bolt_app(solve_field bolt_solve bolt_scene)
 bolt_app(field_truth bolt_solve bolt_scene)
+bolt_app(render_field bolt_read bolt_solve bolt_scene)

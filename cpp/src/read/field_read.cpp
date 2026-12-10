@@ -1,0 +1,229 @@
+#include "bolt/read/field_read.hpp"
+
+#include <cmath>
+#include <limits>
+
+#include "bolt/core/keyed.hpp"
+#include "bolt/core/squares.hpp"
+#include "bolt/read/estimator.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        constexpr std::uint64_t LATTICE_STREAM = 5ULL << 60;
+        constexpr std::uint64_t PURPOSE_LATTICE_U = 21, PURPOSE_LATTICE_V = 22;
+        constexpr std::uint64_t PURPOSE_GATHER_U = 23, PURPOSE_GATHER_V = 24;
+
+    }  // namespace
+
+    FieldReader::FieldReader(const Scene& scene, const Interface& itf,
+                             std::vector<std::unique_ptr<Cell>> world_cells,
+                             std::vector<std::unique_ptr<Cell>> cells, std::vector<Colour> u,
+                             std::vector<Colour> xu, int g, double c_near)
+        : scene_(scene),
+          itf_(itf),
+          world_(scene, std::move(world_cells)),
+          cells_(std::move(cells)),
+          across_(faces_across(scene.regions)),
+          u_(std::move(u)),
+          xu_(std::move(xu)),
+          g_(g),
+          c_near_(c_near) {}
+
+    Colour FieldReader::radiance(const std::vector<Colour>& field, int entry) const {
+        return (1.0 / itf_.measure(entry)) * field[static_cast<std::size_t>(entry)];
+    }
+
+    Colour FieldReader::direct_lattice(const PathEvent& at, std::uint64_t pixel,
+                                       FieldReadStats& stats) const {
+        Colour E{};
+        const std::uint64_t stream = mix64(LATTICE_STREAM ^ pixel);
+        for (std::size_t c = 0; c < cells_.size(); ++c) {
+            const Cell& cell = *cells_[c];
+            for (int i = 0; i < cell.emitter_count(); ++i) {
+                const double each = cell.emitter_area(i) / (static_cast<double>(g_) * g_);
+                for (int b = 0; b < g_; ++b) {
+                    for (int a = 0; a < g_; ++a) {
+                        const std::uint64_t k =
+                            static_cast<std::uint64_t>(a + g_ * (b + g_ * i)) ^ (c << 40);
+                        const EmitterPoint ep = cell.emitter_point(
+                            i, {(a + keyed_uniform(stream, k, 0, PURPOSE_LATTICE_U)) / g_,
+                                (b + keyed_uniform(stream, k, 0, PURPOSE_LATTICE_V)) / g_});
+                        const Vec3 w = ep.point - at.surface.point;
+                        const double d2 = dot(w, w);
+                        const Vec3 wn = (1.0 / std::sqrt(d2)) * w;
+                        const double cos_p = dot(at.surface.normal, wn);
+                        const double cos_e = -dot(ep.normal, wn);
+                        if (cos_p <= 0.0 || cos_e <= 0.0) {
+                            continue;
+                        }
+                        stats.shadow_rays += 1;
+                        const LightPoint lp{static_cast<int>(c), ep.piece, ep.point, ep.normal,
+                                            ep.emitted};
+                        if (world_.is(world_.trace_from(at, wn), lp)) {
+                            E = E + (cos_p * cos_e / d2 * each) * ep.emitted;
+                        }
+                    }
+                }
+            }
+        }
+        return E;
+    }
+
+    Colour FieldReader::direct_one(const PathEvent& at, std::uint64_t stream,
+                                   std::uint64_t sample, int event,
+                                   FieldReadStats& stats) const {
+        const double area = world_.total_light_area();
+        if (area <= 0.0) {
+            return {};
+        }
+        const std::uint64_t e = static_cast<std::uint64_t>(event);
+        const LightPoint lp =
+            world_.light(keyed_uniform(stream, sample, e, PURPOSE_EMITTER),
+                         {keyed_uniform(stream, sample, e, PURPOSE_EMITTER_U),
+                          keyed_uniform(stream, sample, e, PURPOSE_EMITTER_V)});
+        const Vec3 w = lp.point - at.surface.point;
+        const double d2 = dot(w, w);
+        const Vec3 wn = (1.0 / std::sqrt(d2)) * w;
+        const double cos_p = dot(at.surface.normal, wn), cos_e = -dot(lp.normal, wn);
+        if (cos_p <= 0.0 || cos_e <= 0.0) {
+            return {};
+        }
+        stats.shadow_rays += 1;
+        if (!world_.is(world_.trace_from(at, wn), lp)) {
+            return {};
+        }
+        return (cos_p * cos_e / d2 * area) * lp.emitted;
+    }
+
+    Colour FieldReader::indirect(const PathEvent& from, Vec3 d, std::uint64_t stream,
+                                 std::uint64_t sample, FieldReadStats& stats) const {
+        Colour L{}, w{1.0, 1.0, 1.0};
+        int cell = from.cell, events = 0;
+        Vec3 origin = from.surface.point;
+        CellEvent ev = cells_[static_cast<std::size_t>(cell)]->leave(from.surface, d);
+        // Reads the field at an entry if the near rule allows: the segment from its origin
+        // to x at least c_near times the square root of the entry's piece's area.
+        auto may_read = [&](int entry, Vec3 x) {
+            if (entry < 0) {
+                stats.unreadable += 1;
+                return false;
+            }
+            const double piece =
+                itf_.pieces[static_cast<std::size_t>(itf_.entry_piece(entry))].area;
+            if (length(x - origin) >= c_near_ * std::sqrt(piece)) {
+                return true;
+            }
+            stats.near_passes += 1;
+            return false;
+        };
+        while (true) {
+            if (ev.kind == CellEvent::ABSORBED) {
+                stats.absorbed += 1;
+                return L;
+            }
+            if (ev.kind == CellEvent::SURFACE) {
+                const PathEvent at{PathEvent::SURFACE, cell, ev.surface};
+                ++events;
+                L = L + (1.0 / PI) * (w * ev.surface.rho *
+                                      direct_one(at, stream, sample, events, stats));
+                w = w * ev.surface.rho;
+                if (events == MAX_EVENTS) {
+                    stats.cuts += 1;
+                    return L;
+                }
+                const std::uint64_t k = static_cast<std::uint64_t>(events);
+                d = cells_[static_cast<std::size_t>(cell)]->sample(
+                    ev.surface, {keyed_uniform(stream, sample, k, PURPOSE_DIRECTION_U),
+                                 keyed_uniform(stream, sample, k, PURPOSE_DIRECTION_V)});
+                origin = ev.surface.point;
+                ev = cells_[static_cast<std::size_t>(cell)]->leave(ev.surface, d);
+                continue;
+            }
+            // An exit of `cell`: the light arriving along -d is the cell's in-light there.
+            const Vec3 x = ev.exit.point;
+            const int in = find_entry(itf_, cell, ev.exit.face, ev.exit.st, -1.0 * d);
+            if (may_read(in, x)) {
+                stats.reads += 1;
+                return L + w * radiance(xu_, in);
+            }
+            int face = -1, held = 0;
+            Vec2 st;
+            const int next = region_across(scene_.regions, across_, cell, ev.exit.face, x,
+                                           &face, &st, &held);
+            if (next >= 0) {
+                cell = next;
+                ev = cells_[static_cast<std::size_t>(cell)]->enter(face, st, x, d);
+                continue;
+            }
+            // Through the empty space to the first region entered, or the sink.
+            double best = std::numeric_limits<double>::infinity();
+            int hit = -1;
+            RegionExit entry, e;
+            for (std::size_t r = 0; r < scene_.regions.size(); ++r) {
+                if (region_entry(scene_.regions[r], x, d, e) && e.t < best) {
+                    best = e.t;
+                    hit = static_cast<int>(r);
+                    entry = e;
+                }
+            }
+            if (hit < 0) {
+                stats.sinks += 1;
+                return L;
+            }
+            const Region& reg = scene_.regions[static_cast<std::size_t>(hit)];
+            const Vec3 y = region_world(reg, entry.point);
+            // The light arriving along -d is the out-light of the region entered.
+            const int out = find_entry(itf_, hit, entry.face, entry.st, -1.0 * d);
+            if (may_read(out, y)) {
+                stats.reads += 1;
+                return L + w * radiance(u_, out);
+            }
+            cell = hit;
+            ev = cells_[static_cast<std::size_t>(cell)]->enter(entry.face, entry.st, y, d);
+        }
+    }
+
+    Colour FieldReader::pixel(int i, int j, Colour* error, FieldReadStats& stats) const {
+        const Camera& cam = scene_.camera;
+        const std::uint64_t stream =
+            static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) +
+            static_cast<std::uint64_t>(i);
+        const PathEvent p = world_.trace_camera(cam.eye, camera_direction(cam, i, j));
+        if (error) {
+            *error = {};
+        }
+        if (p.kind != PathEvent::SURFACE) {
+            return {};
+        }
+        const SurfaceEvent& at = p.surface;
+        const Colour E_dir = direct_lattice(p, stream, stats);
+        Colour sum{}, sq{};
+        const Cell& cell = *cells_[static_cast<std::size_t>(p.cell)];
+        for (int b = 0; b < g_; ++b) {
+            for (int a = 0; a < g_; ++a) {
+                const std::uint64_t s = static_cast<std::uint64_t>(a + g_ * b);
+                const Vec3 d = cell.sample(
+                    at, {(a + keyed_uniform(stream, s, 0, PURPOSE_GATHER_U)) / g_,
+                         (b + keyed_uniform(stream, s, 0, PURPOSE_GATHER_V)) / g_});
+                const Colour Lin = indirect(p, d, stream, s, stats);
+                sum = sum + Lin;
+                sq = sq + Lin * Lin;
+            }
+        }
+        const double n = static_cast<double>(g_) * g_;
+        const Colour mean = (1.0 / n) * sum;
+        // E_ind = pi x the mean radiance over directions uniform in projected solid angle.
+        const Colour E_ind = PI * mean;
+        if (error && n > 1.0) {
+            Colour var = (1.0 / n) * sq - mean * mean;
+            var = {std::max(0.0, var.x), std::max(0.0, var.y), std::max(0.0, var.z)};
+            const Colour sd{std::sqrt(var.x / (n - 1.0)), std::sqrt(var.y / (n - 1.0)),
+                            std::sqrt(var.z / (n - 1.0))};
+            *error = at.rho * sd;
+        }
+        return at.emitted + (1.0 / PI) * (at.rho * (E_dir + E_ind));
+    }
+
+}  // namespace bolt
