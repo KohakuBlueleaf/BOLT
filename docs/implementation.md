@@ -286,13 +286,34 @@ It is computed by geometry, without a line:
   not average out (at `K = 4`, `q = 16`: +3.9 % on the corner squares, -1.9 % on the edge
   ones). Between parallel faces, and at `K = 2`, the sub-squares map onto squares and `s`
   changes nothing.
+- Near the rim of the direction disc one direction does not stand for its sub-square. The
+  landing of a piece moves with the direction's component along the sending face's normal,
+  `d_n = sqrt(1 - rho^2)`, which has a square-root branch at the rim: over the outermost
+  sub-square `d_n` runs from 0 to about `2 / sqrt(q K)`, and on a face perpendicular to the
+  sender its landing is a band from the shared edge outwards, with more light farther out;
+  the centre lays the whole band at one distance, the row of pieces by the edge loses and
+  the next gains (measured at `q K = 64`, `n = 8`: -0.7 % and +0.3 %; at `n = 16`: -2 %; a
+  function of `q K` alone that changes sign as it shrinks). So a sample of the three rings of
+  sub-squares next to the rim is divided ACROSS the rim into `t` strata equal in `d_n`, each
+  with its exact share of the sub-square's projected solid angle and its node at its own
+  mean `d_n` (the centre's azimuth), and each is landed. `t` is the sample's own:
+  `t = ceil(m / c)`, at most 16, where `m` is how far the landing of the piece's centroid
+  moves between the sub-square's inner and outer edges, over the square root of the area of
+  the receiving piece (the largest over the pieces the centre's landing finds; a direction
+  that does not reach the receiving plane is left out), and `c = 1/4`: across one stratum
+  the landing moves by at most a quarter of a piece. A sender close to the receiving face,
+  a far receiver and a fine `q K` get few strata, finer pieces more: the cut follows what it
+  is for. (Halving a sub-square in the square's own coordinate does not do this: each outer
+  half keeps the branch; and a cut wherever the landing merely moves far, without the
+  branch, spends projections on a scatter whose mean is 0.)
 The table has two identities. The columns: `sum_in G + sink = 1` for every out-entry, exact by
 construction. The rows: light of one radiance leaving every out-entry of a closed scene
 arrives as that radiance on every in-entry,
 `sum over out-entries o of G[e <- o] x measure(o) = measure(e)` (measure: the piece's area
 times its square's projected solid angle); the exact table has it exactly, the rule has it to
-the rule's order: the mean of the deviation over the entries of one receiving square is the
-check (it is what a biased rule shows), the scatter of single entries falls with `q`.
+the rule's order: the mean of the deviation over the entries of one receiving square, and
+over the pieces of one row from a face's edge, are the checks (they are what a biased rule
+shows); the scatter of single entries falls with `q`.
 The order of two receiving planes along `d` can change only across the line where they meet;
 a sub-polygon crossed by such a line is cut along it before the nearer is chosen, so the
 partition does not depend on a sorting of whole faces.
