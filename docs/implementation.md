@@ -19,8 +19,17 @@ that is checked without looking at a picture. Speed is whatever that costs.
    at which a walk or a chain of sharp events is cut, the tolerance an identity is held to)
    is a NAMED member of one structure (`core/numerics.hpp`), says in one line what it guards
    and relative to what, and is used by name: no such literal stands in the code or in a
-   check. Its default is its double-precision value times the ratio of `Real`'s machine
-   epsilon to a `double`'s (so nothing moves in double precision); a program takes
+   check. A member is of one of three kinds, and its default follows its kind (in double
+   precision every default is its documented value: nothing moves): a ROUNDING tolerance
+   (what rounding may add: a sliver, a tie, an identity held path by path) is its
+   double-precision value times the ratio `c` of `Real`'s machine epsilon to a `double`'s,
+   but not above the larger of that value and `sqrt(epsilon of Real)`: a tolerance looser
+   than the square root of the type's precision guards nothing; a STEP (a finite
+   difference's) is its value times `sqrt(c)`; a TRUNCATION (the weight at which a walk or
+   a chain of sharp events is cut: a bound on what is left out, not on rounding) does not
+   depend on the type. These are starting values for another type, not a claim that the
+   chain holds in it: single precision compiles and runs, and what holds in it is
+   measured and reported, never tuned for. A program takes
    `--numerics=FILE` (lines `name = value`) to set any of them, and a product's header
    records the values that made it. Statistical bounds (a number of standard errors) and
    counts are not of this list. Colour is three independent channels.
