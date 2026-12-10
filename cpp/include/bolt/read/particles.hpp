@@ -24,6 +24,25 @@ namespace bolt {
         bool scattered = false;
         // Light of the environment (else of the lamps).
         bool environment = false;
+        // For a crossing OUT of a region, what happened in this visit of it (since the
+        // particle last crossed into it, or since it was emitted in it):
+        // - visit_events: its surface events inside the region in this visit (0: it
+        // passed
+        //   through untouched). Emission is not an event.
+        // - born_here: the visit began at the particle's emission by an emitter of this
+        //   region (a first exit of a lamp's particle); then it has no in-crossing and
+        //   in_face is -1. A re-entry starts a new visit; the environment's particles
+        //   start outside every region, so for them born_here is never set.
+        // - in_face, in_st, in_direction: the crossing by which it came INTO the region
+        // in
+        //   this visit (its face, face coordinates and direction); in_face -1 when
+        //   born_here.
+        // For a crossing INTO a region these are 0, false and -1.
+        int visit_events = 0;
+        bool born_here = false;
+        int in_face = -1;
+        Vec2 in_st;
+        Vec3 in_direction;
     };
 
     struct ParticleLedger {

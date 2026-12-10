@@ -249,6 +249,15 @@ namespace bolt {
                 Tally led(nr);
                 const int thread = omp_get_thread_num();
                 std::vector<Crossing> cross;
+                // Each region's open visit by this particle; the regions it touched.
+                struct Visit {
+                    bool open = false, born = false;
+                    int events = 0, face = -1;
+                    Vec2 st;
+                    Vec3 direction;
+                };
+                std::vector<Visit> visit(nr);
+                std::vector<int> touched;
 #pragma omp for schedule(dynamic, 256)
                 for (long n = 0; n < count; ++n) {
                     const std::uint64_t key =
@@ -259,6 +268,10 @@ namespace bolt {
                         return keyed_uniform(key, 0, static_cast<std::uint64_t>(event),
                                              p);
                     };
+                    for (int r : touched) {
+                        visit[static_cast<std::size_t>(r)] = Visit{};
+                    }
+                    touched.clear();
                     PathEvent ev;
                     Owner own;
                     Colour flux;
@@ -275,6 +288,10 @@ namespace bolt {
                         led.emitted.add(flux);
                         if (own.region >= 0) {
                             add(led.region_emitted, own.region, flux);
+                            Visit& v = visit[static_cast<std::size_t>(own.region)];
+                            v.open = true;
+                            v.born = true;
+                            touched.push_back(own.region);
                         } else {
                             led.unowned_events += 1;
                         }
@@ -339,6 +356,20 @@ namespace bolt {
                             c.flux = flux;
                             c.scattered = scattered;
                             c.environment = source == Source::ENVIRONMENT;
+                            Visit& v = visit[static_cast<std::size_t>(c.region)];
+                            if (c.into) {
+                                v = Visit{true, false, 0, c.face, c.st, d};
+                                touched.push_back(c.region);
+                            } else {
+                                c.visit_events = v.events;
+                                c.born_here = v.open && v.born;
+                                if (v.open && !v.born) {
+                                    c.in_face = v.face;
+                                    c.in_st = v.st;
+                                    c.in_direction = v.direction;
+                                }
+                                v = Visit{};
+                            }
                             add(c.into ? led.region_in : led.region_out, c.region,
                                 c.flux);
                             on_crossing(thread, c);
@@ -354,6 +385,10 @@ namespace bolt {
                             }
                             led.absorbed.add(flux);
                             break;
+                        }
+                        if (next.region >= 0) {
+                            // A surface event inside its owner's region, in this visit.
+                            visit[static_cast<std::size_t>(next.region)].events += 1;
                         }
                         const Colour kept = flux * ev.surface.rho;
                         const Colour lost = flux - kept;
