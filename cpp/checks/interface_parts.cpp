@@ -2,7 +2,9 @@
 // of a part (with the dropped ones) sum to its open support; every sampled face point and
 // direction falls in exactly one entry, on both sides of a shared part, and the two agree
 // (away from the part's boundary, a null set where the sides see different parts);
-// hand-over columns sum to 1, and the hand-over is the identity when both cells cut alike.
+// hand-over columns sum to 1, its direction part is a permutation for aligned boxes, and the
+// hand-over is the identity when both cells cut alike; a configuration scaled, turned and
+// moved gives the same pieces, entries and hand-over to rounding.
 // On small region configurations, as given and scaled by 10, turned and moved.
 #include <algorithm>
 #include <cmath>
@@ -24,7 +26,7 @@ namespace {
         int failures = 0;
     };
 
-    void check(const Scene& scene, int n, int K, Tally& t, bool identity) {
+    void check(const Scene& scene, int n, int K, Tally& t, bool identity, bool aligned) {
         const Interface itf = build_interface(scene, n, K);
         const int R = static_cast<int>(itf.regions.size());
         // Parts of a face sum to its area.
@@ -61,6 +63,15 @@ namespace {
                 pieces = std::max(pieces, std::fabs(side[1] - p.open_area) / p.area);
             }
         }
+        // The direction parts of the shared parts, both ways.
+        std::vector<std::vector<double>> qa(itf.parts.size()), qb(itf.parts.size());
+        for (size_t pid = 0; pid < itf.parts.size(); ++pid) {
+            if (itf.parts[pid].shared) {
+                qa[pid] = direction_hand_over(itf, itf.parts[pid], true, 32);
+                qb[pid] = direction_hand_over(itf, itf.parts[pid], false, 32);
+            }
+        }
+        long off_image = 0;
         // Sampled face points and directions: one entry, both sides agree.
         std::mt19937_64 rng(7);
         std::uniform_real_distribution<double> u(0.0, 1.0);
@@ -123,17 +134,53 @@ namespace {
                     if (edge(st) || edge(st2)) {
                         continue;
                     }
+                    // The other side: the same part, the other side, and its square one that
+                    // the direction part sends this square to (or that sends to it).
                     const int e2 = find_entry(itf, oc, of, st2, w);
-                    if (e2 < 0 || itf.entry_square(e2) != itf.entry_square(e) ||
-                        itf.entry_side(e2) == itf.entry_side(e) ||
+                    if (e2 < 0 || itf.entry_side(e2) == itf.entry_side(e) ||
                         itf.pieces[itf.entry_piece(e2)].part != piece.part) {
                         disagree += 1;
+                        continue;
+                    }
+                    const bool out = itf.entry_side(e) == SIDE_OUT;
+                    const bool from_a = (out == on_a);
+                    const std::vector<double>& q = from_a ? qa[piece.part] : qb[piece.part];
+                    const int ks = out ? itf.entry_square(e) : itf.entry_square(e2);
+                    const int kr = out ? itf.entry_square(e2) : itf.entry_square(e);
+                    if (!(q[kr + itf.squares() * ks] > 0.0)) {
+                        off_image += 1;
                     }
                 }
             }
         }
+        // The direction part: columns sum to 1 exactly; a permutation when the two faces'
+        // axes differ by a symmetry of the square (aligned boxes).
+        long on_boundary = 0;
+        int not_perm = 0, dir_cols = 0;
+        double dir_sum = 0.0;
+        const int KK = itf.squares();
+        for (const Part& p : itf.parts) {
+            if (!p.shared) {
+                continue;
+            }
+            for (const bool ab : {true, false}) {
+                const std::vector<double> q = direction_hand_over(itf, p, ab, 32, &on_boundary);
+                for (int k = 0; k < KK; ++k) {
+                    double sum = 0.0;
+                    int ones = 0, nonzero = 0;
+                    for (int k2 = 0; k2 < KK; ++k2) {
+                        sum += q[k2 + KK * k];
+                        ones += q[k2 + KK * k] == 1.0 ? 1 : 0;
+                        nonzero += q[k2 + KK * k] != 0.0 ? 1 : 0;
+                    }
+                    dir_cols += 1;
+                    dir_sum = std::max(dir_sum, std::fabs(sum - 1.0));
+                    not_perm += (ones == 1 && nonzero == 1) ? 0 : 1;
+                }
+            }
+        }
         // Hand-over columns sum to 1; identity when both cut alike.
-        const Triplets h = hand_over(itf);
+        const Triplets h = hand_over(itf, 32);
         std::vector<double> col(itf.entry_count(), 0.0);
         std::vector<int> col_n(itf.entry_count(), 0);
         int not_identity = 0;
@@ -156,10 +203,12 @@ namespace {
         }
         std::printf("  %-14s n %d K %d: parts %zu pieces %zu dropped %zu (%.2e) blocked %.6f | "
                     "parts %.2e pieces %.2e | samples %ld not-one %ld settled %ld missing %ld "
-                    "disagree %ld | hand-over cols %d, worst |sum-1| %.2e%s\n",
+                    "disagree %ld | direction cols %d |sum-1| %.1e not-permutation %d on-boundary "
+                    "%ld | hand-over cols %d, worst |sum-1| %.2e%s\n",
                     scene.name.c_str(), n, K, itf.parts.size(), itf.pieces.size(),
                     itf.dropped.size(), dropped, blocked, parts, pieces, samples, not_one,
-                    settled, missing, disagree, shared_out, columns,
+                    settled, missing, disagree, dir_cols, dir_sum, not_perm, on_boundary,
+                    shared_out, columns,
                     identity ? (not_identity == 0 ? ", identity" : ", NOT identity") : "");
         t.parts = std::max(t.parts, parts);
         t.pieces = std::max(t.pieces, pieces);
@@ -170,6 +219,48 @@ namespace {
         t.disagree += disagree;
         t.missing += missing;
         t.failures += not_identity;
+        t.columns = std::max(t.columns, dir_sum);
+        if (aligned) {
+            t.failures += not_perm + static_cast<int>(off_image);
+        }
+        if (off_image > 0) {
+            std::printf("    %ld samples' squares outside the direction part's image (its 32 x 32 "
+                        "lattice)\n", off_image);
+        }
+    }
+
+    // The same configuration scaled, turned and moved: the same pieces (areas scaled by
+    // scale^2), the same entries and the same hand-over, to rounding.
+    double compare_moved(const Scene& scene, int n, int K) {
+        const double scale = 10.0;
+        const Interface a = build_interface(scene, n, K);
+        const Interface b = build_interface(
+            configs::moved(scene, scale, normalize({1.0, 2.0, -0.7}), 37.0 * PI / 180.0,
+                           {3.0, -7.0, 11.0}),
+            n, K);
+        if (a.entry_count() != b.entry_count() || a.pieces.size() != b.pieces.size()) {
+            return INFINITY;
+        }
+        double worst = 0.0;
+        for (size_t i = 0; i < a.pieces.size(); ++i) {
+            const Piece& p = a.pieces[i];
+            const Piece& q = b.pieces[i];
+            if (p.cell != q.cell || p.face != q.face || p.iu != q.iu || p.iv != q.iv) {
+                return INFINITY;
+            }
+            worst = std::max(worst, std::fabs(q.area / (scale * scale) - p.area) / p.area);
+        }
+        const Triplets ha = hand_over(a, 32), hb = hand_over(b, 32);
+        if (ha.vals.size() != hb.vals.size()) {
+            return INFINITY;
+        }
+        for (size_t k = 0; k < ha.vals.size(); ++k) {
+            if (ha.rows[k] != hb.rows[k] || ha.cols[k] != hb.cols[k]) {
+                return INFINITY;
+            }
+            worst = std::max(worst, std::fabs(ha.vals[k] - hb.vals[k]));
+        }
+        return worst;
     }
 
 }  // namespace
@@ -177,17 +268,28 @@ namespace {
 int main() {
     Tally t;
     const Vec3 axis = normalize({1.0, 2.0, -0.7});
+    double moved = 0.0;
     for (const Scene& s : configs::all()) {
         const bool twin = s.name == "twin_boxes";
-        check(s, 4, 3, t, twin);
-        check(s, 5, 2, t, false);
-        check(configs::moved(s, 10.0, axis, 37.0 * PI / 180.0, {3.0, -7.0, 11.0}), 4, 3, t, twin);
+        const bool aligned = s.name != "turned_box";
+        check(s, 4, 3, t, twin, aligned);
+        check(s, 5, 2, t, false, aligned);
+        check(configs::moved(s, 10.0, axis, 37.0 * PI / 180.0, {3.0, -7.0, 11.0}), 4, 3, t, twin,
+              aligned);
+        const double m = compare_moved(s, 4, 3);
+        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
+                    "and |hand-over value| difference %.2e\n", s.name.c_str(), m);
+        moved = std::max(moved, m);
     }
     // The scenes of the specification (regions and meshes; the camera is not used).
     for (const char* name : {"room", "box", "sphere"}) {
         const Scene s = scene_by_name(name, 4, 4);
-        check(s, 8, 4, t, false);
-        check(s, 5, 2, t, false);
+        check(s, 8, 4, t, false, true);
+        check(s, 5, 2, t, false, true);
+        const double m = compare_moved(s, 8, 4);
+        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
+                    "and |hand-over value| difference %.2e\n", name, m);
+        moved = std::max(moved, m);
     }
     // The grid counts a face, for one scene.
     {
@@ -203,11 +305,11 @@ int main() {
             std::printf("\n");
         }
     }
-    const bool ok = t.parts < 1e-12 && t.pieces < 1e-12 && t.columns < 1e-12 &&
+    const bool ok = moved <= 1e-12 && t.parts < 1e-12 && t.pieces < 1e-12 && t.columns < 1e-12 &&
                     t.not_one == 0 && t.disagree == 0 && t.missing == 0 && t.failures == 0;
-    std::printf("worst: parts %.3e pieces %.3e hand-over %.3e; samples %ld not-one %ld "
+    std::printf("worst: moved %.3e parts %.3e pieces %.3e hand-over %.3e; samples %ld not-one %ld "
                 "settled %ld missing %ld disagree %ld identity failures %d -> %s\n",
-                t.parts, t.pieces, t.columns, t.samples, t.not_one, t.settled, t.missing,
+                moved, t.parts, t.pieces, t.columns, t.samples, t.not_one, t.settled, t.missing,
                 t.disagree, t.failures, ok ? "holds" : "FAILS");
     return ok ? 0 : 1;
 }

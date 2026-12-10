@@ -117,7 +117,6 @@ namespace bolt {
                         p.face_a = f;
                         p.cell_b = c2;
                         p.face_b = g;
-                        p.normal = fa.normal;
                         p.region = {shared};
                         itf.face_parts[itf.face_index(c, f)].push_back(
                             static_cast<int>(itf.parts.size()));
@@ -148,7 +147,6 @@ namespace bolt {
                 Part p;
                 p.cell_a = c;
                 p.face_a = f;
-                p.normal = itf.regions[c].face(f).normal;
                 p.region = std::move(rest);
                 itf.face_parts[itf.face_index(c, f)].push_back(static_cast<int>(itf.parts.size()));
                 itf.parts.push_back(std::move(p));
@@ -219,8 +217,8 @@ namespace bolt {
         if (!(st.x >= 0.0 && st.x <= 1.0 && st.y >= 0.0 && st.y <= 1.0)) {
             return -1;
         }
-        const Vec3 normal = itf.regions[cell].face(face).normal;
-        const double wn = dot(w, normal);
+        const RegionFace rf = itf.regions[cell].face(face);
+        const double wn = dot(w, rf.normal);
         if (wn == 0.0) {
             return -1;
         }
@@ -268,15 +266,49 @@ namespace bolt {
         if (piece < 0) {
             return -1;
         }
-        const Vec3 frame_normal = itf.parts[itf.pieces[piece].part].normal;
-        return itf.entry(piece, side, square_of(frame_normal, w, itf.K));
+        return itf.entry(piece, side, face_square_of(rf.frame(), w, itf.K));
     }
 
     int find_entry_at(const Interface& itf, int cell, int face, Vec3 x, Vec3 w, bool* settled) {
         return find_entry(itf, cell, face, itf.plane(cell, face).coords(x), w, settled);
     }
 
-    Triplets hand_over(const Interface& itf) {
+    std::vector<double> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
+                                            int m, long* on_boundary) {
+        const int K = itf.K, KK = K * K;
+        const Frame from = itf.regions[a_to_b ? part.cell_a : part.cell_b]
+                               .face(a_to_b ? part.face_a : part.face_b)
+                               .frame();
+        const Frame to = itf.regions[a_to_b ? part.cell_b : part.cell_a]
+                             .face(a_to_b ? part.face_b : part.face_a)
+                             .frame();
+        std::vector<double> q(KK * KK, 0.0);
+        std::vector<long> count(KK * KK, 0);
+        for (int k = 0; k < KK; ++k) {
+            for (int b = 0; b < m; ++b) {
+                for (int a = 0; a < m; ++a) {
+                    const Vec2 s{(k % K + (a + 0.5) / m) / K, (k / K + (b + 0.5) / m) / K};
+                    const Vec3 w = face_square_direction(from, s, true);
+                    const Vec2 t = disc_to_square({dot(w, to.t1), dot(w, to.t2)});
+                    if (on_boundary) {
+                        const double x = t.x * K, y = t.y * K;
+                        if (std::fabs(x - std::round(x)) <= 1e-12 * K ||
+                            std::fabs(y - std::round(y)) <= 1e-12 * K) {
+                            *on_boundary += 1;
+                        }
+                    }
+                    count[face_square_of(to, w, K) + KK * k] += 1;
+                }
+            }
+        }
+        const double mm = static_cast<double>(m) * m;
+        for (int i = 0; i < KK * KK; ++i) {
+            q[i] = static_cast<double>(count[i]) / mm;
+        }
+        return q;
+    }
+
+    Triplets hand_over(const Interface& itf, int m, long* on_boundary) {
         Triplets h;
         const int KK = itf.squares();
         std::vector<std::vector<int>> by_part(itf.parts.size());
@@ -290,6 +322,8 @@ namespace bolt {
             }
             const PlaneCoords pa = itf.plane(p.cell_a, p.face_a);
             const PlaneCoords pb = itf.plane(p.cell_b, p.face_b);
+            const std::vector<double> qab = direction_hand_over(itf, p, true, m, on_boundary);
+            const std::vector<double> qba = direction_hand_over(itf, p, false, m, on_boundary);
             std::vector<int> side_a, side_b;
             for (const int i : by_part[pid]) {
                 (itf.pieces[i].cell == p.cell_a ? side_a : side_b).push_back(i);
@@ -313,16 +347,24 @@ namespace bolt {
                     const int j = side_b[jj];
                     const double common =
                         area(intersect(itf.pieces[i].polygons, b_in_a[jj])) * face_scale(pa);
-                    if (common <= 0.0) {
+                    // An overlap under 1e-12 of the smaller piece's area is two pieces that
+                    // touch along an edge, left a rounding sliver: no overlap (as a piece).
+                    if (common <= 1e-12 * std::min(itf.pieces[i].area, itf.pieces[j].area)) {
                         continue;
                     }
                     for (int k = 0; k < KK; ++k) {
-                        h.rows.push_back(itf.entry(j, SIDE_IN, k));
-                        h.cols.push_back(itf.entry(i, SIDE_OUT, k));
-                        h.vals.push_back(common / itf.pieces[i].area);
-                        h.rows.push_back(itf.entry(i, SIDE_IN, k));
-                        h.cols.push_back(itf.entry(j, SIDE_OUT, k));
-                        h.vals.push_back(common / itf.pieces[j].area);
+                        for (int k2 = 0; k2 < KK; ++k2) {
+                            if (qab[k2 + KK * k] > 0.0) {
+                                h.rows.push_back(itf.entry(j, SIDE_IN, k2));
+                                h.cols.push_back(itf.entry(i, SIDE_OUT, k));
+                                h.vals.push_back(common / itf.pieces[i].area * qab[k2 + KK * k]);
+                            }
+                            if (qba[k2 + KK * k] > 0.0) {
+                                h.rows.push_back(itf.entry(i, SIDE_IN, k2));
+                                h.cols.push_back(itf.entry(j, SIDE_OUT, k));
+                                h.vals.push_back(common / itf.pieces[j].area * qba[k2 + KK * k]);
+                            }
+                        }
                     }
                 }
             }

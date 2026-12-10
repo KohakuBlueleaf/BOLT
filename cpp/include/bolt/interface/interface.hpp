@@ -24,9 +24,6 @@ namespace bolt {
         bool shared = false;
         int cell_a = 0, face_a = 0;
         int cell_b = EMPTY_SPACE, face_b = -1;
-        // The plane whose frame names the squares of every direction through the part: side
-        // a's outward normal (both sides use it, so a ray is in one square for both).
-        Vec3 normal;
         ConvexSet region;  // the part, in side a's face coordinates (s, t)
         ConvexSet open;    // the part minus its blocked set, in side a's coordinates
         double area = 0.0, open_area = 0.0;
@@ -85,7 +82,8 @@ namespace bolt {
     Interface build_interface(const Scene& scene, int n, int K);
 
     // The entry of cell `cell` that holds the face point st (face coordinates) and the
-    // direction w (out of the cell if w . normal > 0, else in), by rule 0.4: exactly one on
+    // direction w (out of the cell if w . normal > 0, else in; the square in the face's own
+    // frame), by rule 0.4: exactly one on
     // the open support, -1 outside it (blocked, dropped, outside the face) or for w in the
     // plane. `settled` (if given) is set when rounding left the point on no tile or on
     // several and the nearest tile was taken.
@@ -101,9 +99,18 @@ namespace bolt {
         std::vector<double> vals;
     };
 
+    // The direction part of the hand-over across a shared part (section 3.2, Q): out of the
+    // face of side a (a_to_b) or of side b, element [k' + K^2 k] the share of square k of the
+    // sending face that the receiving face names k', from an m x m lattice of midpoints in
+    // each sending square. `on_boundary` (if given) counts the lattice points whose image
+    // lies within 1e-12 of a square's boundary (settled by the half-open interval rule).
+    std::vector<double> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
+                                            int m, long* on_boundary = nullptr);
+
     // (HAND) in entries: out-entry (piece i of c, square k) to in-entry (piece j of the other
-    // cell, square k), value area(i and j) / area(i); rows are in-entries, columns
-    // out-entries; the shared parts only.
-    Triplets hand_over(const Interface& itf);
+    // cell, square k'), value area(i and j) / area(i) times the direction part's share of k
+    // to k' (m x m lattice); rows are in-entries, columns out-entries; shared parts only. An
+    // overlap under 1e-12 of the smaller piece's area is none (pieces touching at an edge).
+    Triplets hand_over(const Interface& itf, int m, long* on_boundary = nullptr);
 
 }  // namespace bolt

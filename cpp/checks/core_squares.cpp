@@ -1,5 +1,5 @@
-// Check: the square map is a bijection with constant Jacobian, and a ray names one square on
-// both sides of a plane.
+// Check: the square map is a bijection with constant Jacobian; in a face's own squares a
+// direction falls back in its square and its reverse in the mirrored square.
 #include <cstdio>
 
 #include "bolt/core/squares.hpp"
@@ -29,22 +29,6 @@ int main() {
             worst_mu = std::max(worst_mu, std::fabs(jac - PI) / PI);
         }
     }
-    const Vec3 normals[4] = {{0, 0, 1}, {0, 1, 0}, normalize({1, 2, 3}), normalize({-3, 1, -2})};
-    int same = 0, total = 0;
-    for (const Vec3 nrm : normals) {
-        const Frame f = plane_frame(nrm);
-        for (int i = 0; i < 64; ++i) {
-            for (int j = 0; j < 64; ++j) {
-                const Vec3 w = square_direction(f, {(i + 0.5) / 64, (j + 0.5) / 64});
-                total += 1;
-                same += square_of(nrm, w, 8) == square_of(-nrm, w, 8) ? 1 : 0;
-                const Vec2 s = direction_square_point(f, w);
-                if (std::fabs(s.x - (i + 0.5) / 64) > 1e-12 || std::fabs(s.y - (j + 0.5) / 64) > 1e-12) {
-                    bad += 1;
-                }
-            }
-        }
-    }
     // A face's own squares: a direction and its reverse are in mirrored squares; a direction
     // made from a square point falls back in that square, out of the cell and into it.
     int mirrored = 0, back = 0, faces = 0;
@@ -66,7 +50,6 @@ int main() {
     if (back != faces || mirrored != faces) {
         bad += 1;
     }
-    std::printf("round trip %.3e  jacobian %.3e  one square both sides %d / %d  bad %d\n",
-                worst_round, worst_mu, same, total, bad);
-    return (worst_round < 1e-12 && worst_mu < 1e-6 && same == total && bad == 0) ? 0 : 1;
+    std::printf("round trip %.3e  jacobian %.3e  bad %d\n", worst_round, worst_mu, bad);
+    return (worst_round < 1e-12 && worst_mu < 1e-6 && bad == 0) ? 0 : 1;
 }

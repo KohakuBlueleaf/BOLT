@@ -55,27 +55,17 @@ namespace bolt {
         return {0.5 * (a + 1.0), 0.5 * (b + 1.0)};
     }
 
-    // The unit direction of the square point s about the frame's m.
+    // The unit direction of the square point s about the frame's m (density cos / pi over the
+    // square: the direction a Lambert surface of normal m sends light along).
     inline Vec3 square_direction(const Frame& f, Vec2 s) {
         const Vec2 d = square_to_disc(s);
         const double z = std::sqrt(std::max(0.0, 1.0 - d.x * d.x - d.y * d.y));
         return d.x * f.t1 + d.y * f.t2 + z * f.m;
     }
 
-    // The square point of a direction w with w . f.m > 0.
-    inline Vec2 direction_square_point(const Frame& f, Vec3 w) {
-        return disc_to_square({dot(w, f.t1), dot(w, f.t2)});
-    }
-
     // The index of the interval of [0, 1] cut into n that holds t: half-open, the last closed.
     inline int interval_of(double t, int n) {
         return std::clamp(static_cast<int>(std::floor(t * n)), 0, n - 1);
-    }
-
-    // The square (row-major, iu + K * iv) of a direction crossing a plane of normal n.
-    inline int square_of(Vec3 n, Vec3 w, int K) {
-        const Vec2 s = direction_square_point(crossing_frame(n, w), w);
-        return interval_of(s.x, K) + K * interval_of(s.y, K);
     }
 
     // --- A face's own squares (docs/implementation.md 3, 3.1): f.t1, f.t2 the unit vectors of
