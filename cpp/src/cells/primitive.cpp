@@ -8,22 +8,22 @@
 
 namespace bolt {
 
-    bool ray_triangle(Vec3 o, Vec3 d, const std::array<Vec3, 3>& p, double& t) {
+    bool ray_triangle(Vec3 o, Vec3 d, const std::array<Vec3, 3>& p, Real& t) {
         guard::touch();
         const Vec3 e1 = p[1] - p[0], e2 = p[2] - p[0];
         const Vec3 h = cross(d, e2);
-        const double det = dot(e1, h);
+        const Real det = dot(e1, h);
         if (det == 0.0) {
             return false;
         }
-        const double inv = 1.0 / det;
+        const Real inv = 1.0 / det;
         const Vec3 s = o - p[0];
-        const double u = dot(s, h) * inv;
+        const Real u = dot(s, h) * inv;
         if (u < 0.0 || u > 1.0) {
             return false;
         }
         const Vec3 q = cross(s, e1);
-        const double v = dot(d, q) * inv;
+        const Real v = dot(d, q) * inv;
         if (v < 0.0 || u + v > 1.0) {
             return false;
         }
@@ -33,8 +33,8 @@ namespace bolt {
 
     bool point_in_triangle_2d(Vec2 q, const std::array<Vec2, 3>& c) {
         guard::touch();
-        const double area = cross(c[1] - c[0], c[2] - c[0]);
-        const double sign = area > 0.0 ? 1.0 : -1.0;
+        const Real area = cross(c[1] - c[0], c[2] - c[0]);
+        const Real sign = area > 0.0 ? 1.0 : -1.0;
         for (int k = 0; k < 3; ++k) {
             const Vec2 a = c[k], b = c[(k + 1) % 3];
             if (sign * cross(b - a, q - a) < 0.0) {
@@ -50,7 +50,7 @@ namespace bolt {
         return {t1, cross(m, t1), m};
     }
 
-    double triangle_area(const std::array<Vec3, 3>& p) {
+    Real triangle_area(const std::array<Vec3, 3>& p) {
         return 0.5 * length(cross(p[1] - p[0], p[2] - p[0]));
     }
 
@@ -59,11 +59,11 @@ namespace bolt {
     }
 
     bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point,
-                             double* omega, Vec3* direction) {
+                             Real* omega, Vec3* direction) {
         guard::touch();
         *omega = 0.0;
         const Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
-        const double h = dot(n, x - p[0]);
+        const Real h = dot(n, x - p[0]);
         if (!(h > 0.0)) {
             return false;
         }
@@ -71,9 +71,9 @@ namespace bolt {
         // A is the vertex opposite the most nearly opposite pair (B, C): the arcs the
         // map turns about, AB and AC, are then the best defined.
         int k = 0;
-        double least = dot(v[1], v[2]);
+        Real least = dot(v[1], v[2]);
         for (int i = 1; i < 3; ++i) {
-            const double d = dot(v[(i + 1) % 3], v[(i + 2) % 3]);
+            const Real d = dot(v[(i + 1) % 3], v[(i + 2) % 3]);
             if (d < least) {
                 least = d;
                 k = i;
@@ -84,11 +84,11 @@ namespace bolt {
         if (dot(A, cross(B, C)) < 0.0) {
             std::swap(B, C);
         }
-        const double triple = dot(A, cross(B, C));
+        const Real triple = dot(A, cross(B, C));
         // 1 + X . Y for unit vectors, as |X + Y|^2 / 2 (no cancellation near -1).
         auto one_plus = [](Vec3 X, Vec3 Y) { return 0.5 * dot(X + Y, X + Y); };
-        const double area = 2.0 * std::atan2(triple, one_plus(A, B) + one_plus(B, C) +
-                                                         one_plus(C, A) - 2.0);
+        const Real area = 2.0 * std::atan2(triple, one_plus(A, B) + one_plus(B, C) +
+                                                       one_plus(C, A) - 2.0);
         if (!(area > 0.0)) {
             return false;
         }
@@ -97,18 +97,17 @@ namespace bolt {
         // solved for tan(theta / 2): theta = 2 atan2(s (1 + A.B), c a - s e), s and c
         // the sine and cosine of half that area, a = A . (B x T), e = B . T.
         const Vec3 T = normalize(C - dot(C, A) * A);
-        const double half = 0.5 * u.x * area;
-        const double sh = std::sin(half), ch = std::cos(half);
-        const double theta =
-            2.0 *
-            std::atan2(sh * one_plus(A, B), ch * dot(A, cross(B, T)) - sh * dot(B, T));
+        const Real half = 0.5 * u.x * area;
+        const Real sh = std::sin(half), ch = std::cos(half);
+        const Real theta = 2.0 * std::atan2(sh * one_plus(A, B),
+                                            ch * dot(A, cross(B, T)) - sh * dot(B, T));
         const Vec3 c_hat = std::cos(theta) * A + std::sin(theta) * T;
         // Step 2 (Arvo): along the arc from B to C', the cosine from B uniform.
-        const double z = 1.0 - u.y * (1.0 - dot(c_hat, B));
+        const Real z = 1.0 - u.y * (1.0 - dot(c_hat, B));
         const Vec3 bperp = normalize(c_hat - dot(c_hat, B) * B);
-        const Vec3 dir = z * B + std::sqrt(std::max(0.0, 1.0 - z * z)) * bperp;
+        const Vec3 dir = z * B + std::sqrt(std::max<Real>(0.0, 1.0 - z * z)) * bperp;
         // The direction carried to the triangle's plane.
-        const double along = -dot(n, dir);
+        const Real along = -dot(n, dir);
         if (!(along > 0.0)) {
             return false;
         }
@@ -120,8 +119,8 @@ namespace bolt {
         return true;
     }
 
-    Vec3 triangle_point(const std::array<Vec3, 3>& p, double u, double v) {
-        const double su = std::sqrt(u);
+    Vec3 triangle_point(const std::array<Vec3, 3>& p, Real u, Real v) {
+        const Real su = std::sqrt(u);
         return (1.0 - su) * p[0] + (su * (1.0 - v)) * p[1] + (su * v) * p[2];
     }
 

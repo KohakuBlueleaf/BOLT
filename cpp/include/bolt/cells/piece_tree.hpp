@@ -18,7 +18,7 @@ namespace bolt {
         // The member met first by o + t d with 0 < t < *t (strictly), skipping the
         // plane skip_plane: its index, or -1; *t becomes its distance.
         int nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_plane,
-                    double* t) const;
+                    Real* t) const;
 
     private:
         struct Node {

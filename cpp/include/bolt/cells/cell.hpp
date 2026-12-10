@@ -76,7 +76,7 @@ namespace bolt {
         Vec2 st;
         // For a point seen from x (emitter_seen): the solid angle the emitter subtends
         // at x, the point's density being its inverse; 0 when x sees none of its front.
-        double solid_angle = 0.0;
+        Real solid_angle = 0.0;
         // And the unit direction from x to the point, as the map made it.
         Vec3 direction;
     };
@@ -89,7 +89,7 @@ namespace bolt {
         std::vector<Vec3> vertices;
         Vec3 normal;
         Colour emitted;
-        double area = 0.0;
+        Real area = 0.0;
         int face = -1;
         std::vector<Vec2> st;
     };
@@ -116,7 +116,7 @@ namespace bolt {
         // is a piece of), the point of emitter i at the square point u, uniform in
         // area, and its description as a polygon.
         virtual int emitter_count() const = 0;
-        virtual double emitter_area(int i) const = 0;
+        virtual Real emitter_area(int i) const = 0;
         virtual int emitter_key(int i) const = 0;
         virtual EmitterPoint emitter_point(int i, Vec2 u) const = 0;
         virtual EmitterPolygon emitter_polygon(int i) const = 0;
@@ -128,7 +128,7 @@ namespace bolt {
 
         // The largest albedo of the cell's surfaces, a channel's (0 for none): what the
         // walk's cut is taken from (docs/implementation.md 5).
-        virtual double largest_albedo() const = 0;
+        virtual Real largest_albedo() const = 0;
 
         // True if the cell holds a sharp surface (one it follows by a branch).
         virtual bool has_sharp_surface() const = 0;

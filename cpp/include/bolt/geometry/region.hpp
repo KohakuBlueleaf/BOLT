@@ -10,7 +10,7 @@
 
 namespace bolt {
 
-    using Local = std::array<double, 3>;
+    using Local = std::array<Real, 3>;
 
     // The coordinates of p along the region's three axes, about its centre.
     Local region_local(const Region& r, Vec3 p);
@@ -31,7 +31,7 @@ namespace bolt {
 
     // Where a ray, at a local point inside the region or on its boundary, leaves it.
     struct RegionExit {
-        double t = 0.0;
+        Real t = 0.0;
         int face = -1;
         Vec2 st;
         Local point{};
@@ -48,13 +48,13 @@ namespace bolt {
 
     // True if p lies strictly inside the region (every plane at more than tol, a
     // length).
-    bool region_contains_strictly(const Region& r, Vec3 p, double tol);
+    bool region_contains_strictly(const Region& r, Vec3 p, Real tol);
 
     // The region's largest half-extent: the scale its tolerances are taken against.
-    double region_scale(const Region& r);
+    Real region_scale(const Region& r);
 
     // Per region and face: the (region, face) pairs whose face lies in the same plane
-    // (to 1e-12 of the larger region's scale) with the opposite normal.
+    // (to face_across_distance of the larger region's scale) with the opposite normal.
     using FacesAcross = std::vector<std::vector<std::vector<std::pair<int, int>>>>;
     FacesAcross faces_across(const std::vector<Region>& regions);
 

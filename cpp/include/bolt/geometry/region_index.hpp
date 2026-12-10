@@ -1,7 +1,7 @@
 // An index over a scene's regions: a bounding-volume tree of their boxes (each widened
-// by 1e-9 of its size: a box only culls, never decides). Its answers are those of
-// testing every region in order; only the regions a ray or a point can reach are
-// tested.
+// by region_tree_pad of its size: a box only culls, never decides). Its answers are
+// those of testing every region in order; only the regions a ray or a point can reach
+// are tested.
 #pragma once
 
 #include <vector>

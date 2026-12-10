@@ -10,9 +10,9 @@
 namespace bolt {
 
     // The ray o + t d against the triangle p: true with t if it meets the closed
-    // triangle at t > 0 strictly. The test is the plain one in doubles (Moller and
+    // triangle at t > 0 strictly. The test is the plain one in reals (Moller and
     // Trumbore).
-    bool ray_triangle(Vec3 o, Vec3 d, const std::array<Vec3, 3>& p, double& t);
+    bool ray_triangle(Vec3 o, Vec3 d, const std::array<Vec3, 3>& p, Real& t);
 
     // True if the point q lies in the closed triangle of the plane with corners c.
     bool point_in_triangle_2d(Vec2 q, const std::array<Vec2, 3>& c);
@@ -23,7 +23,7 @@ namespace bolt {
     Frame triangle_frame(const std::array<Vec3, 3>& p);
 
     // The triangle's area.
-    double triangle_area(const std::array<Vec3, 3>& p);
+    Real triangle_area(const std::array<Vec3, 3>& p);
 
     // The direction of the square point u with density cos / pi about the frame's m, or
     // about -m (the frame (t1, -t2, -m)) for the back side: the concentric map.
@@ -40,9 +40,9 @@ namespace bolt {
     // *direction, when asked, is the unit direction from x to the point as the map made
     // it (better conditioned near x than the point's own coordinates).
     bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point,
-                             double* omega, Vec3* direction = nullptr);
+                             Real* omega, Vec3* direction = nullptr);
 
     // The point of the triangle at the square point (u, v), uniform in area.
-    Vec3 triangle_point(const std::array<Vec3, 3>& p, double u, double v);
+    Vec3 triangle_point(const std::array<Vec3, 3>& p, Real u, Real v);
 
 }  // namespace bolt

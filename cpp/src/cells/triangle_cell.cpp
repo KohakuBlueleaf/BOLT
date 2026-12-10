@@ -42,8 +42,8 @@ namespace bolt {
                     static_cast<int>(i));
             }
             guard::touch();
-            // The emitters next-event estimation draws: smoothing ones (a sharp surface's
-            // emission is met by lines only, docs/implementation.md 11).
+            // The emitters next-event estimation draws: smoothing ones (a sharp
+            // surface's emission is met by lines only, docs/implementation.md 11).
             const Material& mat = materials_[static_cast<std::size_t>(pc.material)];
             const Colour e = mat.emitted;
             if ((e.x > 0.0 || e.y > 0.0 || e.z > 0.0) && !is_sharp(mat)) {
@@ -76,7 +76,7 @@ namespace bolt {
                                   int skip_plane) const {
         const RegionExit ex =
             region_exit(region_, lo, region_local_direction(region_, d));
-        double best = ex.t;
+        Real best = ex.t;
         const int hit = tree_.nearest(pieces_, o, d, skip_plane, &best);
         if (hit >= 0) {
             const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
@@ -176,7 +176,7 @@ namespace bolt {
         return static_cast<int>(emitters_.size());
     }
 
-    double TriangleCell::emitter_area(int i) const {
+    Real TriangleCell::emitter_area(int i) const {
         return pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])]
             .area;
     }
@@ -200,7 +200,7 @@ namespace bolt {
             e.face = pc.face;
             // The same map in the face's coordinates: the point's own coordinates
             // there.
-            const double su = std::sqrt(u.x);
+            const Real su = std::sqrt(u.x);
             e.st = (1.0 - su) * pc.st[0] + (su * (1.0 - u.y)) * pc.st[1] +
                    (su * u.y) * pc.st[2];
         }
@@ -243,9 +243,9 @@ namespace bolt {
         return e;
     }
 
-    double TriangleCell::largest_albedo() const {
+    Real TriangleCell::largest_albedo() const {
         guard::CellScope scope;
-        double rho = 0.0;
+        Real rho = 0.0;
         for (const Piece& pc : pieces_) {
             guard::touch();
             const Colour r = materials_[static_cast<std::size_t>(pc.material)].rho;

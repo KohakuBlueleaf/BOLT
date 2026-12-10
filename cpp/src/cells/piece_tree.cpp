@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "bolt/cells/primitive.hpp"
+#include "bolt/core/numerics.hpp"
 
 namespace bolt {
 
@@ -20,11 +21,11 @@ namespace bolt {
 
         // The entry distance of the ray into the box (inclusive), or infinity if it
         // misses.
-        double box_entry(Vec3 o, Vec3 inv, Vec3 lo, Vec3 hi) {
-            double t0 = -std::numeric_limits<double>::infinity();
-            double t1 = std::numeric_limits<double>::infinity();
+        Real box_entry(Vec3 o, Vec3 inv, Vec3 lo, Vec3 hi) {
+            Real t0 = -std::numeric_limits<Real>::infinity();
+            Real t1 = std::numeric_limits<Real>::infinity();
             for (int a = 0; a < 3; ++a) {
-                double ta = (lo[a] - o[a]) * inv[a], tb = (hi[a] - o[a]) * inv[a];
+                Real ta = (lo[a] - o[a]) * inv[a], tb = (hi[a] - o[a]) * inv[a];
                 if (std::isnan(ta) || std::isnan(tb)) {
                     // A direction component of 0 with the origin on a slab plane: keep.
                     continue;
@@ -35,8 +36,7 @@ namespace bolt {
                 t0 = std::max(t0, ta);
                 t1 = std::min(t1, tb);
             }
-            return (t0 <= t1 && t1 >= 0.0) ? t0
-                                           : std::numeric_limits<double>::infinity();
+            return (t0 <= t1 && t1 >= 0.0) ? t0 : std::numeric_limits<Real>::infinity();
         }
 
     }  // namespace
@@ -53,7 +53,10 @@ namespace bolt {
         const int index = static_cast<int>(nodes_.size());
         nodes_.push_back({});
         Vec3 lo = pieces[static_cast<std::size_t>(members_[begin])].p[0], hi = lo;
-        Vec3 clo{1e300, 1e300, 1e300}, chi{-1e300, -1e300, -1e300};
+        Vec3 clo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max(),
+                 std::numeric_limits<Real>::max()},
+            chi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max(),
+                -std::numeric_limits<Real>::max()};
         for (int k = begin; k < end; ++k) {
             const Piece& pc = pieces[static_cast<std::size_t>(members_[k])];
             Vec3 c{};
@@ -65,8 +68,8 @@ namespace bolt {
             clo = min3(clo, c);
             chi = max3(chi, c);
         }
-        // The box widened by 1e-9 of its size: a cull must never decide a hit.
-        const double pad = 1e-9 * length(hi - lo);
+        // The box widened (piece_tree_pad of its size): a cull must never decide a hit.
+        const Real pad = numerics().piece_tree_pad * length(hi - lo);
         Node node;
         node.lo = lo - Vec3{pad, pad, pad};
         node.hi = hi + Vec3{pad, pad, pad};
@@ -87,7 +90,7 @@ namespace bolt {
         const int mid = (begin + end) / 2;
         std::nth_element(members_.begin() + begin, members_.begin() + mid,
                          members_.begin() + end, [&](int a, int b) {
-                             const double ca = centre(a), cb = centre(b);
+                             const Real ca = centre(a), cb = centre(b);
                              return ca < cb || (ca == cb && a < b);
                          });
         const int left = build(pieces, begin, mid);
@@ -100,7 +103,7 @@ namespace bolt {
     }
 
     int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d,
-                           int skip_plane, double* t) const {
+                           int skip_plane, Real* t) const {
         if (nodes_.empty()) {
             return -1;
         }
@@ -125,7 +128,7 @@ namespace bolt {
                 if (pc.plane == skip_plane) {
                     continue;
                 }
-                double ti;
+                Real ti;
                 if (ray_triangle(o, d, pc.p, ti) &&
                     (ti < *t || (ti == *t && i < hit))) {
                     *t = ti;

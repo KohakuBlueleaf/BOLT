@@ -1,5 +1,7 @@
 #include "bolt/geometry/region_index.hpp"
 
+#include "bolt/core/numerics.hpp"
+
 #include <algorithm>
 #include <limits>
 
@@ -27,37 +29,39 @@ namespace bolt {
 
         // The entry distance of the ray into the box (inclusive), or infinity if it
         // misses.
-        double box_entry(Vec3 o, Vec3 d, Vec3 lo, Vec3 hi) {
-            double t0 = -std::numeric_limits<double>::infinity();
-            double t1 = std::numeric_limits<double>::infinity();
+        Real box_entry(Vec3 o, Vec3 d, Vec3 lo, Vec3 hi) {
+            Real t0 = -std::numeric_limits<Real>::infinity();
+            Real t1 = std::numeric_limits<Real>::infinity();
             for (int a = 0; a < 3; ++a) {
                 if (d[a] == 0.0) {
                     if (o[a] < lo[a] || o[a] > hi[a]) {
-                        return std::numeric_limits<double>::infinity();
+                        return std::numeric_limits<Real>::infinity();
                     }
                     continue;
                 }
-                double ta = (lo[a] - o[a]) / d[a], tb = (hi[a] - o[a]) / d[a];
+                Real ta = (lo[a] - o[a]) / d[a], tb = (hi[a] - o[a]) / d[a];
                 if (ta > tb) {
                     std::swap(ta, tb);
                 }
                 t0 = std::max(t0, ta);
                 t1 = std::min(t1, tb);
             }
-            return (t0 <= t1 && t1 >= 0.0) ? t0
-                                           : std::numeric_limits<double>::infinity();
+            return (t0 <= t1 && t1 >= 0.0) ? t0 : std::numeric_limits<Real>::infinity();
         }
 
     }  // namespace
 
     RegionIndex::RegionIndex(const std::vector<Region>& regions) : regions_(regions) {
         for (const Region& r : regions) {
-            Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+            Vec3 lo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max(),
+                    std::numeric_limits<Real>::max()},
+                hi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max(),
+                   -std::numeric_limits<Real>::max()};
             for (const Vec3& p : corners(r)) {
                 lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
                 hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
             }
-            const double pad = 1e-9 * length(hi - lo);
+            const Real pad = numerics().region_tree_pad * length(hi - lo);
             lo_.push_back(lo - Vec3{pad, pad, pad});
             hi_.push_back(hi + Vec3{pad, pad, pad});
             members_.push_back(static_cast<int>(lo_.size()) - 1);
@@ -100,7 +104,7 @@ namespace bolt {
         const int mid = (begin + end) / 2;
         std::nth_element(members_.begin() + begin, members_.begin() + mid,
                          members_.begin() + end, [&](int a, int b) {
-                             const double ca = centre(a), cb = centre(b);
+                             const Real ca = centre(a), cb = centre(b);
                              return ca < cb || (ca == cb && a < b);
                          });
         const int left = build(begin, mid);
@@ -113,7 +117,7 @@ namespace bolt {
     }
 
     int RegionIndex::first_entry(Vec3 o, Vec3 d, RegionExit* entry) const {
-        double best = std::numeric_limits<double>::infinity();
+        Real best = std::numeric_limits<Real>::infinity();
         int hit = -1;
         if (nodes_.empty()) {
             return -1;
@@ -124,10 +128,11 @@ namespace bolt {
         RegionExit e;
         while (top > 0) {
             const Node& n = nodes_[static_cast<std::size_t>(stack[--top])];
-            // A box the ray misses is skipped outright (its entry is infinite, which a best
-            // still infinite would not prune); one entered beyond the best so far too.
-            const double t = box_entry(o, d, n.lo, n.hi);
-            if (t == std::numeric_limits<double>::infinity() || t > best) {
+            // A box the ray misses is skipped outright (its entry is infinite, which a
+            // best still infinite would not prune); one entered beyond the best so far
+            // too.
+            const Real t = box_entry(o, d, n.lo, n.hi);
+            if (t == std::numeric_limits<Real>::infinity() || t > best) {
                 continue;
             }
             if (n.count == 0) {

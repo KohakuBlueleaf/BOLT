@@ -1,5 +1,7 @@
 #include "bolt/geometry/region.hpp"
 
+#include "bolt/core/numerics.hpp"
+
 #include <algorithm>
 #include <limits>
 
@@ -7,9 +9,9 @@ namespace bolt {
 
     namespace {
 
-        constexpr double INF = std::numeric_limits<double>::infinity();
+        constexpr Real INF = std::numeric_limits<Real>::infinity();
 
-        double half_of(const Region& r, int a) {
+        Real half_of(const Region& r, int a) {
             return r.half[a];
         }
 
@@ -38,16 +40,16 @@ namespace bolt {
             e.t = INF;
             for (std::size_t f = 0; f < r.planes.size(); ++f) {
                 const RegionPlane& p = r.planes[f];
-                const double along = dot(p.normal, d);
+                const Real along = dot(p.normal, d);
                 if (along > 0.0) {
-                    const double t = dot(p.normal, p.point - x) / along;
+                    const Real t = dot(p.normal, p.point - x) / along;
                     if (t < e.t) {
                         e.t = t;
                         e.face = static_cast<int>(f);
                     }
                 }
             }
-            e.t = std::max(e.t, 0.0);
+            e.t = std::max<Real>(e.t, 0.0);
             const Vec3 y =
                 onto(r.planes[static_cast<std::size_t>(e.face)], x + e.t * d);
             e.point = {y.x, y.y, y.z};
@@ -58,19 +60,19 @@ namespace bolt {
         // Where the ray from outside first enters a region of planes, for t > 0
         // strictly.
         bool plane_entry(const Region& r, Vec3 o, Vec3 d, RegionExit& entry) {
-            double t_near = -INF, t_far = INF;
+            Real t_near = -INF, t_far = INF;
             int face = -1;
             for (std::size_t f = 0; f < r.planes.size(); ++f) {
                 const RegionPlane& p = r.planes[f];
-                const double along = dot(p.normal, d);
-                const double beyond = dot(p.normal, o - p.point);
+                const Real along = dot(p.normal, d);
+                const Real beyond = dot(p.normal, o - p.point);
                 if (along == 0.0) {
                     if (beyond > 0.0) {
                         return false;
                     }
                     continue;
                 }
-                const double t = -beyond / along;
+                const Real t = -beyond / along;
                 if (along < 0.0) {
                     if (t > t_near) {
                         t_near = t;
@@ -150,7 +152,7 @@ namespace bolt {
         RegionExit e;
         e.t = INF;
         for (int a = 0; a < 3; ++a) {
-            double t = INF;
+            Real t = INF;
             int face = -1;
             if (ld[a] > 0.0) {
                 t = (half_of(r, a) - lo[a]) / ld[a];
@@ -164,7 +166,7 @@ namespace bolt {
                 e.face = face;
             }
         }
-        e.t = std::max(e.t, 0.0);
+        e.t = std::max<Real>(e.t, 0.0);
         const int a = e.face / 2;
         for (int k = 0; k < 3; ++k) {
             e.point[k] = lo[k] + e.t * ld[k];
@@ -179,17 +181,17 @@ namespace bolt {
             return plane_entry(r, o, d, entry);
         }
         const Local lo = region_local(r, o), ld = region_local_direction(r, d);
-        double t_near = -INF, t_far = INF;
+        Real t_near = -INF, t_far = INF;
         int face = -1;
         for (int a = 0; a < 3; ++a) {
-            const double h = half_of(r, a);
+            const Real h = half_of(r, a);
             if (ld[a] == 0.0) {
                 if (lo[a] < -h || lo[a] > h) {
                     return false;
                 }
                 continue;
             }
-            double t0 = (-h - lo[a]) / ld[a], t1 = (h - lo[a]) / ld[a];
+            Real t0 = (-h - lo[a]) / ld[a], t1 = (h - lo[a]) / ld[a];
             int f0 = 2 * a;
             if (t0 > t1) {
                 std::swap(t0, t1);
@@ -215,7 +217,7 @@ namespace bolt {
         return true;
     }
 
-    bool region_contains_strictly(const Region& r, Vec3 p, double tol) {
+    bool region_contains_strictly(const Region& r, Vec3 p, Real tol) {
         if (!r.is_box()) {
             for (const RegionPlane& q : r.planes) {
                 if (!(dot(q.normal, p - q.point) < -tol)) {
@@ -233,9 +235,9 @@ namespace bolt {
         return true;
     }
 
-    double region_scale(const Region& r) {
+    Real region_scale(const Region& r) {
         if (!r.is_box()) {
-            double s = 0.0;
+            Real s = 0.0;
             for (const auto& poly : r.polygons) {
                 for (const Vec3& x : poly) {
                     s = std::max(s, length(x - r.centre));
@@ -256,11 +258,13 @@ namespace bolt {
                     if (b == a) {
                         continue;
                     }
-                    const double tol = 1e-12 * std::max(region_scale(regions[a]),
-                                                        region_scale(regions[b]));
+                    const Real tol =
+                        numerics().face_across_distance *
+                        std::max(region_scale(regions[a]), region_scale(regions[b]));
                     for (int g = 0; g < regions[b].face_count(); ++g) {
                         const Region::Plane fb = regions[b].plane(g);
-                        if (dot(fa.normal, fb.normal) < -1.0 + 1e-12 &&
+                        if (dot(fa.normal, fb.normal) <
+                                -1.0 + numerics().face_across_normal &&
                             std::abs(dot(fb.point - fa.point, fa.normal)) <= tol) {
                             across[a][static_cast<std::size_t>(f)].push_back(
                                 {static_cast<int>(b), g});
@@ -284,14 +288,14 @@ namespace bolt {
         const std::vector<Vec3>& poly = r.polygons[static_cast<std::size_t>(f)];
         const std::size_t k = poly.size();
         std::vector<Vec2> c(k);
-        double twice = 0.0;
+        Real twice = 0.0;
         for (std::size_t i = 0; i < k; ++i) {
             c[i] = rect_coords(r, f, poly[i]);
         }
         for (std::size_t i = 0; i < k; ++i) {
             twice += cross(c[i], c[(i + 1) % k]);
         }
-        const double turn = twice > 0.0 ? 1.0 : -1.0;
+        const Real turn = twice > 0.0 ? 1.0 : -1.0;
         for (std::size_t i = 0; i < k; ++i) {
             if (turn * cross(c[(i + 1) % k] - c[i], st - c[i]) < 0.0) {
                 return false;

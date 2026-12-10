@@ -25,7 +25,7 @@ namespace bolt {
         // corners in that face's two coordinates.
         int face = -1;
         std::array<Vec2, 3> st{};
-        double area = 0.0;
+        Real area = 0.0;
     };
 
     struct Ownership {
@@ -33,7 +33,7 @@ namespace bolt {
         std::vector<std::vector<Piece>> cells;
         // Per triangle: the area its pieces own, its own area, the area of slivers
         // dropped.
-        std::vector<double> owned_area, area, dropped_area;
+        std::vector<Real> owned_area, area, dropped_area;
     };
 
     // Refuses a scene the specification does not admit (std::invalid_argument, saying
@@ -48,7 +48,7 @@ namespace bolt {
     Ownership own_scene(const Scene& scene);
 
     // The plane number of every triangle: triangles whose corners lie in one plane (to
-    // 1e-12 of the scene's extent) share it.
+    // plane_group_distance of the scene's extent) share it.
     std::vector<int> plane_groups(const Scene& scene);
 
     // The face of region r whose plane holds the triangle p and that p looks out of, or

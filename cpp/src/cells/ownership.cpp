@@ -8,6 +8,7 @@
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/primitive.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/polygon.hpp"
 #include "bolt/geometry/region.hpp"
 
@@ -17,7 +18,7 @@ namespace bolt {
 
         // The signed distance of the local point l beyond face f's plane (outward
         // positive).
-        double beyond(const Region& r, int f, const Local& l) {
+        Real beyond(const Region& r, int f, const Local& l) {
             if (!r.is_box()) {
                 const RegionPlane& p = r.planes[static_cast<std::size_t>(f)];
                 return dot(p.normal, Vec3{l[0], l[1], l[2]} - p.point);
@@ -26,18 +27,18 @@ namespace bolt {
             return ((f % 2 == 1) ? l[a] : -l[a]) - r.half[a];
         }
 
-        double extent(const std::array<Vec3, 3>& p) {
+        Real extent(const std::array<Vec3, 3>& p) {
             return std::max(
                 {length(p[1] - p[0]), length(p[2] - p[1]), length(p[0] - p[2])});
         }
 
         // The tolerance of a distance to region r's planes near triangle p.
-        double plane_tol(const Region& r, const std::array<Vec3, 3>& p) {
-            return 1e-12 * std::max(region_scale(r), extent(p));
+        Real plane_tol(const Region& r, const std::array<Vec3, 3>& p) {
+            return numerics().owner_face_plane * std::max(region_scale(r), extent(p));
         }
 
         // The face of r whose plane holds the whole triangle, or -1.
-        int face_holding(const Region& r, const std::array<Vec3, 3>& p, double tol) {
+        int face_holding(const Region& r, const std::array<Vec3, 3>& p, Real tol) {
             Local l[3];
             for (int k = 0; k < 3; ++k) {
                 l[k] = region_local(r, p[k]);
@@ -57,10 +58,10 @@ namespace bolt {
         // The polygon clipped to the inside of face f's plane: points within tol of the
         // plane are inside and are never cut. Sets *cut when a corner lay outside.
         std::vector<Vec3> clip(const std::vector<Vec3>& poly, const Region& r, int f,
-                               double tol, bool* cut) {
+                               Real tol, bool* cut) {
             std::vector<Vec3> out;
             const std::size_t n = poly.size();
-            std::vector<double> d(n);
+            std::vector<Real> d(n);
             for (std::size_t k = 0; k < n; ++k) {
                 d[k] = beyond(r, f, region_local(r, poly[k]));
                 if (d[k] > tol) {
@@ -84,23 +85,24 @@ namespace bolt {
 
     std::vector<int> plane_groups(const Scene& s) {
         guard::CellScope scope;
-        double size = 0.0;
+        Real size = 0.0;
         for (const Triangle& t : s.triangles) {
             for (const Vec3& p : t.p) {
                 size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
             }
         }
-        const double tol = 1e-12 * size;
+        const Real tol = numerics().plane_group_distance * size;
         const std::size_t n = s.triangles.size();
         std::vector<int> group(n, -1);
         std::vector<Frame> frames(n);
         for (std::size_t i = 0; i < n; ++i) {
             frames[i] = triangle_frame(s.triangles[i].p);
         }
-        // Candidates by normal: |m_i . m_j| >= 1 - 1e-12 puts m_j within 1.5e-6 of m_i
-        // or of -m_i, so the cells of a 1e-4 grid next to theirs hold every candidate;
-        // the greedy rule over them is the one over all pairs (the same groups).
-        const double cell = 1e-4;
+        // Candidates by normal: |m_i . m_j| >= 1 - plane_group_normal puts m_j within
+        // sqrt(2 plane_group_normal) of m_i or of -m_i, so the cells of a grid of
+        // plane_group_grid (larger) next to theirs hold every candidate; the greedy
+        // rule over them is the one over all pairs (the same groups).
+        const Real cell = numerics().plane_group_grid;
         auto key = [&](Vec3 v) {
             return std::array<long, 3>{std::lround(std::floor(v.x / cell)),
                                        std::lround(std::floor(v.y / cell)),
@@ -140,7 +142,8 @@ namespace bolt {
             for (const int cj : candidates) {
                 const std::size_t j = static_cast<std::size_t>(cj);
                 if (j <= i || group[j] >= 0 ||
-                    std::abs(dot(frames[j].m, m)) < 1.0 - 1e-12) {
+                    std::abs(dot(frames[j].m, m)) <
+                        1.0 - numerics().plane_group_normal) {
                     continue;
                 }
                 bool in = true;
@@ -160,7 +163,7 @@ namespace bolt {
         guard::CellScope scope;
         for (std::size_t m = 0; m < s.materials.size(); ++m) {
             const Colour r = s.materials[m].rho;
-            for (const double v : {r.x, r.y, r.z}) {
+            for (const Real v : {r.x, r.y, r.z}) {
                 if (!(v >= 0.0 && v < 1.0)) {
                     throw std::invalid_argument(
                         "scene " + s.name + ": material " + std::to_string(m) +
@@ -192,8 +195,9 @@ namespace bolt {
                         continue;  // facing the other way: each just behind its plane
                     }
                     const Polygon pb = flat(tb);
-                    const double overlap = area(intersect_convex(pa, pb));
-                    if (overlap > 1e-12 * std::min(area(pa), area(pb))) {
+                    const Real overlap = area(intersect_convex(pa, pb));
+                    if (overlap > numerics().surface_twice_overlap *
+                                      std::min(area(pa), area(pb))) {
                         throw std::invalid_argument(
                             "scene " + s.name + ": triangles " +
                             std::to_string(members[a]) + " and " +
@@ -222,7 +226,7 @@ namespace bolt {
             own.area[i] = triangle_area(tri.p);
             for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
                 const Region& r = s.regions[ri];
-                const double tol = plane_tol(r, tri.p);
+                const Real tol = plane_tol(r, tri.p);
                 const int face = face_holding(r, tri.p, tol);
                 if (face >= 0 && dot(frame.m, r.face(face).normal) < 0.0) {
                     continue;  // it looks into r: it belongs to the cell across the
@@ -251,8 +255,8 @@ namespace bolt {
                     }
                 }
                 for (const auto& part : parts) {
-                    const double a = triangle_area(part);
-                    if (a <= 1e-14 * own.area[i]) {
+                    const Real a = triangle_area(part);
+                    if (a <= numerics().owned_sliver * own.area[i]) {
                         own.dropped_area[i] += a;
                         continue;
                     }
@@ -292,12 +296,12 @@ namespace bolt {
         int count = 0;
         for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
             const Region& r = s.regions[ri];
-            const double tol = plane_tol(r, tri.p);
+            const Real tol = plane_tol(r, tri.p);
             const Local l = region_local(r, p);
             bool outside = false, inside = true;
             int on_face = -1, on_count = 0;
             for (int f = 0; f < r.face_count(); ++f) {
-                const double d = beyond(r, f, l);
+                const Real d = beyond(r, f, l);
                 if (d > tol) {
                     outside = true;
                 } else if (d >= -tol) {
