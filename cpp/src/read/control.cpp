@@ -6,6 +6,7 @@
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
+#include "bolt/cells/surface_law.hpp"
 #include "bolt/scene/scenes.hpp"
 
 namespace bolt {
@@ -64,12 +65,17 @@ namespace bolt {
                 loose_.push_back(static_cast<int>(i));
             }
             guard::touch();
-            const Colour e =
-                scene.materials[static_cast<std::size_t>(t.material)].emitted;
+            const Material& mat = scene.materials[static_cast<std::size_t>(t.material)];
+            const Colour e = mat.emitted;
             if (e.x > 0.0 || e.y > 0.0 || e.z > 0.0) {
-                lights_.push_back(static_cast<int>(i));
                 const double a = triangle_area(t.p);
-                cdf_.push_back(cdf_.empty() ? a : cdf_.back() + a);
+                sources_.push_back(static_cast<int>(i));
+                source_cdf_.push_back(source_cdf_.empty() ? a : source_cdf_.back() + a);
+                // Next-event estimation draws the smoothing emitters only (11).
+                if (!is_sharp(mat)) {
+                    lights_.push_back(static_cast<int>(i));
+                    cdf_.push_back(cdf_.empty() ? a : cdf_.back() + a);
+                }
             }
         }
         cut_ = walk_cut(largest_albedo(scene));
@@ -148,19 +154,51 @@ namespace bolt {
         return e;
     }
 
+    bool ControlTracer::sharp(int i) const {
+        guard::touch();
+        return is_sharp(scene_.materials[static_cast<std::size_t>(
+            scene_.triangles[static_cast<std::size_t>(i)].material)]);
+    }
+
+    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip) const {
+        Passage pass;
+        while (true) {
+            double t;
+            bool back = false;
+            const int i = nearest(o, d, skip, t, back);
+            if (i < 0) {
+                PathEvent e;
+                e.passage = pass;
+                return e;
+            }
+            PathEvent e = event(i, o + t * d, back);
+            if (e.kind != PathEvent::SURFACE || !sharp(i)) {
+                e.passage = pass;
+                return e;
+            }
+            if (pass.sharp >= cut_) {
+                // The (N + 1)-th sharp event of a passage: the line is cut (absorbed).
+                PathEvent cut;
+                cut.kind = PathEvent::ABSORBED;
+                cut.passage = pass;
+                return cut;
+            }
+            pass.emitted = pass.emitted + pass.weight * e.surface.emitted;
+            pass.weight = pass.weight * e.surface.rho;
+            pass.sharp += 1;
+            o = e.surface.point;
+            d = sharp_branch(e.surface.normal, d);
+            skip = plane_[static_cast<std::size_t>(i)];
+        }
+    }
+
     PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d) const {
-        double t;
-        bool back = false;
-        const int i = nearest(o, d, -1, t, back);
-        return i < 0 ? PathEvent{} : event(i, o + t * d, back);
+        return trace_ray(o, d, -1);
     }
 
     PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d) const {
-        double t;
-        bool back = false;
-        const int skip = plane_[static_cast<std::size_t>(from.surface.piece)];
-        const int i = nearest(from.surface.point, d, skip, t, back);
-        return i < 0 ? PathEvent{} : event(i, from.surface.point + t * d, back);
+        return trace_ray(from.surface.point, d,
+                         plane_[static_cast<std::size_t>(from.surface.piece)]);
     }
 
     Vec3 ControlTracer::sample(const PathEvent& at, Vec2 u) const {
@@ -169,7 +207,8 @@ namespace bolt {
     }
 
     LightPoint ControlTracer::light_by_area(double u, Vec2 uv) const {
-        const int i = lights_[static_cast<std::size_t>(choose_by_area(cdf_, u))];
+        const int i =
+            sources_[static_cast<std::size_t>(choose_by_area(source_cdf_, u))];
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
         guard::touch();
         return {-1,
@@ -204,7 +243,8 @@ namespace bolt {
     bool ControlTracer::is(const PathEvent& e, const LightPoint& l) const {
         // The line reached the emitter's plane before anything else (see the cells'
         // reaches_plane_of): the same decision as the traced estimator's.
-        return e.kind == PathEvent::SURFACE && !e.surface.back &&
+        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 &&
+               !e.surface.back &&
                plane_[static_cast<std::size_t>(e.surface.piece)] ==
                    plane_[static_cast<std::size_t>(l.piece)];
     }

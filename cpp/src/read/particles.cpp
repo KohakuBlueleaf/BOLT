@@ -9,6 +9,7 @@
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
+#include "bolt/cells/surface_law.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/geometry/region_index.hpp"
@@ -229,7 +230,7 @@ namespace bolt {
             out.region_absorbed.assign(nr, {});
             out.region_in.assign(nr, {});
             out.region_out.assign(nr, {});
-            const double area = tr.total_light_area();
+            const double area = tr.total_source_area();
             const Colour env = s.environment;
             Vec3 centre;
             double radius = 0.0;
@@ -251,6 +252,7 @@ namespace bolt {
                     int events = 0, face = -1;
                     Vec2 st;
                     Vec3 direction;
+                    int sharp_events = 0;
                 };
                 std::vector<Visit> visit(nr);
                 std::vector<int> touched;
@@ -319,11 +321,17 @@ namespace bolt {
                         led.particles += 1;
                     }
                     bool scattered = false, entered = source == Source::LAMPS;
+                    // Sharp surfaces met since the last smoothing event (or the
+                    // emission); a branch to follow from the last event instead of a
+                    // drawn direction.
+                    int sharp_since = 0;
+                    bool branch = false;
                     for (int k = 0;; ++k) {
                         if (k > 0) {
                             o = ev.surface.point;
-                            d = tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
-                                               u(k, PURPOSE_DIRECTION_V)});
+                            d = branch ? sharp_branch(ev.surface.normal, d)
+                                       : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
+                                                        u(k, PURPOSE_DIRECTION_V)});
                             skip =
                                 tr.planes()[static_cast<std::size_t>(ev.surface.piece)];
                         }
@@ -351,13 +359,15 @@ namespace bolt {
                             c.direction = d;
                             c.flux = flux;
                             c.scattered = scattered;
+                            c.sharp_events = sharp_since;
                             c.environment = source == Source::ENVIRONMENT;
                             Visit& v = visit[static_cast<std::size_t>(c.region)];
                             if (c.into) {
-                                v = Visit{true, false, 0, c.face, c.st, d};
+                                v = Visit{true, false, 0, c.face, c.st, d, 0};
                                 touched.push_back(c.region);
                             } else {
                                 c.visit_events = v.events;
+                                c.visit_sharp_events = v.sharp_events;
                                 c.born_here = v.open && v.born;
                                 if (v.open && !v.born) {
                                     c.in_face = v.face;
@@ -382,10 +392,15 @@ namespace bolt {
                             led.absorbed.add(flux);
                             break;
                         }
+                        // A sharp surface (11): its branch, flux times its weight; a
+                        // smoothing one: a direction drawn. Counted in the owner's
+                        // visit.
+                        branch = tr.sharp(hit);
                         if (next.region >= 0) {
-                            // A surface event inside its owner's region, in this visit.
-                            visit[static_cast<std::size_t>(next.region)].events += 1;
+                            Visit& v = visit[static_cast<std::size_t>(next.region)];
+                            (branch ? v.sharp_events : v.events) += 1;
                         }
+                        sharp_since = branch ? sharp_since + 1 : 0;
                         const Colour kept = flux * ev.surface.rho;
                         const Colour lost = flux - kept;
                         if (next.region >= 0) {
@@ -393,7 +408,7 @@ namespace bolt {
                         }
                         led.absorbed.add(lost);
                         flux = kept;
-                        scattered = true;
+                        scattered = scattered || !branch;
                         own = next;
                         if (k + 1 == tr.cut()) {
                             led.cut.add(flux);

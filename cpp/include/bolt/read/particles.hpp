@@ -22,6 +22,10 @@ namespace bolt {
         Vec3 direction;
         Colour flux;
         bool scattered = false;
+        // On every crossing: the sharp surfaces met since the particle's last smoothing
+        // event (or since its emission): with scattered false, light that has met no
+        // smoothing event since its source.
+        int sharp_events = 0;
         // Light of the environment (else of the lamps).
         bool environment = false;
         // For a crossing OUT of a region, what happened in this visit of it (since the
@@ -40,6 +44,11 @@ namespace bolt {
         // For a crossing INTO a region these are 0, false and -1.
         int visit_events = 0;
         bool born_here = false;
+        // visit_sharp_events: the sharp surfaces (docs/implementation.md 11) met inside
+        // the region in this visit; visit_events counts smoothing events only, so a
+        // line that only met a sharp surface inside the region has visit_events 0 and
+        // visit_sharp_events 1 or more.
+        int visit_sharp_events = 0;
         int in_face = -1;
         Vec2 in_st;
         Vec3 in_direction;

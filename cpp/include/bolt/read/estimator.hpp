@@ -25,6 +25,9 @@ namespace bolt {
         Kind kind = SINK;
         int cell = -1;
         SurfaceEvent surface;
+        // What the line met on its way to this event (docs/implementation.md 11): the
+        // sharp surfaces passed, their weight and count, the emission met at them.
+        Passage passage;
     };
 
     // A point on an emitter, with the handle of the surface it lies on.
@@ -58,6 +61,8 @@ namespace bolt {
         long shadow_rays = 0;
     };
 
+    // The mark of a line (11): k, the smoothing events so far, is the loop's index; the
+    // sharp surfaces since the last one are the event's passage (tracers follow them).
     // One path's estimate of pixel (i, j), sample s, its walk cut after cut_events
     // events (0: the tracer's cut, walk_cut of the scene; a check may pass its own
     // number). Tracer: trace_camera(o, d), trace_from(event, d), sample(event, u),
@@ -79,6 +84,11 @@ namespace bolt {
         PathEvent ev = tr.trace_camera(cam.eye, camera_direction(cam, i, j));
         stats.paths += 1;
         for (int k = 0; k < cut; ++k) {
+            // The sharp surfaces passed on the way (11): their emission (never drawn by
+            // next-event estimation) counts; the line's weight takes the passage's.
+            const Passage& ps = ev.passage;
+            L = L + weight * ps.emitted;
+            weight = weight * ps.weight;
             if (ev.kind != PathEvent::SURFACE) {
                 // The environment comes back along a line that goes to the sink (4.1).
                 if (ev.kind == PathEvent::SINK) {
@@ -87,7 +97,9 @@ namespace bolt {
                 return L;
             }
             const SurfaceEvent& at = ev.surface;
-            if (k == 0 || direct == Direct::WALK) {
+            // Emission at a smoothing vertex: for the camera's line, after a sharp
+            // surface since the last smoothing event, or in the walk's own form.
+            if (k == 0 || ps.sharp > 0 || direct == Direct::WALK) {
                 L = L + weight * at.emitted;
             }
             if (direct == Direct::NEXT_EVENT && area > 0.0) {

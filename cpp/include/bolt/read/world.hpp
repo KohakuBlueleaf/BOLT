@@ -45,8 +45,10 @@ namespace bolt {
         long runaways() const { return runaways_.load(); }
 
     private:
-        PathEvent carry(int cell, CellEvent e, Vec3 d) const;
-        PathEvent from_empty(Vec3 q, Vec3 d, int* crossings) const;
+        // The line from the cell's answer e on, through the faces and the empty space,
+        // to its first smoothing vertex, absorption or the sink; the passages composed.
+        PathEvent carry(int cell, CellEvent e) const;
+        PathEvent from_empty(Vec3 q, Vec3 d) const;
 
         const Scene& scene_;
         std::vector<std::unique_ptr<Cell>> cells_;

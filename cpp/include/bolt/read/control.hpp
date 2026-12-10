@@ -17,6 +17,12 @@ namespace bolt {
     public:
         explicit ControlTracer(const Scene& scene);
 
+        // The line from o along d (skipping the plane skip, -1 none) to its first
+        // smoothing vertex, absorption or the sink, following sharp surfaces by their
+        // branch (11): the passage says what it met; cut at the (N + 1)-th sharp event.
+        PathEvent trace_ray(Vec3 o, Vec3 d, int skip) const;
+        // True if triangle i is a sharp surface (cells/surface_law).
+        bool sharp(int i) const;
         PathEvent trace_camera(Vec3 o, Vec3 d) const;
         PathEvent trace_from(const PathEvent& from, Vec3 d) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
@@ -29,7 +35,12 @@ namespace bolt {
         int cut() const { return cut_; }
         // The ties decided so far: two events in one plane facing opposite ways.
         long plane_ties() const { return plane_ties_.load(); }
+        // The area of the emitters next-event estimation draws (the smoothing ones).
         double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
+        // The area of every emitter (light_by_area draws from them all).
+        double total_source_area() const {
+            return source_cdf_.empty() ? 0.0 : source_cdf_.back();
+        }
         // True if the shadow ray's first event is on the light's emitter's plane,
         // front.
         bool is(const PathEvent& e, const LightPoint& l) const;
@@ -62,6 +73,8 @@ namespace bolt {
         std::vector<int> loose_;
         std::vector<int> lights_;
         std::vector<double> cdf_;
+        std::vector<int> sources_;
+        std::vector<double> source_cdf_;
         int cut_ = 1;
         mutable std::atomic<long> plane_ties_{0};
     };

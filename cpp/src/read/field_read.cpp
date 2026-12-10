@@ -32,7 +32,9 @@ namespace bolt {
           D_dir_(std::move(D_dir)),
           D_pos_(std::move(D_pos)),
           g_(g),
-          e_(e) {}
+          e_(e) {
+        require_smooth_cells(cells_, "the field form of a cell with a sharp surface is not built yet");
+    }
 
     double FieldReader::b_pos(double t) {
         const double t2 = t * t;

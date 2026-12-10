@@ -139,6 +139,7 @@ namespace bolt {
                      std::vector<std::unique_ptr<Cell>> world_cells,
                      const std::vector<std::unique_ptr<Cell>>& cells, int lamp_p, int lamp_d,
                      int env_p, int env_d) {
+        require_smooth_cells(cells, "the field form of a cell with a sharp surface is not built yet");
         const World world(scene, std::move(world_cells));
         const int cut = walk_cut(largest_albedo(scene));
         const std::size_t n = static_cast<std::size_t>(itf.entry_count());

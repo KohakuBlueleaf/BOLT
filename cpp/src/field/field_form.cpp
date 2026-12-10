@@ -143,6 +143,7 @@ namespace bolt {
 
     FieldForm field_form(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,
                          int l_p, int l_d) {
+        require_smooth_cells(cells, "the field form of a cell with a sharp surface is not built yet");
         // The walk's cut (docs/implementation.md 5) from the cells' largest albedo.
         double rho = 0.0;
         for (const auto& cell : cells) {

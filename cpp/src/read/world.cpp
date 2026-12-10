@@ -36,38 +36,45 @@ namespace bolt {
         }
     }
 
-    PathEvent World::from_empty(Vec3 q, Vec3 d, int* crossings) const {
+    PathEvent World::from_empty(Vec3 q, Vec3 d) const {
         RegionExit entry;
         const int hit = index_.first_entry(q, d, &entry);
         if (hit < 0) {
             return {};
         }
-        ++*crossings;
         const Region& r = scene_.regions[static_cast<std::size_t>(hit)];
-        return carry(hit,
-                     cells_[static_cast<std::size_t>(hit)]->enter(
-                         entry.face, entry.st, region_world(r, entry.point), d),
-                     d);
+        return carry(hit, cells_[static_cast<std::size_t>(hit)]->enter(
+                              entry.face, entry.st, region_world(r, entry.point), d));
     }
 
-    PathEvent World::carry(int cell, CellEvent e, Vec3 d) const {
+    PathEvent World::carry(int cell, CellEvent e) const {
         int crossings = 0;
+        Passage acc;
+        PathEvent out;
         while (true) {
+            acc.then(e.passage);
+            out.passage = acc;
+            if (acc.sharp > cut_) {
+                // The (N + 1)-th sharp event of the line's passage: cut (absorbed).
+                out.kind = PathEvent::ABSORBED;
+                return out;
+            }
             if (e.kind == CellEvent::SURFACE) {
-                return {PathEvent::SURFACE, cell, e.surface};
+                out.kind = PathEvent::SURFACE;
+                out.cell = cell;
+                out.surface = e.surface;
+                return out;
             }
             if (e.kind == CellEvent::ABSORBED) {
-                PathEvent out;
                 out.kind = PathEvent::ABSORBED;
                 return out;
             }
             if (++crossings > MAX_CROSSINGS) {
                 ++runaways_;
-                PathEvent out;
                 out.kind = PathEvent::ABSORBED;
                 return out;
             }
-            const Vec3 q = e.exit.point;
+            const Vec3 q = e.exit.point, d = e.exit.direction;
             int next_face = -1, held = 0;
             Vec2 next_st;
             const int next = region_across(scene_.regions, across_, index_, cell,
@@ -75,11 +82,23 @@ namespace bolt {
             if (held > 1) {
                 ++ties_;
             }
-            if (next < 0) {
-                return from_empty(q, d, &crossings);
+            if (next >= 0) {
+                cell = next;
+                e = cells_[static_cast<std::size_t>(next)]->enter(next_face, next_st, q,
+                                                                  d);
+                continue;
             }
-            cell = next;
-            e = cells_[static_cast<std::size_t>(next)]->enter(next_face, next_st, q, d);
+            // Into the empty space: to the first region entered, or the sink.
+            RegionExit entry;
+            const int hit = index_.first_entry(q, d, &entry);
+            if (hit < 0) {
+                out.kind = PathEvent::SINK;
+                return out;
+            }
+            cell = hit;
+            const Region& r = scene_.regions[static_cast<std::size_t>(hit)];
+            e = cells_[static_cast<std::size_t>(hit)]->enter(
+                entry.face, entry.st, region_world(r, entry.point), d);
         }
     }
 
@@ -90,16 +109,15 @@ namespace bolt {
             const std::size_t r = static_cast<std::size_t>(ri);
             const Region& reg = scene_.regions[r];
             if (region_contains_strictly(reg, o, 1e-12 * region_scale(reg))) {
-                return carry(ri, cells_[r]->start(o, d), d);
+                return carry(ri, cells_[r]->start(o, d));
             }
         }
-        int crossings = 0;
-        return from_empty(o, d, &crossings);
+        return from_empty(o, d);
     }
 
     PathEvent World::trace_from(const PathEvent& from, Vec3 d) const {
         const std::size_t c = static_cast<std::size_t>(from.cell);
-        return carry(from.cell, cells_[c]->leave(from.surface, d), d);
+        return carry(from.cell, cells_[c]->leave(from.surface, d));
     }
 
     Vec3 World::sample(const PathEvent& at, Vec2 u) const {
@@ -123,7 +141,9 @@ namespace bolt {
     }
 
     bool World::is(const PathEvent& e, const LightPoint& l) const {
-        return e.kind == PathEvent::SURFACE && e.cell == l.cell &&
+        // A shadow ray sees its emitter only straight: no sharp surface passed.
+        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 &&
+               e.cell == l.cell &&
                cells_[static_cast<std::size_t>(l.cell)]->reaches_plane_of(e.surface,
                                                                           l.piece);
     }
