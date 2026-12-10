@@ -159,19 +159,17 @@ value of the empty space, in both forms of the same light:
 - **Ray form.** A line that goes to the sink brings `L_env` back along itself. A path of the
   control or of the traced estimator that reaches the sink adds its weight times `L_env`, in
   both forms of the direct light (the environment is found by the walk, never sampled).
-- **Field form.** The light the environment sends into an exposed in-entry `e` is
-  `x_env[e] = L_env x nu(e) x sink[r(e)]`, with `r(e)` the out-entry of the same piece and the
-  mirrored square: by the reciprocity of free passage the share of `e`'s lines that come from
-  the sink is the share of `r(e)`'s lines that go to it, which the table already holds. No
-  line is traced for it. It is light that has met no surface: `x0 = H y0 + x_env`, and
-  everything after is unchanged.
-- **The read.** A read's walk that reaches the sink without having read the field adds
-  `L_env`; where it reads the field at an entry, it reads `xu + x_env` there (the lamps' own
-  direct light is `E_dir`'s; the environment's has no other reader).
+- **Its lamp end**, like a lamp's (section 6): lines from the environment, a lattice of
+  directions on the sphere by positions on a disc that covers the scene, each walked to its
+  first surface event and on through that cell to its out-entry, where it joins `S`. No bin
+  carries the environment's unreflected light.
+- **The read.** The environment's direct light at a read has no next-event estimate: every
+  line of the read's lattice is followed as a line to its first surface event or to the
+  sink, and adds `L_env` when it reaches the sink, whether or not the field was read on its
+  way (only where a scene has an environment).
 - **Truth and ledger.** Particles of the environment start on a disc that covers the scene,
   across a direction uniform on the sphere, each carrying its share of `L_env x pi R^2 x 4 pi`;
-  only those that enter a region are booked: their power is `sum x_env` of the truth, and
-  emitted + entered = absorbed + sink.
+  only those that enter a region are booked, and emitted + entered = absorbed + sink.
 
 ## 5. A cell: its ray form and its field form
 
@@ -211,32 +209,42 @@ Two tables are kept apart: `F0` for the exits that met no surface event inside t
 passage through it) and `F1` for the others (6.4). Column sums: `F0 + F1 + absorbed = 1` for
 every in-entry, to rounding, `absorbed` booked by the walk.
 
-**The source** `s_c` (SRC): for every emitter of the cell, the light that leaves through the
-cell's faces; `s0`: with no surface event after the emission, `s1`: after at least one.
-- A cell describes each of its emitters (a part of the contract, the analytic description of
-  a source): a flat polygon of uniform radiance `Le` with its normal, and, when it lies in a
-  face of the region and looks out, that face and the polygon in the face's coordinates.
-- **An emitter lying in a face:** its light leaves at the point where it is emitted, so
-  `s0 = Le x area(piece and emitter) x mu` on every square of the out-entries of the pieces it
-  covers, the areas by exact clipping; no ray is used and `s1 = 0`.
-- **An emitter inside the region:** a lattice of points on it (by the triangles' map, as
-  above) by directions about its normal uniform in projected solid angle, jittered and keyed
-  alike, each carrying its share of `Le x area x pi`, pushed through the cell's walk to `s0`
-  or `s1`.
+**The source** (SRC). A cell keeps no table of its emitters' unreflected light: every
+emitter's light is carried by lines to its first surface event, wherever that is (section 6,
+the lamp end), and enters the field there. What a cell gives for it is its emitters'
+descriptions (flat polygons of uniform radiance, the contract) and its ray form. The lines
+of an emitter start on its polygon's own triangles with exact weights, so an emitter's power
+`Le x area x pi` is carried exactly, whether it lies in a face of its region (its lines leave
+the cell at once) or inside it.
 
 ## 6. The solve (CARRY)
 
-With `H` the hand-over of sections 3.2 and 4 (out-entries to in-entries), `F = F0 + F1`:
+(CARRY) has two carriers: `y0`, the light that has met no surface since it was emitted, and
+`u`, the light that has been reflected at least once. They are carried in the two forms of
+the same light, each in the one that can hold it:
 
-    y0 = F0 H y0 + s0                 light that has met no surface since it was emitted
-    u  = F H u + F1 H y0 + s1         light that has been reflected at least once
+- **Light that has met no surface is carried by lines.** Free passage is a sharp event: a bin
+  cannot hold it (a direction square would spread it over its whole width at every cell it
+  crosses). The lamp end `S = s^R + M^R H y0` is therefore made by lines: on every emitter a
+  lattice of positions (by the triangles' map, section 5) by directions about its normal,
+  uniform in projected solid angle, jittered and keyed inside the emitter; each line is
+  walked through the cells by the contract (free passage exact, the hand-over the identity
+  on rays) to its first surface event, in a cell `c`, and on by `c`'s own walk until it
+  leaves `c` or is absorbed there. Its weight is added to `S` at the out-entry by which it
+  leaves `c`. A line that reaches the sink first is booked to the sink, one absorbed to the
+  absorbed. `S` is a source's field form: the framework asks the cells' ray form for it
+  exactly where visibility is, and nothing else.
+- **Light that has met a surface is carried by the field:**
 
-Both are solved by plain iteration until the change is below 1e-12 of the solution's sum; no
-acceleration. `x0 = H y0` and `xu = H u` are the in-fields.
+      u = F H u + S,        F = F0 + F1,   H the hand-over of sections 3.2 and 4
 
-Ledger, to rounding: the power emitted equals the power absorbed in the cells (booked by `F`'s
-`absorbed` columns applied to `x0 + xu`, plus the sources' own absorption) plus the power to
-the sink.
+  solved by plain iteration until the change is below 1e-12 of the solution's sum; no
+  acceleration. `xu = H u` is the in-field. `F0` here carries reflected light through the free
+  part of a cell: smooth light, which the bins hold to their own resolution.
+
+No table carries `y0` in bins. Ledger, to rounding: the power emitted equals the lamp end's
+own (to the sink, absorbed before leaving the first cell) plus the power absorbed in the cells
+(`F`'s `absorbed` applied to `xu`) plus the power the field sends to the sink.
 
 ## 7. The read
 
@@ -253,7 +261,8 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   `(rho_q / pi) E_dir(q)` (one emitter point) and continues with weight `rho_q`; when the ray
   exits `c` through a face it **reads the field**: the mean radiance of `xu` at the in-entry
   that holds the exit (the same rays, seen from the other side: the out-entry of the neighbour
-  handed over; never `x0`: that light is the direct light already taken at the last event).
+  handed over; unreflected light is never read from a table: it is the direct light already
+  taken at the last event).
 - **The near rule, one number `c_near >= 0`.** A ray that would read an entry after a last
   segment shorter than `c_near` times the square root of that entry's piece's area does not
   read it: it goes on through the face into the next cell as a ray, by the same walk, and
@@ -277,12 +286,14 @@ Three pictures are made of every scene, by one program:
 
 - **Particles.** Light particles from the emitters, followed by the control's own walk, are
   counted where they cross faces: flux by entry, apart for "no surface event yet" and "at
-  least one". `y0`, `u`, `x0`, `xu` are held against these counts entry by entry, with the
-  counts' own standard errors.
+  least one". The lamp end `S` (the particles' first exit after a surface event, by out-entry),
+  `u` and `xu` are held against these counts entry by entry, with the counts' own standard
+  errors. `S` must hold within the noise at every `n` and `K`: its lines blur nothing.
 - **Lines for the table.** `G` is held against dense deterministic lines from each out-entry.
 - **Analytic cases.** The furnace, a closed room with uniform emission and albedo: every
   pixel is `Le (1 - rho^N) / (1 - rho)` for walks cut after `N` events, to rounding, by the
-  walk's own form of the direct light; every entry's radiance of the solve is `Le / (1 - rho)`. Two parallel faces: the table's entries are the form factors' bin
+  walk's own form of the direct light; every entry's radiance of `u` is `Le rho / (1 - rho)`
+  (the reflected part), to the lattices' noise, its mean over the entries to rounding. Two parallel faces: the table's entries are the form factors' bin
   integrals.
 
 ## 9. Checks, in the order the stages are built
