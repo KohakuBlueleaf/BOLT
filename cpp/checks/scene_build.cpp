@@ -9,7 +9,8 @@ using namespace bolt;
 
 int main() {
     int failures = 0;
-    for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box", "furnace"}) {
+    for (const char* name :
+         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace"}) {
         const Scene s = scene_by_name(name, 32, 18);
         double smallest = 1e300;
         std::map<int, double> volume;
@@ -24,8 +25,9 @@ int main() {
         for (const Region& r : s.regions) {
             ok = ok && r.half.x > 0.0 && r.half.y > 0.0 && r.half.z > 0.0;
         }
-        std::printf("%-10s triangles %5zu regions %2zu materials %2zu smallest area %.3e",
-                    name, s.triangles.size(), s.regions.size(), s.materials.size(), smallest);
+        std::printf(
+            "%-10s triangles %5zu regions %2zu materials %2zu smallest area %.3e", name,
+            s.triangles.size(), s.regions.size(), s.materials.size(), smallest);
         for (const auto& [mesh, v] : volume) {
             std::printf("  mesh %d volume %.6f", mesh, v);
             ok = ok && v > 0.0;

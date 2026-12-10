@@ -21,14 +21,16 @@ namespace bolt {
             return static_cast<int>(s.materials.size()) - 1;
         }
 
-        // The rectangle corner + a * ea + b * eb, (a, b) in [0, 1]^2, as two triangles whose
-        // front side looks along `front` (which must be +-(ea x eb) up to length).
+        // The rectangle corner + a * ea + b * eb, (a, b) in [0, 1]^2, as two triangles
+        // whose front side looks along `front` (which must be +-(ea x eb) up to
+        // length).
         void add_quad(Scene& s, Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material,
                       int mesh = -1) {
             if (dot(cross(ea, eb), front) < 0.0) {
                 std::swap(ea, eb);
             }
-            const Vec3 p0 = corner, p1 = corner + ea, p2 = corner + ea + eb, p3 = corner + eb;
+            const Vec3 p0 = corner, p1 = corner + ea, p2 = corner + ea + eb,
+                       p3 = corner + eb;
             s.triangles.push_back({{p0, p1, p2}, material, false, mesh});
             s.triangles.push_back({{p0, p2, p3}, material, false, mesh});
         }
@@ -39,9 +41,10 @@ namespace bolt {
             return {name, c, {X, Y, Z}, h};
         }
 
-        // A closed box mesh (outward, one-sided) of the oriented box, and its tight region.
-        void add_box(Scene& s, const std::string& name, Vec3 centre, std::array<Vec3, 3> axis,
-                     Vec3 half, int material, int mesh) {
+        // A closed box mesh (outward, one-sided) of the oriented box, and its tight
+        // region.
+        void add_box(Scene& s, const std::string& name, Vec3 centre,
+                     std::array<Vec3, 3> axis, Vec3 half, int material, int mesh) {
             Region r{name, centre, axis, half};
             for (int f = 0; f < Region::FACES; ++f) {
                 const RegionFace face = r.face(f);
@@ -53,28 +56,33 @@ namespace bolt {
         // The six slabs around the interior [0, w] x [0, h] x [0, d].
         void add_room_slabs(Scene& s, double w, double h, double d) {
             s.regions.push_back(box_region("floor", {-T, -T, -T}, {w + T, 0.0, d + T}));
-            s.regions.push_back(box_region("ceiling", {-T, h, -T}, {w + T, h + T, d + T}));
+            s.regions.push_back(
+                box_region("ceiling", {-T, h, -T}, {w + T, h + T, d + T}));
             s.regions.push_back(box_region("wall_x0", {-T, 0.0, -T}, {0.0, h, d + T}));
             s.regions.push_back(box_region("wall_x1", {w, 0.0, -T}, {w + T, h, d + T}));
             s.regions.push_back(box_region("wall_z0", {0.0, 0.0, -T}, {w, h, 0.0}));
             s.regions.push_back(box_region("wall_z1", {0.0, 0.0, d}, {w, h, d + T}));
         }
 
-        // The materials of the room's surfaces, in the order floor, ceiling, x0, x1, z0, z1.
+        // The materials of the room's surfaces, in the order floor, ceiling, x0, x1,
+        // z0, z1.
         struct RoomMaterials {
             int floor, ceiling, x0, x1, z0, z1;
         };
 
         RoomMaterials room_materials(Scene& s) {
-            return {add_material(s, {0.60, 0.55, 0.50}), add_material(s, {0.70, 0.70, 0.70}),
-                    add_material(s, {0.65, 0.30, 0.25}), add_material(s, {0.30, 0.60, 0.35}),
-                    add_material(s, {0.60, 0.60, 0.60}), add_material(s, {0.55, 0.55, 0.62})};
+            return {add_material(s, {0.60, 0.55, 0.50}),
+                    add_material(s, {0.70, 0.70, 0.70}),
+                    add_material(s, {0.65, 0.30, 0.25}),
+                    add_material(s, {0.30, 0.60, 0.35}),
+                    add_material(s, {0.60, 0.60, 0.60}),
+                    add_material(s, {0.55, 0.55, 0.62})};
         }
 
-        // The ceiling's surface at y = h over [0, w] x [0, d] looking down, leaving out the
-        // panel [x0, x1] x [z0, z1] (empty to leave nothing out).
-        void add_ceiling(Scene& s, double w, double h, double d, int material, double x0,
-                         double x1, double z0, double z1) {
+        // The ceiling's surface at y = h over [0, w] x [0, d] looking down, leaving out
+        // the panel [x0, x1] x [z0, z1] (empty to leave nothing out).
+        void add_ceiling(Scene& s, double w, double h, double d, int material,
+                         double x0, double x1, double z0, double z1) {
             if (x0 >= x1) {
                 add_quad(s, {0.0, h, 0.0}, w * X, d * Z, -1.0 * Y, material);
                 return;
@@ -85,8 +93,10 @@ namespace bolt {
             add_quad(s, {x1, h, z0}, (w - x1) * X, (z1 - z0) * Z, -1.0 * Y, material);
         }
 
-        // The floor and the four walls' inner surfaces of the interior [0, w] x [0, h] x [0, d].
-        void add_floor_and_walls(Scene& s, double w, double h, double d, const RoomMaterials& m) {
+        // The floor and the four walls' inner surfaces of the interior [0, w] x [0, h]
+        // x [0, d].
+        void add_floor_and_walls(Scene& s, double w, double h, double d,
+                                 const RoomMaterials& m) {
             add_quad(s, {0.0, 0.0, 0.0}, w * X, d * Z, Y, m.floor);
             add_quad(s, {0.0, 0.0, 0.0}, h * Y, d * Z, X, m.x0);
             add_quad(s, {w, 0.0, 0.0}, h * Y, d * Z, -1.0 * X, m.x1);
@@ -94,7 +104,8 @@ namespace bolt {
             add_quad(s, {0.0, 0.0, d}, w * X, h * Y, -1.0 * Z, m.z1);
         }
 
-        // The panel [x0, x1] x [z0, z1] lying in the ceiling's face at y = h, looking down.
+        // The panel [x0, x1] x [z0, z1] lying in the ceiling's face at y = h, looking
+        // down.
         void add_panel(Scene& s, double h, double x0, double x1, double z0, double z1) {
             const int lamp = add_material(s, {0.5, 0.5, 0.5}, {12.0, 11.0, 9.5});
             add_quad(s, {x0, h, z0}, (x1 - x0) * X, (z1 - z0) * Z, -1.0 * Y, lamp);
@@ -129,7 +140,8 @@ namespace bolt {
         c.right = normalize(cross(c.forward, Y));
         c.up = cross(c.right, c.forward);
         c.tan_half_x = std::tan(0.5 * fov_x_degrees * PI / 180.0);
-        c.tan_half_y = c.tan_half_x * static_cast<double>(height) / static_cast<double>(width);
+        c.tan_half_y =
+            c.tan_half_x * static_cast<double>(height) / static_cast<double>(width);
         c.width = width;
         c.height = height;
         return c;
@@ -164,8 +176,8 @@ namespace bolt {
         const Vec3 top = c + Vec3{0.0, r, 0.0}, bottom = c - Vec3{0.0, r, 0.0};
         for (int j = 0; j < n_lon; ++j) {
             s.triangles.push_back({{top, ring(1, j), ring(1, j + 1)}, m, false, 0});
-            s.triangles.push_back({{bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, m,
-                                   false, 0});
+            s.triangles.push_back(
+                {{bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, m, false, 0});
             for (int i = 1; i < n_lat - 1; ++i) {
                 const Vec3 a = ring(i, j), b = ring(i, j + 1), cc = ring(i + 1, j + 1),
                            d = ring(i + 1, j);
@@ -199,7 +211,8 @@ namespace bolt {
         add_room_slabs(s, W, H, d);
         s.regions.push_back(box_region("mid_left", {0.0, 0.0, zw}, {door_x0, H, zw1}));
         s.regions.push_back(box_region("mid_right", {door_x1, 0.0, zw}, {W, H, zw1}));
-        s.regions.push_back(box_region("mid_lintel", {door_x0, door_h, zw}, {door_x1, H, zw1}));
+        s.regions.push_back(
+            box_region("mid_lintel", {door_x0, door_h, zw}, {door_x1, H, zw1}));
         add_floor_and_walls(s, W, H, d, m);
         add_ceiling(s, W, H, d, m.ceiling, 1.5, 2.5, 1.5, 2.5);
         add_panel(s, H, 1.5, 2.5, 1.5, 2.5);
@@ -207,13 +220,14 @@ namespace bolt {
         for (const auto& [z, front] : {std::pair{zw, -1.0 * Z}, std::pair{zw1, Z}}) {
             add_quad(s, {0.0, 0.0, z}, door_x0 * X, H * Y, front, wall);
             add_quad(s, {door_x1, 0.0, z}, (W - door_x1) * X, H * Y, front, wall);
-            add_quad(s, {door_x0, door_h, z}, (door_x1 - door_x0) * X, (H - door_h) * Y, front,
-                     wall);
+            add_quad(s, {door_x0, door_h, z}, (door_x1 - door_x0) * X, (H - door_h) * Y,
+                     front, wall);
         }
         // The door's jambs and the lintel's underside.
         add_quad(s, {door_x0, 0.0, zw}, door_h * Y, T * Z, X, wall);
         add_quad(s, {door_x1, 0.0, zw}, door_h * Y, T * Z, -1.0 * X, wall);
-        add_quad(s, {door_x0, door_h, zw}, (door_x1 - door_x0) * X, T * Z, -1.0 * Y, wall);
+        add_quad(s, {door_x0, door_h, zw}, (door_x1 - door_x0) * X, T * Z, -1.0 * Y,
+                 wall);
         s.camera = look_at({2.6, 1.5, 8.05}, {1.8, 1.0, 0.0}, 70.0, width, height);
         return s;
     }
@@ -233,7 +247,8 @@ namespace bolt {
         s.regions.push_back(box_region("wall_b", {2.1, lo.y, lo.z}, hi));
         const double a = 30.0 * PI / 180.0;
         const Vec3 u{std::cos(a), 0.0, -std::sin(a)}, w{std::sin(a), 0.0, std::cos(a)};
-        add_box(s, "turned_box", {2.6, 0.45, 1.6}, {u, Y, w}, {0.45, 0.45, 0.45}, box, 1);
+        add_box(s, "turned_box", {2.6, 0.45, 1.6}, {u, Y, w}, {0.45, 0.45, 0.45}, box,
+                1);
         s.camera = look_at({2.0, 1.9, 4.85}, {2.0, 0.6, 1.0}, 70.0, width, height);
         return s;
     }
@@ -271,8 +286,8 @@ namespace bolt {
         throw std::invalid_argument("unknown scene: " + name);
     }
 
-    Scene transform_scene(const Scene& scene, double scale, Vec3 axis, double angle_degrees,
-                          Vec3 shift) {
+    Scene transform_scene(const Scene& scene, double scale, Vec3 axis,
+                          double angle_degrees, Vec3 shift) {
         const Vec3 k = normalize(axis);
         const double a = angle_degrees * PI / 180.0, c = std::cos(a), sn = std::sin(a);
         auto point = [&](Vec3 p) { return rotate(scale * p, k, c, sn) + shift; };
