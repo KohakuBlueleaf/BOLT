@@ -1,0 +1,273 @@
+#include "bolt/read/particles.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <tuple>
+
+#include <omp.h>
+
+#include "bolt/cells/guard.hpp"
+#include "bolt/cells/ownership.hpp"
+#include "bolt/cells/primitive.hpp"
+#include "bolt/core/keyed.hpp"
+#include "bolt/geometry/region.hpp"
+#include "bolt/read/control.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        constexpr std::uint64_t PARTICLE_STREAM = 1ULL << 48;
+
+        // The owner of point p of triangle i and the face of the owner it lies in (or
+        // -1).
+        struct Owner {
+            int region = -1, face = -1;
+        };
+
+        Owner owner_of(const Scene& s, int i, Vec3 p) {
+            Owner o;
+            if (point_owner_count(s, i, p, &o.region) != 1) {
+                o.region = -1;
+                return o;
+            }
+            o.face = face_lying_in(s.regions[static_cast<std::size_t>(o.region)],
+                                   s.triangles[static_cast<std::size_t>(i)].p);
+            return o;
+        }
+
+        // The end of a segment as the control found it: the triangle met (or -1 for the
+        // sink), the point, from behind or not, and the point's owner.
+        struct SegmentEnd {
+            int hit = -1;
+            Vec3 point;
+            bool back = false;
+            Owner owner;
+        };
+
+        Crossing crossing(const Scene& s, int r, int f, bool into, Vec3 q) {
+            const Region& reg = s.regions[static_cast<std::size_t>(r)];
+            Crossing c;
+            c.region = r;
+            c.face = f;
+            c.into = into;
+            c.st = face_coords(reg, f, region_local(reg, q));
+            return c;
+        }
+
+        bool is_across(const FacesAcross& across, int r, int f, int b, int g) {
+            for (const auto& [rb, fb] :
+                 across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)]) {
+                if (rb == b && fb == g) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // The crossings of the segment from o (owned as `own`) along d to its end,
+        // found by the global walk's own rules: out of a region at the face its exit
+        // reaches, into the region across that face point, else through the empty space
+        // to the first face entered; the segment's ends are taken from the owners, not
+        // from a distance.
+        void walk_crossings(const Scene& s, const FacesAcross& across, Vec3 o,
+                            Owner own, Vec3 d, double t_end, const SegmentEnd& end,
+                            std::vector<Crossing>& out) {
+            const auto& regions = s.regions;
+            const int target = end.hit >= 0 && !end.back ? end.owner.face : -1;
+            int inside = own.region, face = -1, held = 0;
+            Vec2 st;
+            Vec3 q = o;
+            double t = 0.0;
+            auto step_across = [&](int r, int f, Vec3 at) {
+                out.push_back(crossing(s, r, f, false, at));
+                inside = region_across(regions, across, r, f, at, &face, &st, &held);
+                if (inside >= 0) {
+                    out.push_back(crossing(s, inside, face, true, at));
+                }
+            };
+            if (own.region >= 0 && own.face >= 0) {
+                step_across(own.region, own.face, o);
+            }
+            for (int guard_steps = 0; guard_steps < 100000; ++guard_steps) {
+                if (inside >= 0) {
+                    const Region& r = regions[static_cast<std::size_t>(inside)];
+                    const RegionExit ex = region_exit(r, region_local(r, q),
+                                                      region_local_direction(r, d));
+                    if (end.hit >= 0 && inside == end.owner.region &&
+                        ex.face == end.owner.face) {
+                        return;  // the surface lying in that face, met from behind
+                    }
+                    const Vec3 at = region_world(r, ex.point);
+                    if (target >= 0 &&
+                        is_across(across, inside, ex.face, end.owner.region, target)) {
+                        out.push_back(crossing(s, inside, ex.face, false, at));
+                        out.push_back(
+                            crossing(s, end.owner.region, target, true, end.point));
+                        return;
+                    }
+                    if (t + ex.t >= t_end) {
+                        return;
+                    }
+                    t += ex.t;
+                    q = at;
+                    step_across(inside, ex.face, at);
+                    continue;
+                }
+                double best = std::numeric_limits<double>::infinity();
+                int hit = -1;
+                RegionExit entry, e;
+                for (std::size_t ri = 0; ri < regions.size(); ++ri) {
+                    if (region_entry(regions[ri], q, d, e) && e.t < best) {
+                        best = e.t;
+                        hit = static_cast<int>(ri);
+                        entry = e;
+                    }
+                }
+                if (hit < 0) {
+                    return;
+                }
+                if (target >= 0 && hit == end.owner.region && entry.face == target) {
+                    out.push_back(crossing(s, hit, target, true, end.point));
+                    return;
+                }
+                if (t + entry.t >= t_end) {
+                    return;
+                }
+                t += entry.t;
+                q = region_world(regions[static_cast<std::size_t>(hit)], entry.point);
+                out.push_back(crossing(s, hit, entry.face, true, q));
+                inside = hit;
+            }
+        }
+
+        void add(std::vector<Colour>& v, int r, Colour c) {
+            v[static_cast<std::size_t>(r)] = v[static_cast<std::size_t>(r)] + c;
+        }
+
+    }  // namespace
+
+    ParticleLedger trace_particles(
+        const Scene& s, long count, long first,
+        const std::function<void(int, const Crossing&)>& on_crossing) {
+        const ControlTracer tr(s);
+        const FacesAcross across = faces_across(s.regions);
+        ParticleLedger total;
+        const std::size_t nr = s.regions.size();
+        total.region_emitted.assign(nr, {});
+        total.region_absorbed.assign(nr, {});
+        total.region_in.assign(nr, {});
+        total.region_out.assign(nr, {});
+        const double area = tr.total_light_area();
+        if (area <= 0.0 || count <= 0) {
+            return total;
+        }
+#pragma omp parallel
+        {
+            ParticleLedger led;
+            led.region_emitted.assign(nr, {});
+            led.region_absorbed.assign(nr, {});
+            led.region_in.assign(nr, {});
+            led.region_out.assign(nr, {});
+            const int thread = omp_get_thread_num();
+            std::vector<Crossing> cross;
+            auto report = [&](const Crossing& c) {
+                add(c.into ? led.region_in : led.region_out, c.region, c.flux);
+                on_crossing(thread, c);
+            };
+#pragma omp for schedule(dynamic, 256)
+            for (long n = 0; n < count; ++n) {
+                const std::uint64_t key =
+                    PARTICLE_STREAM + static_cast<std::uint64_t>(first + n);
+                auto u = [&](int event, Purpose p) {
+                    return keyed_uniform(key, 0, static_cast<std::uint64_t>(event), p);
+                };
+                const LightPoint lp =
+                    tr.light(u(0, PURPOSE_EMITTER),
+                             {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
+                Colour flux = (PI * area / static_cast<double>(count)) * lp.emitted;
+                led.particles += 1;
+                led.emitted = led.emitted + flux;
+                PathEvent ev = tr.event(lp.piece, lp.point, false);
+                Owner own = owner_of(s, lp.piece, lp.point);
+                if (own.region >= 0) {
+                    add(led.region_emitted, own.region, flux);
+                } else {
+                    led.unowned_events += 1;
+                }
+                bool scattered = false;
+                for (int k = 0;; ++k) {
+                    const Vec3 d = tr.sample(
+                        ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
+                    const Vec3 o = ev.surface.point;
+                    double t;
+                    bool back = false;
+                    const int hit = tr.nearest(
+                        o, d, tr.planes()[static_cast<std::size_t>(ev.surface.piece)],
+                        t, back);
+                    const Vec3 p = o + t * d;
+                    const Owner next = hit >= 0 ? owner_of(s, hit, p) : Owner{};
+                    if (hit >= 0 && next.region < 0) {
+                        led.unowned_events += 1;
+                    }
+                    cross.clear();
+                    walk_crossings(
+                        s, across, o, own, d,
+                        hit >= 0 ? t : std::numeric_limits<double>::infinity(),
+                        {hit, p, back, next}, cross);
+                    for (Crossing& c : cross) {
+                        c.direction = d;
+                        c.flux = flux;
+                        c.scattered = scattered;
+                        report(c);
+                    }
+                    if (hit < 0) {
+                        led.sink = led.sink + flux;
+                        break;
+                    }
+                    ev = tr.event(hit, p, back);
+                    if (ev.kind != PathEvent::SURFACE) {
+                        if (next.region >= 0) {
+                            add(led.region_absorbed, next.region, flux);
+                        }
+                        led.absorbed = led.absorbed + flux;
+                        break;
+                    }
+                    const Colour kept = flux * ev.surface.rho;
+                    const Colour lost = flux - kept;
+                    if (next.region >= 0) {
+                        add(led.region_absorbed, next.region, lost);
+                    }
+                    led.absorbed = led.absorbed + lost;
+                    flux = kept;
+                    scattered = true;
+                    own = next;
+                    if (k + 1 == MAX_EVENTS) {
+                        led.cut = led.cut + flux;
+                        break;
+                    }
+                }
+            }
+            guard::flush();
+#pragma omp critical
+            {
+                total.particles += led.particles;
+                total.emitted = total.emitted + led.emitted;
+                total.absorbed = total.absorbed + led.absorbed;
+                total.sink = total.sink + led.sink;
+                total.cut = total.cut + led.cut;
+                total.unowned_events += led.unowned_events;
+                for (std::size_t r = 0; r < nr; ++r) {
+                    total.region_emitted[r] =
+                        total.region_emitted[r] + led.region_emitted[r];
+                    total.region_absorbed[r] =
+                        total.region_absorbed[r] + led.region_absorbed[r];
+                    total.region_in[r] = total.region_in[r] + led.region_in[r];
+                    total.region_out[r] = total.region_out[r] + led.region_out[r];
+                }
+            }
+        }
+        return total;
+    }
+
+}  // namespace bolt
