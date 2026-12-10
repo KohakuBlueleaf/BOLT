@@ -64,6 +64,9 @@ namespace bolt {
         std::vector<Triangle> triangles;
         std::vector<Region> regions;
         Camera camera;
+        // The environment's radiance, arriving from every direction (docs/implementation.md
+        // 4.1): the object beyond the sink; zero unless the scene sets it.
+        Colour environment{};
     };
 
     inline double RegionFace::area() const { return length(cross(eu, ev)); }

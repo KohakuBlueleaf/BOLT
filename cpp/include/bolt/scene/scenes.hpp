@@ -30,12 +30,53 @@ namespace bolt {
     // the vertical.
     Scene scene_wall_box(int width, int height);
 
+    // The second set (docs/implementation.md 10): rooms of slab regions, every object a
+    // tight region of its own, every lamp a rectangle lying in the ceiling's inner
+    // face.
+
+    // A lamp as large as most of the ceiling over a box and a ball: very soft light.
+    Scene scene_big_lamp(int width, int height);
+
+    // A very small, very bright lamp over a box and a ball: hard shadows.
+    Scene scene_small_lamp(int width, int height);
+
+    // Two small lamps on opposite sides of the ceiling and a slim pillar between them.
+    Scene scene_two_lamps(int width, int height);
+
+    // Three staggered boxes like steps, each on the one below, and a slab lying on the
+    // top one and overhanging it.
+    Scene scene_steps(int width, int height);
+
+    // A wall across the room in two parts with a floor-to-ceiling slit between them; a
+    // long narrow lamp in the room behind it.
+    Scene scene_slit(int width, int height);
+
+    // Three rooms in a row, two walls with a doorway each (three parts a wall); the
+    // lamp in the far room.
+    Scene scene_three_rooms(int width, int height);
+
+    // A room with a red and a green side wall, a tall box and a short box, one lamp.
+    Scene scene_two_boxes(int width, int height);
+
+    // An open-fronted box of five slabs standing on the floor, a ball resting inside it
+    // on its bottom; the lamp above the box.
+    Scene scene_enclosure(int width, int height);
+
+    // The room of scene box with no lamp: the box's five visible faces emit (Le 2), a
+    // lamp standing on a surface.
+    Scene scene_emitting_box(int width, int height);
+
+    // The room of scene box without its ceiling (no ceiling slab) and without a lamp,
+    // open to a constant environment of radiance 1.
+    Scene scene_open_sky(int width, int height);
+
     // The furnace: scene 1's room with no panel, every surface emitting le and of
     // albedo rho.
     Scene scene_furnace(int width, int height, Colour le, Colour rho);
 
-    // The scene by its name: room, box, sphere, two_rooms, wall_box, furnace (le 1, rho
-    // 0.5). An unknown name throws std::invalid_argument.
+    // The scene by its name: room, box, sphere, two_rooms, wall_box, big_lamp,
+    // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure, emitting_box,
+    // open_sky, furnace (le 1, rho 0.5). An unknown name throws std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);
 
     // The scene moved as a whole: every point p goes to R (scale p) + shift, with R the
