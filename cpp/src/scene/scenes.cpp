@@ -166,7 +166,7 @@ namespace bolt {
         const int m = add_material(s, {0.68, 0.62, 0.40});
         const Vec3 c{2.5, 0.7, 2.6};
         const double r = 0.7;
-        const int n_lat = 32, n_lon = 64;
+        const int n_lat = 96, n_lon = 192;
         // Rings 1 .. n_lat - 1 of latitude, the poles apart, exactly at c -+ r y.
         auto ring = [&](int i, int j) {
             const double th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;

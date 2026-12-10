@@ -17,7 +17,7 @@ namespace bolt {
     // contact with the floor slab's top face).
     Scene scene_box(int width, int height);
 
-    // Scene 3: scene 1 and a sphere (a closed mesh of 3,968 triangles) resting on the
+    // Scene 3: scene 1 and a sphere (a closed mesh of 36,480 triangles) resting on the
     // floor in a tight box region.
     Scene scene_sphere(int width, int height);
 
