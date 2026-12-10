@@ -70,7 +70,101 @@ namespace bolt {
 
     }  // namespace
 
+    ReceiverIndex::ReceiverIndex(const Interface& itf) {
+        for (const Region& reg : itf.regions) {
+            Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+            for (int f = 0; f < reg.face_count(); ++f) {
+                for (const Vec3 p : reg.polygon(f)) {
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+            const double w = 1e-9 * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
+            lo_.push_back(lo - Vec3{w, w, w});
+            hi_.push_back(hi + Vec3{w, w, w});
+        }
+        for (int i = 0; i < static_cast<int>(lo_.size()); ++i) {
+            members_.push_back(i);
+        }
+        if (!members_.empty()) {
+            build(0, static_cast<int>(members_.size()));
+        }
+    }
+
+    int ReceiverIndex::build(int begin, int end) {
+        const int id = static_cast<int>(nodes_.size());
+        nodes_.emplace_back();
+        Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+        for (int i = begin; i < end; ++i) {
+            const int m = members_[i];
+            lo = {std::min(lo.x, lo_[m].x), std::min(lo.y, lo_[m].y), std::min(lo.z, lo_[m].z)};
+            hi = {std::max(hi.x, hi_[m].x), std::max(hi.y, hi_[m].y), std::max(hi.z, hi_[m].z)};
+        }
+        nodes_[id].lo = lo;
+        nodes_[id].hi = hi;
+        if (end - begin <= 2) {
+            nodes_[id].first = begin;
+            nodes_[id].count = end - begin;
+            return id;
+        }
+        // Split at the median of the boxes' centres along the longest side.
+        const Vec3 ext = hi - lo;
+        const int axis = ext.x >= ext.y && ext.x >= ext.z ? 0 : (ext.y >= ext.z ? 1 : 2);
+        const int mid = (begin + end) / 2;
+        std::nth_element(members_.begin() + begin, members_.begin() + mid, members_.begin() + end,
+                         [&](int a, int b) {
+                             return lo_[a][axis] + hi_[a][axis] < lo_[b][axis] + hi_[b][axis];
+                         });
+        const int left = build(begin, mid);
+        const int right = build(mid, end);
+        nodes_[id].first = left;
+        nodes_[id].second = right;
+        return id;
+    }
+
+    void ReceiverIndex::candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, double dne, Vec3 d,
+                                   Vec2 plo, Vec2 phi, std::vector<int>* out) const {
+        out->clear();
+        if (nodes_.empty()) {
+            return;
+        }
+        // The shadow of a box: its eight corners carried along d onto the plane; the
+        // box's subtree is left when their bounding box misses the piece's.
+        auto meets = [&](Vec3 lo, Vec3 hi) {
+            Vec2 a{INFINITY, INFINITY}, b{-INFINITY, -INFINITY};
+            for (int c = 0; c < 8; ++c) {
+                const Vec3 x{(c & 1) ? hi.x : lo.x, (c & 2) ? hi.y : lo.y, (c & 4) ? hi.z : lo.z};
+                const double back = dot(x - at3, ne) / dne;
+                const Vec2 st = pe.coords(x - back * d);
+                a = {std::min(a.x, st.x), std::min(a.y, st.y)};
+                b = {std::max(b.x, st.x), std::max(b.y, st.y)};
+            }
+            return a.x <= phi.x && plo.x <= b.x && a.y <= phi.y && plo.y <= b.y;
+        };
+        std::vector<int> stack{0};
+        while (!stack.empty()) {
+            const Node& node = nodes_[stack.back()];
+            stack.pop_back();
+            if (!meets(node.lo, node.hi)) {
+                continue;
+            }
+            if (node.count > 0) {
+                for (int i = node.first; i < node.first + node.count; ++i) {
+                    out->push_back(members_[i]);
+                }
+            } else {
+                stack.push_back(node.first);
+                stack.push_back(node.second);
+            }
+        }
+        std::sort(out->begin(), out->end());
+    }
+
     Landing land(const Interface& itf, int piece_id, Vec3 d) {
+        return land(itf, ReceiverIndex(itf), piece_id, d);
+    }
+
+    Landing land(const Interface& itf, const ReceiverIndex& index, int piece_id, Vec3 d) {
         Landing out;
         const PositionPiece& piece = itf.pieces[piece_id];
         const PlaneCoords pe = itf.plane(piece.cell, piece.face);
@@ -90,14 +184,17 @@ namespace bolt {
         }
         const Vec2 at = piece.polygons[0][0];
         const Vec3 at3 = pe.point(at);
-        // The receivers: every face of every other region that d enters.
+        // The receivers: every face of every other region that d enters, among the regions
+        // whose shadow can meet the piece (the index's candidates, in increasing index).
         std::vector<Receiver> rec;
-        const int R = static_cast<int>(itf.regions.size());
-        for (int c = 0; c < R; ++c) {
+        std::vector<int> near;
+        index.candidates(pe, at3, ne, dne, d, plo, phi, &near);
+        for (const int c : near) {
             if (c == piece.cell) {
                 continue;
             }
             for (int f = 0; f < itf.face_count(c); ++f) {
+                out.faces_tested += 1;
                 const RegionFace rf = itf.regions[c].face(f);
                 const double dn = dot(d, rf.normal);
                 if (!(dn < 0.0)) {
@@ -176,7 +273,9 @@ namespace bolt {
                 }
                 Polygon inside;
                 std::vector<Polygon> outside;
+                out.splits += 1;
                 split(fr.poly, hs, inside, outside);
+                out.splits_idle += inside.empty() ? 1 : 0;
                 for (Polygon& o : outside) {
                     next.push_back({std::move(o), fr.owner});
                 }
@@ -185,6 +284,18 @@ namespace bolt {
                 }
             }
             frags = std::move(next);
+        }
+        out.receivers = static_cast<long>(rec.size());
+        {
+            std::vector<char> took(rec.size(), 0);
+            for (const Fragment& fr : frags) {
+                if (fr.owner >= 0) {
+                    took[fr.owner] = 1;
+                }
+            }
+            for (const char t : took) {
+                out.receivers_idle += t ? 0 : 1;
+            }
         }
         // Each owned fragment carried to its receiving face and divided by its pieces.
         std::map<int, double> shares;
@@ -226,6 +337,7 @@ namespace bolt {
             for (int iv = v0; iv <= v1; ++iv) {
                 for (int iu = u0; iu <= u1; ++iu) {
                     for (const int pid : grid[iu + nu * iv]) {
+                        out.piece_tests += 1;
                         const PositionPiece& rp = itf.pieces[pid];
                         const Part& part = itf.parts[rp.part];
                         if (part.shared) {
@@ -265,7 +377,9 @@ namespace bolt {
         t.lost.assign(ne, 0.0);
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<Triplets> by_piece(P);
+        std::vector<EmptyTable::Counts> counted(P);
         const double w = 1.0 / static_cast<double>(q * q);
+        const ReceiverIndex index(itf);
 #pragma omp parallel for schedule(dynamic)
         for (int p = 0; p < P; ++p) {
             const PositionPiece& piece = itf.pieces[p];
@@ -282,7 +396,16 @@ namespace bolt {
                 for (int b = 0; b < q; ++b) {
                     for (int a = 0; a < q; ++a) {
                         const Vec2 s{(ku + (a + 0.5) / q) / K, (kv + (b + 0.5) / q) / K};
-                        const Landing l = land(itf, p, face_square_direction(frame, s, true));
+                        const Landing l =
+                            land(itf, index, p, face_square_direction(frame, s, true));
+                        EmptyTable::Counts& n = counted[p];
+                        n.directions += 1;
+                        n.faces_tested += l.faces_tested;
+                        n.receivers += l.receivers;
+                        n.receivers_idle += l.receivers_idle;
+                        n.splits += l.splits;
+                        n.splits_idle += l.splits_idle;
+                        n.piece_tests += l.piece_tests;
                         for (size_t i = 0; i < l.entries.size(); ++i) {
                             column[l.entries[i]] += w * l.shares[i];
                         }
@@ -300,11 +423,21 @@ namespace bolt {
                 }
             }
         }
+        for (const EmptyTable::Counts& n : counted) {
+            t.counts.directions += n.directions;
+            t.counts.faces_tested += n.faces_tested;
+            t.counts.receivers += n.receivers;
+            t.counts.receivers_idle += n.receivers_idle;
+            t.counts.splits += n.splits;
+            t.counts.splits_idle += n.splits_idle;
+            t.counts.piece_tests += n.piece_tests;
+        }
         for (const Triplets& b : by_piece) {
             t.G.rows.insert(t.G.rows.end(), b.rows.begin(), b.rows.end());
             t.G.cols.insert(t.G.cols.end(), b.cols.begin(), b.cols.end());
             t.G.vals.insert(t.G.vals.end(), b.vals.begin(), b.vals.end());
         }
+        t.counts.values = static_cast<long>(t.G.vals.size());
         return t;
     }
 

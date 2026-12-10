@@ -17,6 +17,13 @@ namespace bolt {
         // part, a blocked set, a dropped piece): nothing from the empty space can, so this
         // is rounding; reported, never added anywhere.
         std::vector<double> lost;
+        // Counts of the work done (not products): directions landed, faces examined as
+        // receivers, receivers kept, of them those that took nothing, fragment splits,
+        // receiving pieces intersected, values written.
+        struct Counts {
+            long directions = 0, faces_tested = 0, receivers = 0, receivers_idle = 0,
+                 splits = 0, splits_idle = 0, piece_tests = 0, values = 0;
+        } counts;
     };
 
     // The table with a q x q rule of directions in every square (midpoints in the square's
@@ -35,7 +42,36 @@ namespace bolt {
         std::vector<int> entries;
         std::vector<double> shares;
         double sink = 0.0, lost = 0.0;
+        long faces_tested = 0, receivers = 0, receivers_idle = 0, splits = 0, splits_idle = 0,
+             piece_tests = 0;
     };
     Landing land(const Interface& itf, int piece, Vec3 d);
+
+    // A tree over the regions' boxes (each widened by 1e-9 of its size) that gives, for a
+    // piece and a direction, the regions whose box's shadow along the direction on the
+    // piece's plane meets the piece's bounding box: a superset of the receivers the
+    // per-face test keeps, so land's answer is the same, found without testing every
+    // region.
+    class ReceiverIndex {
+    public:
+        explicit ReceiverIndex(const Interface& itf);
+        // The candidate regions, in increasing index, for the plane coordinates `pe` with
+        // the point `at3` and normal `ne`, the direction d (d . ne = dne) and the bounding
+        // box [lo, hi] in pe's (s, t).
+        void candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, double dne, Vec3 d, Vec2 lo,
+                        Vec2 hi, std::vector<int>* out) const;
+
+    private:
+        struct Node {
+            Vec3 lo, hi;
+            int first = 0, count = 0, second = 0;
+        };
+        int build(int begin, int end);
+        std::vector<Vec3> lo_, hi_;
+        std::vector<int> members_;
+        std::vector<Node> nodes_;
+    };
+
+    Landing land(const Interface& itf, const ReceiverIndex& index, int piece, Vec3 d);
 
 }  // namespace bolt
