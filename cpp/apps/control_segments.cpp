@@ -26,7 +26,8 @@ namespace {
             return tr.trace_from(from, d);
         }
         Vec3 sample(const PathEvent& at, Vec2 u) const { return tr.sample(at, u); }
-        LightPoint light(double u, Vec2 uv) const { return tr.light(u, uv); }
+        LightPoint light(double u, Vec2 uv, Vec3 x) const { return tr.light(u, uv, x); }
+        int cut() const { return tr.cut(); }
         double total_light_area() const { return tr.total_light_area(); }
         bool is(const PathEvent& e, const LightPoint& l) const { return tr.is(e, l); }
         Colour environment() const { return tr.environment(); }

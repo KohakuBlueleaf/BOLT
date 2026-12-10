@@ -29,6 +29,19 @@ namespace bolt {
     // about -m (the frame (t1, -t2, -m)) for the back side: the concentric map.
     Vec3 lambert_direction(const Frame& f, bool back, Vec2 u);
 
+    // The point of the triangle p seen from the point x, uniform in the solid angle the
+    // triangle subtends at x, at the square point u: Arvo's area-preserving map of the
+    // unit square onto a spherical triangle (u.x picks the sub-triangle of area u.x
+    // times the whole, u.y the point along the arc from the third vertex), the
+    // direction then carried to the triangle's plane. *omega is the solid angle (Van
+    // Oosterom and Strackee). False, with *omega 0, when x is not strictly in front of
+    // the triangle's front side: in its plane (an edge included: every direction to the
+    // triangle then lies in the plane, a solid angle 0) or behind it.
+    // *direction, when asked, is the unit direction from x to the point as the map made
+    // it (better conditioned near x than the point's own coordinates).
+    bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point,
+                             double* omega, Vec3* direction = nullptr);
+
     // The point of the triangle at the square point (u, v), uniform in area.
     Vec3 triangle_point(const std::array<Vec3, 3>& p, double u, double v);
 

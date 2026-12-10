@@ -9,6 +9,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/read/estimator.hpp"
+#include "bolt/scene/scenes.hpp"
 
 namespace bolt {
 
@@ -34,12 +35,13 @@ namespace bolt {
 
         // The cell's own walk (C-STOCH) from its first event ev, carrying `share`: at a
         // surface event the weight times rho and a direction by the cell's sample with a
-        // number keyed by (stream, ray, event); cut after MAX_EVENTS events. `first_exit`
+        // number keyed by (stream, ray, event); cut after `cut` events (walk_cut).
+        // `first_exit`
         // locates a first exit by its point (a walk that starts on an emitter has no face
         // coordinates of its own); later exits by the cell's face coordinates.
         void walk(const Interface& itf, const Cell& cell, int c, CellEvent ev, Vec3 d,
                   Colour share, std::uint64_t stream, std::uint64_t ray, bool first_exit,
-                  Fate& fate) {
+                  int cut, Fate& fate) {
             Colour w = share;
             int events = 0;
             while (true) {
@@ -63,7 +65,7 @@ namespace bolt {
                 fate.absorbed = fate.absorbed + (w - kept);
                 w = kept;
                 ++events;
-                if (events == MAX_EVENTS) {
+                if (events == cut) {
                     fate.cut = fate.cut + w;
                     return;
                 }
@@ -141,6 +143,12 @@ namespace bolt {
 
     FieldForm field_form(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,
                          int l_p, int l_d) {
+        // The walk's cut (docs/implementation.md 5) from the cells' largest albedo.
+        double rho = 0.0;
+        for (const auto& cell : cells) {
+            rho = std::max(rho, cell->largest_albedo());
+        }
+        const int cut = walk_cut(rho);
         FieldForm ff;
         ff.l_p = l_p;
         ff.l_d = l_d;
@@ -194,7 +202,7 @@ namespace bolt {
                                         K};
                                 const Vec3 d = face_square_direction(frame, s, false);
                                 walk(itf, cell, pc.cell, cell.enter(pc.face, wp.st, q, d), d,
-                                     share, stream, ray, false, fate);
+                                     share, stream, ray, false, cut, fate);
                             }
                         }
                     }

@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "bolt/geometry/region.hpp"
+#include "bolt/scene/scenes.hpp"
 
 namespace bolt {
 
@@ -22,6 +23,11 @@ namespace bolt {
                                     cells_[c]->emitter_area(i));
             }
         }
+        double rho = 0.0;
+        for (const auto& cell : cells_) {
+            rho = std::max(rho, cell->largest_albedo());
+        }
+        cut_ = walk_cut(rho);
         std::sort(lights.begin(), lights.end());
         for (const auto& [key, c, i, area] : lights) {
             lights_.push_back({c, i});
@@ -104,16 +110,26 @@ namespace bolt {
         return cells_[static_cast<std::size_t>(at.cell)]->sample(at.surface, u);
     }
 
-    LightPoint World::light(double u, Vec2 uv) const {
-        const auto [c, i] = lights_[static_cast<std::size_t>(choose_by_area(cdf_, u))];
+    LightPoint World::light(double u, Vec2 uv, Vec3 x) const {
+        const int k = choose_by_area(cdf_, u);
+        const auto [c, i] = lights_[static_cast<std::size_t>(k)];
         const EmitterPoint p =
-            cells_[static_cast<std::size_t>(c)]->emitter_point(i, uv);
-        return {c, p.piece, p.point, p.normal, p.emitted};
+            cells_[static_cast<std::size_t>(c)]->emitter_seen(i, x, uv);
+        LightPoint lp{c, p.piece, p.point, p.normal, p.emitted, 0.0, p.direction};
+        if (p.solid_angle > 0.0) {
+            const double chosen =
+                (cdf_[static_cast<std::size_t>(k)] -
+                 (k > 0 ? cdf_[static_cast<std::size_t>(k - 1)] : 0.0)) /
+                cdf_.back();
+            lp.weight = p.solid_angle / chosen;
+        }
+        return lp;
     }
 
     bool World::is(const PathEvent& e, const LightPoint& l) const {
         return e.kind == PathEvent::SURFACE && e.cell == l.cell &&
-               e.surface.piece == l.piece && !e.surface.back;
+               cells_[static_cast<std::size_t>(l.cell)]->reaches_plane_of(e.surface,
+                                                                          l.piece);
     }
 
 }  // namespace bolt

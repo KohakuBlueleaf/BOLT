@@ -1,5 +1,8 @@
 #include "bolt/cells/primitive.hpp"
 
+#include <algorithm>
+#include <utility>
+
 #include "bolt/cells/guard.hpp"
 #include "bolt/core/squares.hpp"
 
@@ -53,6 +56,68 @@ namespace bolt {
 
     Vec3 lambert_direction(const Frame& f, bool back, Vec2 u) {
         return square_direction(back ? Frame{f.t1, -1.0 * f.t2, -1.0 * f.m} : f, u);
+    }
+
+    bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point,
+                             double* omega, Vec3* direction) {
+        guard::touch();
+        *omega = 0.0;
+        const Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
+        const double h = dot(n, x - p[0]);
+        if (!(h > 0.0)) {
+            return false;
+        }
+        Vec3 v[3] = {normalize(p[0] - x), normalize(p[1] - x), normalize(p[2] - x)};
+        // A is the vertex opposite the most nearly opposite pair (B, C): the arcs the
+        // map turns about, AB and AC, are then the best defined.
+        int k = 0;
+        double least = dot(v[1], v[2]);
+        for (int i = 1; i < 3; ++i) {
+            const double d = dot(v[(i + 1) % 3], v[(i + 2) % 3]);
+            if (d < least) {
+                least = d;
+                k = i;
+            }
+        }
+        const Vec3 A = v[k];
+        Vec3 B = v[(k + 1) % 3], C = v[(k + 2) % 3];
+        if (dot(A, cross(B, C)) < 0.0) {
+            std::swap(B, C);
+        }
+        const double triple = dot(A, cross(B, C));
+        // 1 + X . Y for unit vectors, as |X + Y|^2 / 2 (no cancellation near -1).
+        auto one_plus = [](Vec3 X, Vec3 Y) { return 0.5 * dot(X + Y, X + Y); };
+        const double area = 2.0 * std::atan2(triple, one_plus(A, B) + one_plus(B, C) +
+                                                         one_plus(C, A) - 2.0);
+        if (!(area > 0.0)) {
+            return false;
+        }
+        // Step 1: C' = cos(theta) A + sin(theta) T on the arc from A to C, so that A B
+        // C' has the area u.x times the whole: the solid angle's formula for A B C'
+        // solved for tan(theta / 2): theta = 2 atan2(s (1 + A.B), c a - s e), s and c
+        // the sine and cosine of half that area, a = A . (B x T), e = B . T.
+        const Vec3 T = normalize(C - dot(C, A) * A);
+        const double half = 0.5 * u.x * area;
+        const double sh = std::sin(half), ch = std::cos(half);
+        const double theta =
+            2.0 *
+            std::atan2(sh * one_plus(A, B), ch * dot(A, cross(B, T)) - sh * dot(B, T));
+        const Vec3 c_hat = std::cos(theta) * A + std::sin(theta) * T;
+        // Step 2 (Arvo): along the arc from B to C', the cosine from B uniform.
+        const double z = 1.0 - u.y * (1.0 - dot(c_hat, B));
+        const Vec3 bperp = normalize(c_hat - dot(c_hat, B) * B);
+        const Vec3 dir = z * B + std::sqrt(std::max(0.0, 1.0 - z * z)) * bperp;
+        // The direction carried to the triangle's plane.
+        const double along = -dot(n, dir);
+        if (!(along > 0.0)) {
+            return false;
+        }
+        *point = x + (h / along) * dir;
+        *omega = area;
+        if (direction != nullptr) {
+            *direction = dir;
+        }
+        return true;
     }
 
     Vec3 triangle_point(const std::array<Vec3, 3>& p, double u, double v) {

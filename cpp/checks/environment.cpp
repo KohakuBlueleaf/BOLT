@@ -1,14 +1,13 @@
 // Check: the environment's ray form (docs/implementation.md 4.1) on scene open_sky.
 // (1) The traced estimator equals the control path by path (1e-9 of the mean pixel),
-// with
-//     no content access from outside the cells.
+//     with no content access from outside the cells.
 // (2) The sky furnace, exact: every surface of albedo rho = 0.5 emitting (1 - rho)
 // L_env.
 //     By the walk's own form a path that meets m surfaces and then reaches the sink is
-//     (1 - rho) L_env (1 + ... + rho^(m-1)) + rho^m L_env = L_env, so every pixel is
-//     L_env to rounding (paths cut after MAX_EVENTS lose rho^MAX_EVENTS of it): a line
-//     that goes to the sink must bring back exactly its weight times L_env, at every
-//     depth.
+//     (1 - rho) L_env (1 + ... + rho^(m-1)) + rho^m L_env = L_env exactly, and one cut
+//     after N = walk_cut events is L_env (1 - rho^N): every pixel lies in
+//     [L_env (1 - rho^N), L_env] to rounding (1e-12). A line that goes to the sink must
+//     bring back exactly its weight times L_env, at every depth.
 // (3) The environment's particles: entered = absorbed + sink + cut, and per region
 //     out - in = -absorbed, to 1e-12 of the entered power.
 // Arguments: [WIDTH HEIGHT SAMPLES] (64 36 4).
@@ -48,15 +47,6 @@ namespace {
             *parted += d > 1e-9 * mean;
         }
         return worst / mean;
-    }
-
-    // The largest relative distance of a pixel channel from the value.
-    double from_value(const Rendering& r, double value) {
-        double worst = 0.0;
-        for (double v : r.mean) {
-            worst = std::max(worst, std::abs(v - value) / value);
-        }
-        return worst;
     }
 
 }  // namespace
@@ -100,11 +90,17 @@ int main(int argc, char** argv) {
     for (const auto& [what, r] :
          {std::pair{"control", render(fc, f.camera, spp, Direct::WALK)},
           std::pair{"traced ", render(fw, f.camera, spp, Direct::WALK)}}) {
-        const double d = from_value(r, env);
-        const bool good = d <= 1e-12;
+        const double low = env * (1.0 - std::pow(rho, fc.cut()));
+        double below = 0.0, above = 0.0;
+        for (double v : r.mean) {
+            below = std::max(below, (low - v) / env);
+            above = std::max(above, (v - env) / env);
+        }
+        const bool good = below <= 1e-12 && above <= 1e-12;
         std::printf(
-            "sky furnace %s: every pixel L_env = %.1f: largest difference %.3e  %s\n",
-            what, env, d, good ? "ok" : "FAIL");
+            "sky furnace %s: every pixel in [L_env (1 - rho^N), L_env] = [%.12f, "
+            "%.1f] (N %d): largest excess below %.3e, above %.3e, of L_env  %s\n",
+            what, low, env, fc.cut(), below, above, good ? "ok" : "FAIL");
         ok = ok && good;
     }
 

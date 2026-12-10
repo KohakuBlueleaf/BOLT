@@ -24,7 +24,7 @@ namespace bolt {
         // Rows out-entries, columns in-entries of the same cell; fractions of the column's
         // flux. F0: exits that met no surface event in the cell; F1: the rest.
         ColourTriplets F0, F1;
-        // By in-entry: the fractions absorbed, carried at the cut after MAX_EVENTS events,
+        // By in-entry: the fractions absorbed, carried at the walk's cut (walk_cut),
         // and exiting where the exit has no entry; F0 + F1 + absorbed + cut + lost = 1.
         std::vector<Colour> absorbed, cut, lost;
         long rays = 0;

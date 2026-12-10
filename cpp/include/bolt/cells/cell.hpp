@@ -49,6 +49,11 @@ namespace bolt {
         Colour emitted;
         int face = -1;
         Vec2 st;
+        // For a point seen from x (emitter_seen): the solid angle the emitter subtends
+        // at x, the point's density being its inverse; 0 when x sees none of its front.
+        double solid_angle = 0.0;
+        // And the unit direction from x to the point, as the map made it.
+        Vec3 direction;
     };
 
     // An emitter described (docs/implementation.md 5, the source): a flat polygon of
@@ -90,6 +95,22 @@ namespace bolt {
         virtual int emitter_key(int i) const = 0;
         virtual EmitterPoint emitter_point(int i, Vec2 u) const = 0;
         virtual EmitterPolygon emitter_polygon(int i) const = 0;
+
+        // A point of emitter i as seen from x, for next-event estimation
+        // (docs/implementation.md 7): uniform in the solid angle the emitter subtends
+        // at x, with that solid angle (0, and no point, when x is not in front of it).
+        virtual EmitterPoint emitter_seen(int i, Vec3 x, Vec2 u) const = 0;
+
+        // The largest albedo of the cell's surfaces, a channel's (0 for none): what the
+        // walk's cut is taken from (docs/implementation.md 5).
+        virtual double largest_albedo() const = 0;
+
+        // True if the surface event of this cell is met from the front on a surface
+        // lying in the plane of the piece `piece` (an emitter's): the line has reached
+        // that emitter's plane before anything else, which is what a shadow ray asks;
+        // which triangle of the plane it lands on at the rounding of an edge does not
+        // decide it.
+        virtual bool reaches_plane_of(const SurfaceEvent& e, int piece) const = 0;
     };
 
 }  // namespace bolt

@@ -1,5 +1,7 @@
 #include "bolt/cells/triangle_cell.hpp"
 
+#include <algorithm>
+
 #include <limits>
 
 #include "bolt/cells/guard.hpp"
@@ -171,6 +173,42 @@ namespace bolt {
             e.st.assign(pc.st.begin(), pc.st.end());
         }
         return e;
+    }
+
+    EmitterPoint TriangleCell::emitter_seen(int i, Vec3 x, Vec2 u) const {
+        guard::CellScope scope;
+        const int k = emitters_[static_cast<std::size_t>(i)];
+        const Piece& pc = pieces_[static_cast<std::size_t>(k)];
+        EmitterPoint e;
+        e.piece = k;
+        e.normal = pc.frame.m;
+        if (!triangle_point_seen(pc.p, x, u, &e.point, &e.solid_angle, &e.direction)) {
+            return e;
+        }
+        guard::touch();
+        e.emitted = materials_[static_cast<std::size_t>(pc.material)].emitted;
+        if (pc.face >= 0) {
+            e.face = pc.face;
+            e.st = face_coords(region_, pc.face, region_local(region_, e.point));
+        }
+        return e;
+    }
+
+    double TriangleCell::largest_albedo() const {
+        guard::CellScope scope;
+        double rho = 0.0;
+        for (const Piece& pc : pieces_) {
+            guard::touch();
+            const Colour r = materials_[static_cast<std::size_t>(pc.material)].rho;
+            rho = std::max({rho, r.x, r.y, r.z});
+        }
+        return rho;
+    }
+
+    bool TriangleCell::reaches_plane_of(const SurfaceEvent& e, int piece) const {
+        return !e.back && e.piece >= 0 &&
+               pieces_[static_cast<std::size_t>(e.piece)].plane ==
+                   pieces_[static_cast<std::size_t>(piece)].plane;
     }
 
 }  // namespace bolt

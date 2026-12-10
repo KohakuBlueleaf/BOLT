@@ -9,6 +9,7 @@
 #include "bolt/core/squares.hpp"
 #include "bolt/read/estimator.hpp"
 #include "bolt/read/world.hpp"
+#include "bolt/scene/scenes.hpp"
 
 namespace bolt {
 
@@ -73,12 +74,13 @@ namespace bolt {
         // The rest of a line from its first surface event `ev` in cell c: c's own walk
         // (C-STOCH) until it leaves c (S at that out-entry) or is absorbed.
         void in_first_cell(const Interface& itf, const Cell& cell, int c, SurfaceEvent at,
-                           Colour w, std::uint64_t stream, std::uint64_t line, Tally& t) {
+                           Colour w, std::uint64_t stream, std::uint64_t line, int cut,
+                           Tally& t) {
             for (int events = 1;; ++events) {
                 const Colour kept = w * at.rho;
                 t.absorbed = t.absorbed + (w - kept);
                 w = kept;
-                if (events == MAX_EVENTS) {
+                if (events == cut) {
                     t.cut = t.cut + w;
                     return;
                 }
@@ -111,6 +113,7 @@ namespace bolt {
                      std::vector<std::unique_ptr<Cell>> world_cells,
                      const std::vector<std::unique_ptr<Cell>>& cells, int lamp_p, int lamp_d) {
         const World world(scene, std::move(world_cells));
+        const int cut = walk_cut(largest_albedo(scene));
         const std::size_t n = static_cast<std::size_t>(itf.entry_count());
         LampEnd le;
         le.lamp_p = lamp_p;
@@ -176,7 +179,8 @@ namespace bolt {
                                 t.absorbed = t.absorbed + w;
                             } else {
                                 in_first_cell(itf, *cells[static_cast<std::size_t>(first.cell)],
-                                              first.cell, first.surface, w, it.stream, line, t);
+                                              first.cell, first.surface, w, it.stream,
+                                              line, cut, t);
                             }
                         }
                     }

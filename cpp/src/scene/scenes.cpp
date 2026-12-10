@@ -636,6 +636,23 @@ namespace bolt {
         throw std::invalid_argument("unknown scene: " + name);
     }
 
+    int walk_cut(double rho_max) {
+        int n = 1;
+        for (double w = rho_max; w > 1e-9; w *= rho_max) {
+            ++n;
+        }
+        return n;
+    }
+
+    double largest_albedo(const Scene& scene) {
+        double rho = 0.0;
+        for (const Triangle& t : scene.triangles) {
+            const Colour r = scene.materials[static_cast<std::size_t>(t.material)].rho;
+            rho = std::max({rho, r.x, r.y, r.z});
+        }
+        return rho;
+    }
+
     Scene transform_scene(const Scene& scene, double scale, Vec3 axis,
                           double angle_degrees, Vec3 shift) {
         const Vec3 k = normalize(axis);

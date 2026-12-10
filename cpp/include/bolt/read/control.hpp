@@ -19,8 +19,16 @@ namespace bolt {
         PathEvent trace_camera(Vec3 o, Vec3 d) const;
         PathEvent trace_from(const PathEvent& from, Vec3 d) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
-        LightPoint light(double u, Vec2 uv) const;
+        // A point of an emitter chosen by area (u) seen from x, uniform in its solid
+        // angle there (uv): next-event estimation's point (docs/implementation.md 7).
+        LightPoint light(double u, Vec2 uv, Vec3 x) const;
+        // A point of an emitter chosen by area, uniform in area (the particles' start).
+        LightPoint light_by_area(double u, Vec2 uv) const;
+        // The walk's cut: walk_cut of the scene's largest albedo.
+        int cut() const { return cut_; }
         double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
+        // True if the shadow ray's first event is on the light's emitter's plane,
+        // front.
         bool is(const PathEvent& e, const LightPoint& l) const;
         // The environment's radiance, brought back by a line that goes to the sink.
         Colour environment() const { return scene_.environment; }
@@ -50,6 +58,7 @@ namespace bolt {
         std::vector<int> loose_;
         std::vector<int> lights_;
         std::vector<double> cdf_;
+        int cut_ = 1;
     };
 
 }  // namespace bolt

@@ -1,7 +1,7 @@
 // Light particles for the later stages' truth (docs/implementation.md 8): particles
 // from the emitters (a point by area, a direction by cos / pi) followed by the
 // control's own walk (weight rho at every surface event, no Russian roulette, cut after
-// MAX_EVENTS), reporting every crossing of a region's face along the way.
+// the walk's cut), reporting every crossing of a region's face along the way.
 #pragma once
 
 #include <cstdint>

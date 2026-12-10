@@ -28,6 +28,9 @@ namespace bolt {
         int emitter_key(int i) const override;
         EmitterPoint emitter_point(int i, Vec2 u) const override;
         EmitterPolygon emitter_polygon(int i) const override;
+        EmitterPoint emitter_seen(int i, Vec3 x, Vec2 u) const override;
+        double largest_albedo() const override;
+        bool reaches_plane_of(const SurfaceEvent& e, int piece) const override;
 
     private:
         // The first event of the ray from the local point lo (world o) along d, meeting

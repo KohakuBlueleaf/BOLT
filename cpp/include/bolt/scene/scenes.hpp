@@ -75,9 +75,17 @@ namespace bolt {
     Scene scene_furnace(int width, int height, Colour le, Colour rho);
 
     // The scene by its name: room, box, sphere, two_rooms, wall_box, big_lamp,
-    // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure, emitting_box,
-    // open_sky, furnace (le 1, rho 0.5). An unknown name throws std::invalid_argument.
+    // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure,
+    // emitting_box, open_sky, furnace (le 1, rho 0.5). An unknown name throws
+    // std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);
+
+    // The walk's cut (docs/implementation.md 5): the least N with rho_max^N <= 1e-9,
+    // for the largest albedo rho_max (1 when rho_max is 0).
+    int walk_cut(double rho_max);
+
+    // The largest albedo, a channel's, of the scene's surfaces.
+    double largest_albedo(const Scene& scene);
 
     // The scene moved as a whole: every point p goes to R (scale p) + shift, with R the
     // rotation by angle_degrees about the unit axis; regions and the camera move with

@@ -1,14 +1,18 @@
 // Check: the furnace (docs/implementation.md 8). Scene 1's room with every surface
-// emitting Le = 1 and of albedo rho = 0.5, no panel. By the walk's own form of the
-// direct light every path is Le (1 - rho^N) / (1 - rho) for N = MAX_EVENTS, with no
-// variance: every pixel of the control and of the traced estimator equals it to
-// rounding (1e-12). A pixel that differs is a ray that reached the sink, a back face or
-// a wrong owner. Next-event estimation is printed as a note, not judged: by area it has
-// no finite variance where emitters meet at an edge. Arguments: [WIDTH HEIGHT SAMPLES]
-// (48 27 16).
+// emitting Le = 1 and of albedo rho = 0.5, no panel; walks cut after N = walk_cut(rho).
+// (1) By the walk's own form of the direct light every path is Le (1 - rho^N) /
+//     (1 - rho), with no variance: every pixel of the control and of the traced
+//     estimator equals it to rounding (1e-12). A pixel that differs is a ray that
+//     reached the sink, a back face or a wrong owner.
+// (2) By next-event estimation (points uniform in the emitters' solid angle, bounded)
+//     the picture is Le (1 - rho^(N+1)) / (1 - rho) within its noise: the picture's
+//     mean within 4 standard errors (from 16 batch means), and channels beyond 4
+//     standard errors of their pixel no more than one in a thousand, plus one.
+// Arguments: [WIDTH HEIGHT SAMPLES] (48 27 16).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/read/control.hpp"
@@ -36,22 +40,63 @@ namespace {
         return ok;
     }
 
-    // Prints the note on next-event estimation: the mean pixel and the channels beyond
-    // four standard errors.
-    void note(const char* what, const Rendering& r, double exact) {
-        double sum = 0.0;
-        long below = 0, above = 0;
-        for (std::size_t k = 0; k < r.mean.size(); ++k) {
-            sum += r.mean[k];
-            const double z = (r.mean[k] - exact) / r.error[k];
-            below += z < -4.0;
-            above += z > 4.0;
+    // Judges next-event estimation's picture against the exact value.
+    bool judge_nee(const char* what, const World& world, const Camera& cam, int samples,
+                   double exact) {
+        constexpr int B = 16;
+        const int n = cam.width * cam.height;
+        std::vector<double> batch(B, 0.0);
+        long beyond = 0;
+#pragma omp parallel
+        {
+            std::vector<double> local(B, 0.0);
+            PathStats stats;
+            long out = 0;
+#pragma omp for schedule(dynamic, 4)
+            for (int p = 0; p < n; ++p) {
+                Colour sum{}, sq{};
+                for (int s = 0; s < samples; ++s) {
+                    const Colour c = estimate_path(world, cam, p % cam.width,
+                                                   p / cam.width, s, stats);
+                    local[static_cast<std::size_t>(s % B)] += c.x + c.y + c.z;
+                    sum = sum + c;
+                    sq = sq + c * c;
+                }
+                for (int ch = 0; ch < 3; ++ch) {
+                    const double m = sum[ch] / samples;
+                    const double se = std::sqrt(
+                        std::max(0.0, sq[ch] / samples - m * m) / (samples - 1));
+                    out += std::abs(m - exact) > 4.0 * se;
+                }
+            }
+#pragma omp critical
+            {
+                for (int b = 0; b < B; ++b) {
+                    batch[static_cast<std::size_t>(b)] +=
+                        local[static_cast<std::size_t>(b)];
+                }
+                beyond += out;
+            }
         }
+        const double per = 3.0 * n * (samples / B);
+        double mean = 0.0;
+        for (double v : batch) {
+            mean += v / per / B;
+        }
+        double var = 0.0;
+        for (double v : batch) {
+            var += (v / per - mean) * (v / per - mean);
+        }
+        const double se = std::sqrt(var / (B - 1) / B);
+        const double z = (mean - exact) / se;
+        const long channels = 3L * n;
+        const bool ok = std::abs(z) < 4.0 && beyond <= channels / 1000 + 1;
         std::printf(
-            "%-7s next-event estimation (note, not judged): mean pixel %.6f against "
-            "%.6f, channels beyond 4 standard errors: %ld below, %ld above, of %zu\n",
-            what, sum / static_cast<double>(r.mean.size()), exact, below, above,
-            r.mean.size());
+            "%-7s next-event estimation: mean pixel %.6f against %.6f (%+.2f "
+            "standard errors of %.2e), channels beyond 4 standard errors %ld of "
+            "%ld  %s\n",
+            what, mean, exact, z, se, beyond, channels, ok ? "ok" : "FAIL");
+        return ok;
     }
 
 }  // namespace
@@ -64,14 +109,16 @@ int main(int argc, char** argv) {
     const Scene s = scene_furnace(w, h, {le, le, le}, {rho, rho, rho});
     const ControlTracer control(s);
     const World world(s, make_cells(s, own_scene(s)));
-    const double walk_exact = le * (1.0 - std::pow(rho, MAX_EVENTS)) / (1.0 - rho);
+    const int cut = walk_cut(rho);
+    const double walk_exact = le * (1.0 - std::pow(rho, cut)) / (1.0 - rho);
+    std::printf("the walk's cut: N = %d (rho^N = %.3e)\n", cut, std::pow(rho, cut));
     const bool a =
         judge("control", render(control, s.camera, spp, Direct::WALK), walk_exact);
     const bool b =
         judge("traced", render(world, s.camera, spp, Direct::WALK), walk_exact);
     // Next-event estimation counts the camera's emission and one estimate at each of
-    // the MAX_EVENTS events: MAX_EVENTS + 1 terms.
-    const double nee_exact = le * (1.0 - std::pow(rho, MAX_EVENTS + 1)) / (1.0 - rho);
-    note("control", render(control, s.camera, 64), nee_exact);
-    return a && b ? 0 : 1;
+    // the N events: N + 1 terms.
+    const double nee_exact = le * (1.0 - std::pow(rho, cut + 1)) / (1.0 - rho);
+    const bool c = judge_nee("traced", world, s.camera, spp * 64, nee_exact);
+    return a && b && c ? 0 : 1;
 }

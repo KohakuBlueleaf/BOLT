@@ -28,13 +28,16 @@ namespace bolt {
     };
 
     // A point on an emitter, with the handle of the surface it lies on.
+    // For next-event estimation, `weight` is the point's inverse density in solid angle
+    // over the emitter's chance to be chosen: solid angle / P(emitter); 0 for no light.
     struct LightPoint {
         int cell = -1, piece = -1;
         Vec3 point, normal;
         Colour emitted;
+        double weight = 0.0;
+        // The unit direction from the point it was drawn for to this point.
+        Vec3 direction;
     };
-
-    constexpr int MAX_EVENTS = 64;
 
     // How the direct light is taken: by next-event estimation (the estimator), or by
     // the walk's own form, the emitted radiance counted wherever the walk meets it, at
@@ -55,12 +58,14 @@ namespace bolt {
         long shadow_rays = 0;
     };
 
-    // One path's estimate of pixel (i, j), sample s. Tracer: trace_camera(o, d),
-    // trace_from(event, d), sample(event, u), light(u, uv), total_light_area(),
-    // is(event, light).
+    // One path's estimate of pixel (i, j), sample s, its walk cut after cut_events
+    // events (0: the tracer's cut, walk_cut of the scene; a check may pass its own
+    // number). Tracer: trace_camera(o, d), trace_from(event, d), sample(event, u),
+    // light(u, uv, x), total_light_area(), cut(), is(event, light).
     template <class Tracer>
     Colour estimate_path(const Tracer& tr, const Camera& cam, int i, int j, int s,
-                         PathStats& stats, Direct direct = Direct::NEXT_EVENT) {
+                         PathStats& stats, Direct direct = Direct::NEXT_EVENT,
+                         int cut_events = 0) {
         const std::uint64_t stream =
             static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) +
             static_cast<std::uint64_t>(i);
@@ -70,9 +75,10 @@ namespace bolt {
         };
         Colour L{}, weight{1.0, 1.0, 1.0};
         const double area = tr.total_light_area();
+        const int cut = cut_events > 0 ? cut_events : tr.cut();
         PathEvent ev = tr.trace_camera(cam.eye, camera_direction(cam, i, j));
         stats.paths += 1;
-        for (int k = 0; k < MAX_EVENTS; ++k) {
+        for (int k = 0; k < cut; ++k) {
             if (ev.kind != PathEvent::SURFACE) {
                 // The environment comes back along a line that goes to the sink (4.1).
                 if (ev.kind == PathEvent::SINK) {
@@ -85,23 +91,25 @@ namespace bolt {
                 L = L + weight * at.emitted;
             }
             if (direct == Direct::NEXT_EVENT && area > 0.0) {
-                const LightPoint lp =
-                    tr.light(u(k, PURPOSE_EMITTER),
-                             {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)});
-                const Vec3 w = lp.point - at.point;
-                const double d2 = dot(w, w);
-                const Vec3 wn = (1.0 / std::sqrt(d2)) * w;
-                const double cos_p = dot(at.normal, wn), cos_e = -dot(lp.normal, wn);
-                if (cos_p > 0.0 && cos_e > 0.0) {
-                    stats.shadow_rays += 1;
-                    if (tr.is(tr.trace_from(ev, wn), lp)) {
-                        const double g = cos_p * cos_e / d2 * area / PI;
-                        L = L + (g * weight) * (at.rho * lp.emitted);
+                // A point uniform in the solid angle its emitter subtends at the event:
+                // it carries Le cos solid angle / P(emitter), bounded however near (7).
+                const LightPoint lp = tr.light(
+                    u(k, PURPOSE_EMITTER),
+                    {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)}, at.point);
+                if (lp.weight > 0.0) {
+                    const Vec3 wn = lp.direction;
+                    const double cos_p = dot(at.normal, wn);
+                    if (cos_p > 0.0) {
+                        stats.shadow_rays += 1;
+                        if (tr.is(tr.trace_from(ev, wn), lp)) {
+                            L = L + (cos_p * lp.weight / PI * weight) *
+                                        (at.rho * lp.emitted);
+                        }
                     }
                 }
             }
             weight = weight * at.rho;
-            if (k == MAX_EVENTS - 1) {
+            if (k == cut - 1) {
                 stats.cut += std::max({weight.x, weight.y, weight.z});
                 return L;
             }
@@ -122,7 +130,7 @@ namespace bolt {
 
     template <class Tracer>
     Rendering render(const Tracer& tr, const Camera& cam, int samples,
-                     Direct direct = Direct::NEXT_EVENT) {
+                     Direct direct = Direct::NEXT_EVENT, int cut_events = 0) {
         Rendering out;
         out.width = cam.width;
         out.height = cam.height;
@@ -138,7 +146,8 @@ namespace bolt {
                 const int i = p % cam.width, j = p / cam.width;
                 Colour sum{}, sq{};
                 for (int s = 0; s < samples; ++s) {
-                    const Colour c = estimate_path(tr, cam, i, j, s, local, direct);
+                    const Colour c =
+                        estimate_path(tr, cam, i, j, s, local, direct, cut_events);
                     sum = sum + c;
                     sq = sq + c * c;
                 }

@@ -14,6 +14,10 @@ using namespace bolt;
 
 namespace {
 
+    // The walks are cut after 32 events in this comparison, as in traced = control
+    // (docs/implementation.md 9): beyond that it would measure the growth of rounding.
+    constexpr int CHECK_CUT = 32;
+
     double difference(const Rendering& a, const Rendering& b, double* mean,
                       long* parted) {
         double m = 0.0, worst = 0.0;
@@ -49,11 +53,13 @@ int main(int argc, char** argv) {
             wm(m, make_cells(m, own_scene(m)));
         double mean;
         long parted_t, parted_c;
-        const double dt = difference(render(ws, s.camera, spp),
-                                     render(wm, m.camera, spp), &mean, &parted_t);
-        const double dc =
-            difference(render(ControlTracer(s), s.camera, spp),
-                       render(ControlTracer(m), m.camera, spp), &mean, &parted_c);
+        const double dt = difference(
+            render(ws, s.camera, spp, Direct::NEXT_EVENT, CHECK_CUT),
+            render(wm, m.camera, spp, Direct::NEXT_EVENT, CHECK_CUT), &mean, &parted_t);
+        const double dc = difference(
+            render(ControlTracer(s), s.camera, spp, Direct::NEXT_EVENT, CHECK_CUT),
+            render(ControlTracer(m), m.camera, spp, Direct::NEXT_EVENT, CHECK_CUT),
+            &mean, &parted_c);
         const bool ok = dt <= 1e-9 && dc <= 1e-9;
         std::printf(
             "%-10s mean %.6f  traced: largest difference %.3e of the mean, channels "

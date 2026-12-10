@@ -6,6 +6,7 @@
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
+#include "bolt/scene/scenes.hpp"
 
 namespace bolt {
 
@@ -70,6 +71,7 @@ namespace bolt {
                 cdf_.push_back(cdf_.empty() ? a : cdf_.back() + a);
             }
         }
+        cut_ = walk_cut(largest_albedo(scene));
         // The cull boxes widened by 1e-9 of their size: a cull must never decide a hit.
         for (Group& g : groups_) {
             const double pad = 1e-9 * length(g.hi - g.lo);
@@ -149,18 +151,45 @@ namespace bolt {
                                  at.surface.back, u);
     }
 
-    LightPoint ControlTracer::light(double u, Vec2 uv) const {
+    LightPoint ControlTracer::light_by_area(double u, Vec2 uv) const {
         const int i = lights_[static_cast<std::size_t>(choose_by_area(cdf_, u))];
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
         guard::touch();
-        return {-1, i, triangle_point(t.p, uv.x, uv.y),
+        return {-1,
+                i,
+                triangle_point(t.p, uv.x, uv.y),
                 frame_[static_cast<std::size_t>(i)].m,
-                scene_.materials[static_cast<std::size_t>(t.material)].emitted};
+                scene_.materials[static_cast<std::size_t>(t.material)].emitted,
+                0.0,
+                {}};
+    }
+
+    LightPoint ControlTracer::light(double u, Vec2 uv, Vec3 x) const {
+        const int c = choose_by_area(cdf_, u);
+        const int i = lights_[static_cast<std::size_t>(c)];
+        const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
+        LightPoint lp;
+        lp.piece = i;
+        lp.normal = frame_[static_cast<std::size_t>(i)].m;
+        double omega = 0.0;
+        if (!triangle_point_seen(t.p, x, uv, &lp.point, &omega, &lp.direction)) {
+            return lp;
+        }
+        guard::touch();
+        lp.emitted = scene_.materials[static_cast<std::size_t>(t.material)].emitted;
+        const double chosen = (cdf_[static_cast<std::size_t>(c)] -
+                               (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) /
+                              cdf_.back();
+        lp.weight = omega / chosen;
+        return lp;
     }
 
     bool ControlTracer::is(const PathEvent& e, const LightPoint& l) const {
-        return e.kind == PathEvent::SURFACE && e.surface.piece == l.piece &&
-               !e.surface.back;
+        // The line reached the emitter's plane before anything else (see the cells'
+        // reaches_plane_of): the same decision as the traced estimator's.
+        return e.kind == PathEvent::SURFACE && !e.surface.back &&
+               plane_[static_cast<std::size_t>(e.surface.piece)] ==
+                   plane_[static_cast<std::size_t>(l.piece)];
     }
 
 }  // namespace bolt

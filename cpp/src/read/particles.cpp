@@ -225,7 +225,7 @@ namespace bolt {
                     Vec3 o, d;
                     int skip = -1;
                     if (source == Source::LAMPS) {
-                        const LightPoint lp = tr.light(
+                        const LightPoint lp = tr.light_by_area(
                             u(0, PURPOSE_EMITTER),
                             {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
                         flux = (PI * area / static_cast<double>(count)) * lp.emitted;
@@ -252,7 +252,8 @@ namespace bolt {
                         // Two axes across d (any pair: the disc is uniform about d).
                         const Vec3 a = std::abs(d.x) < 0.5 ? Vec3{1.0, 0.0, 0.0}
                                                            : Vec3{0.0, 1.0, 0.0};
-                        const Vec3 t1 = normalize(a - dot(a, d) * d), t2 = bolt::cross(d, t1);
+                        const Vec3 t1 = normalize(a - dot(a, d) * d),
+                                   t2 = bolt::cross(d, t1);
                         const double rr =
                             radius * std::sqrt(u(START_EVENT, PURPOSE_EMITTER_V));
                         const double psi =
@@ -323,7 +324,7 @@ namespace bolt {
                         flux = kept;
                         scattered = true;
                         own = next;
-                        if (k + 1 == MAX_EVENTS) {
+                        if (k + 1 == tr.cut()) {
                             led.cut = led.cut + flux;
                             break;
                         }

@@ -42,27 +42,36 @@ namespace bolt {
         for (std::size_t c = 0; c < cells_.size(); ++c) {
             const Cell& cell = *cells_[c];
             for (int i = 0; i < cell.emitter_count(); ++i) {
-                const double each = cell.emitter_area(i) / (static_cast<double>(g_) * g_);
                 for (int b = 0; b < g_; ++b) {
                     for (int a = 0; a < g_; ++a) {
                         const std::uint64_t k =
                             static_cast<std::uint64_t>(a + g_ * (b + g_ * i)) ^ (c << 40);
-                        const EmitterPoint ep = cell.emitter_point(
-                            i, {(a + keyed_uniform(stream, k, 0, PURPOSE_LATTICE_U)) / g_,
-                                (b + keyed_uniform(stream, k, 0, PURPOSE_LATTICE_V)) / g_});
-                        const Vec3 w = ep.point - at.surface.point;
-                        const double d2 = dot(w, w);
-                        const Vec3 wn = (1.0 / std::sqrt(d2)) * w;
+                        // The lattice carried into the emitter's solid angle at p
+                        // (docs/implementation.md 7): a point carries
+                        // Le cos (omega / g^2).
+                        const double ju =
+                            keyed_uniform(stream, k, 0, PURPOSE_LATTICE_U);
+                        const double jv =
+                            keyed_uniform(stream, k, 0, PURPOSE_LATTICE_V);
+                        const Vec2 u{(a + ju) / g_, (b + jv) / g_};
+                        const EmitterPoint ep =
+                            cell.emitter_seen(i, at.surface.point, u);
+                        if (!(ep.solid_angle > 0.0)) {
+                            continue;
+                        }
+                        const Vec3 wn = ep.direction;
                         const double cos_p = dot(at.surface.normal, wn);
-                        const double cos_e = -dot(ep.normal, wn);
-                        if (cos_p <= 0.0 || cos_e <= 0.0) {
+                        if (cos_p <= 0.0) {
                             continue;
                         }
                         stats.shadow_rays += 1;
-                        const LightPoint lp{static_cast<int>(c), ep.piece, ep.point, ep.normal,
-                                            ep.emitted};
+                        const LightPoint lp{static_cast<int>(c), ep.piece,   ep.point,
+                                            ep.normal,           ep.emitted, 0.0,
+                                            ep.direction};
                         if (world_.is(world_.trace_from(at, wn), lp)) {
-                            E = E + (cos_p * cos_e / d2 * each) * ep.emitted;
+                            const double share =
+                                ep.solid_angle / (static_cast<double>(g_) * g_);
+                            E = E + (cos_p * share) * ep.emitted;
                         }
                     }
                 }
@@ -79,22 +88,25 @@ namespace bolt {
             return {};
         }
         const std::uint64_t e = static_cast<std::uint64_t>(event);
+        // A point uniform in its emitter's solid angle at p (docs/implementation.md 7).
         const LightPoint lp =
             world_.light(keyed_uniform(stream, sample, e, PURPOSE_EMITTER),
                          {keyed_uniform(stream, sample, e, PURPOSE_EMITTER_U),
-                          keyed_uniform(stream, sample, e, PURPOSE_EMITTER_V)});
-        const Vec3 w = lp.point - at.surface.point;
-        const double d2 = dot(w, w);
-        const Vec3 wn = (1.0 / std::sqrt(d2)) * w;
-        const double cos_p = dot(at.surface.normal, wn), cos_e = -dot(lp.normal, wn);
-        if (cos_p <= 0.0 || cos_e <= 0.0) {
+                          keyed_uniform(stream, sample, e, PURPOSE_EMITTER_V)},
+                         at.surface.point);
+        if (!(lp.weight > 0.0)) {
+            return {};
+        }
+        const Vec3 wn = lp.direction;
+        const double cos_p = dot(at.surface.normal, wn);
+        if (cos_p <= 0.0) {
             return {};
         }
         stats.shadow_rays += 1;
         if (!world_.is(world_.trace_from(at, wn), lp)) {
             return {};
         }
-        return (cos_p * cos_e / d2 * area) * lp.emitted;
+        return (cos_p * lp.weight) * lp.emitted;
     }
 
     Colour FieldReader::indirect(const PathEvent& from, Vec3 d, std::uint64_t stream,
@@ -130,8 +142,8 @@ namespace bolt {
                 L = L + (1.0 / PI) * (w * ev.surface.rho *
                                       direct_one(at, stream, sample, events, stats));
                 w = w * ev.surface.rho;
-                // p is the path's event 0: a path has MAX_EVENTS events in all.
-                if (events == MAX_EVENTS - 1) {
+                // p is the path's event 0: a path has world_.cut() events in all.
+                if (events == world_.cut() - 1) {
                     stats.cuts += 1;
                     return L;
                 }

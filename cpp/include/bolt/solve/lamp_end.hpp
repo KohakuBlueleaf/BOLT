@@ -20,7 +20,7 @@ namespace bolt {
         // By out-entry: the flux leaving the cell of the line's first surface event.
         std::vector<Colour> S;
         // The power emitted; carried to the sink before any surface event; absorbed (met
-        // from behind, or not reflected) in the first event's cell; cut after MAX_EVENTS
+        // from behind, or not reflected) in the first event's cell; cut after walk_cut
         // events there; leaving that cell where the exit has no entry.
         Colour emitted, sink, absorbed, cut, lost;
         long lines = 0;
