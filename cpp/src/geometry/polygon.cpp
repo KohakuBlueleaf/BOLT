@@ -72,6 +72,27 @@ namespace bolt {
                 out.push_back(a + t * (b - a));
             }
         }
+        return tidy(std::move(out));
+    }
+
+    Polygon tidy(Polygon p) {
+        if (p.size() < 3) {
+            return {};
+        }
+        const double tol = 1e-14 * extent(p);
+        auto close = [tol](Vec2 a, Vec2 b) {
+            return std::fabs(a.x - b.x) <= tol && std::fabs(a.y - b.y) <= tol;
+        };
+        Polygon out;
+        out.reserve(p.size());
+        for (const Vec2 v : p) {
+            if (out.empty() || !close(out.back(), v)) {
+                out.push_back(v);
+            }
+        }
+        while (out.size() > 1 && close(out.back(), out.front())) {
+            out.pop_back();
+        }
         if (out.size() < 3) {
             out.clear();
         }

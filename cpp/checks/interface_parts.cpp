@@ -1,0 +1,190 @@
+// Check (docs/implementation.md 9, interface): the parts of a face sum to its area; the pieces
+// of a part (with the dropped ones) sum to its open support; every sampled face point and
+// direction falls in exactly one entry, on both sides of a shared part, and the two agree
+// (away from the part's boundary, a null set where the sides see different parts);
+// hand-over columns sum to 1, and the hand-over is the identity when both cells cut alike.
+// On small region configurations, as given and scaled by 10, turned and moved.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <random>
+
+#include "bolt/core/squares.hpp"
+#include "bolt/interface/interface.hpp"
+#include "configs.hpp"
+
+using namespace bolt;
+
+namespace {
+
+    struct Tally {
+        double parts = 0.0, pieces = 0.0, columns = 0.0;
+        long samples = 0, not_one = 0, settled = 0, disagree = 0, missing = 0;
+        int failures = 0;
+    };
+
+    void check(const Scene& scene, int n, int K, Tally& t, bool identity) {
+        const Interface itf = build_interface(scene, n, K);
+        const int R = static_cast<int>(itf.regions.size());
+        // Parts of a face sum to its area.
+        double parts = 0.0;
+        for (int c = 0; c < R; ++c) {
+            for (int f = 0; f < Region::FACES; ++f) {
+                double sum = 0.0;
+                for (const int pid : itf.face_parts[itf.face_index(c, f)]) {
+                    sum += itf.parts[pid].area;
+                }
+                const double a = itf.regions[c].face(f).area();
+                parts = std::max(parts, std::fabs(sum - a) / a);
+            }
+        }
+        // Pieces of a part, on each of its sides, sum to its open support.
+        double pieces = 0.0, blocked = 0.0, dropped = 0.0;
+        for (size_t pid = 0; pid < itf.parts.size(); ++pid) {
+            const Part& p = itf.parts[pid];
+            double side[2] = {0.0, 0.0};
+            for (const Piece& q : itf.pieces) {
+                if (q.part == static_cast<int>(pid)) {
+                    side[q.cell == p.cell_a ? 0 : 1] += q.area;
+                }
+            }
+            for (const DroppedPiece& q : itf.dropped) {
+                if (q.part == static_cast<int>(pid)) {
+                    side[q.cell == p.cell_a ? 0 : 1] += q.area;
+                    dropped += q.area;
+                }
+            }
+            blocked += p.area - p.open_area;
+            pieces = std::max(pieces, std::fabs(side[0] - p.open_area) / p.area);
+            if (p.shared) {
+                pieces = std::max(pieces, std::fabs(side[1] - p.open_area) / p.area);
+            }
+        }
+        // Sampled face points and directions: one entry, both sides agree.
+        std::mt19937_64 rng(7);
+        std::uniform_real_distribution<double> u(0.0, 1.0);
+        long samples = 0, not_one = 0, settled = 0, disagree = 0, missing = 0;
+        for (int c = 0; c < R; ++c) {
+            for (int f = 0; f < Region::FACES; ++f) {
+                const PlaneCoords pc = itf.plane(c, f);
+                for (int s = 0; s < 4000; ++s) {
+                    // Random points, and points on the grid lines and on the face's edges.
+                    Vec2 st{u(rng), u(rng)};
+                    if (s % 4 == 1) {
+                        st.x = std::floor(st.x * n) / n;
+                    } else if (s % 4 == 2) {
+                        st.y = std::floor(st.y * n + 1.0) / n;
+                    }
+                    const double z = 2.0 * u(rng) - 1.0, phi = 2.0 * PI * u(rng);
+                    const double r = std::sqrt(1.0 - z * z);
+                    const Vec3 w{r * std::cos(phi), r * std::sin(phi), z};
+                    bool settle = false;
+                    const int e = find_entry(itf, c, f, st, w, &settle);
+                    samples += 1;
+                    settled += settle ? 1 : 0;
+                    // Exactly one tile of the grid cell by the half-open rule (closed on the
+                    // grid cell's own sides): counted directly.
+                    const int iu = interval_of(st.x, n), iv = interval_of(st.y, n);
+                    int holding = 0;
+                    for (const int pid : itf.grid[itf.face_index(c, f)][iu + n * iv]) {
+                        bool h = false;
+                        for (const Polygon& poly : itf.pieces[pid].polygons) {
+                            h = h || inside_margin(poly, st) >= -1e-12 / n;
+                        }
+                        holding += h ? 1 : 0;
+                    }
+                    if (e < 0) {
+                        if (holding != 0) {
+                            missing += 1;
+                        }
+                        continue;
+                    }
+                    if (holding < 1) {
+                        not_one += 1;
+                    }
+                    const Piece& piece = itf.pieces[itf.entry_piece(e)];
+                    const Part& part = itf.parts[piece.part];
+                    if (!part.shared) {
+                        continue;
+                    }
+                    // The other side: the same point of space, the same direction.
+                    const bool on_a = (part.cell_a == c && part.face_a == f);
+                    const int oc = on_a ? part.cell_b : part.cell_a;
+                    const int of = on_a ? part.face_b : part.face_a;
+                    // A point on either face's edge is on the part's boundary (a null set
+                    // where the two sides see different parts): not compared.
+                    const Vec2 st2 = itf.plane(oc, of).coords(pc.point(st));
+                    auto edge = [](Vec2 p) {
+                        return std::min({p.x, p.y, 1.0 - p.x, 1.0 - p.y}) < 1e-9;
+                    };
+                    if (edge(st) || edge(st2)) {
+                        continue;
+                    }
+                    const int e2 = find_entry(itf, oc, of, st2, w);
+                    if (e2 < 0 || itf.entry_square(e2) != itf.entry_square(e) ||
+                        itf.entry_side(e2) == itf.entry_side(e) ||
+                        itf.pieces[itf.entry_piece(e2)].part != piece.part) {
+                        disagree += 1;
+                    }
+                }
+            }
+        }
+        // Hand-over columns sum to 1; identity when both cut alike.
+        const Triplets h = hand_over(itf);
+        std::vector<double> col(itf.entry_count(), 0.0);
+        std::vector<int> col_n(itf.entry_count(), 0);
+        int not_identity = 0;
+        for (size_t k = 0; k < h.vals.size(); ++k) {
+            col[h.cols[k]] += h.vals[k];
+            col_n[h.cols[k]] += 1;
+        }
+        double columns = 0.0;
+        int shared_out = 0;
+        for (int e = 0; e < itf.entry_count(); ++e) {
+            const Piece& p = itf.pieces[itf.entry_piece(e)];
+            if (itf.entry_side(e) != SIDE_OUT || !itf.parts[p.part].shared) {
+                continue;
+            }
+            shared_out += 1;
+            columns = std::max(columns, std::fabs(col[e] - 1.0));
+            if (identity && (col_n[e] != 1 || std::fabs(col[e] - 1.0) > 1e-12)) {
+                not_identity += 1;
+            }
+        }
+        std::printf("  %-14s n %d K %d: parts %zu pieces %zu dropped %zu (%.2e) blocked %.6f | "
+                    "parts %.2e pieces %.2e | samples %ld not-one %ld settled %ld missing %ld "
+                    "disagree %ld | hand-over cols %d, worst |sum-1| %.2e%s\n",
+                    scene.name.c_str(), n, K, itf.parts.size(), itf.pieces.size(),
+                    itf.dropped.size(), dropped, blocked, parts, pieces, samples, not_one,
+                    settled, missing, disagree, shared_out, columns,
+                    identity ? (not_identity == 0 ? ", identity" : ", NOT identity") : "");
+        t.parts = std::max(t.parts, parts);
+        t.pieces = std::max(t.pieces, pieces);
+        t.columns = std::max(t.columns, columns);
+        t.samples += samples;
+        t.not_one += not_one;
+        t.settled += settled;
+        t.disagree += disagree;
+        t.missing += missing;
+        t.failures += not_identity;
+    }
+
+}  // namespace
+
+int main() {
+    Tally t;
+    const Vec3 axis = normalize({1.0, 2.0, -0.7});
+    for (const Scene& s : configs::all()) {
+        const bool twin = s.name == "twin_boxes";
+        check(s, 4, 3, t, twin);
+        check(s, 5, 2, t, false);
+        check(configs::moved(s, 10.0, axis, 37.0 * PI / 180.0, {3.0, -7.0, 11.0}), 4, 3, t, twin);
+    }
+    const bool ok = t.parts < 1e-12 && t.pieces < 1e-12 && t.columns < 1e-12 &&
+                    t.not_one == 0 && t.disagree == 0 && t.missing == 0 && t.failures == 0;
+    std::printf("worst: parts %.3e pieces %.3e hand-over %.3e; samples %ld not-one %ld "
+                "settled %ld missing %ld disagree %ld identity failures %d -> %s\n",
+                t.parts, t.pieces, t.columns, t.samples, t.not_one, t.settled, t.missing,
+                t.disagree, t.failures, ok ? "holds" : "FAILS");
+    return ok ? 0 : 1;
+}

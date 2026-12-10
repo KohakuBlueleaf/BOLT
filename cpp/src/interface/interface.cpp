@@ -1,0 +1,310 @@
+#include "bolt/interface/interface.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "bolt/core/squares.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        const Polygon UNIT = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
+
+        // A set in the coordinates of plane `from` carried to those of plane `to` (the same
+        // plane): an affine map, counter-clockwise again.
+        ConvexSet carry(const ConvexSet& s, const PlaneCoords& from, const PlaneCoords& to) {
+            ConvexSet out;
+            out.reserve(s.size());
+            for (const Polygon& p : s) {
+                Polygon q;
+                q.reserve(p.size());
+                for (const Vec2 v : p) {
+                    q.push_back(to.coords(from.point(v)));
+                }
+                out.push_back(counter_clockwise(std::move(q)));
+            }
+            return out;
+        }
+
+        double face_scale(const PlaneCoords& pc) { return length(pc.eu) * length(pc.ev); }
+
+        bool boxes_overlap(Vec2 alo, Vec2 ahi, Vec2 blo, Vec2 bhi) {
+            return alo.x <= bhi.x && blo.x <= ahi.x && alo.y <= bhi.y && blo.y <= ahi.y;
+        }
+
+        void set_bounds(const ConvexSet& s, Vec2& lo, Vec2& hi) {
+            lo = {INFINITY, INFINITY};
+            hi = {-INFINITY, -INFINITY};
+            for (const Polygon& p : s) {
+                Vec2 a, b;
+                bounds(p, a, b);
+                lo = {std::min(lo.x, a.x), std::min(lo.y, a.y)};
+                hi = {std::max(hi.x, b.x), std::max(hi.y, b.y)};
+            }
+        }
+
+    }  // namespace
+
+    double Interface::measure(int e) const {
+        return pieces[entry_piece(e)].area * PI / static_cast<double>(K * K);
+    }
+
+    PlaneCoords Interface::plane(int cell, int face) const {
+        const RegionFace f = regions[cell].face(face);
+        return {f.origin, f.eu, f.ev};
+    }
+
+    Interface build_interface(const Scene& scene, int n, int K) {
+        Interface itf;
+        itf.n = n;
+        itf.K = K;
+        itf.regions = scene.regions;
+        const int R = static_cast<int>(itf.regions.size());
+        const int F = Region::FACES;
+        itf.face_parts.assign(R * F, {});
+        itf.grid.assign(R * F, std::vector<std::vector<int>>(n * n));
+
+        // Shared parts: coplanar faces of opposite normals; their rectangles intersected.
+        for (int c = 0; c < R; ++c) {
+            for (int c2 = c + 1; c2 < R; ++c2) {
+                for (int f = 0; f < F; ++f) {
+                    const RegionFace fa = itf.regions[c].face(f);
+                    const PlaneCoords pa = itf.plane(c, f);
+                    const double size = std::max(length(fa.eu), length(fa.ev));
+                    for (int g = 0; g < F; ++g) {
+                        const RegionFace fb = itf.regions[c2].face(g);
+                        if (dot(fa.normal, fb.normal) > -1.0 + 1e-12) {
+                            continue;
+                        }
+                        const double gap = dot(fb.origin - fa.origin, fa.normal);
+                        const double sz = std::max(size, std::max(length(fb.eu), length(fb.ev)));
+                        if (std::fabs(gap) > 1e-12 * sz) {
+                            continue;
+                        }
+                        Polygon b;
+                        for (const Vec2 st : UNIT) {
+                            b.push_back(pa.coords(fb.point(st)));
+                        }
+                        Polygon shared = intersect_convex(UNIT, counter_clockwise(b));
+                        if (area(shared) <= 1e-12) {
+                            continue;
+                        }
+                        Part p;
+                        p.shared = true;
+                        p.cell_a = c;
+                        p.face_a = f;
+                        p.cell_b = c2;
+                        p.face_b = g;
+                        p.normal = fa.normal;
+                        p.region = {shared};
+                        itf.face_parts[itf.face_index(c, f)].push_back(
+                            static_cast<int>(itf.parts.size()));
+                        itf.face_parts[itf.face_index(c2, g)].push_back(
+                            static_cast<int>(itf.parts.size()));
+                        itf.parts.push_back(std::move(p));
+                    }
+                }
+            }
+        }
+        // Exposed parts: each face minus its shared parts.
+        const size_t n_shared = itf.parts.size();
+        for (int c = 0; c < R; ++c) {
+            for (int f = 0; f < F; ++f) {
+                const PlaneCoords pc = itf.plane(c, f);
+                ConvexSet rest{UNIT};
+                for (size_t k = 0; k < n_shared; ++k) {
+                    const Part& sp = itf.parts[k];
+                    if (sp.cell_a == c && sp.face_a == f) {
+                        rest = minus(rest, sp.region);
+                    } else if (sp.cell_b == c && sp.face_b == f) {
+                        rest = minus(rest, carry(sp.region, itf.plane(sp.cell_a, sp.face_a), pc));
+                    }
+                }
+                if (area(rest) <= 1e-12) {
+                    continue;
+                }
+                Part p;
+                p.cell_a = c;
+                p.face_a = f;
+                p.normal = itf.regions[c].face(f).normal;
+                p.region = std::move(rest);
+                itf.face_parts[itf.face_index(c, f)].push_back(static_cast<int>(itf.parts.size()));
+                itf.parts.push_back(std::move(p));
+            }
+        }
+        // Open supports: each part minus the blocked set of its plane (side a's face).
+        std::vector<ConvexSet> blocked(R * F);
+        for (int c = 0; c < R; ++c) {
+            for (int f = 0; f < F; ++f) {
+                blocked[itf.face_index(c, f)] =
+                    intersect(blocked_set(scene.triangles, itf.plane(c, f)), ConvexSet{UNIT});
+            }
+        }
+        for (Part& p : itf.parts) {
+            const PlaneCoords pc = itf.plane(p.cell_a, p.face_a);
+            p.open = minus(p.region, blocked[itf.face_index(p.cell_a, p.face_a)]);
+            p.area = area(p.region) * face_scale(pc);
+            p.open_area = area(p.open) * face_scale(pc);
+        }
+        // Pieces: each grid cell of each face intersected with each part's open support.
+        const double cell_st = 1.0 / static_cast<double>(n * n);
+        for (int c = 0; c < R; ++c) {
+            for (int f = 0; f < F; ++f) {
+                const int fi = itf.face_index(c, f);
+                const PlaneCoords pc = itf.plane(c, f);
+                for (const int pid : itf.face_parts[fi]) {
+                    const Part& p = itf.parts[pid];
+                    const ConvexSet open =
+                        (p.cell_a == c && p.face_a == f)
+                            ? p.open
+                            : carry(p.open, itf.plane(p.cell_a, p.face_a), pc);
+                    Vec2 lo, hi;
+                    set_bounds(open, lo, hi);
+                    const int u0 = interval_of(lo.x, n), u1 = interval_of(hi.x, n);
+                    const int v0 = interval_of(lo.y, n), v1 = interval_of(hi.y, n);
+                    for (int iv = v0; iv <= v1; ++iv) {
+                        for (int iu = u0; iu <= u1; ++iu) {
+                            const double x0 = static_cast<double>(iu) / n;
+                            const double x1 = static_cast<double>(iu + 1) / n;
+                            const double y0 = static_cast<double>(iv) / n;
+                            const double y1 = static_cast<double>(iv + 1) / n;
+                            const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+                            ConvexSet in = intersect(open, ConvexSet{cell});
+                            const double a = area(in);
+                            if (a <= 0.0) {
+                                continue;
+                            }
+                            if (a < 1e-12 * cell_st) {
+                                itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
+                                continue;
+                            }
+                            Piece piece{c, f, pid, iu, iv, std::move(in), a * face_scale(pc)};
+                            itf.grid[fi][iu + n * iv].push_back(static_cast<int>(itf.pieces.size()));
+                            itf.pieces.push_back(std::move(piece));
+                        }
+                    }
+                }
+            }
+        }
+        return itf;
+    }
+
+    int find_entry(const Interface& itf, int cell, int face, Vec2 st, Vec3 w, bool* settled) {
+        if (settled) {
+            *settled = false;
+        }
+        if (!(st.x >= 0.0 && st.x <= 1.0 && st.y >= 0.0 && st.y <= 1.0)) {
+            return -1;
+        }
+        const Vec3 normal = itf.regions[cell].face(face).normal;
+        const double wn = dot(w, normal);
+        if (wn == 0.0) {
+            return -1;
+        }
+        const int side = wn > 0.0 ? SIDE_OUT : SIDE_IN;
+        const int n = itf.n;
+        const int iu = interval_of(st.x, n), iv = interval_of(st.y, n);
+        const std::vector<int>& here = itf.grid[itf.face_index(cell, face)][iu + n * iv];
+        // The tiles that hold the point closed; of several, the one the half-open rule names;
+        // of none (a rounding gap), the nearest within 1e-12 of the grid cell's side.
+        int found = -1, closed = 0, open = 0, open_piece = -1;
+        double best = -INFINITY;
+        int best_piece = -1;
+        for (const int pid : here) {
+            double margin = -INFINITY;
+            bool half = false;
+            for (const Polygon& poly : itf.pieces[pid].polygons) {
+                margin = std::max(margin, inside_margin(poly, st));
+                half = half || holds_half_open(poly, st);
+            }
+            if (margin >= 0.0) {
+                closed += 1;
+                found = pid;
+            }
+            if (half) {
+                open += 1;
+                open_piece = pid;
+            }
+            if (margin > best) {
+                best = margin;
+                best_piece = pid;
+            }
+        }
+        int piece = -1;
+        if (closed == 1) {
+            piece = found;
+        } else if (closed > 1 && open == 1) {
+            piece = open_piece;
+        } else if (best_piece >= 0 && best >= -1e-12 / n) {
+            piece = best_piece;
+            if (settled) {
+                *settled = true;
+            }
+        }
+        if (piece < 0) {
+            return -1;
+        }
+        const Vec3 frame_normal = itf.parts[itf.pieces[piece].part].normal;
+        return itf.entry(piece, side, square_of(frame_normal, w, itf.K));
+    }
+
+    int find_entry_at(const Interface& itf, int cell, int face, Vec3 x, Vec3 w, bool* settled) {
+        return find_entry(itf, cell, face, itf.plane(cell, face).coords(x), w, settled);
+    }
+
+    Triplets hand_over(const Interface& itf) {
+        Triplets h;
+        const int KK = itf.squares();
+        std::vector<std::vector<int>> by_part(itf.parts.size());
+        for (int i = 0; i < static_cast<int>(itf.pieces.size()); ++i) {
+            by_part[itf.pieces[i].part].push_back(i);
+        }
+        for (size_t pid = 0; pid < itf.parts.size(); ++pid) {
+            const Part& p = itf.parts[pid];
+            if (!p.shared) {
+                continue;
+            }
+            const PlaneCoords pa = itf.plane(p.cell_a, p.face_a);
+            const PlaneCoords pb = itf.plane(p.cell_b, p.face_b);
+            std::vector<int> side_a, side_b;
+            for (const int i : by_part[pid]) {
+                (itf.pieces[i].cell == p.cell_a ? side_a : side_b).push_back(i);
+            }
+            std::vector<ConvexSet> b_in_a;
+            std::vector<Vec2> blo, bhi;
+            for (const int j : side_b) {
+                b_in_a.push_back(carry(itf.pieces[j].polygons, pb, pa));
+                Vec2 lo, hi;
+                set_bounds(b_in_a.back(), lo, hi);
+                blo.push_back(lo);
+                bhi.push_back(hi);
+            }
+            for (const int i : side_a) {
+                Vec2 alo, ahi;
+                set_bounds(itf.pieces[i].polygons, alo, ahi);
+                for (size_t jj = 0; jj < side_b.size(); ++jj) {
+                    if (!boxes_overlap(alo, ahi, blo[jj], bhi[jj])) {
+                        continue;
+                    }
+                    const int j = side_b[jj];
+                    const double common =
+                        area(intersect(itf.pieces[i].polygons, b_in_a[jj])) * face_scale(pa);
+                    if (common <= 0.0) {
+                        continue;
+                    }
+                    for (int k = 0; k < KK; ++k) {
+                        h.rows.push_back(itf.entry(j, SIDE_IN, k));
+                        h.cols.push_back(itf.entry(i, SIDE_OUT, k));
+                        h.vals.push_back(common / itf.pieces[i].area);
+                        h.rows.push_back(itf.entry(i, SIDE_IN, k));
+                        h.cols.push_back(itf.entry(j, SIDE_OUT, k));
+                        h.vals.push_back(common / itf.pieces[j].area);
+                    }
+                }
+            }
+        }
+        return h;
+    }
+
+}  // namespace bolt

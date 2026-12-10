@@ -34,7 +34,10 @@ namespace bolt {
 
     // The half-plane on the left of the directed edge a -> b (the inside of a CCW polygon).
     HalfPlane left_of(Vec2 a, Vec2 b);
-    // Any polygon clipped to a half-plane (Sutherland-Hodgman, one plane).
+    // The polygon with each run of vertices closer than 1e-14 of its extent merged into its
+    // first (an edge that short has no direction but rounding); empty if under 3 remain.
+    Polygon tidy(Polygon p);
+    // Any polygon clipped to a half-plane (Sutherland-Hodgman, one plane), tidied.
     Polygon clip(const Polygon& p, const HalfPlane& h);
     // Any simple polygon clipped by a convex polygon (Sutherland-Hodgman); its area is the
     // area of the intersection.
