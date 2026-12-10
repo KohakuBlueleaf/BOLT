@@ -73,9 +73,12 @@ bolt_module(unified bolt_geometry)
 
 # The hand-written unified cells: operators by formulas on a box (depend on unified only).
 file(GLOB handmade_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/handmade/src/*.cpp)
-add_library(bolt_handmade STATIC ${handmade_sources})
-target_include_directories(bolt_handmade PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/handmade/include)
-target_link_libraries(bolt_handmade PUBLIC bolt_unified)
+foreach(T ${BOLT_TYPES})
+    add_library(bolt_handmade_${T} STATIC ${handmade_sources})
+    target_include_directories(bolt_handmade_${T}
+                               PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/handmade/include)
+    target_link_libraries(bolt_handmade_${T} PUBLIC bolt_unified_${T})
+endforeach()
 bolt_module(scene)
 bolt_module(interface bolt_geometry bolt_io)
 bolt_module(empty bolt_interface)

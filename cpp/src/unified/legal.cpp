@@ -218,7 +218,7 @@ namespace bolt {
             }
             c = (1.0 / static_cast<Real>(best->size())) * c;
             const int K = geometry.K;
-            const Vec2 s{(ref.square % K + 0.5) / K, (ref.square / K + 0.5) / K};
+            const Vec2 s{Real((ref.square % K + 0.5) / K), Real((ref.square / K + 0.5) / K)};
             Line line;
             line.start = Line::Start::ENTER;
             line.face = pc.face;
@@ -279,8 +279,8 @@ namespace bolt {
                 Observed sum;
                 for (int c = 0; c < 3; ++c) {
                     Line one_channel = line;
-                    one_channel.weight = {c == 0 ? 1.0 : 0.0, c == 1 ? 1.0 : 0.0,
-                                          c == 2 ? 1.0 : 0.0};
+                    one_channel.weight = {Real(c == 0 ? 1.0 : 0.0), Real(c == 1 ? 1.0 : 0.0),
+                                          Real(c == 2 ? 1.0 : 0.0)};
                     one_channel.channel = c;
                     const Observed o = observe(cell.rays, one_channel);
                     for (int d = 0; d < 3; ++d) {
@@ -297,7 +297,7 @@ namespace bolt {
                 const Answer& a = one.answer;
                 if (a.kind == Answer::Kind::PASS) {
                     least_weight = std::min(least_weight, least(a.weight));
-                    created = std::max(created, largest(a.weight) - 1.0);
+                    created = std::max(created, Real(largest(a.weight) - 1.0));
                 } else if (a.kind == Answer::Kind::EMIT) {
                     emitted += 1;
                     least_weight = std::min(least_weight, least(a.radiance));
@@ -341,7 +341,7 @@ namespace bolt {
         // lost).
         Real excess = -std::numeric_limits<Real>::infinity();
         for (const auto& [k, s] : g.column_sum) {
-            excess = std::max(excess, largest(s) - 1.0);
+            excess = std::max(excess, Real(largest(s) - 1.0));
         }
         report.rows.push_back(row(
             "column_sums", excess <= tol || g.column_sum.empty(),
