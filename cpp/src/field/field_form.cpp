@@ -104,48 +104,6 @@ namespace bolt {
             return (1.0 - su) * a + (su * (1.0 - v)) * b + (su * v) * c;
         }
 
-        // A piece's polygons in a form that depends on the set alone, not on how clipping
-        // left it: polygons under 1e-12 of the piece's area dropped, vertices on a line
-        // with their neighbours (to 1e-12 of the polygon's extent squared) dropped, each
-        // started at its vertex of least s + G t, the polygons ordered by that vertex.
-        ConvexSet canonical(const ConvexSet& in) {
-            constexpr double G = 0.6180339887498949;
-            const double total = area(in);
-            ConvexSet out;
-            for (const Polygon& raw : in) {
-                if (area(raw) <= 1e-12 * total) {
-                    continue;
-                }
-                Polygon p = counter_clockwise(raw);
-                const double ext = extent(p);
-                bool changed = true;
-                while (changed && p.size() > 3) {
-                    changed = false;
-                    for (std::size_t i = 0; i < p.size(); ++i) {
-                        const Vec2 a = p[(i + p.size() - 1) % p.size()], b = p[i],
-                                   c = p[(i + 1) % p.size()];
-                        if (std::abs(cross(b - a, c - b)) <= 1e-12 * ext * ext) {
-                            p.erase(p.begin() + static_cast<std::ptrdiff_t>(i));
-                            changed = true;
-                            break;
-                        }
-                    }
-                }
-                std::size_t first = 0;
-                for (std::size_t i = 1; i < p.size(); ++i) {
-                    if (p[i].x + G * p[i].y < p[first].x + G * p[first].y) {
-                        first = i;
-                    }
-                }
-                std::rotate(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(first), p.end());
-                out.push_back(std::move(p));
-            }
-            std::sort(out.begin(), out.end(), [&](const Polygon& a, const Polygon& b) {
-                return a[0].x + G * a[0].y < b[0].x + G * b[0].y;
-            });
-            return out;
-        }
-
         // The source of an emitter lying in face f of cell c and looking out: its light
         // leaves where it is emitted, so s0 = Le x area(piece and emitter) x mu on every
         // square of the face's out-entries, the areas by exact clipping in the face's (s,
@@ -190,7 +148,7 @@ namespace bolt {
             scale / (static_cast<double>(itf.face_nu[fi]) * itf.face_nv[fi]);
         std::vector<WeightedPoint> out;
         std::uint64_t ray = 0;
-        for (const Polygon& poly : canonical(pc.polygons)) {
+        for (const Polygon& poly : pc.polygons) {
             for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
                 const Vec2 a = poly[0], b = poly[i], c = poly[i + 1];
                 const double area_t = 0.5 * std::abs(cross(b - a, c - a)) * scale;
