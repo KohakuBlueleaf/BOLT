@@ -190,21 +190,39 @@ namespace bolt {
                             const double y0 = static_cast<double>(iv) / nv;
                             const double y1 = static_cast<double>(iv + 1) / nv;
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
-                            ConvexSet in = intersect(open, ConvexSet{cell});
-                            const double a = area(in);
-                            if (a <= 0.0) {
-                                continue;
+                            const ConvexSet in = intersect(open, ConvexSet{cell});
+                            // A piece is one connected component of the share; the
+                            // components of one grid cell ordered by their canonical key.
+                            std::vector<PositionPiece> found;
+                            for (const ConvexSet& part : components(in)) {
+                                const double a = area(part);
+                                if (a <= 0.0) {
+                                    continue;
+                                }
+                                if (a < 1e-12 * cell_st) {
+                                    itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
+                                    continue;
+                                }
+                                // Its polygons in the canonical form; a polygon under 1e-12
+                                // of the piece left out keeps its area in the piece's area.
+                                ConvexSet poly = canonical(part, 1e-12 * a);
+                                if (poly.empty()) {
+                                    itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
+                                    continue;
+                                }
+                                found.push_back({c, f, pid, iu, iv, std::move(poly),
+                                                 a * face_scale(pc)});
                             }
-                            if (a < 1e-12 * cell_st) {
-                                itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
-                                continue;
+                            std::sort(found.begin(), found.end(),
+                                      [](const PositionPiece& x, const PositionPiece& y) {
+                                          return canonical_key(x.polygons[0][0]) <
+                                                 canonical_key(y.polygons[0][0]);
+                                      });
+                            for (PositionPiece& piece : found) {
+                                itf.grid[fi][iu + nu * iv].push_back(
+                                    static_cast<int>(itf.pieces.size()));
+                                itf.pieces.push_back(std::move(piece));
                             }
-                            // Its polygons in the canonical form; a polygon under 1e-12
-                            // of the piece left out keeps its area in the piece's area.
-                            PositionPiece piece{c, f, pid, iu, iv, canonical(in, 1e-12 * a),
-                                                a * face_scale(pc)};
-                            itf.grid[fi][iu + nu * iv].push_back(static_cast<int>(itf.pieces.size()));
-                            itf.pieces.push_back(std::move(piece));
                         }
                     }
                 }

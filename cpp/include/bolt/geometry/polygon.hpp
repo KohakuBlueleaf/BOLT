@@ -71,6 +71,12 @@ namespace bolt {
     // The key of the canonical first vertex: s + g t.
     double canonical_key(Vec2 p);
 
+    // The connected components of a convex set: two polygons are in one component when they
+    // share an edge of positive length (two edges on one line, to 1e-12 of the set's extent,
+    // overlapping along it by more than 1e-12 of the set's extent); in the order of their
+    // polygons' first appearance.
+    std::vector<ConvexSet> components(const ConvexSet& s);
+
     // The half-open rule: p belongs to the convex polygon if it is inside, or on an edge that
     // the point p + (eps, eps * eta), eps >> eta > 0 infinitesimal, would put inside. A point
     // of a plane tiled by convex polygons with matching edges belongs to exactly one.

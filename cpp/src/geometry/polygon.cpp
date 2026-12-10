@@ -312,6 +312,72 @@ namespace bolt {
         return out;
     }
 
+    std::vector<ConvexSet> components(const ConvexSet& s) {
+        const size_t n = s.size();
+        Vec2 lo{INFINITY, INFINITY}, hi{-INFINITY, -INFINITY};
+        for (const Polygon& p : s) {
+            Vec2 a, b;
+            bounds(p, a, b);
+            lo = {std::min(lo.x, a.x), std::min(lo.y, a.y)};
+            hi = {std::max(hi.x, b.x), std::max(hi.y, b.y)};
+        }
+        const double tol = 1e-12 * std::max(hi.x - lo.x, hi.y - lo.y);
+        // Edge e of one polygon and edge g of another share a positive length.
+        auto share = [tol](Vec2 p1, Vec2 p2, Vec2 q1, Vec2 q2) {
+            const Vec2 e = p2 - p1;
+            const double len = std::sqrt(dot(e, e));
+            if (len <= tol) {
+                return false;
+            }
+            const Vec2 u = (1.0 / len) * e;
+            if (std::fabs(cross(u, q1 - p1)) > tol || std::fabs(cross(u, q2 - p1)) > tol) {
+                return false;
+            }
+            const double a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
+            const double lo2 = std::max(0.0, std::min(a0, a1));
+            const double hi2 = std::min(len, std::max(a0, a1));
+            return hi2 - lo2 > tol;
+        };
+        auto touch = [&](const Polygon& a, const Polygon& b) {
+            for (size_t i = 0; i < a.size(); ++i) {
+                for (size_t j = 0; j < b.size(); ++j) {
+                    if (share(a[i], a[(i + 1) % a.size()], b[j], b[(j + 1) % b.size()])) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        std::vector<size_t> root(n);
+        for (size_t i = 0; i < n; ++i) {
+            root[i] = i;
+        }
+        auto find = [&](size_t i) {
+            while (root[i] != i) {
+                i = root[i] = root[root[i]];
+            }
+            return i;
+        };
+        for (size_t i = 0; i < n; ++i) {
+            for (size_t j = i + 1; j < n; ++j) {
+                if (find(i) != find(j) && touch(s[i], s[j])) {
+                    root[std::max(find(i), find(j))] = std::min(find(i), find(j));
+                }
+            }
+        }
+        std::vector<ConvexSet> out;
+        std::vector<long> slot(n, -1);
+        for (size_t i = 0; i < n; ++i) {
+            const size_t r = find(i);
+            if (slot[r] < 0) {
+                slot[r] = static_cast<long>(out.size());
+                out.emplace_back();
+            }
+            out[slot[r]].push_back(s[i]);
+        }
+        return out;
+    }
+
     namespace {
         // cross(b - a, p - a), computed in one fixed order of the two end points so that
         // the two polygons on either side of an edge get exactly opposite values.

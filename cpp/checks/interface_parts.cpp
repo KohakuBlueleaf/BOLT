@@ -7,12 +7,14 @@
 // moved gives the same pieces, entries and hand-over to rounding.
 // On small region configurations, as given and scaled by 10, turned and moved.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <random>
 #include <string>
 
 #include "bolt/core/squares.hpp"
+#include "bolt/empty/table.hpp"
 #include "bolt/interface/interface.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "configs.hpp"
@@ -76,6 +78,15 @@ namespace {
         // Sampled face points and directions: one entry, both sides agree.
         std::mt19937_64 rng(7);
         std::uniform_real_distribution<double> u(0.0, 1.0);
+        // Every piece is one connected component.
+        int disconnected = 0;
+        for (const PositionPiece& q : itf.pieces) {
+            disconnected += components(q.polygons).size() == 1 ? 0 : 1;
+        }
+        if (disconnected > 0) {
+            std::printf("    %d pieces are not connected\n", disconnected);
+            t.failures += disconnected;
+        }
         long samples = 0, not_one = 0, settled = 0, disagree = 0, missing = 0;
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < Region::FACES; ++f) {
@@ -230,6 +241,112 @@ namespace {
         }
     }
 
+    // Pieces against grid-cell shares (one share = cell, face, part, grid cell): how many
+    // shares, pieces, and shares split into several pieces.
+    void split_counts(const Interface& itf, long& shares, long& pieces, long& split) {
+        std::vector<std::array<int, 5>> keys;
+        for (const PositionPiece& q : itf.pieces) {
+            keys.push_back({q.cell, q.face, q.part, q.iu, q.iv});
+        }
+        std::sort(keys.begin(), keys.end());
+        pieces = static_cast<long>(keys.size());
+        shares = 0;
+        split = 0;
+        for (size_t i = 0; i < keys.size();) {
+            size_t j = i;
+            while (j < keys.size() && keys[j] == keys[i]) {
+                ++j;
+            }
+            shares += 1;
+            split += (j - i > 1) ? 1 : 0;
+            i = j;
+        }
+    }
+
+    // A slab with a thin wall standing across its top face: grid cells the wall crosses are
+    // split into a piece on each side; no value of G links the floor on one side with the
+    // wall's face on the other (only the wall's top sees both), and no piece lies on both.
+    int partition(int n) {
+        Scene s;
+        s.name = "partition";
+        s.regions.push_back(configs::span("floor", {0, -0.2, 0}, {4, 0, 4}));
+        s.regions.push_back(configs::span("wall", {1.95, 0, 0}, {2.05, 1, 4}));
+        const Interface itf = build_interface(s, n, 2);
+        const PlaneCoords top = itf.plane(0, 3);  // the floor's +y face
+        // The side of a floor piece: -1 left of the wall, +1 right, 0 both or neither.
+        auto side = [&](int pid) {
+            const PositionPiece& q = itf.pieces[pid];
+            bool left = false, right = false;
+            for (const Polygon& poly : q.polygons) {
+                for (const Vec2 v : poly) {
+                    const double x = top.point(v).x;
+                    left = left || x < 1.95 - 1e-9;
+                    right = right || x > 2.05 + 1e-9;
+                }
+            }
+            return left && right ? 0 : left ? -1 : right ? 1 : 2;
+        };
+        long shares, pieces, split;
+        split_counts(itf, shares, pieces, split);
+        int both = 0;
+        int shown = -1;
+        for (int pid = 0; pid < static_cast<int>(itf.pieces.size()); ++pid) {
+            const PositionPiece& q = itf.pieces[pid];
+            if (q.cell == 0 && q.face == 3) {
+                both += side(pid) == 0 ? 1 : 0;
+                const auto& here = itf.grid[itf.face_index(0, 3)][q.iu + itf.face_nu[3] * q.iv];
+                if (shown < 0 && here.size() > 1 && !itf.parts[q.part].shared) {
+                    shown = pid;
+                }
+            }
+        }
+        if (shown >= 0) {
+            const PositionPiece& q = itf.pieces[shown];
+            std::printf("    a split grid cell (%d, %d) of the floor's top face holds:\n", q.iu,
+                        q.iv);
+            for (const int pid : itf.grid[itf.face_index(0, 3)][q.iu + itf.face_nu[3] * q.iv]) {
+                const PositionPiece& r = itf.pieces[pid];
+                std::printf("      piece %d (part %d, %s, area %.4f):", pid, r.part,
+                            itf.parts[r.part].shared ? "shared" : "exposed", r.area);
+                for (const Polygon& poly : r.polygons) {
+                    std::printf(" [");
+                    for (const Vec2 v : poly) {
+                        const Vec3 x = top.point(v);
+                        std::printf(" (%.3f, %.3f)", x.x, x.z);
+                    }
+                    std::printf(" ]");
+                }
+                std::printf("\n");
+            }
+        }
+        // G between the floor's top face and the wall's two long faces.
+        const EmptyTable g = empty_table(itf, 3);
+        int crossing = 0, links = 0;
+        for (size_t k = 0; k < g.G.vals.size(); ++k) {
+            const int a = itf.entry_piece(g.G.cols[k]), b = itf.entry_piece(g.G.rows[k]);
+            const PositionPiece& pa = itf.pieces[a];
+            const PositionPiece& pb = itf.pieces[b];
+            int floor_piece = -1, wall_face = -1;
+            if (pa.cell == 0 && pa.face == 3 && pb.cell == 1) {
+                floor_piece = a;
+                wall_face = pb.face;
+            } else if (pb.cell == 0 && pb.face == 3 && pa.cell == 1) {
+                floor_piece = b;
+                wall_face = pa.face;
+            }
+            if (floor_piece < 0 || (wall_face != 0 && wall_face != 1)) {
+                continue;  // the wall's top or ends see both sides
+            }
+            links += 1;
+            const int want = wall_face == 0 ? -1 : 1;  // face 0 looks to -x, face 1 to +x
+            crossing += side(floor_piece) == want ? 0 : 1;
+        }
+        std::printf("  partition n %d: grid-cell shares %ld, pieces %ld, split %ld; floor "
+                    "pieces on both sides %d; G values floor <-> wall faces %d, linking the "
+                    "other side %d\n", n, shares, pieces, split, both, links, crossing);
+        return (split > 0 ? 0 : 1) + both + crossing;
+    }
+
     // The same configuration scaled, turned and moved: the same pieces (areas scaled by
     // scale^2), the same entries and the same hand-over, to rounding.
     double compare_moved(const Scene& scene, int n, int K) {
@@ -330,6 +447,22 @@ int main() {
         std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
                     "and |hand-over value| difference %.2e\n", name, m);
         moved = std::max(moved, m);
+    }
+    // A piece is one connected component: the configuration that isolates it, and the
+    // scenes with walls across other regions' faces.
+    for (const int n : {5, 7}) {
+        t.failures += partition(n);
+    }
+    for (const char* name :
+         {"room", "box", "sphere", "two_rooms", "wall_box", "slit", "three_rooms"}) {
+        const Scene s = scene_by_name(name, 4, 4);
+        for (const int n : {8, 16}) {
+            const Interface itf = build_interface(s, n, 2);
+            long shares, pieces, split;
+            split_counts(itf, shares, pieces, split);
+            std::printf("  %-12s n %2d: pieces before (one a grid-cell share) %ld, after %ld; "
+                        "grid cells split %ld\n", name, n, shares, pieces, split);
+        }
     }
     // The grid counts a face, for one scene.
     {
