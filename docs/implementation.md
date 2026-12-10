@@ -111,6 +111,15 @@ own, as its position grid is: they turn with the cell, so a cell's tables do not
 where the cell stands or how it is turned (EQV). Directions into the cell and out of it use
 the same axes; the reverse of a direction is in the square mirrored through the centre.
 
+**Each cell has its own counts.** `n` (positions) and `K` (directions) are a cell's own
+numbers: the run gives defaults, a region may carry its own, and nothing in the interface,
+the hand-over or the empty space's table assumes that two cells share them. A slab whose
+surface lies in its face needs few direction squares (its out-light is the same in every
+direction); a region with free space around its content (a ball in its box) needs more,
+because light that crosses it keeps its direction only to a square's width. Across a shared
+part the direction proportion `Q` (3.2) maps the squares of one cell's `K` to the other's;
+the empty space's table lands each direction in the receiving cell's own squares.
+
 **Entries.** An entry is (cell, face, position piece, direction square, in or out). Its
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
 radiance over it; its mean radiance is flux / nu.
