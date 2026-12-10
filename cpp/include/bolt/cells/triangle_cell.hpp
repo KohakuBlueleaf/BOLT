@@ -26,6 +26,7 @@ namespace bolt {
         double emitter_area(int i) const override;
         int emitter_key(int i) const override;
         EmitterPoint emitter_point(int i, Vec2 u) const override;
+        EmitterPolygon emitter_polygon(int i) const override;
 
     private:
         // The first event of the ray from the local point lo (world o) along d, meeting

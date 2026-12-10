@@ -4,6 +4,8 @@
 // of the program may ask.
 #pragma once
 
+#include <vector>
+
 #include "bolt/core/frame.hpp"
 #include "bolt/scene/types.hpp"
 
@@ -39,10 +41,27 @@ namespace bolt {
     };
 
     // A point on one of the cell's emitters.
+    // A point on one of the cell's emitters; when the emitter lies in a face of the
+    // region and looks out of it, the face and the point's coordinates there (else -1).
     struct EmitterPoint {
         int piece = -1;
         Vec3 point, normal;
         Colour emitted;
+        int face = -1;
+        Vec2 st;
+    };
+
+    // An emitter described (docs/implementation.md 5, the source): a flat polygon of
+    // uniform radiance, its vertices counter-clockwise about its normal, its area; when
+    // it lies in a face of the region and looks out of it, the face and the vertices in
+    // that face's coordinates (else face -1 and no st).
+    struct EmitterPolygon {
+        std::vector<Vec3> vertices;
+        Vec3 normal;
+        Colour emitted;
+        double area = 0.0;
+        int face = -1;
+        std::vector<Vec2> st;
     };
 
     class Cell {
@@ -64,12 +83,13 @@ namespace bolt {
         virtual Vec3 sample(const SurfaceEvent& at, Vec2 u) const = 0;
 
         // The emitters: their number, each one's area and key (the scene's triangle it
-        // is a piece of), and the point of emitter i at the square point u, uniform in
-        // area.
+        // is a piece of), the point of emitter i at the square point u, uniform in
+        // area, and its description as a polygon.
         virtual int emitter_count() const = 0;
         virtual double emitter_area(int i) const = 0;
         virtual int emitter_key(int i) const = 0;
         virtual EmitterPoint emitter_point(int i, Vec2 u) const = 0;
+        virtual EmitterPolygon emitter_polygon(int i) const = 0;
     };
 
 }  // namespace bolt

@@ -137,8 +137,37 @@ namespace bolt {
         const int k = emitters_[static_cast<std::size_t>(i)];
         const Piece& pc = pieces_[static_cast<std::size_t>(k)];
         guard::touch();
-        return {k, triangle_point(pc.p, u.x, u.y), pc.frame.m,
-                materials_[static_cast<std::size_t>(pc.material)].emitted};
+        EmitterPoint e;
+        e.piece = k;
+        e.point = triangle_point(pc.p, u.x, u.y);
+        e.normal = pc.frame.m;
+        e.emitted = materials_[static_cast<std::size_t>(pc.material)].emitted;
+        if (pc.face >= 0) {
+            e.face = pc.face;
+            // The same map in the face's coordinates: the point's own coordinates
+            // there.
+            const double su = std::sqrt(u.x);
+            e.st = (1.0 - su) * pc.st[0] + (su * (1.0 - u.y)) * pc.st[1] +
+                   (su * u.y) * pc.st[2];
+        }
+        return e;
+    }
+
+    EmitterPolygon TriangleCell::emitter_polygon(int i) const {
+        guard::CellScope scope;
+        const Piece& pc =
+            pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])];
+        guard::touch();
+        EmitterPolygon e;
+        e.vertices.assign(pc.p.begin(), pc.p.end());
+        e.normal = pc.frame.m;
+        e.emitted = materials_[static_cast<std::size_t>(pc.material)].emitted;
+        e.area = pc.area;
+        e.face = pc.face;
+        if (pc.face >= 0) {
+            e.st.assign(pc.st.begin(), pc.st.end());
+        }
+        return e;
     }
 
 }  // namespace bolt
