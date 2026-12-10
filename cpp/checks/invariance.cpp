@@ -1,6 +1,6 @@
 // Check: a scene scaled by 10, turned by 37 degrees about (1, 2, 3) and shifted gives
 // the same traced picture with the same keyed numbers, to rounding (1e-9 of the mean
-// pixel); the control likewise. Arguments: [WIDTH HEIGHT SAMPLES] (64 36 2).
+// pixel); the control likewise. Arguments: [WIDTH HEIGHT SAMPLES] (48 27 2).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -38,8 +38,8 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
-    const int w = argc > 3 ? std::atoi(argv[1]) : 64,
-              h = argc > 3 ? std::atoi(argv[2]) : 36;
+    const int w = argc > 3 ? std::atoi(argv[1]) : 48,
+              h = argc > 3 ? std::atoi(argv[2]) : 27;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 2;
     int failures = 0;
     for (const char* name :

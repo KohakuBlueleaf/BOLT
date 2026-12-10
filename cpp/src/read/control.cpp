@@ -36,6 +36,7 @@ namespace bolt {
     }  // namespace
 
     ControlTracer::ControlTracer(const Scene& scene) : scene_(scene) {
+        refuse_invalid(scene);
         plane_ = plane_groups(scene);
         // A mesh is culled by runs of CHUNK triangles in index order, each in its box.
         constexpr int CHUNK = 64;
@@ -83,16 +84,34 @@ namespace bolt {
     int ControlTracer::nearest(Vec3 o, Vec3 d, int skip, double& t, bool& back) const {
         t = std::numeric_limits<double>::infinity();
         int hit = -1;
+        bool hit_back = false;
         auto test = [&](int i) {
-            if (plane_[static_cast<std::size_t>(i)] == skip) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            if (plane_[k] == skip) {
                 return;
             }
             double ti;
-            if (ray_triangle(o, d, scene_.triangles[static_cast<std::size_t>(i)].p,
-                             ti) &&
-                ti < t) {
+            if (!ray_triangle(o, d, scene_.triangles[k].p, ti)) {
+                return;
+            }
+            const bool bi = dot(d, frame_[k].m) > 0.0;
+            // Two events in one plane are at one distance (a ray meets a plane once):
+            // of them the one met from behind comes first (docs/implementation.md 2:
+            // each surface lies just behind its own plane), else the lower index.
+            // Otherwise the nearer.
+            bool better;
+            if (hit >= 0 && plane_[k] == plane_[static_cast<std::size_t>(hit)]) {
+                better = (bi && !hit_back) || (bi == hit_back && i < hit);
+                if (bi != hit_back) {
+                    ++plane_ties_;
+                }
+            } else {
+                better = ti < t;
+            }
+            if (better) {
                 t = ti;
                 hit = i;
+                hit_back = bi;
             }
         };
         for (int i : loose_) {
@@ -105,9 +124,7 @@ namespace bolt {
                 }
             }
         }
-        if (hit >= 0) {
-            back = dot(d, frame_[static_cast<std::size_t>(hit)].m) > 0.0;
-        }
+        back = hit_back;
         return hit;
     }
 

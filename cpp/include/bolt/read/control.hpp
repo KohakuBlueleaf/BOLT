@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <vector>
 
 #include "bolt/read/estimator.hpp"
@@ -26,6 +27,8 @@ namespace bolt {
         LightPoint light_by_area(double u, Vec2 uv) const;
         // The walk's cut: walk_cut of the scene's largest albedo.
         int cut() const { return cut_; }
+        // The ties decided so far: two events in one plane facing opposite ways.
+        long plane_ties() const { return plane_ties_.load(); }
         double total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
         // True if the shadow ray's first event is on the light's emitter's plane,
         // front.
@@ -33,6 +36,7 @@ namespace bolt {
         // The environment's radiance, brought back by a line that goes to the sink.
         Colour environment() const { return scene_.environment; }
 
+        // Of two events in one plane, the one met from behind comes first (section 2).
         // The nearest triangle met by o + t d, t > 0, not of plane skip: its index (or
         // -1), t and whether it was met from behind.
         int nearest(Vec3 o, Vec3 d, int skip, double& t, bool& back) const;
@@ -59,6 +63,7 @@ namespace bolt {
         std::vector<int> lights_;
         std::vector<double> cdf_;
         int cut_ = 1;
+        mutable std::atomic<long> plane_ties_{0};
     };
 
 }  // namespace bolt
