@@ -26,6 +26,7 @@ int main(int argc, char** argv) {
     const std::string fdir = field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d);
     const FieldForm ff = load_field_form(fdir);
     const Interface itf = build_interface(scene, n, K);
+    const auto ti = std::chrono::steady_clock::now();
     const Transport tr = transport(itf, m, q);
     const auto t1 = std::chrono::steady_clock::now();
     const Solution s = solve(itf, ff, tr, 1e-12);
@@ -45,7 +46,10 @@ int main(int argc, char** argv) {
                     ch, e, l.absorbed[ch], l.sink[ch], l.lost[ch], l.cut[ch],
                     l.residual[ch] / e);
     }
-    std::printf("  tables %.2f s, solve %.2f s -> %s\n", secs(t0, t1), secs(t1, t2),
+    std::printf("  interface %.2f s (%zu pieces, %d entries); hand-over and empty table %.2f s "
+                "(%zu values); solve %.3f s (%zu + %zu values of F) -> %s\n",
+                secs(t0, ti), itf.pieces.size(), itf.entry_count(), secs(ti, t1),
+                tr.H.vals.size(), secs(t1, t2), ff.F0.vals.size(), ff.F1.vals.size(),
                 dir.c_str());
     return 0;
 }

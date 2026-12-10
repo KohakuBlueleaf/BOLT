@@ -146,6 +146,38 @@ namespace bolt {
             return out;
         }
 
+        // The source of an emitter lying in face f of cell c and looking out: its light
+        // leaves where it is emitted, so s0 = Le x area(piece and emitter) x mu on every
+        // square of the face's out-entries, the areas by exact clipping in the face's (s,
+        // t); the part on no piece (blocked or dropped) and the rounding slivers are lost.
+        void in_face_source(const Interface& itf, int c, const EmitterPolygon& poly,
+                            Fate& fate, Colour& power) {
+            const PlaneCoords plane = itf.plane(c, poly.face);
+            const double scale = length(cross(plane.eu, plane.ev));
+            const ConvexSet emitter{counter_clockwise(Polygon(poly.st.begin(), poly.st.end()))};
+            const int KK = itf.squares();
+            const double mu = PI / KK;
+            power = (poly.area * PI) * poly.emitted;
+            double placed = 0.0;
+            for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
+                const PositionPiece& pc = itf.pieces[static_cast<std::size_t>(p)];
+                if (pc.cell != c || pc.face != poly.face) {
+                    continue;
+                }
+                const double a = area(intersect(pc.polygons, emitter)) * scale;
+                // An overlap under 1e-12 of the piece's area is an emitter touching the
+                // piece along an edge, left a rounding sliver: none.
+                if (a <= 1e-12 * pc.area) {
+                    continue;
+                }
+                placed += a;
+                for (int k = 0; k < KK; ++k) {
+                    add(fate.f0, itf.entry(p, SIDE_OUT, k), (a * mu) * poly.emitted);
+                }
+            }
+            fate.lost = fate.lost + ((poly.area - placed) * PI) * poly.emitted;
+        }
+
     }  // namespace
 
     std::vector<WeightedPoint> piece_positions(const Interface& itf, int piece, int l_p,
@@ -284,12 +316,19 @@ namespace bolt {
         const int n_dir = K * l_d;
         std::vector<Fate> sources(emitters.size());
         std::vector<Colour> powers(emitters.size());
+        std::vector<char> in_face(emitters.size(), 0);
 #pragma omp parallel
         {
 #pragma omp for schedule(dynamic, 1)
             for (std::size_t j = 0; j < emitters.size(); ++j) {
                 const Cell& cell = *cells[static_cast<std::size_t>(emitters[j].cell)];
                 const int i = emitters[j].index;
+                const EmitterPolygon poly = cell.emitter_polygon(i);
+                if (poly.face >= 0) {
+                    in_face[j] = 1;
+                    in_face_source(itf, emitters[j].cell, poly, sources[j], powers[j]);
+                    continue;
+                }
                 const double count = static_cast<double>(l_p) * l_p * n_dir * n_dir;
                 const std::uint64_t stream =
                     mix64(SOURCE_STREAM ^ static_cast<std::uint64_t>(i));
@@ -336,7 +375,9 @@ namespace bolt {
             ff.source_absorbed = ff.source_absorbed + f.absorbed;
             ff.source_cut = ff.source_cut + f.cut;
             ff.source_lost = ff.source_lost + f.lost;
-            ff.source_rays += static_cast<long>(l_p) * l_p * n_dir * n_dir;
+            if (!in_face[j]) {
+                ff.source_rays += static_cast<long>(l_p) * l_p * n_dir * n_dir;
+            }
         }
     }
 

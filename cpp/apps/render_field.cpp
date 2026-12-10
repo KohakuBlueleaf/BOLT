@@ -65,6 +65,7 @@ int main(int argc, char** argv) {
             total.cuts += st.cuts;
             total.absorbed += st.absorbed;
             total.shadow_rays += st.shadow_rays;
+            total.segments += st.segments;
         }
     }
     const double secs =
@@ -83,10 +84,13 @@ int main(int argc, char** argv) {
                 "%.6f +- %.6f; %.1f s -> %s.ppm\n",
                 scene.name.c_str(), width, height, g, c_arg.c_str(), n, K, l_p, l_d, m, q,
                 mean, se, secs, base.c_str());
-    std::printf("  reads %ld, near passes %ld, unreadable %ld, sinks %ld, absorbed %ld, cuts "
-                "%ld, shadow rays %ld; content accesses from outside cells %llu\n",
-                total.reads, total.near_passes, total.unreadable, total.sinks, total.absorbed,
-                total.cuts, total.shadow_rays,
+    std::printf("  a pixel: %.1f segments walked + %.1f shadow rays, %.2f reads; near passes "
+                "%ld, unreadable %ld, sinks %ld, absorbed %ld, cuts %ld; content accesses "
+                "from outside cells %llu\n",
+                static_cast<double>(total.segments) / pixels,
+                static_cast<double>(total.shadow_rays) / pixels,
+                static_cast<double>(total.reads) / pixels, total.near_passes, total.unreadable,
+                total.sinks, total.absorbed, total.cuts,
                 static_cast<unsigned long long>(guard::outside()));
     return guard::outside() == 0 ? 0 : 1;
 }

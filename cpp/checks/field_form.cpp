@@ -2,9 +2,9 @@
 // (+ cut + lost, reported) sums to 1 to 1e-12; no value is negative; the scene scaled by
 // 10, turned by 37 degrees and moved gives the same tables entry by entry to 1e-12; the
 // source of an emitter lying in a face and looking out leaves with no event (s1 = 0) and
-// its s0 on every square is Le x area(piece and emitter) x pi / K^2: the totals by
-// square to 1e-12, the entries to the position lattice's own error, printed for l_p 4,
-// 8, 16 (it must fall).
+// its s0 on every square is Le x area(piece and emitter) x pi / K^2 to 1e-12 (the areas
+// clipped here from the scene's own triangles); a panel hung inside a region books its
+// whole power, settles as the lattices refine and is the same when moved.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -188,6 +188,8 @@ namespace {
         std::printf("  %-6s n %d K %d l_p %2d l_d %d: %zu emitters in faces; s0 by square "
                     "%.2e, worst entry %.3e of a whole entry; largest s1 %.2e\n",
                     name, n, K, l_p, l_d, em.size(), square, worst, s1);
+        expect(square <= 1e-12, "s0 by square is exact");
+        expect(worst <= 1e-12, "s0 by entry is exact");
         expect(s1 == 0.0, "an emitter in a face looking out has no s1");
         return {square, worst};
     }
@@ -248,12 +250,8 @@ int main() {
     identities("box", 4, 2, 4, 2);
     identities("furnace", 4, 2, 4, 2);
     std::printf("the source of an emitter lying in a face\n");
-    std::printf("  (by the lattice until the contract describes the emitter's polygon; then "
-                "exact)\n");
-    const auto a = exact_source("room", 8, 4, 4, 2);
-    exact_source("room", 8, 4, 16, 8);
-    const auto c = exact_source("room", 8, 4, 64, 16);
-    expect(c.first < a.first && c.second < a.second, "the lattice's error falls");
+    exact_source("room", 8, 4, 4, 2);
+    exact_source("box", 16, 4, 4, 2);
     std::printf("an emitter inside a region\n");
     const Scene hp = hung_panel();
     const double power = 0.36 * PI * 4.0;

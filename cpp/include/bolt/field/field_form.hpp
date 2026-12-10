@@ -61,8 +61,9 @@ namespace bolt {
     FieldForm field_form(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,
                          int l_p, int l_d);
 
-    // The source part of field_form alone (s0, s1 and the sources' totals of ff): for each
-    // emitter an l_p x l_p lattice of points by (K l_d) x (K l_d) directions about its
+    // The source part of field_form alone (s0, s1 and the sources' totals of ff): for an
+    // emitter lying in a face and looking out, s0 = Le x area(piece and emitter) x mu by
+    // exact clipping and s1 = 0; for each other emitter an l_p x l_p lattice of points by (K l_d) x (K l_d) directions about its
     // normal (Cell::sample), jittered and keyed by (the emitter's index in its cell, ray),
     // each carrying Le x area x pi / count.
     void build_sources(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,

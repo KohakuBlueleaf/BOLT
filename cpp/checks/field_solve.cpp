@@ -1,11 +1,12 @@
 // Check (docs/implementation.md 9, solve): the ledger closes, emitted = absorbed + sink +
 // lost + cut to 1e-10 of the emitted (the iteration stops at 1e-12 of the solution's sum);
 // in the furnace (every surface emits Le with albedo rho) the out-light of the walls is
-// Le / (1 - rho) in total to 1e-10, and entry by entry to the source's lattice error,
-// printed (exact once the contract describes an emitter lying in a face).
+// Le / (1 - rho) in total to 1e-10, and entry by entry to the field form's own sampling
+// of the walk's directions, printed for three lattices (it must fall).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/core/squares.hpp"
@@ -61,8 +62,9 @@ int main() {
     run(scene_by_name("box", 16, 9), 4, 2, 4, 2, 4, 4);
     std::printf("the furnace, Le 1, rho 0.5\n");
     const Scene f = scene_by_name("furnace", 16, 9);
-    for (const int l_p : {4, 16}) {
-        const Run r = run(f, 4, 2, l_p, 2, 4, 4);
+    double last = 2.0;
+    for (const auto& [l_p, l_d] : {std::pair{4, 2}, std::pair{8, 4}, std::pair{16, 8}}) {
+        const Run r = run(f, 4, 2, l_p, l_d, 4, 16);
         const double want = 1.0 / (1.0 - 0.5);
         double total = 0.0, nu = 0.0, worst = 0.0, mean = 0.0;
         int lit = 0;
@@ -84,6 +86,10 @@ int main() {
                     "%.1f, %.2e); by entry worst %.3e, mean %.3e\n",
                     l_p, lit, total / nu, want, whole, worst, mean / lit);
         expect(whole <= 1e-10, "the furnace's total");
+        // By entry the radiance is limited by the field form's own sampling of the walk's
+        // directions (the rows of F1 are Monte Carlo sums): it must fall as the rays grow.
+        expect(mean / lit < last, "the furnace by entry falls with the field form's rays");
+        last = mean / lit;
     }
     return failures == 0 ? 0 : 1;
 }

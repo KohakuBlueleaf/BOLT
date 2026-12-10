@@ -19,6 +19,9 @@ namespace bolt {
     struct FieldReadStats {
         long reads = 0, near_passes = 0, unreadable = 0, sinks = 0, cuts = 0, absorbed = 0;
         long shadow_rays = 0;
+        // Straight segments walked: the camera ray, every gather direction and every new
+        // direction after a surface event (a segment that crosses faces is one segment).
+        long segments = 0;
     };
 
     class FieldReader {

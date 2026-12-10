@@ -103,6 +103,7 @@ namespace bolt {
         int cell = from.cell, events = 0;
         Vec3 origin = from.surface.point;
         CellEvent ev = cells_[static_cast<std::size_t>(cell)]->leave(from.surface, d);
+        stats.segments += 1;
         // Reads the field at an entry if the near rule allows: the segment from its origin
         // to x at least c_near times the square root of the entry's piece's area.
         auto may_read = [&](int entry, Vec3 x) {
@@ -139,6 +140,7 @@ namespace bolt {
                                  keyed_uniform(stream, sample, k, PURPOSE_DIRECTION_V)});
                 origin = ev.surface.point;
                 ev = cells_[static_cast<std::size_t>(cell)]->leave(ev.surface, d);
+                stats.segments += 1;
                 continue;
             }
             // An exit of `cell`: the light arriving along -d is the cell's in-light there.
@@ -191,6 +193,7 @@ namespace bolt {
             static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) +
             static_cast<std::uint64_t>(i);
         const PathEvent p = world_.trace_camera(cam.eye, camera_direction(cam, i, j));
+        stats.segments += 1;
         if (error) {
             *error = {};
         }
