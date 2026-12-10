@@ -273,8 +273,26 @@ It is computed by geometry, without a line:
   part receive nothing: a ray that would land there is inside matter or inside a touching
   region and cannot occur from the empty space), and the rest, which meets nothing.
 - The area of each sub-polygon over the area of `P`, times the direction's weight, is added to
-  `G` at (receiving position piece, the square of `d` in the RECEIVING face's frame); the rest
-  goes to `sink`.
+  `G` at the receiving position piece, divided among the direction squares of the RECEIVING
+  face's frame by the share of the direction's own sub-square that lies in each: an `s x s`
+  rule of sub-directions over the sub-square that `d` stands for, each taken to its square in
+  the receiving frame (`s = 8`; `s = 1` is the centre alone). The rest goes to `sink`.
+  The landing is the centre's; only the square is taken finer, so no further projection is
+  made. Why: between two faces that are not parallel the map from the sending square to the
+  receiving one is curved (one receiving coordinate is the sending cosine), the receiving
+  squares' boundaries cut the sub-squares along curves, and a sub-square counted whole into
+  the square of its centre moves weight between the squares of a receiving piece by an amount
+  that depends only on `q K` and the square: the same on every such pair of faces, so it does
+  not average out (at `K = 4`, `q = 16`: +3.9 % on the corner squares, -1.9 % on the edge
+  ones). Between parallel faces, and at `K = 2`, the sub-squares map onto squares and `s`
+  changes nothing.
+The table has two identities. The columns: `sum_in G + sink = 1` for every out-entry, exact by
+construction. The rows: light of one radiance leaving every out-entry of a closed scene
+arrives as that radiance on every in-entry,
+`sum over out-entries o of G[e <- o] x measure(o) = measure(e)` (measure: the piece's area
+times its square's projected solid angle); the exact table has it exactly, the rule has it to
+the rule's order: the mean of the deviation over the entries of one receiving square is the
+check (it is what a biased rule shows), the scatter of single entries falls with `q`.
 The order of two receiving planes along `d` can change only across the line where they meet;
 a sub-polygon crossed by such a line is cut along it before the nearer is chosen, so the
 partition does not depend on a sorting of whole faces.
