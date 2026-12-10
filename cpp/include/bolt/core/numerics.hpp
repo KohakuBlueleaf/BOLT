@@ -64,6 +64,9 @@ namespace bolt {
         // Rounding: the camera's point is strictly inside a region (its margin from the
         // faces, relative to the region's scale).
         Real camera_inside;
+        // Rounding: a connection from the pinhole reaches a light-traced point (the
+        // hit's distance from it, relative to its distance from the eye).
+        Real caustic_connect;
         // Rounding: the region tree's boxes are widened by this of their size, so a
         // cull never decides an entry.
         Real region_tree_pad;

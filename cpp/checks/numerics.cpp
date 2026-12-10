@@ -54,6 +54,7 @@ namespace {
         {"face_across_distance", "1e-12", "rounding"},
         {"face_across_normal", "1e-12", "rounding"},
         {"camera_inside", "1e-12", "rounding"},
+        {"caustic_connect", "1e-9", "rounding"},
         {"region_tree_pad", "1e-9", "rounding"},
         {"piece_tree_pad", "1e-9", "rounding"},
         {"control_cull_pad", "1e-9", "rounding"},

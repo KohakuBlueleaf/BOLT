@@ -53,6 +53,8 @@ namespace bolt {
              NumericKind::ROUNDING, 1.0},
             {"camera_inside", &Numerics::camera_inside, 1e-12, NumericKind::ROUNDING,
              1.0},
+            {"caustic_connect", &Numerics::caustic_connect, 1e-9, NumericKind::ROUNDING,
+             1.0},
             {"region_tree_pad", &Numerics::region_tree_pad, 1e-9, NumericKind::ROUNDING,
              1.0},
             {"piece_tree_pad", &Numerics::piece_tree_pad, 1e-9, NumericKind::ROUNDING,
