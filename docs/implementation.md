@@ -65,7 +65,14 @@ as close to it as its planes allow, and a host's own cells are whatever convex s
   normals, as before; ownership clips by the region's planes, as before; a cell's ray form
   enters and leaves by the region's planes, and the contract's questions do not change.
 - A box given as a box is the same region as before: every product of a scene of boxes is
-  unchanged, to the bit where the path is the same.
+  unchanged, to the bit where the path is the same. It keeps the axes it always had, and on
+  its three faces whose normal is minus an axis those are a left-handed frame (`u x v = -n`);
+  a face given by a plane has `v = n x u`, a right-handed one. **Nothing may depend on the
+  hand of a face's frame**: direction squares are named in the face's own `u, v`, and what
+  relates two faces (the hand-over's direction part, the table) carries real directions from
+  one frame to the other and never assumes a turn. A box cut by no plane is the box: the same
+  planes, first axes, corners and bounding rectangles, its corners in the other turn on
+  those three faces.
 
 ## 2. Ownership (A4)
 
