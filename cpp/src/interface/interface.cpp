@@ -47,7 +47,18 @@ namespace bolt {
     }  // namespace
 
     double Interface::measure(int e) const {
-        return pieces[entry_piece(e)].area * PI / static_cast<double>(K * K);
+        const PositionPiece& p = pieces[entry_piece(e)];
+        return p.area * PI / static_cast<double>(squares_of(p.cell));
+    }
+
+    void Interface::number_entries() {
+        piece_entry_start.assign(1, 0);
+        entry_piece_of.clear();
+        for (size_t p = 0; p < pieces.size(); ++p) {
+            const int count = 2 * squares_of(pieces[p].cell);
+            piece_entry_start.push_back(piece_entry_start.back() + count);
+            entry_piece_of.insert(entry_piece_of.end(), count, static_cast<int>(p));
+        }
     }
 
     PlaneCoords Interface::plane(int cell, int face) const {
@@ -64,24 +75,31 @@ namespace bolt {
         return out;
     }
 
-    Interface build_interface(const Scene& scene, int n, int K) {
+    Interface build_interface(const Scene& scene, int n, int K,
+                              const std::vector<CellCounts>& counts) {
         Interface itf;
         itf.n = n;
         itf.K = K;
         itf.regions = scene.regions;
         const int R = static_cast<int>(itf.regions.size());
+        for (int c = 0; c < R; ++c) {
+            const Region& r = itf.regions[c];
+            const CellCounts given = c < static_cast<int>(counts.size()) ? counts[c] : CellCounts{};
+            itf.cell_n.push_back(given.n > 0 ? given.n : r.n > 0 ? r.n : n);
+            itf.cell_K.push_back(given.K > 0 ? given.K : r.K > 0 ? r.K : K);
+        }
         const int F = Region::FACES;
         itf.face_parts.assign(R * F, {});
         itf.face_nu.assign(R * F, 0);
         itf.face_nv.assign(R * F, 0);
         itf.grid.assign(R * F, {});
         for (int c = 0; c < R; ++c) {
-            const std::array<int, 3> counts = axis_counts(itf.regions[c], n);
+            const std::array<int, 3> axis = axis_counts(itf.regions[c], itf.cell_n[c]);
             for (int f = 0; f < F; ++f) {
                 // Face f's own axes are axis[(a + 1) % 3] (s) and axis[(a + 2) % 3] (t).
                 const int a = f / 2, fi = itf.face_index(c, f);
-                itf.face_nu[fi] = counts[(a + 1) % 3];
-                itf.face_nv[fi] = counts[(a + 2) % 3];
+                itf.face_nu[fi] = axis[(a + 1) % 3];
+                itf.face_nv[fi] = axis[(a + 2) % 3];
                 itf.grid[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], {});
             }
         }
@@ -228,6 +246,7 @@ namespace bolt {
                 }
             }
         }
+        itf.number_entries();
         return itf;
     }
 
@@ -287,7 +306,7 @@ namespace bolt {
         if (piece < 0) {
             return -1;
         }
-        return itf.entry(piece, side, face_square_of(rf.frame(), w, itf.K));
+        return itf.entry(piece, side, face_square_of(rf.frame(), w, itf.K_of(cell)));
     }
 
     int find_entry_at(const Interface& itf, int cell, int face, Vec3 x, Vec3 w, bool* settled) {
@@ -296,34 +315,32 @@ namespace bolt {
 
     std::vector<double> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
                                             int m, long* on_boundary) {
-        const int K = itf.K, KK = K * K;
-        const Frame from = itf.regions[a_to_b ? part.cell_a : part.cell_b]
-                               .face(a_to_b ? part.face_a : part.face_b)
-                               .frame();
-        const Frame to = itf.regions[a_to_b ? part.cell_b : part.cell_a]
-                             .face(a_to_b ? part.face_b : part.face_a)
-                             .frame();
-        std::vector<double> q(KK * KK, 0.0);
-        std::vector<long> count(KK * KK, 0);
-        for (int k = 0; k < KK; ++k) {
+        const int cs = a_to_b ? part.cell_a : part.cell_b;
+        const int cr = a_to_b ? part.cell_b : part.cell_a;
+        const int Ks = itf.K_of(cs), KKs = Ks * Ks, Kr = itf.K_of(cr), KKr = Kr * Kr;
+        const Frame from = itf.regions[cs].face(a_to_b ? part.face_a : part.face_b).frame();
+        const Frame to = itf.regions[cr].face(a_to_b ? part.face_b : part.face_a).frame();
+        std::vector<double> q(static_cast<size_t>(KKs) * KKr, 0.0);
+        std::vector<long> count(q.size(), 0);
+        for (int k = 0; k < KKs; ++k) {
             for (int b = 0; b < m; ++b) {
                 for (int a = 0; a < m; ++a) {
-                    const Vec2 s{(k % K + (a + 0.5) / m) / K, (k / K + (b + 0.5) / m) / K};
+                    const Vec2 s{(k % Ks + (a + 0.5) / m) / Ks, (k / Ks + (b + 0.5) / m) / Ks};
                     const Vec3 w = face_square_direction(from, s, true);
                     const Vec2 t = disc_to_square({dot(w, to.t1), dot(w, to.t2)});
                     if (on_boundary) {
-                        const double x = t.x * K, y = t.y * K;
-                        if (std::fabs(x - std::round(x)) <= 1e-12 * K ||
-                            std::fabs(y - std::round(y)) <= 1e-12 * K) {
+                        const double x = t.x * Kr, y = t.y * Kr;
+                        if (std::fabs(x - std::round(x)) <= 1e-12 * Kr ||
+                            std::fabs(y - std::round(y)) <= 1e-12 * Kr) {
                             *on_boundary += 1;
                         }
                     }
-                    count[face_square_of(to, w, K) + KK * k] += 1;
+                    count[face_square_of(to, w, Kr) + KKr * k] += 1;
                 }
             }
         }
         const double mm = static_cast<double>(m) * m;
-        for (int i = 0; i < KK * KK; ++i) {
+        for (size_t i = 0; i < q.size(); ++i) {
             q[i] = static_cast<double>(count[i]) / mm;
         }
         return q;
@@ -331,7 +348,6 @@ namespace bolt {
 
     Triplets hand_over(const Interface& itf, int m, long* on_boundary) {
         Triplets h;
-        const int KK = itf.squares();
         std::vector<std::vector<int>> by_part(itf.parts.size());
         for (int i = 0; i < static_cast<int>(itf.pieces.size()); ++i) {
             by_part[itf.pieces[i].part].push_back(i);
@@ -343,6 +359,8 @@ namespace bolt {
             }
             const PlaneCoords pa = itf.plane(p.cell_a, p.face_a);
             const PlaneCoords pb = itf.plane(p.cell_b, p.face_b);
+            const int KKa = itf.squares_of(p.cell_a), KKb = itf.squares_of(p.cell_b);
+            const int KKmax = std::max(KKa, KKb);
             const std::vector<double> qab = direction_hand_over(itf, p, true, m, on_boundary);
             const std::vector<double> qba = direction_hand_over(itf, p, false, m, on_boundary);
             std::vector<int> side_a, side_b;
@@ -373,17 +391,19 @@ namespace bolt {
                     if (common <= 1e-12 * std::min(itf.pieces[i].area, itf.pieces[j].area)) {
                         continue;
                     }
-                    for (int k = 0; k < KK; ++k) {
-                        for (int k2 = 0; k2 < KK; ++k2) {
-                            if (qab[k2 + KK * k] > 0.0) {
+                    // Square k of the sender to k2 of the receiver, both ways, interleaved
+                    // (with one K the order of the one-K form).
+                    for (int k = 0; k < KKmax; ++k) {
+                        for (int k2 = 0; k2 < KKmax; ++k2) {
+                            if (k < KKa && k2 < KKb && qab[k2 + KKb * k] > 0.0) {
                                 h.rows.push_back(itf.entry(j, SIDE_IN, k2));
                                 h.cols.push_back(itf.entry(i, SIDE_OUT, k));
-                                h.vals.push_back(common / itf.pieces[i].area * qab[k2 + KK * k]);
+                                h.vals.push_back(common / itf.pieces[i].area * qab[k2 + KKb * k]);
                             }
-                            if (qba[k2 + KK * k] > 0.0) {
+                            if (k < KKb && k2 < KKa && qba[k2 + KKa * k] > 0.0) {
                                 h.rows.push_back(itf.entry(i, SIDE_IN, k2));
                                 h.cols.push_back(itf.entry(j, SIDE_OUT, k));
-                                h.vals.push_back(common / itf.pieces[j].area * qba[k2 + KK * k]);
+                                h.vals.push_back(common / itf.pieces[j].area * qba[k2 + KKa * k]);
                             }
                         }
                     }

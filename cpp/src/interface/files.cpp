@@ -79,6 +79,10 @@ namespace bolt {
         write_npy(d + "region_half.npy", half, {R, 3});
         write_npy(d + "face_nu.npy", I4(itf.face_nu.begin(), itf.face_nu.end()));
         write_npy(d + "face_nv.npy", I4(itf.face_nv.begin(), itf.face_nv.end()));
+        write_npy(d + "cell_n.npy", I4(itf.cell_n.begin(), itf.cell_n.end()));
+        write_npy(d + "cell_K.npy", I4(itf.cell_K.begin(), itf.cell_K.end()));
+        write_npy(d + "piece_entry_start.npy",
+                  I4(itf.piece_entry_start.begin(), itf.piece_entry_start.end()));
         // Parts.
         I4 shared, ca, fa, cb, fb;
         F8 parea, popen;
@@ -178,8 +182,11 @@ namespace bolt {
              "its (s, t) run along axis[(a+1)%3], axis[(a+2)%3]\",\n"
           << "    \"grid\": \"face_nu x face_nv cells; cell (iu, iv) is [iu/nu, (iu+1)/nu) x "
              "[iv/nv, (iv+1)/nv), the last closed\",\n"
-          << "    \"entry\": \"(2 * piece + side) * K * K + square; side 0 in, 1 out\",\n"
-          << "    \"square\": \"iu + K * iv of the concentric map of the disc point (w . u, "
+          << "    \"entry\": \"piece_entry_start[piece] + side * K_c * K_c + square, K_c = "
+             "cell_K[the piece's cell]; side 0 in, 1 out\",\n"
+          << "    \"cell_n, cell_K\": \"each cell's own counts (n and K above are the run's "
+             "defaults)\",\n"
+          << "    \"square\": \"iu + K_c * iv of the concentric map of the disc point (w . u, "
              "w . v), u and v the unit vectors of the entry's own face axes\",\n"
           << "    \"measure\": \"piece area * pi / K^2\",\n"
           << "    \"sets\": \"<name>_set_start[i]..[i+1] are polygons; polygon p's vertices "
@@ -219,6 +226,9 @@ namespace bolt {
         const I4 nu = read_npy_i4(d + "face_nu.npy"), nv = read_npy_i4(d + "face_nv.npy");
         itf.face_nu.assign(nu.begin(), nu.end());
         itf.face_nv.assign(nv.begin(), nv.end());
+        const I4 cn = read_npy_i4(d + "cell_n.npy"), ck = read_npy_i4(d + "cell_K.npy");
+        itf.cell_n.assign(cn.begin(), cn.end());
+        itf.cell_K.assign(ck.begin(), ck.end());
         const I4 shared = read_npy_i4(d + "part_shared.npy");
         const I4 ca = read_npy_i4(d + "part_cell_a.npy"), fa = read_npy_i4(d + "part_face_a.npy");
         const I4 cb = read_npy_i4(d + "part_cell_b.npy"), fb = read_npy_i4(d + "part_face_b.npy");
@@ -261,6 +271,7 @@ namespace bolt {
             itf.grid[fi][piece.iu + itf.face_nu[fi] * piece.iv].push_back(static_cast<int>(p));
             itf.pieces.push_back(std::move(piece));
         }
+        itf.number_entries();
         const I4 dc = read_npy_i4(d + "dropped_cell.npy"), df = read_npy_i4(d + "dropped_face.npy");
         const I4 dp = read_npy_i4(d + "dropped_part.npy");
         const I4 du = read_npy_i4(d + "dropped_iu.npy"), dv = read_npy_i4(d + "dropped_iv.npy");

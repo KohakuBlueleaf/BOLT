@@ -29,8 +29,9 @@ namespace {
         int failures = 0;
     };
 
-    void check(const Scene& scene, int n, int K, Tally& t, bool identity, bool aligned) {
-        const Interface itf = build_interface(scene, n, K);
+    void check(const Scene& scene, int n, int K, Tally& t, bool identity, bool aligned,
+               const std::vector<CellCounts>& counts = {}) {
+        const Interface itf = build_interface(scene, n, K, counts);
         const int R = static_cast<int>(itf.regions.size());
         // Parts of a face sum to its area.
         double parts = 0.0;
@@ -159,37 +160,54 @@ namespace {
                     const std::vector<double>& q = from_a ? qa[piece.part] : qb[piece.part];
                     const int ks = out ? itf.entry_square(e) : itf.entry_square(e2);
                     const int kr = out ? itf.entry_square(e2) : itf.entry_square(e);
-                    if (!(q[kr + itf.squares() * ks] > 0.0)) {
+                    const Part& pp = itf.parts[piece.part];
+                    const int KKr = itf.squares_of(from_a ? pp.cell_b : pp.cell_a);
+                    if (!(q[kr + KKr * ks] > 0.0)) {
                         off_image += 1;
                     }
                 }
             }
         }
-        // The direction part: columns sum to 1 exactly; a permutation when the two faces'
-        // axes differ by a symmetry of the square (aligned boxes).
+        // The direction part: columns sum to 1 exactly; when the two faces' axes differ by a
+        // symmetry of the square (aligned boxes) the expected pattern: one K a permutation;
+        // a coarse K_s to a fine K_r = r K_s each coarse square to r^2 fine ones, 1 / r^2
+        // each; a fine to a coarse each fine square to one coarse one.
         long on_boundary = 0;
-        int not_perm = 0, dir_cols = 0;
+        int not_perm = 0, dir_cols = 0, mixed_cols = 0;
         double dir_sum = 0.0;
-        const int KK = itf.squares();
         for (const Part& p : itf.parts) {
             if (!p.shared) {
                 continue;
             }
             for (const bool ab : {true, false}) {
+                const int Ks = itf.K_of(ab ? p.cell_a : p.cell_b);
+                const int Kr = itf.K_of(ab ? p.cell_b : p.cell_a);
+                const int KKs = Ks * Ks, KKr = Kr * Kr;
+                const int r = Kr % Ks == 0 ? Kr / Ks : 1;
+                const double want = 1.0 / (static_cast<double>(r) * r);
+                mixed_cols += Ks != Kr ? KKs : 0;
                 const std::vector<double> q = direction_hand_over(itf, p, ab, 32, &on_boundary);
-                for (int k = 0; k < KK; ++k) {
+                for (int k = 0; k < KKs; ++k) {
                     double sum = 0.0;
-                    int ones = 0, nonzero = 0;
-                    for (int k2 = 0; k2 < KK; ++k2) {
-                        sum += q[k2 + KK * k];
-                        ones += q[k2 + KK * k] == 1.0 ? 1 : 0;
-                        nonzero += q[k2 + KK * k] != 0.0 ? 1 : 0;
+                    int hits = 0, nonzero = 0;
+                    for (int k2 = 0; k2 < KKr; ++k2) {
+                        const double v = q[k2 + KKr * k];
+                        sum += v;
+                        hits += v == want ? 1 : 0;
+                        nonzero += v != 0.0 ? 1 : 0;
                     }
                     dir_cols += 1;
                     dir_sum = std::max(dir_sum, std::fabs(sum - 1.0));
-                    not_perm += (ones == 1 && nonzero == 1) ? 0 : 1;
+                    if (Kr % Ks == 0 || Ks % Kr == 0) {
+                        not_perm += (hits == r * r && nonzero == r * r) ? 0 : 1;
+                    }
                 }
             }
+        }
+        if (mixed_cols > 0) {
+            std::printf("    direction parts between unequal K: %d columns of the sending side; "
+                        "not the expected block pattern %d (of all columns, aligned or not)\n",
+                        mixed_cols, not_perm);
         }
         // Hand-over columns sum to 1; identity when both cut alike.
         const Triplets h = hand_over(itf, 32);
@@ -349,13 +367,14 @@ namespace {
 
     // The same configuration scaled, turned and moved: the same pieces (areas scaled by
     // scale^2), the same entries and the same hand-over, to rounding.
-    double compare_moved(const Scene& scene, int n, int K) {
+    double compare_moved(const Scene& scene, int n, int K,
+                         const std::vector<CellCounts>& counts = {}) {
         const double scale = 10.0;
-        const Interface a = build_interface(scene, n, K);
+        const Interface a = build_interface(scene, n, K, counts);
         const Interface b = build_interface(
             configs::moved(scene, scale, normalize({1.0, 2.0, -0.7}), 37.0 * PI / 180.0,
                            {3.0, -7.0, 11.0}),
-            n, K);
+            n, K, counts);
         if (a.entry_count() != b.entry_count() || a.pieces.size() != b.pieces.size()) {
             return INFINITY;
         }
@@ -447,6 +466,33 @@ int main() {
         std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
                     "and |hand-over value| difference %.2e\n", name, m);
         moved = std::max(moved, m);
+    }
+    // Each cell its own counts: scene box with the box at K 8 and the slabs at K 2, and the
+    // reverse; scene sphere with the ball's box at n 8, K 8 and the slabs at n 16, K 4.
+    {
+        struct Mixed {
+            const char* scene;
+            const char* special;
+            CellCounts own, rest;
+        };
+        const Mixed runs[] = {{"box", "box", {0, 8}, {0, 2}},
+                              {"box", "box", {0, 2}, {0, 8}},
+                              {"sphere", "sphere", {8, 8}, {16, 4}}};
+        for (const Mixed& run : runs) {
+            const Scene s = scene_by_name(run.scene, 4, 4);
+            std::vector<CellCounts> counts;
+            for (const Region& r : s.regions) {
+                counts.push_back(r.name == run.special ? run.own : run.rest);
+            }
+            std::printf("  mixed: scene %s, region %s n %d K %d, the others n %d K %d\n",
+                        run.scene, run.special, run.own.n, run.own.K, run.rest.n, run.rest.K);
+            check(s, 8, 4, t, false, true, counts);
+            const double m = compare_moved(s, 8, 4, counts);
+            std::printf("  %-14s mixed, scaled by 10, turned by 37 degrees, moved: worst "
+                        "relative piece area and |hand-over value| difference %.2e\n",
+                        run.scene, m);
+            moved = std::max(moved, m);
+        }
     }
     // A piece is one connected component: the configuration that isolates it, and the
     // scenes with walls across other regions' faces.

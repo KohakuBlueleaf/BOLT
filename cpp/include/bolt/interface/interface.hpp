@@ -47,8 +47,15 @@ namespace bolt {
     };
 
     struct Interface {
-        int n = 0;  // the count a cell is given (section 3, position bins)
-        int K = 0;  // direction squares K x K
+        // The run's defaults. A cell's own counts are n_of(cell) and K_of(cell); n and K
+        // here are the default only (kept for callers not yet moved to K_of).
+        int n = 0;
+        int K = 0;
+        // By cell: its own position count n and direction count K (squares K x K).
+        std::vector<int> cell_n, cell_K;
+        // By piece: its first entry (its cell's 2 K^2 entries follow, in then out); one more
+        // at the end, the entry count. By entry: its piece.
+        std::vector<int> piece_entry_start, entry_piece_of;
         // A face's grid, by face index: n_u x n_v in its own (s, t), the counts of the
         // region's two axes along s and t.
         std::vector<int> face_nu, face_nv;
@@ -62,16 +69,33 @@ namespace bolt {
         std::vector<std::vector<std::vector<int>>> grid;
 
         int face_index(int cell, int face) const { return cell * Region::FACES + face; }
+        // A cell's own counts.
+        int n_of(int cell) const { return cell_n[cell]; }
+        int K_of(int cell) const { return cell_K[cell]; }
+        int squares_of(int cell) const { return cell_K[cell] * cell_K[cell]; }
+        // The default's K x K (a cell's own is squares_of).
         int squares() const { return K * K; }
-        // Entry (piece, side, square), side SIDE_IN or SIDE_OUT.
+        // Entry (piece, side, square), side SIDE_IN or SIDE_OUT, square in the piece's cell's
+        // own K x K.
         int entry(int piece, int side, int square) const {
-            return (2 * piece + side) * K * K + square;
+            return piece_entry_start[piece] + side * squares_of(pieces[piece].cell) + square;
         }
-        int entry_count() const { return 2 * static_cast<int>(pieces.size()) * K * K; }
-        int entry_piece(int e) const { return e / (2 * K * K); }
-        int entry_side(int e) const { return (e / (K * K)) % 2; }
-        int entry_square(int e) const { return e % (K * K); }
-        // (BIN) nu = area x pi / K^2.
+        int entry_count() const {
+            return piece_entry_start.empty() ? 0 : piece_entry_start.back();
+        }
+        int entry_piece(int e) const { return entry_piece_of[e]; }
+        int entry_side(int e) const {
+            const int p = entry_piece_of[e];
+            return (e - piece_entry_start[p]) / squares_of(pieces[p].cell);
+        }
+        int entry_square(int e) const {
+            const int p = entry_piece_of[e];
+            return (e - piece_entry_start[p]) % squares_of(pieces[p].cell);
+        }
+        // The entries' offsets from the pieces and the cells' K (build_interface and the
+        // reader call it).
+        void number_entries();
+        // (BIN) nu = area x pi / K^2, K the entry's cell's own.
         double measure(int e) const;
         // The coordinates of a cell's face as a plane, (s, t) in [0, 1]^2.
         PlaneCoords plane(int cell, int face) const;
@@ -82,7 +106,15 @@ namespace bolt {
 
     // Faces, parts, blocked sets, pieces and entries of the scene's regions: each cell given
     // the count n (its faces' grids by axis_counts), K x K squares.
-    Interface build_interface(const Scene& scene, int n, int K);
+    // A cell's counts given by the run: {n, K}; 0 takes the next source.
+    struct CellCounts {
+        int n = 0, K = 0;
+    };
+
+    // The cell's counts: the run's override for it if set, else the region's own if set, else
+    // the run's defaults n and K.
+    Interface build_interface(const Scene& scene, int n, int K,
+                              const std::vector<CellCounts>& counts = {});
 
     // The entry of cell `cell` that holds the face point st (face coordinates) and the
     // direction w (out of the cell if w . normal > 0, else in; the square in the face's own
@@ -103,8 +135,9 @@ namespace bolt {
     };
 
     // The direction part of the hand-over across a shared part (section 3.2, Q): out of the
-    // face of side a (a_to_b) or of side b, element [k' + K^2 k] the share of square k of the
-    // sending face that the receiving face names k', from an m x m lattice of midpoints in
+    // face of side a (a_to_b) or of side b, element [k' + K_r^2 k] the share of square k of the
+    // sending face (its cell's K_s) that the receiving face names k' (its cell's K_r), from an
+    // m x m lattice of midpoints in
     // each sending square. `on_boundary` (if given) counts the lattice points whose image
     // lies within 1e-12 of a square's boundary (settled by the half-open interval rule).
     std::vector<double> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,

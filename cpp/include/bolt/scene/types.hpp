@@ -44,6 +44,9 @@ namespace bolt {
         Vec3 centre;
         std::array<Vec3, 3> axis;
         Vec3 half;
+        // The cell's own counts (docs/implementation.md 3): n positions, K x K direction
+        // squares; 0 takes the run's default.
+        int n = 0, K = 0;
         static constexpr int FACES = 6;
         // Face 2 * a + 1 has the normal +axis[a], face 2 * a the normal -axis[a]; its own axes
         // are axis[(a + 1) % 3] and axis[(a + 2) % 3].
