@@ -62,34 +62,6 @@ namespace bolt {
             int owner;  // receiver index, or -1: meets nothing yet
         };
 
-        // The receiving squares of a direction and their shares: its square, or, when it lies
-        // within 1e-12 of an interior boundary of the receiving K x K (the q rule of a cell
-        // with other counts can put a point exactly there between aligned faces), the two or
-        // four squares that meet there, equally: the rule's sub-square about such a point lies
-        // half in each, so the share is exact there and rounding decides nothing.
-        std::vector<std::pair<int, double>> receiving_squares(const Frame& f, Vec3 d, int K) {
-            const Vec2 t = disc_to_square({dot(d, f.t1), dot(d, f.t2)});
-            auto cells = [K](double x) {
-                const double y = x * K, r = std::round(y);
-                if (r > 0.0 && r < K && std::fabs(y - r) <= 1e-12 * K) {
-                    return std::vector<int>{static_cast<int>(r) - 1, static_cast<int>(r)};
-                }
-                return std::vector<int>{interval_of(x, K)};
-            };
-            const std::vector<int> us = cells(t.x), vs = cells(t.y);
-            if (us.size() == 1 && vs.size() == 1) {
-                return {{face_square_of(f, d, K), 1.0}};
-            }
-            const double w = 1.0 / static_cast<double>(us.size() * vs.size());
-            std::vector<std::pair<int, double>> out;
-            for (const int v : vs) {
-                for (const int u : us) {
-                    out.push_back({u + K * v, w});
-                }
-            }
-            return out;
-        }
-
         bool overlap(const Polygon& a, Vec2 lo, Vec2 hi) {
             Vec2 alo, ahi;
             bounds(a, alo, ahi);
@@ -125,15 +97,24 @@ namespace bolt {
             if (c == piece.cell) {
                 continue;
             }
-            for (int f = 0; f < Region::FACES; ++f) {
+            for (int f = 0; f < itf.face_count(c); ++f) {
                 const RegionFace rf = itf.regions[c].face(f);
                 const double dn = dot(d, rf.normal);
                 if (!(dn < 0.0)) {
                     continue;
                 }
+                // The receiving face's polygon (a box's face: its rectangle's corners)
+                // carried along d onto the emitting plane.
+                std::vector<Vec3> corners;
+                if (itf.regions[c].is_box()) {
+                    for (const Vec2 st : {Vec2{0, 0}, Vec2{1, 0}, Vec2{1, 1}, Vec2{0, 1}}) {
+                        corners.push_back(rf.point(st));
+                    }
+                } else {
+                    corners = itf.regions[c].polygon(f);
+                }
                 Polygon shadow;
-                for (const Vec2 st : {Vec2{0, 0}, Vec2{1, 0}, Vec2{1, 1}, Vec2{0, 1}}) {
-                    const Vec3 x = rf.point(st);
+                for (const Vec3 x : corners) {
                     const double back = dot(x - at3, ne) / dne;
                     shadow.push_back(pe.coords(x - back * d));
                 }
@@ -240,7 +221,7 @@ namespace bolt {
             double landed = 0.0;
             const auto& grid = itf.grid[fi];
             const std::vector<std::pair<int, double>> squares =
-                receiving_squares(itf.regions[rv.cell].face(rv.face).frame(), d,
+                squares_holding(itf.regions[rv.cell].frame(rv.face), d,
                                   itf.K_of(rv.cell));
             for (int iv = v0; iv <= v1; ++iv) {
                 for (int iu = u0; iu <= u1; ++iu) {
@@ -291,7 +272,7 @@ namespace bolt {
             if (itf.parts[piece.part].shared) {
                 continue;
             }
-            const Frame frame = itf.regions[piece.cell].face(piece.face).frame();
+            const Frame frame = itf.regions[piece.cell].frame(piece.face);
             // The q rule in the squares of the sending cell's own K.
             const int K = itf.K_of(piece.cell);
             for (int k = 0; k < K * K; ++k) {
