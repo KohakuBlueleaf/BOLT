@@ -14,6 +14,10 @@
 //     emission law, other keys): a line that reaches the box before anything the
 //     control meets enters the box's cell, whose ray form lets it out by a face or
 //     stops it at the ball; within 3 standard errors on every face.
+// (4) The mirror box of mirror_box (docs/implementation.md 11): every crossing out of
+//     it has visit_events 0 (a sharp surface is not a smoothing event), some have
+//     visit_sharp_events > 0, and none has fewer sharp events since its last smoothing
+//     event than in the visit.
 // Arguments: [PARTICLES] (100000; the hand-in's run used 4e6).
 #include <cmath>
 #include <cstdio>
@@ -218,6 +222,41 @@ namespace {
         return ok;
     }
 
+    // (4) Sharp surfaces: the mirror box of scene mirror_box (all its faces mirrors).
+    bool mirror_box(long count) {
+        const Scene s = scene_mirror_box(16, 9);
+        const int box = region_named(s, "mirror_box");
+        const std::size_t threads = static_cast<std::size_t>(omp_get_max_threads());
+        std::vector<long> outs(threads, 0), smoothing(threads, 0), touched(threads, 0),
+            unsharp(threads, 0);
+        trace_particles(s, count, 0, [&](int thread, const Crossing& c) {
+            if (c.into || c.region != box) {
+                return;
+            }
+            const std::size_t t = static_cast<std::size_t>(thread);
+            outs[t] += 1;
+            smoothing[t] += c.visit_events != 0;
+            touched[t] += c.visit_sharp_events > 0;
+            // A line leaving after a sharp surface has met it since its last smoothing
+            // event, so its sharp count since then is at least this visit's.
+            unsharp[t] += c.sharp_events < c.visit_sharp_events;
+        });
+        long o = 0, sm = 0, tc = 0, un = 0;
+        for (std::size_t t = 0; t < threads; ++t) {
+            o += outs[t];
+            sm += smoothing[t];
+            tc += touched[t];
+            un += unsharp[t];
+        }
+        const bool ok = o > 0 && sm == 0 && tc > 0 && un == 0;
+        std::printf(
+            "the mirror box of mirror_box: out crossings %ld, with a smoothing event "
+            "in the visit %ld, with a sharp one %ld, sharp count below the visit's "
+            "%ld  %s\n",
+            o, sm, tc, un, ok ? "ok" : "FAIL");
+        return ok;
+    }
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -226,5 +265,6 @@ int main(int argc, char** argv) {
     ok = partition("sphere", count) && ok;
     ok = empty_region(count) && ok;
     ok = ball_box(count) && ok;
+    ok = mirror_box(count) && ok;
     return ok ? 0 : 1;
 }

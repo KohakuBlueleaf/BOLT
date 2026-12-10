@@ -10,6 +10,11 @@
 //     standard errors of their pixel no more than one in a thousand, plus one.
 // (3) (1) again on the scenes sphere_tight, prism and ramp (regions that are not boxes)
 //     with every surface emitting Le and of albedo rho.
+// (4) The mirror furnace (docs/implementation.md 11): the scenes mirror_wall,
+//     mirror_box and mirror_tilt with every surface, diffuse or mirror, emitting Le and
+//     returning rho: by the walk's own form every pixel lies between the series cut at
+//     N and the uncut series (a path may pass more than N events, its sharp ones
+//     besides), to 1e-12.
 // Arguments: [WIDTH HEIGHT SAMPLES] (48 27 16).
 #include <cmath>
 #include <cstdio>
@@ -26,6 +31,23 @@ using namespace bolt;
 namespace {
 
     // Prints and judges one rendering by the walk's own form against the exact value.
+    // Judges a furnace with sharp surfaces: a path may pass more than N events in all
+    // (N smoothing events and its sharp ones), so every pixel lies in [low, high], the
+    // series cut at N and uncut, to 1e-12.
+    bool judge_between(const char* what, const Rendering& r, double low, double high) {
+        double below = 0.0, above = 0.0;
+        for (double v : r.mean) {
+            below = std::max(below, (low - v) / low);
+            above = std::max(above, (v - high) / high);
+        }
+        const bool ok = below <= 1e-12 && above <= 1e-12;
+        std::printf(
+            "%-7s walk's own form: every pixel in [%.12f, %.12f]: largest excess "
+            "below %.2e, above %.2e  %s\n",
+            what, low, high, below, above, ok ? "ok" : "FAIL");
+        return ok;
+    }
+
     bool judge(const char* what, const Rendering& r, double exact) {
         double worst = 0.0;
         long differ = 0;
@@ -138,5 +160,25 @@ int main(int argc, char** argv) {
         d = judge("control", render(pc, p.camera, spp, Direct::WALK), walk_exact) && d;
         d = judge("traced", render(pw, p.camera, spp, Direct::WALK), walk_exact) && d;
     }
-    return a && b && c && d ? 0 : 1;
+    // The mirror furnace (11): every surface, diffuse or mirror, emits Le and returns
+    // rho.
+    bool e = true;
+    for (const char* name : {"mirror_wall", "mirror_box", "mirror_tilt"}) {
+        Scene p = scene_by_name(name, w, h);
+        for (Material& m : p.materials) {
+            m.rho = {rho, rho, rho};
+            m.emitted = {le, le, le};
+        }
+        const ControlTracer pc(p);
+        const World pw(p, make_cells(p, own_scene(p)));
+        std::printf("%s (mirrors, every surface emitting):\n", name);
+        const double high = le / (1.0 - rho);
+        e = judge_between("control", render(pc, p.camera, spp, Direct::WALK),
+                          walk_exact, high) &&
+            e;
+        e = judge_between("traced", render(pw, p.camera, spp, Direct::WALK), walk_exact,
+                          high) &&
+            e;
+    }
+    return a && b && c && d && e ? 0 : 1;
 }

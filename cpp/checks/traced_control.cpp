@@ -45,11 +45,11 @@ int main(int argc, char** argv) {
     const int spp = argc > 3 ? std::atoi(argv[3]) : 2;
     int failures = 0;
     for (const char* name :
-         {"room",     "box",          "sphere",     "two_rooms", "wall_box",
-          "furnace",  "big_lamp",     "small_lamp", "two_lamps", "steps",
-          "slit",     "three_rooms",  "two_boxes",  "enclosure", "emitting_box",
-          "open_sky", "sphere_tight", "prism",      "ramp",      "grid_2",
-          "grid_4",   "grid_8"}) {
+         {"room",     "box",          "sphere",      "two_rooms",  "wall_box",
+          "furnace",  "big_lamp",     "small_lamp",  "two_lamps",  "steps",
+          "slit",     "three_rooms",  "two_boxes",   "enclosure",  "emitting_box",
+          "open_sky", "sphere_tight", "prism",       "ramp",       "grid_2",
+          "grid_4",   "grid_8",       "mirror_wall", "mirror_box", "mirror_tilt"}) {
         const Scene s = scene_by_name(name, w, h);
         const Rendering a =
             render(ControlTracer(s), s.camera, spp, Direct::NEXT_EVENT, CHECK_CUT);
