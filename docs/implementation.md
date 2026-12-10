@@ -252,13 +252,34 @@ the same light, each in the one that can hold it:
 
       u = F H u + S,        F = F0 + F1,   H the hand-over of sections 3.2 and 4
 
-  solved by plain iteration until the change is below 1e-12 of the solution's sum; no
-  acceleration. `xu = H u` is the in-field. `F0` here carries reflected light through the free
+  solved by the two-level iteration of 6.1 until the change of a plain round is below 1e-12
+  of the solution's sum. `xu = H u` is the in-field. `F0` here carries reflected light through the free
   part of a cell: smooth light, which the bins hold to their own resolution.
 
 No table carries `y0` in bins. Ledger, to rounding: the power emitted equals the lamp end's
 own (to the sink, absorbed before leaving the first cell) plus the power absorbed in the cells
 (`F`'s `absorbed` applied to `xu`) plus the power the field sends to the sink.
+
+### 6.1 The two-level iteration
+
+A plain round `u <- T u + S`, `T = F H`, converges at the rate of `T`'s largest eigenvalue,
+about the mean albedo: the slow part is smooth (the room's total energy, one room against the
+next through a door), and it is slow whatever the bins. It is removed on a coarse level; a
+round stays one application of `T`.
+
+- **Coarse unknowns:** one for every out position piece: the sum of `u` over its direction
+  squares. `R` sums an out-entry's values into its piece's unknown; `P` gives each square of a
+  piece the same share of the unknown, so `R P = I`.
+- **Once, when the operators are made:** the coarse rows `R T` (sparse) and the coarse matrix
+  `A_c = I - (R T) P`, factored (dense, a channel).
+- **A round:** `u' = T u + S` (the plain round); `d = u' - u`; the coarse residual
+  `r_c = (R T) d`; `e_c = A_c^-1 r_c`; `u <- u' + P e_c`. (The error `e` of `u'` obeys
+  `(I - T) e = T d`; `P e_c` is its Galerkin solution in the coarse space.)
+- **The stop** reads the plain round's own change `|d|`, before the correction.
+- **Check:** the solution equals the plain iteration's to 1e-10 of its sum; the count of
+  applications of `T` is printed for both (plain: 40 to 50 on the scenes here).
+
+The plain iteration stays in the check as the reference and nowhere else.
 
 ## 7. The read
 
