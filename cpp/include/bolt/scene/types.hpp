@@ -14,10 +14,16 @@ namespace bolt {
 
     using Colour = Vec3;
 
-    // A Lambert reflector that may emit: albedo in [0, 1), emitted radiance.
+    // A surface's material (docs/implementation.md 1 and 11): a Lambert reflector that
+    // may emit (albedo rho in [0, 1) a channel, emitted radiance), or a mirror
+    // (`mirror`: one branch, the reflected direction, with weight rho in [0, 1) a
+    // channel). A mirror may emit as a Lambert emitter does: that light is met by
+    // lines only (never drawn by next-event estimation: a shadow ray does not pass a
+    // sharp surface), so a line counts it whenever it meets it.
     struct Material {
         Colour rho;
         Colour emitted;
+        bool mirror = false;
     };
 
     // A triangle; its front side is the side its counter-clockwise normal looks out of.
