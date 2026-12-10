@@ -5,6 +5,7 @@
 // table, entry by entry, for the configuration scaled by 10, turned by 37 degrees and moved
 // (every square is named in a face's own frame).
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <unordered_map>
@@ -162,6 +163,38 @@ namespace {
         }
         r.mean_abs /= total;
         return r;
+    }
+
+    // The rows by position (section 4): a piece's R summed over its squares (the
+    // arriving flux over the piece's area x pi), measure-weighted mean of R - 1 by row
+    // of pieces from the nearest edge of the piece's face (rows 0, 1, 2), over the
+    // exposed pieces that receive.
+    std::array<Real, 3> rows_by_position(const Interface& itf, const EmptyTable& t) {
+        std::vector<Real> arrive(itf.pieces.size(), 0.0);
+        for (std::size_t k = 0; k < t.G.vals.size(); ++k) {
+            arrive[itf.entry_piece(t.G.rows[k])] +=
+                t.G.vals[k] * itf.measure(t.G.cols[k]);
+        }
+        std::array<Real, 3> dev{0.0, 0.0, 0.0}, w{0.0, 0.0, 0.0};
+        for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
+            const PositionPiece& r = itf.pieces[p];
+            if (itf.parts[r.part].shared || arrive[p] == 0.0) {
+                continue;
+            }
+            const int fi = itf.face_index(r.cell, r.face);
+            const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
+            const int row = std::min({r.iu, nu - 1 - r.iu, r.iv, nv - 1 - r.iv});
+            if (row > 2) {
+                continue;
+            }
+            const Real mu = r.area * PI;
+            dev[row] += arrive[p] - mu;
+            w[row] += mu;
+        }
+        for (int i = 0; i < 3; ++i) {
+            dev[i] = w[i] > 0.0 ? dev[i] / w[i] : 0.0;
+        }
+        return dev;
     }
 
     Real reciprocity(const Interface& itf, const EmptyTable& t) {
@@ -511,7 +544,10 @@ int main(int argc, char** argv) {
         };
         std::printf("against dense lines (%zu out-entries of the gap, n 3 K 2), mean of "
                     "sum |G - lines| with the sink:\n", probe.size());
-        const EmptyTable t4 = empty_table(itf, 4);
+        // (A) holds the rule's own directions: the table without the strata across the
+        // rim (which land some samples along other nodes; (B) holds the table with
+        // them).
+        const EmptyTable t4 = empty_table(itf, 4, 8, 0.0);
         Real prev = INFINITY;
         std::printf("  (A) q 4, lines in the rule's 4 x 4 directions, L x L positions:");
         for (const int L : {4, 8, 16, 32, 64}) {
@@ -620,6 +656,52 @@ int main(int argc, char** argv) {
         std::printf(" %s\n", falls ? "falling" : "NOT FALLING");
         failures += k2 <= numerics().check_rows_same_rule ? 0 : 1;
         failures += falls ? 0 : 1;
+    }
+    // 4c. The strata across the rim (section 4), room at n 8 and n 16, K 4, q 16: the
+    // rows by position (rows of pieces from a face's edge) with the strata (c 1/4, 3
+    // rings), held under the bar at both counts, row 0 not growing from n 8 to n 16
+    // (the fault grows with finer bins); without the strata at n 8 only (the fault's
+    // size); the columns; the samples at the cap of 16 printed.
+    std::printf("rows by position, strata across the rim (R - 1 of the pieces in rows "
+                "0 / 1 / 2 from a face's edge):\n");
+    Real row0_n8 = 0.0;
+    for (const int n : {8, 16}) {
+        const Interface itf = build_interface(scene_by_name("room", 4, 4), n, 4);
+        const EmptyTable on = empty_table(itf, 16, 8);
+        const std::array<Real, 3> r1 = rows_by_position(itf, on);
+        std::vector<Real> col(itf.entry_count(), 0.0);
+        for (std::size_t k = 0; k < on.G.vals.size(); ++k) {
+            col[on.G.cols[k]] += on.G.vals[k];
+        }
+        Real cworst = 0.0;
+        for (int e = 0; e < itf.entry_count(); ++e) {
+            const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
+            if (itf.entry_side(e) == SIDE_OUT && !itf.parts[p.part].shared) {
+                cworst = std::max<Real>(cworst, std::fabs(col[e] + on.sink[e] - 1.0));
+            }
+        }
+        Real worst = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            worst = std::max<Real>(worst, std::fabs(r1[i]));
+        }
+        std::printf("  room n %2d K 4 q 16: with %+.3e %+.3e %+.3e; projections %ld, "
+                    "values %zu; columns %.2e; samples divided %ld, at the cap %ld\n",
+                    n, r1[0], r1[1], r1[2], on.counts.directions, on.G.vals.size(),
+                    cworst, on.counts.strata_samples, on.counts.at_cap);
+        if (n == 8) {
+            const EmptyTable off = empty_table(itf, 16, 8, 0.0);
+            const std::array<Real, 3> r0 = rows_by_position(itf, off);
+            std::printf("  room n  8 K 4 q 16: without %+.3e %+.3e %+.3e; projections "
+                        "%ld, values %zu\n",
+                        r0[0], r0[1], r0[2], off.counts.directions, off.G.vals.size());
+            row0_n8 = std::fabs(r1[0]);
+        } else {
+            std::printf("  row 0 from n 8 to n 16: %.3e -> %.3e\n", row0_n8,
+                        std::fabs(r1[0]));
+            failures += std::fabs(r1[0]) <= row0_n8 ? 0 : 1;
+        }
+        failures += cworst <= numerics().check_table_sum ? 0 : 1;
+        failures += worst <= numerics().check_rows_position ? 0 : 1;
     }
     // 5. The interface written to files and read back gives the same table to the bit.
     {
