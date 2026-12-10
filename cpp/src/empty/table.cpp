@@ -71,6 +71,17 @@ namespace bolt {
     }  // namespace
 
     ReceiverIndex::ReceiverIndex(const Interface& itf) {
+        for (const PositionPiece& p : itf.pieces) {
+            Vec2 lo{INFINITY, INFINITY}, hi{-INFINITY, -INFINITY};
+            for (const Polygon& poly : p.polygons) {
+                Vec2 a, b;
+                bounds(poly, a, b);
+                lo = {std::min(lo.x, a.x), std::min(lo.y, a.y)};
+                hi = {std::max(hi.x, b.x), std::max(hi.y, b.y)};
+            }
+            piece_lo_.push_back(lo);
+            piece_hi_.push_back(hi);
+        }
         for (const Region& reg : itf.regions) {
             Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
             for (int f = 0; f < reg.face_count(); ++f) {
@@ -337,6 +348,11 @@ namespace bolt {
             for (int iv = v0; iv <= v1; ++iv) {
                 for (int iu = u0; iu <= u1; ++iu) {
                     for (const int pid : grid[iu + nu * iv]) {
+                        // A piece whose bounding box misses the fragment's cannot meet it.
+                        const Vec2 qlo = index.piece_lo(pid), qhi = index.piece_hi(pid);
+                        if (qlo.x > hi.x || lo.x > qhi.x || qlo.y > hi.y || lo.y > qhi.y) {
+                            continue;
+                        }
                         out.piece_tests += 1;
                         const PositionPiece& rp = itf.pieces[pid];
                         const Part& part = itf.parts[rp.part];

@@ -47,7 +47,9 @@ namespace bolt {
     };
     Landing land(const Interface& itf, int piece, Vec3 d);
 
-    // A tree over the regions' boxes (each widened by 1e-9 of its size) that gives, for a
+    // The pieces' bounding boxes (a receiving piece is intersected only when its box meets
+    // the landing fragment's), and a tree over the regions' boxes (each widened by 1e-9 of
+    // its size) that gives, for a
     // piece and a direction, the regions whose box's shadow along the direction on the
     // piece's plane meets the piece's bounding box: a superset of the receivers the
     // per-face test keeps, so land's answer is the same, found without testing every
@@ -61,11 +63,16 @@ namespace bolt {
         void candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, double dne, Vec3 d, Vec2 lo,
                         Vec2 hi, std::vector<int>* out) const;
 
+        // A piece's bounding box in its face's (s, t).
+        Vec2 piece_lo(int piece) const { return piece_lo_[piece]; }
+        Vec2 piece_hi(int piece) const { return piece_hi_[piece]; }
+
     private:
         struct Node {
             Vec3 lo, hi;
             int first = 0, count = 0, second = 0;
         };
+        std::vector<Vec2> piece_lo_, piece_hi_;
         int build(int begin, int end);
         std::vector<Vec3> lo_, hi_;
         std::vector<int> members_;
