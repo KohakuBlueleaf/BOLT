@@ -748,6 +748,26 @@ Three pictures are made of every scene, by one program:
 
 ## 9. Checks, in the order the stages are built
 
+**What a check must be** (the checks below were of the first three kinds only, on one kind of
+cell, and every fault of the pictures was found by eye against a reference: so the rule).
+- **Exact identities** hold to rounding and say only that the bookkeeping is right:
+  conservation (a column's sum, a ledger), one thing computed two ways with the same random
+  numbers, a rigid motion. They are kept where exactness is the claim and are never the
+  evidence that a stage is right.
+- **Against an independent truth.** Every stage's product is compared with the same quantity
+  obtained by another route (particles counted on the faces; the picture of the same unified
+  cells followed by lines only), with the standard error of both and by blocks, so that a
+  shape is told from scatter. This is the evidence that a stage is right.
+- **Over operators, not over one kind.** Every stage of the back end runs on the hand-written
+  unified cells (a table alone, a mirror, glass, a narrow lobe, scattering inside a volume, a
+  source alone, private unknowns, one part alone, one operator placed twice) as well as on
+  the kinds of the front end.
+- **The premise of every approximation is measured.** Where a stage treats light as uniform
+  over a piece or a square, a test gives it light that is not, states the error it should
+  make, and measures it at two or three counts of bins: an error that does not fall as the
+  bins get finer is a fault of construction and fails the check.
+
+
 | stage | holds when |
 | --- | --- |
 | geometry | polygon intersection and difference areas add up to 1e-12; the square map's `mu` is `pi / K^2`; a direction and its reverse are in mirrored squares |

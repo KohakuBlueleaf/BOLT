@@ -32,6 +32,10 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   reasons and derivations go to `docs/`.
 - A check is a program under `cpp/checks/` that prints the numbers of its identity and
   returns non-zero when it fails; it is registered in `cpp/CMakeLists.txt` with `bolt_check`.
+  An exact identity (a sum, a ledger, the same thing computed twice) says the bookkeeping is
+  right, never that a stage is right: a stage's evidence is a comparison with an independent
+  truth with its standard error, on the hand-written unified cells as well as on the front
+  end's kinds, and a measurement of each approximation's premise (docs/implementation.md 9).
 - A commit's subject is "Area: what changed" in sentence case. No machine names, local
   paths, credentials or names of people in tracked files.
 
