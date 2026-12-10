@@ -6,6 +6,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/read/estimator.hpp"
+#include "bolt/geometry/region_index.hpp"
 
 namespace bolt {
 
@@ -27,6 +28,7 @@ namespace bolt {
           world_(scene, std::move(world_cells)),
           cells_(std::move(cells)),
           across_(faces_across(scene.regions)),
+          index_(std::make_unique<RegionIndex>(scene.regions)),
           u_(std::move(u)),
           xu_(std::move(xu)),
           D_dir_(std::move(D_dir)),
@@ -195,7 +197,7 @@ namespace bolt {
                 return L;
             }
             if (ev.kind == CellEvent::SURFACE) {
-                const PathEvent at{PathEvent::SURFACE, cell, ev.surface};
+                const PathEvent at{PathEvent::SURFACE, cell, ev.surface, {}};
                 ++events;
                 stats.events += 1;
                 L = L + (1.0 / PI) * (w * ev.surface.rho *
@@ -233,7 +235,7 @@ namespace bolt {
             }
             int face = -1, held = 0;
             Vec2 st;
-            const int next = region_across(scene_.regions, across_, cell, ev.exit.face, x,
+            const int next = region_across(scene_.regions, across_, *index_, cell, ev.exit.face, x,
                                            &face, &st, &held);
             if (next >= 0) {
                 cell = next;
@@ -241,16 +243,8 @@ namespace bolt {
                 continue;
             }
             // Through the empty space to the first region entered, or the sink.
-            double best = std::numeric_limits<double>::infinity();
-            int hit = -1;
-            RegionExit entry, e;
-            for (std::size_t r = 0; r < scene_.regions.size(); ++r) {
-                if (region_entry(scene_.regions[r], x, d, e) && e.t < best) {
-                    best = e.t;
-                    hit = static_cast<int>(r);
-                    entry = e;
-                }
-            }
+            RegionExit entry;
+            const int hit = index_->first_entry(x, d, &entry);
             if (hit < 0) {
                 // A line that goes to the sink brings the environment back along itself.
                 stats.sinks += 1;

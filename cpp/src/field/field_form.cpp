@@ -170,7 +170,7 @@ namespace bolt {
                 const PositionPiece& pc = itf.pieces[static_cast<std::size_t>(p)];
                 const Cell& cell = *cells[static_cast<std::size_t>(pc.cell)];
                 const Frame frame =
-                    itf.regions[static_cast<std::size_t>(pc.cell)].face(pc.face).frame();
+                    itf.regions[static_cast<std::size_t>(pc.cell)].frame(pc.face);
                 const PlaneCoords plane = itf.plane(pc.cell, pc.face);
                 const std::uint64_t base = piece_stream(itf, p);
                 const std::vector<WeightedPoint> pts = piece_positions(itf, p, l_p, base);

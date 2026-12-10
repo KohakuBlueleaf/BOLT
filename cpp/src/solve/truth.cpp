@@ -207,7 +207,14 @@ namespace bolt {
             out.push_back(a);
         }
         if (by_face) {
-            const int faces = static_cast<int>(itf.regions.size()) * Region::FACES;
+            const int faces = itf.face_total();
+            // The cell and face of each face index.
+            std::vector<std::pair<int, int>> face_of(static_cast<std::size_t>(faces));
+            for (int c = 0; c < static_cast<int>(itf.regions.size()); ++c) {
+                for (int g = 0; g < itf.face_count(c); ++g) {
+                    face_of[static_cast<std::size_t>(itf.face_index(c, g))] = {c, g};
+                }
+            }
             for (int k = 0; k < Q; ++k) {
                 std::vector<double> sv(static_cast<std::size_t>(faces)), cv = sv, ev = sv;
                 for (int e = 0; e < itf.entry_count(); ++e) {
@@ -236,9 +243,10 @@ namespace bolt {
                     }
                     const double se = std::sqrt(ev[static_cast<std::size_t>(f)]);
                     std::printf(" %s.%d %.4f/%.4f (%+.1f)",
-                                itf.regions[static_cast<std::size_t>(f / Region::FACES)]
+                                itf.regions[static_cast<std::size_t>(
+                                                face_of[static_cast<std::size_t>(f)].first)]
                                     .name.c_str(),
-                                f % Region::FACES, sv[static_cast<std::size_t>(f)],
+                                face_of[static_cast<std::size_t>(f)].second, sv[static_cast<std::size_t>(f)],
                                 cv[static_cast<std::size_t>(f)],
                                 se > 0.0 ? (sv[static_cast<std::size_t>(f)] -
                                             cv[static_cast<std::size_t>(f)]) /

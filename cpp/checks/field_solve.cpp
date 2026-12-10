@@ -249,6 +249,8 @@ int main(int argc, char** argv) {
                "an out-entry of a face in which a diffuse surface lies has D_dir 0");
     }
     run(scene_by_name("box", 16, 9), 4, 2, 4, 2, 4, 4, 16, 16);
+    // A region of planes (a pillar of eight faces).
+    run(scene_by_name("prism", 16, 9), 4, 2, 4, 2, 4, 4, 16, 16);
     std::printf("the furnace, Le 1, rho 0.5: u is the reflected part, Le rho / (1 - rho)\n");
     const Scene f = scene_by_name("furnace", 16, 9);
     double last = 2.0, last_in = 1e300, last_pos = 1e300;

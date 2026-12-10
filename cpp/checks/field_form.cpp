@@ -94,5 +94,7 @@ int main() {
     identities("room", 4, 2, 4, 2);
     identities("box", 4, 2, 4, 2);
     identities("furnace", 4, 2, 4, 2);
+    // A region of planes (a pillar of eight faces).
+    identities("prism", 4, 2, 4, 2);
     return failures == 0 ? 0 : 1;
 }

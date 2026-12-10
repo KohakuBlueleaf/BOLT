@@ -14,6 +14,7 @@
 
 #include "bolt/cells/cell.hpp"
 #include "bolt/geometry/region.hpp"
+#include "bolt/geometry/region_index.hpp"
 #include "bolt/interface/interface.hpp"
 #include "bolt/read/world.hpp"
 
@@ -91,6 +92,8 @@ namespace bolt {
         World world_;
         std::vector<std::unique_ptr<Cell>> cells_;
         FacesAcross across_;
+        // The regions' tree: the first region a line enters, the region across a face.
+        std::unique_ptr<RegionIndex> index_;
         std::vector<Colour> u_, xu_;
         std::vector<Colour> D_dir_, D_pos_;
         int g_;

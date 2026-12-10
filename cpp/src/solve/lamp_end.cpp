@@ -10,6 +10,7 @@
 #include "bolt/core/squares.hpp"
 #include "bolt/read/estimator.hpp"
 #include "bolt/geometry/region.hpp"
+#include "bolt/geometry/region_index.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -80,11 +81,24 @@ namespace bolt {
             Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
             std::vector<Vec3> corners;
             for (const Region& r : s.regions) {
-                for (int k = 0; k < 8; ++k) {
-                    Vec3 p = r.centre;
-                    for (int a = 0; a < 3; ++a) {
-                        p = p + (((k >> a) & 1) ? r.half[a] : -r.half[a]) * r.axis[a];
+                std::vector<Vec3> mine;
+                if (r.is_box()) {
+                    for (int k = 0; k < 8; ++k) {
+                        Vec3 p = r.centre;
+                        for (int a = 0; a < 3; ++a) {
+                            p = p + (((k >> a) & 1) ? r.half[a] : -r.half[a]) * r.axis[a];
+                        }
+                        mine.push_back(p);
                     }
+                } else {
+                    // A general region: its faces' polygons' corners.
+                    for (int f = 0; f < r.face_count(); ++f) {
+                        for (const Vec3& p : r.polygon(f)) {
+                            mine.push_back(p);
+                        }
+                    }
+                }
+                for (const Vec3& p : mine) {
                     corners.push_back(p);
                     lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
                     hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
@@ -242,6 +256,7 @@ namespace bolt {
         Vec3 centre;
         double R = 0.0;
         bounding_sphere(scene, &centre, &R);
+        const RegionIndex index(scene.regions);
         const int dirs = env_d * env_d;
         const double count = static_cast<double>(dirs) * env_p * env_p;
         const Colour w = (PI * R * R * 4.0 * PI / count) * env;
@@ -283,15 +298,8 @@ namespace bolt {
                                 env_p;
                             const Vec3 o = centre - R * d + (rr * std::cos(psi)) * t1 +
                                            (rr * std::sin(psi)) * t2;
-                            bool enters = false;
                             RegionExit e;
-                            for (const Region& r : scene.regions) {
-                                if (region_entry(r, o, d, e)) {
-                                    enters = true;
-                                    break;
-                                }
-                            }
-                            if (!enters) {
+                            if (index.first_entry(o, d, &e) < 0) {
                                 continue;
                             }
                             t.entered = t.entered + w;
