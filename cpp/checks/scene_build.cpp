@@ -1,0 +1,37 @@
+// Check: every scene builds; every triangle has an area; every closed mesh encloses a
+// positive volume (its normals look out); every region has positive extents.
+#include <cstdio>
+#include <map>
+
+#include "bolt/scene/scenes.hpp"
+
+using namespace bolt;
+
+int main() {
+    int failures = 0;
+    for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box", "furnace"}) {
+        const Scene s = scene_by_name(name, 32, 18);
+        double smallest = 1e300;
+        std::map<int, double> volume;
+        for (const Triangle& t : s.triangles) {
+            const Vec3 n = cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
+            smallest = std::min(smallest, 0.5 * length(n));
+            if (t.mesh >= 0) {
+                volume[t.mesh] += dot(t.p[0], cross(t.p[1], t.p[2])) / 6.0;
+            }
+        }
+        bool ok = smallest > 0.0;
+        for (const Region& r : s.regions) {
+            ok = ok && r.half.x > 0.0 && r.half.y > 0.0 && r.half.z > 0.0;
+        }
+        std::printf("%-10s triangles %5zu regions %2zu materials %2zu smallest area %.3e",
+                    name, s.triangles.size(), s.regions.size(), s.materials.size(), smallest);
+        for (const auto& [mesh, v] : volume) {
+            std::printf("  mesh %d volume %.6f", mesh, v);
+            ok = ok && v > 0.0;
+        }
+        std::printf("  %s\n", ok ? "ok" : "FAIL");
+        failures += ok ? 0 : 1;
+    }
+    return failures == 0 ? 0 : 1;
+}

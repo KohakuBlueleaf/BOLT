@@ -32,3 +32,9 @@ function(bolt_check name)
 endfunction()
 
 bolt_check(core_squares)
+
+# The ray side: arrays and pictures, the scenes, rays against regions, the cells, the reads.
+bolt_module(io)
+bolt_module(geometry)
+bolt_module(scene)
+bolt_check(scene_build bolt_scene)
