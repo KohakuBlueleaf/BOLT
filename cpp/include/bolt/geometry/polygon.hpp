@@ -17,19 +17,19 @@ namespace bolt {
     // about q so that a plane far from the origin loses no digits).
     struct HalfPlane {
         Vec2 n, q;
-        double value(Vec2 p) const { return dot(n, p - q); }
+        Real value(Vec2 p) const { return dot(n, p - q); }
         HalfPlane flipped() const { return {-1.0 * n, q}; }
     };
 
     // Signed area (shoelace about the first vertex): positive when counter-clockwise.
-    double signed_area(const Polygon& p);
+    Real signed_area(const Polygon& p);
     // Area of a polygon (absolute) and of a set (sum of its polygons).
-    double area(const Polygon& p);
-    double area(const ConvexSet& s);
+    Real area(const Polygon& p);
+    Real area(const ConvexSet& s);
     // The polygon counter-clockwise (reversed when its signed area is negative).
     Polygon counter_clockwise(Polygon p);
     // The polygon's own size: the longer side of its bounding box (tolerances scale by it).
-    double extent(const Polygon& p);
+    Real extent(const Polygon& p);
     void bounds(const Polygon& p, Vec2& lo, Vec2& hi);
 
     // The half-plane on the left of the directed edge a -> b (the inside of a CCW polygon).
@@ -68,9 +68,9 @@ namespace bolt {
     // under 1e-12 (on a line with its neighbours) left out; each polygon counter-clockwise
     // and started at its vertex of least s + g t (g the golden ratio's conjugate, an
     // irrational slope); the polygons ordered by that key of their first vertex.
-    ConvexSet canonical(const ConvexSet& s, double drop_below);
+    ConvexSet canonical(const ConvexSet& s, Real drop_below);
     // The key of the canonical first vertex: s + g t.
-    double canonical_key(Vec2 p);
+    Real canonical_key(Vec2 p);
 
     // The connected components of a convex set: two polygons are in one component when they
     // share an edge of positive length (two edges on one line, to 1e-12 of the set's extent,
@@ -84,6 +84,6 @@ namespace bolt {
     bool holds_half_open(const Polygon& convex, Vec2 p);
     // The smallest signed distance from p to the polygon's edge lines over its extent:
     // positive inside, negative outside (to settle a point that rounding left on no tile).
-    double inside_margin(const Polygon& convex, Vec2 p);
+    Real inside_margin(const Polygon& convex, Vec2 p);
 
 }  // namespace bolt

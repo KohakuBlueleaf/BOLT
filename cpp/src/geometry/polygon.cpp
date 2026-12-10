@@ -3,13 +3,15 @@
 #include <algorithm>
 #include <cmath>
 
+#include "bolt/core/numerics.hpp"
+
 namespace bolt {
 
-    double signed_area(const Polygon& p) {
+    Real signed_area(const Polygon& p) {
         if (p.size() < 3) {
             return 0.0;
         }
-        double s = 0.0;
+        Real s = 0.0;
         const Vec2 o = p[0];
         for (size_t i = 1; i + 1 < p.size(); ++i) {
             s += cross(p[i] - o, p[i + 1] - o);
@@ -17,10 +19,10 @@ namespace bolt {
         return 0.5 * s;
     }
 
-    double area(const Polygon& p) { return std::fabs(signed_area(p)); }
+    Real area(const Polygon& p) { return std::fabs(signed_area(p)); }
 
-    double area(const ConvexSet& s) {
-        double a = 0.0;
+    Real area(const ConvexSet& s) {
+        Real a = 0.0;
         for (const Polygon& p : s) {
             a += area(p);
         }
@@ -42,7 +44,7 @@ namespace bolt {
         }
     }
 
-    double extent(const Polygon& p) {
+    Real extent(const Polygon& p) {
         Vec2 lo, hi;
         bounds(p, lo, hi);
         return std::max(hi.x - lo.x, hi.y - lo.y);
@@ -63,12 +65,12 @@ namespace bolt {
         out.reserve(n + 2);
         for (size_t i = 0; i < n; ++i) {
             const Vec2 a = p[i], b = p[(i + 1) % n];
-            const double fa = h.value(a), fb = h.value(b);
+            const Real fa = h.value(a), fb = h.value(b);
             if (fa >= 0.0) {
                 out.push_back(a);
             }
             if ((fa >= 0.0) != (fb >= 0.0)) {
-                const double t = fa / (fa - fb);
+                const Real t = fa / (fa - fb);
                 out.push_back(a + t * (b - a));
             }
         }
@@ -79,7 +81,7 @@ namespace bolt {
         if (p.size() < 3) {
             return {};
         }
-        const double tol = 1e-14 * extent(p);
+        const Real tol = numerics().polygon_vertex_merge * extent(p);
         auto close = [tol](Vec2 a, Vec2 b) {
             return std::fabs(a.x - b.x) <= tol && std::fabs(a.y - b.y) <= tol;
         };
@@ -129,7 +131,7 @@ namespace bolt {
         ConvexSet pieces;
         // Polygons whose overlap is under 1e-12 of a's area touch along an edge, left a
         // rounding sliver: a is not cut (a cut there would split it along b's edge lines).
-        if (!boxes_overlap(a, b) || area(intersect_convex(a, b)) <= 1e-12 * area(a)) {
+        if (!boxes_overlap(a, b) || area(intersect_convex(a, b)) <= numerics().convex_touch_overlap * area(a)) {
             pieces.push_back(a);
             return pieces;
         }
@@ -187,7 +189,7 @@ namespace bolt {
     }
 
     ConvexSet trapezoids(const std::vector<Segment>& segments) {
-        std::vector<double> xs;
+        std::vector<Real> xs;
         for (const Segment& s : segments) {
             if (s.a.x != s.b.x) {
                 xs.push_back(s.a.x);
@@ -198,12 +200,12 @@ namespace bolt {
         xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
         ConvexSet out;
         struct Cut {
-            double y0, y1, ym;
+            Real y0, y1, ym;
             int dir;
         };
         // The ordinate of a segment at abscissa x: its end point exactly where it ends there,
         // else interpolated from its left end, whichever way the segment runs.
-        auto at = [](const Segment& s, double x) {
+        auto at = [](const Segment& s, Real x) {
             if (x == s.a.x) {
                 return s.a.y;
             }
@@ -215,14 +217,14 @@ namespace bolt {
         };
         std::vector<Cut> cuts;
         for (size_t k = 0; k + 1 < xs.size(); ++k) {
-            const double x0 = xs[k], x1 = xs[k + 1];
+            const Real x0 = xs[k], x1 = xs[k + 1];
             cuts.clear();
             for (const Segment& s : segments) {
-                const double lo = std::min(s.a.x, s.b.x), hi = std::max(s.a.x, s.b.x);
+                const Real lo = std::min(s.a.x, s.b.x), hi = std::max(s.a.x, s.b.x);
                 if (lo == hi || lo > x0 || hi < x1) {
                     continue;
                 }
-                const double y0 = at(s, x0), y1 = at(s, x1);
+                const Real y0 = at(s, x0), y1 = at(s, x1);
                 cuts.push_back({y0, y1, 0.5 * (y0 + y1), s.b.x > s.a.x ? 1 : -1});
             }
             std::sort(cuts.begin(), cuts.end(),
@@ -269,12 +271,12 @@ namespace bolt {
         return out;
     }
 
-    double canonical_key(Vec2 p) {
-        constexpr double G = 0.6180339887498949;
+    Real canonical_key(Vec2 p) {
+        constexpr Real G = 0.6180339887498949;
         return p.x + G * p.y;
     }
 
-    ConvexSet canonical(const ConvexSet& s, double drop_below) {
+    ConvexSet canonical(const ConvexSet& s, Real drop_below) {
         ConvexSet out;
         for (const Polygon& raw : s) {
             Polygon p = counter_clockwise(tidy(raw));
@@ -282,7 +284,7 @@ namespace bolt {
             // has no direction but rounding, which scales with the coordinates (up to 1 in
             // a face's (s, t)) and not with a small polygon's own extent.
             {
-                const double tol = 1e-12 * extent(p);
+                const Real tol = numerics().canonical_vertex_merge * extent(p);
                 Polygon q;
                 for (const Vec2 v : p) {
                     if (q.empty() || std::fabs(q.back().x - v.x) > tol ||
@@ -304,8 +306,9 @@ namespace bolt {
                     const Vec2 a = p[(i + p.size() - 1) % p.size()], v = p[i];
                     const Vec2 b = p[(i + 1) % p.size()];
                     const Vec2 e1 = v - a, e2 = b - v;
-                    const double c = std::fabs(cross(e1, e2));
-                    if (c <= 1e-12 * std::sqrt(dot(e1, e1)) * std::sqrt(dot(e2, e2))) {
+                    const Real c = std::fabs(cross(e1, e2));
+                    if (c <= numerics().canonical_collinear * std::sqrt(dot(e1, e1)) *
+                                 std::sqrt(dot(e2, e2))) {
                         p.erase(p.begin() + static_cast<long>(i));
                         changed = true;
                         break;
@@ -339,11 +342,11 @@ namespace bolt {
             lo = {std::min(lo.x, a.x), std::min(lo.y, a.y)};
             hi = {std::max(hi.x, b.x), std::max(hi.y, b.y)};
         }
-        const double tol = 1e-12 * std::max(hi.x - lo.x, hi.y - lo.y);
+        const Real tol = numerics().component_edge * std::max(hi.x - lo.x, hi.y - lo.y);
         // Edge e of one polygon and edge g of another share a positive length.
         auto share = [tol](Vec2 p1, Vec2 p2, Vec2 q1, Vec2 q2) {
             const Vec2 e = p2 - p1;
-            const double len = std::sqrt(dot(e, e));
+            const Real len = std::sqrt(dot(e, e));
             if (len <= tol) {
                 return false;
             }
@@ -351,9 +354,9 @@ namespace bolt {
             if (std::fabs(cross(u, q1 - p1)) > tol || std::fabs(cross(u, q2 - p1)) > tol) {
                 return false;
             }
-            const double a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
-            const double lo2 = std::max(0.0, std::min(a0, a1));
-            const double hi2 = std::min(len, std::max(a0, a1));
+            const Real a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
+            const Real lo2 = std::max<Real>(0.0, std::min(a0, a1));
+            const Real hi2 = std::min(len, std::max(a0, a1));
             return hi2 - lo2 > tol;
         };
         auto touch = [&](const Polygon& a, const Polygon& b) {
@@ -399,7 +402,7 @@ namespace bolt {
     namespace {
         // cross(b - a, p - a), computed in one fixed order of the two end points so that
         // the two polygons on either side of an edge get exactly opposite values.
-        double orient(Vec2 a, Vec2 b, Vec2 p) {
+        Real orient(Vec2 a, Vec2 b, Vec2 p) {
             const bool forward = a.x < b.x || (a.x == b.x && a.y < b.y);
             if (forward) {
                 return cross(b - a, p - a);
@@ -419,7 +422,7 @@ namespace bolt {
             if (e.x == 0.0 && e.y == 0.0) {
                 continue;
             }
-            const double o = orient(a, b, p);
+            const Real o = orient(a, b, p);
             if (o > 0.0) {
                 continue;
             }
@@ -433,13 +436,13 @@ namespace bolt {
         return true;
     }
 
-    double inside_margin(const Polygon& convex, Vec2 p) {
-        double m = INFINITY;
+    Real inside_margin(const Polygon& convex, Vec2 p) {
+        Real m = INFINITY;
         const size_t n = convex.size();
         for (size_t i = 0; i < n; ++i) {
             const Vec2 a = convex[i], b = convex[(i + 1) % n];
             const Vec2 e = b - a;
-            const double len = std::sqrt(dot(e, e));
+            const Real len = std::sqrt(dot(e, e));
             if (len == 0.0) {
                 continue;
             }

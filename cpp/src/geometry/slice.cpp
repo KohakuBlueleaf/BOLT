@@ -4,6 +4,8 @@
 #include <cmath>
 #include <set>
 
+#include "bolt/core/numerics.hpp"
+
 namespace bolt {
 
     Vec2 PlaneCoords::coords(Vec3 x) const {
@@ -26,20 +28,20 @@ namespace bolt {
     std::vector<Segment> slice_mesh(const std::vector<Triangle>& triangles, int mesh,
                                     const PlaneCoords& plane, int side) {
         const Vec3 n = plane.unit_normal();
-        const double tol = 1e-12 * std::max(length(plane.eu), length(plane.ev));
+        const Real tol = numerics().slice_on_plane * std::max(length(plane.eu), length(plane.ev));
         auto distance = [&](Vec3 p) {
-            const double d = dot(p - plane.origin, n);
+            const Real d = dot(p - plane.origin, n);
             return std::fabs(d) <= tol ? 0.0 : d;
         };
-        auto below = [&](double d) { return side > 0 ? d <= 0.0 : d < 0.0; };
+        auto below = [&](Real d) { return side > 0 ? d <= 0.0 : d < 0.0; };
         // The crossing of an edge, computed from its end points in one fixed order so that
         // the two triangles of an edge give the same point to the bit.
         auto crossing = [&](Vec3 a, Vec3 b) {
             if (before(b, a)) {
                 std::swap(a, b);
             }
-            const double da = distance(a), db = distance(b);
-            const double t = da / (da - db);
+            const Real da = distance(a), db = distance(b);
+            const Real t = da / (da - db);
             return plane.coords(a + t * (b - a));
         };
         std::vector<Segment> out;
@@ -110,7 +112,7 @@ namespace bolt {
                     hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                 }
             }
-            const double w = 1e-9 * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
+            const Real w = numerics().mesh_box_pad * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
             index.lo.push_back(lo - Vec3{w, w, w});
             index.hi.push_back(hi + Vec3{w, w, w});
         }
@@ -119,17 +121,17 @@ namespace bolt {
 
     ConvexSet blocked_set(const MeshIndex& index, const PlaneCoords& plane) {
         const Vec3 n = plane.unit_normal();
-        const double tol = 1e-12 * std::max(length(plane.eu), length(plane.ev));
+        const Real tol = numerics().slice_on_plane * std::max(length(plane.eu), length(plane.ev));
         ConvexSet out;
         for (std::size_t k = 0; k < index.meshes.size(); ++k) {
             // A mesh whose box lies wholly beyond the plane's tolerance on one side has
             // every vertex there: no section at +0 or -0.
-            double lo = INFINITY, hi = -INFINITY;
+            Real lo = INFINITY, hi = -INFINITY;
             for (int c = 0; c < 8; ++c) {
                 const Vec3 p{(c & 1) ? index.hi[k].x : index.lo[k].x,
                              (c & 2) ? index.hi[k].y : index.lo[k].y,
                              (c & 4) ? index.hi[k].z : index.lo[k].z};
-                const double d = dot(p - plane.origin, n);
+                const Real d = dot(p - plane.origin, n);
                 lo = std::min(lo, d);
                 hi = std::max(hi, d);
             }
