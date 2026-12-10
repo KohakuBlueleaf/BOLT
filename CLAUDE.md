@@ -14,7 +14,11 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   sizes) is an argument with no hidden default elsewhere.
 - No scaling, clamp or renormalisation that makes a sum come out right. An identity that
   does not hold is a fault to find; the check fails until it is found.
-- Every real is a `double`. No length is a parameter; tolerances are relative to what they
+- Every real is a `Real` (`core/real.hpp`: a `double` unless the build sets `BOLT_REAL`);
+  `double` and `float` are written nowhere else. Every threshold that exists because of
+  rounding or truncation is a named member of `core/numerics.hpp`, adjustable by
+  `--numerics=FILE`, its default scaled by the type's machine epsilon; no such literal in
+  the code or the checks. No length is a parameter; tolerances are relative to what they
   guard. No ray is offset to get off a surface or through a face.
 - A stage outside `cells/` never tests a primitive or reads a material: it asks the cell.
 - Every stage writes its product to files and runs alone from the files before it.

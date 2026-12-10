@@ -11,7 +11,19 @@ that is checked without looking at a picture. Speed is whatever that costs.
 
 ## 0. Rules that hold everywhere
 
-1. **Double precision.** Every real number is a `double`. Colour is three independent channels.
+1. **One real type and one list of numerical thresholds, both adjustable.** Every real
+   number is a `Real` (`core/real.hpp`), a `double` unless the build is given another type
+   (`BOLT_REAL`); no other floating type is written anywhere. Every number that exists
+   because of rounding or truncation (a sliver's area against its grid cell, the distance
+   below which two vertices are one, a tie at a plane or at a square's boundary, the weight
+   at which a walk or a chain of sharp events is cut, the tolerance an identity is held to)
+   is a NAMED member of one structure (`core/numerics.hpp`), says in one line what it guards
+   and relative to what, and is used by name: no such literal stands in the code or in a
+   check. Its default is its double-precision value times the ratio of `Real`'s machine
+   epsilon to a `double`'s (so nothing moves in double precision); a program takes
+   `--numerics=FILE` (lines `name = value`) to set any of them, and a product's header
+   records the values that made it. Statistical bounds (a number of standard errors) and
+   counts are not of this list. Colour is three independent channels.
 2. **No length is a parameter.** Bins are given as counts; tolerances are relative to the
    quantity they guard (a part's area against its bin's area, a distance against the cell's
    extent). A scene scaled by 10 or turned by any rigid motion gives the same result up to
