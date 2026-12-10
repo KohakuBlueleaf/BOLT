@@ -79,6 +79,7 @@ bolt_check(field_form bolt_field bolt_scene)
 bolt_check(field_solve bolt_solve bolt_scene)
 bolt_check(lamp_end bolt_solve bolt_scene)
 bolt_check(field_read bolt_read bolt_solve bolt_scene)
+bolt_check(refine_field bolt_solve bolt_scene)
 
 # The programs, one a stage; they write under cpp/out/.
 function(bolt_app name)
