@@ -493,11 +493,20 @@ piece halves it where the light is smooth. The cell splits the leaf of `P` when
 a pure number and the one knob (lines against entries). A piece through which no light
 leaves is not split. After the next solve, a child whose `r` is not below `3/4` of its
 parent's is at an EDGE of the light (a shadow's edge, a contact): no size of piece holds an
-edge, that light is the rays', and the leaf is not split again. The loop ends when a round
-splits nothing, or after the rounds the program is given. Nothing here is the scene's: no
+edge, that light is the rays'. Such a leaf is not left where the edge was first met: it
+goes on being split, like any leaf, while its level is below the deepest level at which a
+leaf of the same face has settled (its `r` at most `tau`): an edge is held as finely as the
+smooth light of its face, so that the edge is isolated in small leaves and what is smooth
+beside it is judged on its own; beyond that level it is not split. The loop ends when a
+round splits nothing, or after the rounds the program is given. Nothing here is the scene's: no
 budget, no criterion over cells, no length; a cell given the same light makes the same
 leaves wherever it stands. The splits are a product (a file, in order); every later stage
 takes it and builds the same interface from it.
+
+The knob has a lower end that is not the light's: the lamp end's lines give every entry's
+mean a scatter, larger as pieces get smaller, and `r` cannot fall below what that scatter
+gives it; a `tau` under it splits to that floor and settles nothing. Measured at 64 x 64
+lamp lines on a room with a box: `r` stops near 0.08 (`T` about 1.7 at `e` 0.02).
 
 (The first form of this rule took the in-entries. Measured on four scenes it split nearly
 every leaf once and then froze it: the ratio fell by about 0.8 a split, not by half, because
