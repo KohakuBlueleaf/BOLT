@@ -12,16 +12,31 @@
 #include <cstdio>
 #include <random>
 #include <string>
+#include <unordered_map>
 
 #include "bolt/core/squares.hpp"
 #include "bolt/empty/table.hpp"
 #include "bolt/interface/interface.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "bolt/scene/regions.hpp"
 #include "configs.hpp"
 
 using namespace bolt;
 
 namespace {
+
+    // A face's area: its rectangle's for a box, its polygon's otherwise.
+    double face_area(const Region& r, int f) {
+        if (r.is_box()) {
+            return r.face(f).area();
+        }
+        const std::vector<Vec3> p = r.polygon(f);
+        Vec3 sum{};
+        for (std::size_t i = 1; i + 1 < p.size(); ++i) {
+            sum = sum + cross(p[i] - p[0], p[i + 1] - p[0]);
+        }
+        return 0.5 * length(sum);
+    }
 
     struct Tally {
         double parts = 0.0, pieces = 0.0, columns = 0.0;
@@ -36,12 +51,12 @@ namespace {
         // Parts of a face sum to its area.
         double parts = 0.0;
         for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < Region::FACES; ++f) {
+            for (int f = 0; f < itf.face_count(c); ++f) {
                 double sum = 0.0;
                 for (const int pid : itf.face_parts[itf.face_index(c, f)]) {
                     sum += itf.parts[pid].area;
                 }
-                const double a = itf.regions[c].face(f).area();
+                const double a = face_area(itf.regions[c], f);
                 parts = std::max(parts, std::fabs(sum - a) / a);
             }
         }
@@ -90,7 +105,7 @@ namespace {
         }
         long samples = 0, not_one = 0, settled = 0, disagree = 0, missing = 0;
         for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < Region::FACES; ++f) {
+            for (int f = 0; f < itf.face_count(c); ++f) {
                 const PlaneCoords pc = itf.plane(c, f);
                 const int fi = itf.face_index(c, f);
                 const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
@@ -411,7 +426,7 @@ namespace {
         long bad = 0;
         const int R = static_cast<int>(itf.regions.size());
         for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < Region::FACES; ++f) {
+            for (int f = 0; f < itf.face_count(c); ++f) {
                 const int fi = itf.face_index(c, f);
                 const PlaneCoords pc = itf.plane(c, f);
                 std::vector<Line> lines;
@@ -425,7 +440,7 @@ namespace {
                         continue;
                     }
                     const PlaneCoords pa = itf.plane(pt.cell_a, pt.face_a);
-                    for (int g = 0; g < Region::FACES; ++g) {
+                    for (int g = 0; g < itf.face_count(other); ++g) {
                         const RegionFace rg = itf.regions[other].face(g);
                         Vec2 n{dot(pc.eu, rg.normal), dot(pc.ev, rg.normal)};
                         double cc = dot(pc.origin - rg.origin, rg.normal);
@@ -492,6 +507,111 @@ namespace {
             }
         }
         return bad;
+    }
+
+    // A box given by planes (cut by no plane) against the box: on its faces 0, 2, 4
+    // (normal minus an axis) the plane-given face has v = n x u = -the box's v, so its
+    // (s, t) is the box's (s, 1 - t), its grid row iv is the box's nv - 1 - iv and its
+    // square (ku, kv) the box's (ku, K - 1 - kv); faces 1, 3, 5 are the same. Pieces are
+    // matched by that and by their centre; every entry, hand-over value and table value is
+    // compared through the map.
+    int box_by_planes(const char* name) {
+        const Scene a = scene_by_name(name, 4, 4);
+        Scene b = a;
+        for (Region& r : b.regions) {
+            const int n = r.n, K = r.K;
+            r = cut_box_region(r, {});
+            r.n = n;
+            r.K = K;
+        }
+        const Interface ia = build_interface(a, 8, 4), ib = build_interface(b, 8, 4);
+        int bad = 0;
+        if (ia.pieces.size() != ib.pieces.size() || ia.face_total() != ib.face_total()) {
+            std::printf("  box by planes, %s: %zu pieces against %zu\n", name, ia.pieces.size(),
+                        ib.pieces.size());
+            return 1;
+        }
+        for (int fi = 0; fi < ia.face_total(); ++fi) {
+            bad += (ia.face_nu[fi] != ib.face_nu[fi] || ia.face_nv[fi] != ib.face_nv[fi]) ? 1 : 0;
+        }
+        auto centre = [](const Interface& itf, const PositionPiece& p) {
+            const PlaneCoords pc = itf.plane(p.cell, p.face);
+            Vec3 c{};
+            double w = 0.0;
+            for (const Polygon& poly : p.polygons) {
+                const double a = area(poly);
+                Vec2 m{};
+                for (const Vec2 v : poly) {
+                    m = m + (1.0 / poly.size()) * v;
+                }
+                c = c + a * pc.point(m);
+                w += a;
+            }
+            return (1.0 / w) * c;
+        };
+        std::vector<int> map(ia.pieces.size(), -1);
+        double worst_area = 0.0;
+        for (std::size_t i = 0; i < ia.pieces.size(); ++i) {
+            const PositionPiece& p = ia.pieces[i];
+            const int fi = ia.face_index(p.cell, p.face);
+            const int iv = p.face % 2 == 0 ? ia.face_nv[fi] - 1 - p.iv : p.iv;
+            const Vec3 cp = centre(ia, p);
+            double best = INFINITY;
+            for (const int j : ib.grid[fi][p.iu + ib.face_nu[fi] * iv]) {
+                if (ib.pieces[j].part != p.part) {
+                    continue;
+                }
+                const double d = length(centre(ib, ib.pieces[j]) - cp);
+                if (d < best) {
+                    best = d;
+                    map[i] = j;
+                }
+            }
+            if (map[i] < 0 || best > 1e-9 * std::sqrt(p.area)) {
+                bad += 1;
+                continue;
+            }
+            worst_area = std::max(worst_area, std::fabs(ib.pieces[map[i]].area - p.area) / p.area);
+        }
+        auto entry = [&](int e) {
+            const int p = ia.entry_piece(e), K = ia.K_of(ia.pieces[p].cell);
+            int k = ia.entry_square(e);
+            if (ia.pieces[p].face % 2 == 0) {
+                k = k % K + K * (K - 1 - k / K);
+            }
+            return ib.entry(map[p], ia.entry_side(e), k);
+        };
+        auto compare = [&](const Triplets& ta, const Triplets& tb, double& worst) {
+            std::unordered_map<long, double> mb;
+            const long ne = ib.entry_count();
+            for (std::size_t k = 0; k < tb.vals.size(); ++k) {
+                mb[static_cast<long>(tb.rows[k]) * ne + tb.cols[k]] += tb.vals[k];
+            }
+            long matched = 0;
+            for (std::size_t k = 0; k < ta.vals.size(); ++k) {
+                const long key = static_cast<long>(entry(ta.rows[k])) * ne + entry(ta.cols[k]);
+                const auto it = mb.find(key);
+                worst = std::max(worst, std::fabs(ta.vals[k] - (it == mb.end() ? 0.0 : it->second)));
+                matched += it == mb.end() ? 0 : 1;
+            }
+            return matched == static_cast<long>(ta.vals.size()) &&
+                   ta.vals.size() == tb.vals.size();
+        };
+        double worst_h = 0.0, worst_g = 0.0, worst_s = 0.0;
+        const bool h_same = compare(hand_over(ia, 32), hand_over(ib, 32), worst_h);
+        const EmptyTable ga = empty_table(ia, 4), gb = empty_table(ib, 4);
+        const bool g_same = compare(ga.G, gb.G, worst_g);
+        for (int e = 0; e < ia.entry_count(); ++e) {
+            worst_s = std::max(worst_s, std::fabs(ga.sink[e] - gb.sink[entry(e)]));
+        }
+        std::printf("  box by planes, %-9s n 8 K 4: %zu pieces matched (%d not), worst area %.2e; "
+                    "hand-over values %s, worst %.2e; table q 4 values %s, worst %.2e, sink "
+                    "%.2e\n", name, ia.pieces.size(), bad, worst_area,
+                    h_same ? "all matched" : "NOT matched", worst_h,
+                    g_same ? "all matched" : "NOT matched", worst_g, worst_s);
+        const bool ok = bad == 0 && h_same && g_same && worst_area <= 1e-12 &&
+                        worst_h <= 1e-12 && worst_g <= 1e-12 && worst_s <= 1e-12;
+        return ok ? 0 : 1;
     }
 
     // The same configuration scaled, turned and moved: the same pieces (areas scaled by
@@ -631,7 +751,7 @@ int main() {
         for (const char* name :
              {"room", "box", "sphere", "two_rooms", "wall_box", "big_lamp", "small_lamp",
               "two_lamps", "steps", "slit", "three_rooms", "two_boxes", "enclosure",
-              "emitting_box", "open_sky"}) {
+              "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"}) {
             all.push_back(scene_by_name(name, 4, 4));
         }
         long across = 0;
@@ -681,6 +801,21 @@ int main() {
                         "grid cells split %ld\n", name, n, shares, pieces, split);
         }
     }
+    // Regions that are not boxes: scenes sphere_tight, prism, ramp at n 8 and 16 (their
+    // turned faces give direction parts that are no permutation), moved vertex by vertex;
+    // and a box given by planes against the box.
+    for (const char* name : {"sphere_tight", "prism", "ramp"}) {
+        const Scene s = scene_by_name(name, 4, 4);
+        check(s, 8, 4, t, false, false);
+        check(s, 16, 4, t, false, false);
+        const double m = compare_moved(s, 8, 4);
+        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst relative piece area "
+                    "and |hand-over value| difference %.2e\n", name, m);
+        moved = std::max(moved, m);
+    }
+    for (const char* name : {"box", "room", "two_rooms"}) {
+        t.failures += box_by_planes(name);
+    }
     // The grid counts a face, for one scene.
     {
         const Scene s = scene_by_name("box", 4, 4);
@@ -688,7 +823,7 @@ int main() {
         std::printf("grid counts (n = 8), scene box:\n");
         for (size_t c = 0; c < itf.regions.size(); ++c) {
             std::printf("  %-10s", itf.regions[c].name.c_str());
-            for (int f = 0; f < Region::FACES; ++f) {
+            for (int f = 0; f < itf.face_count(static_cast<int>(c)); ++f) {
                 const int fi = itf.face_index(static_cast<int>(c), f);
                 std::printf(" f%d %dx%d", f, itf.face_nu[fi], itf.face_nv[fi]);
             }

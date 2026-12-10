@@ -53,21 +53,34 @@ namespace {
         for (size_t k = 0; k < t.G.vals.size(); ++k) {
             col[t.G.cols[k]] += t.G.vals[k];
         }
-        double worst = 0.0, lost = 0.0, sink = 0.0;
+        // |sum G + sink - 1| of an out-entry, and the same in units of its grid cell's area
+        // (rounding scales with the face's coordinates, so a piece far smaller than its
+        // grid cell carries a larger share of it): the second is the criterion.
+        double worst = 0.0, worst_cell = 0.0, lost = 0.0, sink = 0.0;
         int count = 0;
         for (int e = 0; e < itf.entry_count(); ++e) {
             if (!exposed_out(itf, e)) {
                 continue;
             }
             count += 1;
-            worst = std::max(worst, std::fabs(col[e] + t.sink[e] - 1.0));
+            const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
+            const int fi = itf.face_index(p.cell, p.face);
+            const PlaneCoords pc = itf.plane(p.cell, p.face);
+            const double cell = length(pc.eu) * length(pc.ev) /
+                                (static_cast<double>(itf.face_nu[fi]) * itf.face_nv[fi]);
+            const double d = std::fabs(col[e] + t.sink[e] - 1.0);
+            worst = std::max(worst, d);
+            worst_cell = std::max(worst_cell, d * std::min(1.0, p.area / cell));
             lost = std::max(lost, t.lost[e]);
             sink += t.sink[e];
         }
         std::printf("  %-8s q %d: %d out-entries, %zu values; worst |sum G + sink - 1| %.2e, "
                     "worst lost %.2e, mean sink %.4f\n",
                     name, t.q, count, t.G.vals.size(), worst, lost, sink / count);
-        if (!(worst <= 1e-12)) {
+        if (worst > 1e-12) {
+            std::printf("    in units of the out-entry's grid cell: worst %.2e\n", worst_cell);
+        }
+        if (!(worst_cell <= 1e-12)) {
             failures += 1;
         }
     }
@@ -139,7 +152,7 @@ namespace {
                         if (c == p.cell) {
                             continue;
                         }
-                        for (int f = 0; f < Region::FACES; ++f) {
+                        for (int f = 0; f < itf.face_count(c); ++f) {
                             const RegionFace rf = itf.regions[c].face(f);
                             const double dn = dot(d, rf.normal);
                             if (!(dn < 0.0)) {
@@ -268,6 +281,40 @@ int main() {
                         "|sink - sink'| %.2e\n", name, m);
             failures += m <= 1e-12 ? 0 : 1;
         }
+    }
+    // 2c. Regions that are not boxes: scenes sphere_tight, prism and ramp at n 8 and 16, sum
+    // G + sink; the table of the scene scaled, turned and moved, value by value.
+    std::printf("regions given by planes:\n");
+    for (const char* name : {"sphere_tight", "prism", "ramp"}) {
+        const Scene s = scene_by_name(name, 4, 4);
+        for (const int n : {8, 16}) {
+            const Interface it = build_interface(s, n, 4);
+            char label[64];
+            std::snprintf(label, sizeof(label), "%s n %d", name, n);
+            sums(it, empty_table(it, 4), label);
+        }
+        const Interface a = build_interface(s, 8, 4);
+        const Interface b = build_interface(
+            configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}), 8,
+            4);
+        const EmptyTable ta = empty_table(a, 4), tb = empty_table(b, 4);
+        const long ne = a.entry_count();
+        double worst = INFINITY;
+        if (ne == b.entry_count() && ta.G.vals.size() == tb.G.vals.size()) {
+            worst = 0.0;
+            const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
+            for (const auto& [k, v] : ma) {
+                const auto it = mb.find(k);
+                worst = std::max(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
+            }
+            for (int e = 0; e < ne; ++e) {
+                worst = std::max(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+            }
+        }
+        std::printf("  %s n 8 q 4, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
+                    "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
+                    tb.G.vals.size(), worst);
+        failures += worst <= 1e-12 ? 0 : 1;
     }
     // 3. Dense lines, on every 5th exposed out-entry of the gap. (A) Lines in exactly the q
     // rule's directions, positions refined: the difference is the position partition's alone

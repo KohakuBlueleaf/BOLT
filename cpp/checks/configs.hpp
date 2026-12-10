@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "bolt/scene/regions.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt::configs {
@@ -108,6 +109,20 @@ namespace bolt::configs {
         auto place = [&](Vec3 p) { return turn(scale * p) + shift; };
         Scene out = in;
         for (Region& r : out.regions) {
+            if (!r.is_box()) {
+                // A region of planes moves by its planes, its polygons made again.
+                std::vector<RegionPlane> planes = r.planes;
+                for (RegionPlane& p : planes) {
+                    p.normal = turn(p.normal);
+                    p.u = turn(p.u);
+                    p.point = place(p.point);
+                }
+                const int n = r.n, K = r.K;
+                r = make_region(r.name, planes);
+                r.n = n;
+                r.K = K;
+                continue;
+            }
             r.centre = place(r.centre);
             for (Vec3& a : r.axis) {
                 a = turn(a);
