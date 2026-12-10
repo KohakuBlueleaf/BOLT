@@ -150,8 +150,9 @@ namespace bolt {
         // dense row of each thread's own (sized by the entry count, not by threads).
         std::vector<std::vector<int>> cols(static_cast<std::size_t>(nc_));
         std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(nc_));
+        double products = 0.0;
         // In parallel only for a large F (each thread holds a row of the entries' size).
-#pragma omp parallel if (F.vals.size() > 2000000)
+#pragma omp parallel if (F.vals.size() > 2000000) reduction(+ : products)
         {
             std::vector<Colour> acc(static_cast<std::size_t>(N));
             std::vector<char> used(static_cast<std::size_t>(N), 0);
@@ -163,6 +164,7 @@ namespace bolt {
                     for (int a = F.start[e]; a < F.start[e + 1]; ++a) {
                         const std::size_t j = static_cast<std::size_t>(F.cols[static_cast<std::size_t>(a)]);
                         const Colour f = F.vals[static_cast<std::size_t>(a)];
+                        products += H.start[j + 1] - H.start[j];
                         for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
                             const std::size_t o =
                                 static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
@@ -197,6 +199,9 @@ namespace bolt {
             RT_.vals.insert(RT_.vals.end(), vals[static_cast<std::size_t>(c)].begin(),
                             vals[static_cast<std::size_t>(c)].end());
         }
+        build_count_ = products + static_cast<double>(RT_.vals.size());
+        correction_count_ = static_cast<double>(RT_.vals.size()) +
+                            static_cast<double>(nc_) * nc_ + static_cast<double>(N);
         // A_c = I - (R T) P, a channel.
         const std::size_t n2 = static_cast<std::size_t>(nc_) * static_cast<std::size_t>(nc_);
         for (int ch = 0; ch < 3; ++ch) {

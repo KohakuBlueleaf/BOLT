@@ -43,7 +43,7 @@ namespace bolt {
         // is added to, a channel), the seconds of the set-up (R T, A_c factored) and of the
         // loop.
         int iterations = 0, coarse_block = 0, coarse_unknowns = 0;
-        double factor_count = 0.0, apply_count = 0.0;
+        double factor_count = 0.0, apply_count = 0.0, build_count = 0.0, correction_count = 0.0;
         double setup_seconds = 0.0, loop_seconds = 0.0;
     };
 

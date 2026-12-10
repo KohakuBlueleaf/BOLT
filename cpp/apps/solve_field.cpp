@@ -55,10 +55,11 @@ int main(int argc, char** argv) {
     std::printf("solve_field %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d env %dx%d: %d "
                 "entries; %ld lines of the lamps, %ld of the environment; two-level iteration: block b "
                 "%d (0: a face), %d coarse unknowns, factorisation %.3e against one application "
-                "of T %.3e (x8 %.3e), %d rounds, set-up %.3f s, loop %.3f s\n",
+                "of T %.3e (x8 %.3e), set-up products %.3e, a correction %.3e, %d rounds, set-up %.3f s, loop %.3f s\n",
                 scene.name.c_str(), n, K, l_p, l_d, m, q, lamp_p, lamp_d, env_p, env_d,
                 itf.entry_count(), le.lines, le.env_lines, s.coarse_block, s.coarse_unknowns,
-                s.factor_count, s.apply_count, 8.0 * s.apply_count, s.iterations,
+                s.factor_count, s.apply_count, 8.0 * s.apply_count, s.build_count,
+                s.correction_count, s.iterations,
                 s.setup_seconds, s.loop_seconds);
     for (int ch = 0; ch < 3; ++ch) {
         const double e = l.emitted[ch];

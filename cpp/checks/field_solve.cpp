@@ -213,15 +213,26 @@ int table_row(int argc, char** argv) {
         }
         worst = std::max(worst, diff / total);
     }
-    std::printf("%-12s n %2d: pieces %5zu; picked b %s, n_c %5d (factorisation %.2e, 8 "
-                "applications %.2e); rounds plain %3d / b 1 %2d / picked %2d / face %2d; time s "
-                "plain %.3f / b 1 %.3f (set-up %.3f) / picked %.3f (set-up %.3f); |u - u_plain| "
-                "%.1e\n",
+    // The counts, a channel: plain = rounds x one application of T; two-level = rounds x one
+    // application + (rounds - 1) corrections (the last round stops before it) + the set-up
+    // (the products that make R T and A_c, and the factorisation n_c^3 / 3).
+    const double apply = picked.apply_count;
+    auto total = [&](const Solution& x) {
+        return x.iterations * apply + (x.iterations - 1) * x.correction_count + x.build_count +
+               x.factor_count;
+    };
+    std::printf("%-12s n %2d: pieces %5zu; picked b %s, n_c %5d; one application of T %.3e; "
+                "rounds plain %3d / b 1 %2d / picked %2d / face %2d; counts plain %.3e / b 1 %.3e "
+                "(set-up %.3e + %.3e) / picked %.3e (set-up %.3e + %.3e, a correction %.3e) / face "
+                "%.3e; picked / plain %.2f; time s plain %.3f / b 1 %.3f (set-up %.3f) / picked "
+                "%.3f (set-up %.3f); |u - u_plain| %.1e\n",
                 scene.name.c_str(), n, itf.pieces.size(),
                 picked.coarse_block == FACE_BLOCK ? "face" : std::to_string(picked.coarse_block).c_str(),
-                picked.coarse_unknowns, picked.factor_count, 8.0 * picked.apply_count,
-                plain_rounds, one.iterations, picked.iterations, face.iterations, plain_time,
-                one.setup_seconds + one.loop_seconds, one.setup_seconds,
+                picked.coarse_unknowns, apply, plain_rounds, one.iterations, picked.iterations,
+                face.iterations, plain_rounds * apply, total(one), one.build_count,
+                one.factor_count, total(picked), picked.build_count, picked.factor_count,
+                picked.correction_count, total(face), total(picked) / (plain_rounds * apply),
+                plain_time, one.setup_seconds + one.loop_seconds, one.setup_seconds,
                 picked.setup_seconds + picked.loop_seconds, picked.setup_seconds, worst);
     return worst <= 1e-10 ? 0 : 1;
 }

@@ -112,6 +112,8 @@ namespace bolt {
         const auto t1 = std::chrono::steady_clock::now();
         s.coarse_unknowns = coarse.unknowns();
         s.factor_count = std::pow(static_cast<double>(s.coarse_unknowns), 3.0) / 3.0;
+        s.build_count = coarse.build_count();
+        s.correction_count = coarse.correction_count();
         std::vector<Colour> x(nn), next(nn), d(nn);
         s.u = S;
         for (int it = 1;; ++it) {

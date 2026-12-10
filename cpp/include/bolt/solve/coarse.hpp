@@ -35,10 +35,16 @@ namespace bolt {
         void correct(const std::vector<Colour>& d, std::vector<Colour>& u) const;
 
         int unknowns() const { return nc_; }
+        // The counts, a channel: the set-up's products that make R T (each nonzero of F
+        // times the row of H it meets) and A_c (a nonzero of R T each), without the
+        // factorisation; and one correction (R T d, the two triangular solves, P e_c).
+        double build_count() const { return build_count_; }
+        double correction_count() const { return correction_count_; }
 
     private:
         const Interface& itf_;
         int nc_ = 0;
+        double build_count_ = 0.0, correction_count_ = 0.0;
         std::vector<int> block_;  // by piece
         // Each block's out-entries and the share of the block's measure each holds.
         std::vector<std::vector<int>> entries_;
