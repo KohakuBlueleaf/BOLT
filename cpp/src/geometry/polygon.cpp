@@ -278,6 +278,24 @@ namespace bolt {
         ConvexSet out;
         for (const Polygon& raw : s) {
             Polygon p = counter_clockwise(tidy(raw));
+            // Vertices closer than 1e-12 of the polygon's extent merged: an edge that short
+            // has no direction but rounding, which scales with the coordinates (up to 1 in
+            // a face's (s, t)) and not with a small polygon's own extent.
+            {
+                const double tol = 1e-12 * extent(p);
+                Polygon q;
+                for (const Vec2 v : p) {
+                    if (q.empty() || std::fabs(q.back().x - v.x) > tol ||
+                        std::fabs(q.back().y - v.y) > tol) {
+                        q.push_back(v);
+                    }
+                }
+                while (q.size() > 1 && std::fabs(q.back().x - q.front().x) <= tol &&
+                       std::fabs(q.back().y - q.front().y) <= tol) {
+                    q.pop_back();
+                }
+                p = std::move(q);
+            }
             // Vertices on a line with their neighbours, until none is left.
             bool changed = true;
             while (changed && p.size() >= 3) {

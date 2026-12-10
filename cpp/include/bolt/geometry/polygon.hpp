@@ -63,7 +63,8 @@ namespace bolt {
     ConvexSet minus_polygons(const Polygon& a, const std::vector<Polygon>& holes);
 
     // A convex set in one canonical form, the same for the same set however it was cut:
-    // polygons under `drop_below` of area left out; a vertex whose two edges make a sine
+    // vertices closer than 1e-12 of a polygon's extent merged; polygons under `drop_below`
+    // of area left out; a vertex whose two edges make a sine
     // under 1e-12 (on a line with its neighbours) left out; each polygon counter-clockwise
     // and started at its vertex of least s + g t (g the golden ratio's conjugate, an
     // irrational slope); the polygons ordered by that key of their first vertex.
