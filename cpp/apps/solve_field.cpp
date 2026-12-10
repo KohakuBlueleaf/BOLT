@@ -53,9 +53,11 @@ int main(int argc, char** argv) {
     const Ledger l = ledger(itf, ff, tr, le, s);
     auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
     std::printf("solve_field %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d env %dx%d: %d "
-                "entries; %ld lines of the lamps, %ld of the environment; iterations %d\n",
+                "entries; %ld lines of the lamps, %ld of the environment; two-level iteration: %d rounds, "
+                "%d coarse unknowns, set-up %.2f s, loop %.2f s\n",
                 scene.name.c_str(), n, K, l_p, l_d, m, q, lamp_p, lamp_d, env_p, env_d,
-                itf.entry_count(), le.lines, le.env_lines, s.iterations);
+                itf.entry_count(), le.lines, le.env_lines, s.iterations, s.coarse_unknowns,
+                s.setup_seconds, s.loop_seconds);
     for (int ch = 0; ch < 3; ++ch) {
         const double e = l.emitted[ch];
         std::printf("  channel %d: emitted %.9f + entered %.9f = lamp end (sink %.6f + "

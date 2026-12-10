@@ -37,11 +37,14 @@ namespace bolt {
 
     struct Solution {
         std::vector<Colour> u, xu;  // by entry: u on out-entries, xu on in-entries
-        int iterations = 0;
+        // Rounds of the two-level iteration (each one application of T = F H), the coarse
+        // unknowns, the seconds of the set-up (R T, A_c factored) and of the loop.
+        int iterations = 0, coarse_unknowns = 0;
+        double setup_seconds = 0.0, loop_seconds = 0.0;
     };
 
-    // Plain iteration from S until the change is below tol of the solution's sum, every
-    // channel.
+    // The two-level iteration (6.1) from S until the change of a plain round is below tol of
+    // the solution's sum, every channel: u' = T u + S, d = u' - u, u = u' + P A_c^-1 (R T) d.
     Solution solve(const Interface& itf, const FieldForm& ff, const Transport& tr,
                    const std::vector<Colour>& S, double tol);
 

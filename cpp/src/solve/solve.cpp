@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include <chrono>
 #include <filesystem>
 
 #include "bolt/empty/table.hpp"
 #include "bolt/field/store.hpp"
 #include "bolt/io/npy.hpp"
+#include "bolt/solve/coarse.hpp"
 
 namespace bolt {
 
@@ -38,28 +40,6 @@ namespace bolt {
 
         Colour same(const Colour& c) { return c; }
         Colour grey(const double& d) { return {d, d, d}; }
-
-        // x <- step(x) until sum |change| <= tol sum |x| in every channel; the count.
-        template <class Step>
-        int iterate(std::vector<Colour>& x, double tol, Step step) {
-            std::vector<Colour> next(x.size());
-            for (int it = 1;; ++it) {
-                step(x, next);
-                double worst = 0.0;
-                for (int ch = 0; ch < 3; ++ch) {
-                    double change = 0.0, total = 0.0;
-                    for (std::size_t e = 0; e < x.size(); ++e) {
-                        change += std::abs(next[e][ch] - x[e][ch]);
-                        total += std::abs(next[e][ch]);
-                    }
-                    worst = std::max(worst, total > 0.0 ? change / total : 0.0);
-                }
-                x.swap(next);
-                if (worst <= tol) {
-                    return it;
-                }
-            }
-        }
 
     }  // namespace
 
@@ -122,17 +102,45 @@ namespace bolt {
         all.vals.insert(all.vals.end(), ff.F1.vals.begin(), ff.F1.vals.end());
         const Csr F = csr_of(n, all);
         Solution s;
-        std::vector<Colour> x(nn);
+        const auto t0 = std::chrono::steady_clock::now();
+        const Coarse coarse(itf, F, tr.H);
+        const auto t1 = std::chrono::steady_clock::now();
+        s.coarse_unknowns = coarse.unknowns();
+        std::vector<Colour> x(nn), next(nn), d(nn);
         s.u = S;
-        s.iterations = iterate(s.u, tol, [&](const auto& u, auto& next) {
-            tr.H.apply(u, x);
+        for (int it = 1;; ++it) {
+            // The plain round u' = T u + S.
+            tr.H.apply(s.u, x);
             F.apply(x, next);
             for (std::size_t e = 0; e < nn; ++e) {
                 next[e] = next[e] + S[e];
             }
-        });
+            double worst = 0.0;
+            for (int ch = 0; ch < 3; ++ch) {
+                double change = 0.0, total = 0.0;
+                for (std::size_t e = 0; e < nn; ++e) {
+                    const double v = next[e][ch];
+                    change += std::abs(v - s.u[e][ch]);
+                    total += std::abs(v);
+                }
+                worst = std::max(worst, total > 0.0 ? change / total : 0.0);
+            }
+            for (std::size_t e = 0; e < nn; ++e) {
+                d[e] = next[e] - s.u[e];
+            }
+            s.u.swap(next);
+            s.iterations = it;
+            // The stop reads the plain round's own change, before the correction.
+            if (worst <= tol) {
+                break;
+            }
+            coarse.correct(d, s.u);
+        }
         s.xu.assign(nn, {});
         tr.H.apply(s.u, s.xu);
+        const auto t2 = std::chrono::steady_clock::now();
+        s.setup_seconds = std::chrono::duration<double>(t1 - t0).count();
+        s.loop_seconds = std::chrono::duration<double>(t2 - t1).count();
         return s;
     }
 

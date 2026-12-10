@@ -1,6 +1,8 @@
 // Check (docs/implementation.md 8 and 9, solve): the ledger closes, emitted = the lamp
 // end's own + the field's absorbed + sink + lost + cut, to 1e-10 of the emitted (the
-// iteration stops at 1e-12 of the solution's sum); in the furnace (every surface emits Le
+// iteration stops at 1e-12 of the solution's sum); the two-level iteration (6.1) equals the
+// plain one, the reference kept only here, to 1e-10 of the solution's sum, both counts
+// printed; in the furnace (every surface emits Le
 // with albedo rho) the mean radiance of u over the walls' out-entries is Le rho / (1 - rho)
 // to 1e-10, and entry by entry to the lattices' noise, printed for three lattices (it must
 // fall); what an entry cannot hold (6.2): 0 exactly for an out-entry of a face in which a
@@ -27,6 +29,41 @@ namespace {
         if (!ok) {
             std::printf("    FAIL: %s\n", what);
             failures += 1;
+        }
+    }
+
+    // The plain iteration u <- F H u + S to tol of the solution's sum: the reference of the
+    // two-level iteration (6.1), here and nowhere else. Its count of applications of T.
+    std::vector<Colour> plain(const Interface& itf, const FieldForm& ff, const Transport& tr,
+                              const std::vector<Colour>& S, double tol, int* count) {
+        const int n = itf.entry_count();
+        const std::size_t nn = static_cast<std::size_t>(n);
+        ColourTriplets all = ff.F0;
+        all.rows.insert(all.rows.end(), ff.F1.rows.begin(), ff.F1.rows.end());
+        all.cols.insert(all.cols.end(), ff.F1.cols.begin(), ff.F1.cols.end());
+        all.vals.insert(all.vals.end(), ff.F1.vals.begin(), ff.F1.vals.end());
+        const Csr F = csr_of(n, all);
+        std::vector<Colour> u = S, x(nn), next(nn);
+        for (int it = 1;; ++it) {
+            tr.H.apply(u, x);
+            F.apply(x, next);
+            double worst = 0.0;
+            for (std::size_t e = 0; e < nn; ++e) {
+                next[e] = next[e] + S[e];
+            }
+            for (int ch = 0; ch < 3; ++ch) {
+                double change = 0.0, total = 0.0;
+                for (std::size_t e = 0; e < nn; ++e) {
+                    change += std::abs(next[e][ch] - u[e][ch]);
+                    total += std::abs(next[e][ch]);
+                }
+                worst = std::max(worst, total > 0.0 ? change / total : 0.0);
+            }
+            u.swap(next);
+            if (worst <= tol) {
+                *count = it;
+                return u;
+            }
         }
     }
 
@@ -86,6 +123,22 @@ namespace {
         r.le = lamp_end(scene, r.itf, make_cells(scene, own), cells, lamp_p, lamp_d, 0, 0);
         r.s = solve(r.itf, r.ff, tr, r.le.S, 1e-12);
         const Ledger l = ledger(r.itf, r.ff, tr, r.le, r.s);
+        {
+            int count = 0;
+            const std::vector<Colour> ref = plain(r.itf, r.ff, tr, r.le.S, 1e-12, &count);
+            double diff = 0.0, total = 0.0;
+            for (std::size_t e = 0; e < ref.size(); ++e) {
+                for (int ch = 0; ch < 3; ++ch) {
+                    diff += std::abs(r.s.u[e][ch] - ref[e][ch]);
+                    total += std::abs(ref[e][ch]);
+                }
+            }
+            std::printf("    two-level (6.1): %d rounds against the plain iteration's %d; %d coarse "
+                        "unknowns; set-up %.3f s, loop %.3f s; |u - u_plain| %.2e of the sum\n",
+                        r.s.iterations, count, r.s.coarse_unknowns, r.s.setup_seconds,
+                        r.s.loop_seconds, diff / total);
+            expect(diff <= 1e-10 * total, "the two-level iteration equals the plain one");
+        }
         double worst = 0.0;
         for (int ch = 0; ch < 3; ++ch) {
             worst = std::max(worst, std::abs(l.residual[ch]) / l.emitted[ch]);
