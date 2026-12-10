@@ -62,6 +62,34 @@ namespace bolt {
             int owner;  // receiver index, or -1: meets nothing yet
         };
 
+        // The receiving squares of a direction and their shares: its square, or, when it lies
+        // within 1e-12 of an interior boundary of the receiving K x K (the q rule of a cell
+        // with other counts can put a point exactly there between aligned faces), the two or
+        // four squares that meet there, equally: the rule's sub-square about such a point lies
+        // half in each, so the share is exact there and rounding decides nothing.
+        std::vector<std::pair<int, double>> receiving_squares(const Frame& f, Vec3 d, int K) {
+            const Vec2 t = disc_to_square({dot(d, f.t1), dot(d, f.t2)});
+            auto cells = [K](double x) {
+                const double y = x * K, r = std::round(y);
+                if (r > 0.0 && r < K && std::fabs(y - r) <= 1e-12 * K) {
+                    return std::vector<int>{static_cast<int>(r) - 1, static_cast<int>(r)};
+                }
+                return std::vector<int>{interval_of(x, K)};
+            };
+            const std::vector<int> us = cells(t.x), vs = cells(t.y);
+            if (us.size() == 1 && vs.size() == 1) {
+                return {{face_square_of(f, d, K), 1.0}};
+            }
+            const double w = 1.0 / static_cast<double>(us.size() * vs.size());
+            std::vector<std::pair<int, double>> out;
+            for (const int v : vs) {
+                for (const int u : us) {
+                    out.push_back({u + K * v, w});
+                }
+            }
+            return out;
+        }
+
         bool overlap(const Polygon& a, Vec2 lo, Vec2 hi) {
             Vec2 alo, ahi;
             bounds(a, alo, ahi);
@@ -211,7 +239,9 @@ namespace bolt {
             const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
             double landed = 0.0;
             const auto& grid = itf.grid[fi];
-            const int square = face_square_of(itf.regions[rv.cell].face(rv.face).frame(), d, itf.K);
+            const std::vector<std::pair<int, double>> squares =
+                receiving_squares(itf.regions[rv.cell].face(rv.face).frame(), d,
+                                  itf.K_of(rv.cell));
             for (int iv = v0; iv <= v1; ++iv) {
                 for (int iu = u0; iu <= u1; ++iu) {
                     for (const int pid : grid[iu + nu * iv]) {
@@ -231,8 +261,9 @@ namespace bolt {
                             continue;
                         }
                         landed += a;
-                        const int e = itf.entry(pid, SIDE_IN, square);
-                        shares[e] += share * (a / there_area);
+                        for (const auto& [square, w] : squares) {
+                            shares[itf.entry(pid, SIDE_IN, square)] += w * share * (a / there_area);
+                        }
                     }
                 }
             }
@@ -252,7 +283,6 @@ namespace bolt {
         t.sink.assign(ne, 0.0);
         t.lost.assign(ne, 0.0);
         const int P = static_cast<int>(itf.pieces.size());
-        const int K = itf.K;
         std::vector<Triplets> by_piece(P);
         const double w = 1.0 / static_cast<double>(q * q);
 #pragma omp parallel for schedule(dynamic)
@@ -262,6 +292,8 @@ namespace bolt {
                 continue;
             }
             const Frame frame = itf.regions[piece.cell].face(piece.face).frame();
+            // The q rule in the squares of the sending cell's own K.
+            const int K = itf.K_of(piece.cell);
             for (int k = 0; k < K * K; ++k) {
                 const int ku = k % K, kv = k / K;
                 std::map<int, double> column;

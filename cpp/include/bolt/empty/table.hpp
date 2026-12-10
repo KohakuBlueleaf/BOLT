@@ -21,7 +21,9 @@ namespace bolt {
 
     // The table with a q x q rule of directions in every square (midpoints in the square's
     // own coordinates, equal shares of its projected solid angle; the squares of the
-    // emitting and of the receiving face each in that face's own frame): for each direction the
+    // emitting and of the receiving face each in that face's own frame and of its own cell's
+    // K; a direction within 1e-12 of a receiving square's interior boundary shared equally
+    // by the squares that meet there): for each direction the
     // out-entry's piece is partitioned exactly into the parts whose parallel projection
     // first meets each receiving face, and those by the receiving pieces.
     EmptyTable empty_table(const Interface& itf, int q);

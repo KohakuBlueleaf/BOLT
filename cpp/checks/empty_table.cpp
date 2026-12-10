@@ -11,6 +11,7 @@
 
 #include "bolt/core/squares.hpp"
 #include "bolt/empty/table.hpp"
+#include "bolt/scene/scenes.hpp"
 #include "bolt/interface/files.hpp"
 #include <filesystem>
 #include "configs.hpp"
@@ -74,7 +75,8 @@ namespace {
     // The reversed entry: the same piece, the other side, the mirrored square.
     int reversed(const Interface& itf, int e) {
         return itf.entry(itf.entry_piece(e), 1 - itf.entry_side(e),
-                         reversed_square(itf.entry_square(e), itf.K));
+                         reversed_square(itf.entry_square(e),
+                                         itf.K_of(itf.pieces[itf.entry_piece(e)].cell)));
     }
 
     double reciprocity(const Interface& itf, const EmptyTable& t) {
@@ -103,7 +105,7 @@ namespace {
         const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
         const PlaneCoords pe = itf.plane(p.cell, p.face);
         const Frame frame = itf.regions[p.cell].face(p.face).frame();
-        const int K = itf.K, k = itf.entry_square(e);
+        const int K = itf.K_of(p.cell), k = itf.entry_square(e);
         Vec2 lo{INFINITY, INFINITY}, hi{-INFINITY, -INFINITY};
         for (const Polygon& poly : p.polygons) {
             Vec2 a, b;
@@ -192,6 +194,79 @@ int main() {
                 failures += 1;
             }
             prev = r;
+        }
+    }
+    // 2b. Each cell its own counts: sum G + sink, reciprocity falling with q, and the table
+    // of the scene scaled, turned and moved, value by value.
+    std::printf("mixed counts:\n");
+    {
+        auto counts_for = [](const Scene& s, const std::string& special, CellCounts own,
+                             CellCounts rest) {
+            std::vector<CellCounts> c;
+            for (const Region& r : s.regions) {
+                c.push_back(r.name == special ? own : rest);
+            }
+            return c;
+        };
+        auto moved_same = [](const Scene& s, int n, int K, const std::vector<CellCounts>& c,
+                             int q) -> double {
+            const Interface a = build_interface(s, n, K, c);
+            const Interface b = build_interface(
+                configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}),
+                n, K, c);
+            const EmptyTable ta = empty_table(a, q), tb = empty_table(b, q);
+            const long ne = a.entry_count();
+            if (ne != b.entry_count() || ta.G.vals.size() != tb.G.vals.size()) {
+                return INFINITY;
+            }
+            const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
+            double worst = 0.0;
+            for (const auto& [k, v] : ma) {
+                const auto it = mb.find(k);
+                worst = std::max(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
+            }
+            for (int e = 0; e < ne; ++e) {
+                worst = std::max(worst, std::fabs(ta.sink[e] - tb.sink[e]));
+            }
+            return worst;
+        };
+        const Scene g = gap();
+        const std::vector<CellCounts> cg = counts_for(g, "block", {0, 4}, {0, 2});
+        const Interface itf = build_interface(g, 3, 2, cg);
+        sums(itf, empty_table(itf, 3), "gap, block K 4, the rest K 2,");
+        double prev = INFINITY;
+        for (const int q : {2, 4, 8}) {
+            const double r = reciprocity(itf, empty_table(itf, q));
+            std::printf("  gap, block K 4, the rest K 2, n 3, reciprocity q %d: %.3e\n", q, r);
+            if (!(r < prev)) {
+                failures += 1;
+            }
+            prev = r;
+        }
+        const double mg = moved_same(g, 3, 2, cg, 4);
+        std::printf("  gap mixed, scaled by 10, turned by 37 degrees, moved, q 4: worst |G - G'|, "
+                    "|sink - sink'| %.2e\n", mg);
+        failures += mg <= 1e-12 ? 0 : 1;
+        struct Mixed {
+            const char* scene;
+            const char* special;
+            CellCounts own, rest;
+        };
+        const Mixed runs[] = {{"box", "box", {0, 8}, {0, 2}},
+                              {"box", "box", {0, 2}, {0, 8}},
+                              {"sphere", "sphere", {8, 8}, {16, 4}}};
+        for (const Mixed& run : runs) {
+            const Scene s = scene_by_name(run.scene, 4, 4);
+            const std::vector<CellCounts> c = counts_for(s, run.special, run.own, run.rest);
+            const Interface it = build_interface(s, 8, 4, c);
+            char name[96];
+            std::snprintf(name, sizeof(name), "%s, %s n %d K %d, the rest n %d K %d,", run.scene,
+                          run.special, run.own.n, run.own.K, run.rest.n, run.rest.K);
+            sums(it, empty_table(it, 2), name);
+            const double m = moved_same(s, 8, 4, c, 2);
+            std::printf("  %s scaled by 10, turned by 37 degrees, moved, q 2: worst |G - G'|, "
+                        "|sink - sink'| %.2e\n", name, m);
+            failures += m <= 1e-12 ? 0 : 1;
         }
     }
     // 3. Dense lines, on every 5th exposed out-entry of the gap. (A) Lines in exactly the q
