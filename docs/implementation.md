@@ -424,7 +424,11 @@ operators' own rows, and stored an entry and a channel, as radiances; the read l
   scattered by its content, or the lights of several far entries, has what it mixes.
 - **In position, `D_pos`.** The first difference of the solved light: the largest
   `|Lbar_n - Lbar_E|` over the entries `n` of the same direction square in the
-  pieces of the same part that share an edge with `E`'s piece.
+  pieces of the same part that share an edge with `E`'s piece. An edge that is a cut line
+  inside one leaf (section 3: the planes of the cells that touch the face) is not an edge
+  here: across it the light is different light by construction and no piece holds both
+  sides, so the jump there says nothing of what `E`'s own mean hides. So the neighbours are
+  the interface's list of edge-sharing pieces without the pairs that lie in one leaf.
 - **An in-entry** takes both through the hand-over (across a shared part, or the empty
   space's table): the shares of the out-entries it is handed, each with its own value, and
   for `D_dir` their distance to the in-entry's mean as further lights; the share of its
