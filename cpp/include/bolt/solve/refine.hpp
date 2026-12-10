@@ -19,14 +19,14 @@
 namespace bolt {
 
     // r(P) for every piece; -1 for a piece through which no light enters (sum_k Lbar = 0).
-    std::vector<double> piece_ratios(const Interface& itf, const Solution& s,
+    std::vector<Real> piece_ratios(const Interface& itf, const Solution& s,
                                      const EntryErrors& ee);
 
     // A leaf frozen at an edge: the leaf (as a split request names it) and its ratio
     // r(child piece) / r(parent piece), the largest over its pieces, at least 3/4.
     struct FrozenLeaf {
         LeafSplit leaf;
-        double ratio = 0.0;
+        Real ratio = 0.0;
     };
 
     // One round of the loop, as printed: the interface's pieces and entries, F's values,
@@ -39,7 +39,7 @@ namespace bolt {
         int entries = 0, solve_rounds = 0, split = 0, frozen = 0;
         struct CellRatios {
             int lit = 0, above = 0;
-            double median = 0.0, p90 = 0.0, largest = 0.0;
+            Real median = 0.0, p90 = 0.0, largest = 0.0;
         };
         std::vector<CellRatios> cells;
     };
@@ -63,7 +63,7 @@ namespace bolt {
     // edge; split; until a round splits nothing or `rounds` rounds have split (the last
     // build and solve is then of all the splits). `report` is called after every solve.
     Refinement refine(const Scene& scene, int n, int K, int l_p, int l_d, int m, int q,
-                      int lamp_p, int lamp_d, int env_p, int env_d, double e, double T,
+                      int lamp_p, int lamp_d, int env_p, int env_d, Real e, Real T,
                       int rounds, const std::function<void(const RefineRound&)>& report);
 
 }  // namespace bolt

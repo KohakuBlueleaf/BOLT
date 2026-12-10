@@ -10,6 +10,10 @@ namespace bolt {
 
     namespace {
 
+        // The solve's stop (section 6: the change of a plain round below this of the
+        // solution's sum), as solve_field gives it.
+        constexpr Real SOLVE_STOP = 1e-12;
+
         using LeafKey = std::array<int, 7>;  // cell, face, iu, iv, level, x, y
 
         LeafKey key_of(const PositionPiece& p) {
@@ -26,24 +30,24 @@ namespace bolt {
         struct ParentPiece {
             int part = 0;
             ConvexSet polygons;
-            double r = -1.0;
+            Real r = -1.0;
         };
 
         // The value at fraction f of the sorted v (nearest rank).
-        double centile(const std::vector<double>& v, double f) {
+        Real centile(const std::vector<Real>& v, Real f) {
             const std::size_t i = std::min(
-                v.size() - 1, static_cast<std::size_t>(f * static_cast<double>(v.size())));
+                v.size() - 1, static_cast<std::size_t>(f * static_cast<Real>(v.size())));
             return v[i];
         }
 
     }  // namespace
 
-    std::vector<double> piece_ratios(const Interface& itf, const Solution& s,
+    std::vector<Real> piece_ratios(const Interface& itf, const Solution& s,
                                      const EntryErrors& ee) {
-        std::vector<double> r(itf.pieces.size(), -1.0);
+        std::vector<Real> r(itf.pieces.size(), -1.0);
         for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
             const int KK = itf.squares_of(itf.pieces[p].cell);
-            double d = 0.0, light = 0.0;
+            Real d = 0.0, light = 0.0;
             for (int k = 0; k < KK; ++k) {
                 const int E = itf.entry(static_cast<int>(p), SIDE_IN, k);
                 const std::size_t i = static_cast<std::size_t>(E);
@@ -59,9 +63,9 @@ namespace bolt {
     }
 
     Refinement refine(const Scene& scene, int n, int K, int l_p, int l_d, int m, int q,
-                      int lamp_p, int lamp_d, int env_p, int env_d, double e, double T,
+                      int lamp_p, int lamp_d, int env_p, int env_d, Real e, Real T,
                       int rounds, const std::function<void(const RefineRound&)>& report) {
-        const double tau = (4.0 / 3.0) * e * T * T;
+        const Real tau = (4.0 / 3.0) * e * T * T;
         const Ownership own = own_scene(scene);
         Refinement out;
         std::set<LeafKey> frozen;
@@ -75,9 +79,9 @@ namespace bolt {
             out.tr = transport(itf, m, q);
             out.le = lamp_end(scene, itf, make_cells(scene, own), cells, lamp_p, lamp_d, env_p,
                               env_d);
-            out.s = solve(itf, out.ff, out.tr, out.le.S, 1e-12);
+            out.s = solve(itf, out.ff, out.tr, out.le.S, SOLVE_STOP);
             out.ee = entry_errors(itf, out.ff, out.tr, out.le.S, out.s);
-            const std::vector<double> r = piece_ratios(itf, out.s, out.ee);
+            const std::vector<Real> r = piece_ratios(itf, out.s, out.ee);
 
             RefineRound rep;
             rep.round = round;
@@ -89,7 +93,7 @@ namespace bolt {
 
             // A child at an edge: its r not below 3/4 of its parent piece's (the piece of the
             // split leaf, of the same part, that it overlaps most).
-            std::map<LeafKey, double> froze;
+            std::map<LeafKey, Real> froze;
             for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
                 const PositionPiece& pc = itf.pieces[p];
                 if (pc.leaf.level == 0 || r[p] < 0.0) {
@@ -101,12 +105,12 @@ namespace bolt {
                     continue;
                 }
                 const ParentPiece* best = nullptr;
-                double most = 0.0;
+                Real most = 0.0;
                 for (const ParentPiece& pp : it->second) {
                     if (pp.part != pc.part) {
                         continue;
                     }
-                    const double a = area(intersect(pp.polygons, pc.polygons));
+                    const Real a = area(intersect(pp.polygons, pc.polygons));
                     if (a > most) {
                         most = a;
                         best = &pp;
@@ -115,7 +119,7 @@ namespace bolt {
                 if (best == nullptr || best->r <= 0.0) {
                     continue;
                 }
-                const double ratio = r[p] / best->r;
+                const Real ratio = r[p] / best->r;
                 if (ratio >= 0.75) {
                     auto [f, fresh] = froze.try_emplace(k, ratio);
                     if (!fresh) {
@@ -143,13 +147,13 @@ namespace bolt {
             rep.split = static_cast<int>(chosen.size());
 
             // By cell, the distribution of r over its lit pieces.
-            std::vector<std::vector<double>> by_cell(itf.regions.size());
+            std::vector<std::vector<Real>> by_cell(itf.regions.size());
             for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
                 if (r[p] >= 0.0) {
                     by_cell[static_cast<std::size_t>(itf.pieces[p].cell)].push_back(r[p]);
                 }
             }
-            for (std::vector<double>& v : by_cell) {
+            for (std::vector<Real>& v : by_cell) {
                 RefineRound::CellRatios c;
                 if (!v.empty()) {
                     std::sort(v.begin(), v.end());

@@ -17,6 +17,7 @@
 #include <string>
 
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/field/store.hpp"
 #include "bolt/read/field_read.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -37,15 +38,15 @@ namespace {
 
     // The stretches [lo, hi] of the polygons' edges on the line where coordinate `axis`
     // (0: s, 1: t) equals `at`.
-    std::vector<std::pair<double, double>> on_line(const ConvexSet& set, int axis, double at,
-                                                   double tol) {
-        std::vector<std::pair<double, double>> out;
+    std::vector<std::pair<Real, Real>> on_line(const ConvexSet& set, int axis, Real at,
+                                                   Real tol) {
+        std::vector<std::pair<Real, Real>> out;
         for (const Polygon& p : set) {
             for (std::size_t i = 0; i < p.size(); ++i) {
                 const Vec2 a = p[i], b = p[(i + 1) % p.size()];
-                const double ca = axis == 0 ? a.x : a.y, cb = axis == 0 ? b.x : b.y;
+                const Real ca = axis == 0 ? a.x : a.y, cb = axis == 0 ? b.x : b.y;
                 if (std::abs(ca - at) <= tol && std::abs(cb - at) <= tol) {
-                    const double oa = axis == 0 ? a.y : a.x, ob = axis == 0 ? b.y : b.x;
+                    const Real oa = axis == 0 ? a.y : a.x, ob = axis == 0 ? b.y : b.x;
                     out.push_back({std::min(oa, ob), std::max(oa, ob)});
                 }
             }
@@ -53,8 +54,8 @@ namespace {
         return out;
     }
 
-    bool overlap(const std::vector<std::pair<double, double>>& a,
-                 const std::vector<std::pair<double, double>>& b, double tol) {
+    bool overlap(const std::vector<std::pair<Real, Real>>& a,
+                 const std::vector<std::pair<Real, Real>>& b, Real tol) {
         for (const auto& [a0, a1] : a) {
             for (const auto& [b0, b1] : b) {
                 if (std::min(a1, b1) - std::max(a0, b0) > tol) {
@@ -80,18 +81,18 @@ namespace {
                     continue;
                 }
                 const int axis = du[k] != 0 ? 0 : 1;
-                const double at =
-                    static_cast<double>(axis == 0 ? std::max(A.iu, iu) : std::max(A.iv, iv)) /
+                const Real at =
+                    static_cast<Real>(axis == 0 ? std::max(A.iu, iu) : std::max(A.iv, iv)) /
                     (axis == 0 ? nu : nv);
-                const double len_tol = 1e-9 / (axis == 0 ? nv : nu);
-                const auto sa = on_line(A.polygons, axis, at, 1e-12);
+                const Real tol = numerics().neighbour_edge;
+                const auto sa = on_line(A.polygons, axis, at, tol);
                 if (sa.empty()) {
                     continue;
                 }
                 for (const int b : itf.grid[fi][iu + nu * iv]) {
                     const PositionPiece& B = itf.pieces[b];
                     if (B.part == A.part &&
-                        overlap(sa, on_line(B.polygons, axis, at, 1e-12), len_tol)) {
+                        overlap(sa, on_line(B.polygons, axis, at, tol), tol)) {
                         nb[a].insert(b);
                     }
                 }
@@ -102,17 +103,17 @@ namespace {
 
     // Whether the two sets have edges on the line of the cut that overlap along it (to tol
     // of the face's coordinates).
-    bool on_cut(const ConvexSet& a, const ConvexSet& b, const FaceCut& cut, double tol) {
+    bool on_cut(const ConvexSet& a, const ConvexSet& b, const FaceCut& cut, Real tol) {
         const Vec2 n = (1.0 / std::sqrt(dot(cut.line.n, cut.line.n))) * cut.line.n;
         const Vec2 d{-n.y, n.x};
         auto stretches = [&](const ConvexSet& set) {
-            std::vector<std::pair<double, double>> out;
+            std::vector<std::pair<Real, Real>> out;
             for (const Polygon& p : set) {
                 for (std::size_t i = 0; i < p.size(); ++i) {
                     const Vec2 x = p[i], y = p[(i + 1) % p.size()];
                     if (std::abs(dot(n, x - cut.line.q)) <= tol &&
                         std::abs(dot(n, y - cut.line.q)) <= tol) {
-                        const double s0 = dot(d, x - cut.line.q), s1 = dot(d, y - cut.line.q);
+                        const Real s0 = dot(d, x - cut.line.q), s1 = dot(d, y - cut.line.q);
                         out.push_back({std::min(s0, s1), std::max(s0, s1)});
                     }
                 }
@@ -138,7 +139,8 @@ namespace {
             const int fi = itf.face_index(A.cell, A.face);
             for (const int b : nb[a]) {
                 for (const FaceCut& cut : itf.face_cuts[fi]) {
-                    if (on_cut(A.polygons, itf.pieces[b].polygons, cut, 1e-12)) {
+                    if (on_cut(A.polygons, itf.pieces[b].polygons, cut,
+                               numerics().neighbour_edge)) {
                         on_cut_line += 1;
                         break;
                     }
@@ -174,7 +176,7 @@ namespace {
     }
 
     // The settings of the loop here: box, n 4, K 2, l_p 4, l_d 2, m 4, q 4, lamp 16 x 16.
-    Refinement run(const Scene& s, double T, int rounds) {
+    Refinement run(const Scene& s, Real T, int rounds) {
         return refine(s, 4, 2, 4, 2, 4, 4, 16, 16, 0, 0, 0.02, T, rounds,
                       [](const RefineRound& r) {
                           std::printf("    round %d: %zu pieces, %d entries, split %d, "
@@ -185,12 +187,12 @@ namespace {
 
     // The picture at e = 0 (48 x 27, g 4): the largest pixel difference against `ref` over
     // the mean pixel.
-    std::vector<double> picture(const Scene& s, const Refinement& r) {
+    std::vector<Real> picture(const Scene& s, const Refinement& r) {
         const Ownership own = own_scene(s);
         const FieldReader reader(s, r.itf, make_cells(s, own), make_cells(s, own), r.s.u,
                                  r.s.xu, r.ee.D_dir, r.ee.D_pos, 4, 0.0);
         const int w = s.camera.width, h = s.camera.height;
-        std::vector<double> rgb(static_cast<std::size_t>(3 * w * h));
+        std::vector<Real> rgb(static_cast<std::size_t>(3 * w * h));
 #pragma omp parallel for schedule(dynamic, 8)
         for (int p = 0; p < w * h; ++p) {
             FieldReadStats st;
@@ -205,7 +207,8 @@ namespace {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     std::printf("the first difference's neighbours on a uniform grid\n");
     for (const char* name : {"box", "big_lamp", "two_rooms", "grid_4"}) {
         neighbours(name);
@@ -228,7 +231,7 @@ int main() {
     expect(!a.splits.empty(), "the loop splits on box at T 2");
     expect(read_splits(dir + "/a.npy").size() == a.splits.size(), "the splits read back");
 
-    double least = INFINITY;
+    Real least = INFINITY;
     for (const FrozenLeaf& f : a.frozen) {
         least = std::min(least, f.ratio);
     }
@@ -238,16 +241,16 @@ int main() {
 
     const ColumnSums cs = column_sums(a.itf, a.ff);
     const Ledger l = ledger(a.itf, a.ff, a.tr, a.le, a.s);
-    double worst = 0.0;
+    Real worst = 0.0;
     for (int ch = 0; ch < 3; ++ch) {
         worst = std::max(worst, std::abs(l.residual[ch]) / l.emitted[ch]);
     }
     std::printf("  refined interface (%zu pieces, %d entries): worst |column sum - 1| %.2e, "
                 "smallest value %.2e; ledger residual %.2e\n",
                 a.itf.pieces.size(), a.itf.entry_count(), cs.worst, cs.smallest, worst);
-    expect(cs.worst <= 1e-12, "columns sum to 1 on the refined interface");
+    expect(cs.worst <= numerics().check_handover_columns, "columns sum to 1 on the refined interface");
     expect(cs.smallest >= 0.0, "no value negative on the refined interface");
-    expect(worst <= 1e-10, "the ledger closes on the refined interface");
+    expect(worst <= numerics().check_ledger, "the ledger closes on the refined interface");
 
     std::printf("the loop with tau above every r (T 1e6), and the uniform grid\n");
     const Refinement u = run(s, 0.0, 0);
@@ -261,17 +264,17 @@ int main() {
                 none.splits.size(), bits ? "equal to the bit" : "DIFFER");
     expect(bits, "no split: the uniform grid's products to the bit");
 
-    const std::vector<double> pu = picture(s, u), pa = picture(s, a);
-    double big = 0.0, mean = 0.0;
+    const std::vector<Real> pu = picture(s, u), pa = picture(s, a);
+    Real big = 0.0, mean = 0.0;
     for (std::size_t k = 0; k < pu.size(); ++k) {
         big = std::max(big, std::abs(pu[k] - pa[k]));
         mean += pu[k];
     }
-    mean /= static_cast<double>(pu.size());
+    mean /= static_cast<Real>(pu.size());
     std::printf("  e = 0, 48 x 27, g 4: largest pixel difference refined against uniform %.2e "
                 "of the mean pixel %.6f\n",
                 big / mean, mean);
-    expect(big <= 1e-12 * mean, "at e = 0 the refined picture is the uniform one");
+    expect(big <= numerics().check_traced_control * mean, "at e = 0 the refined picture is the uniform one");
     std::filesystem::remove_all(dir);
     return failures == 0 ? 0 : 1;
 }

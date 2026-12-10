@@ -3,7 +3,7 @@
 // table, the lamp end, solves and makes what the entries cannot hold; freezes the children
 // at an edge and splits the leaves with r > tau = (4/3) e T^2; until a round splits nothing
 // or ROUNDS rounds have split.
-// Usage: refine_field SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d e T ROUNDS
+// Usage: refine_field [--numerics=FILE] SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d e T ROUNDS
 // (writes out/splits/<STEM>.npy, the splits, and <STEM>_frozen.npy, the frozen leaves as
 // (cell, face, iu, iv, level, x, y, ratio), STEM = SCENE_n<n>_K<K>_lp<l_p>_ld<l_d>_m<m>_q<q>
 // _lamp<p>x<d>_env<p>x<d>_e<e>_T<T>_r<ROUNDS>; and the last round's field form, solution
@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <string>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/field/store.hpp"
 #include "bolt/io/npy.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -23,6 +24,7 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     if (argc != 15) {
         std::fprintf(stderr,
                      "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d e T ROUNDS\n",
@@ -35,7 +37,7 @@ int main(int argc, char** argv) {
     const int lamp_p = std::atoi(argv[8]), lamp_d = std::atoi(argv[9]);
     const int env_p = std::atoi(argv[10]), env_d = std::atoi(argv[11]);
     const std::string e_arg = argv[12], T_arg = argv[13];
-    const double e = std::atof(argv[12]), T = std::atof(argv[13]);
+    const Real e = std::atof(argv[12]), T = std::atof(argv[13]);
     const int rounds = std::atoi(argv[14]);
     const Scene scene = scene_by_name(argv[1], 16, 9);
     std::printf("refine_field %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d env %dx%d e %s T "
@@ -51,7 +53,7 @@ int main(int argc, char** argv) {
             std::printf("  round %d: %zu pieces, %d entries, F %zu values, H %zu values, solve "
                         "%d rounds; leaves split %d, frozen %d (%.1f s)\n",
                         r.round, r.pieces, r.entries, r.F_values, r.H_values, r.solve_rounds,
-                        r.split, r.frozen, std::chrono::duration<double>(now - last).count());
+                        r.split, r.frozen, std::chrono::duration<Real>(now - last).count());
             last = now;
             for (std::size_t c = 0; c < r.cells.size(); ++c) {
                 const RefineRound::CellRatios& x = r.cells[c];
@@ -76,13 +78,13 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(sdir);
     const std::string file = sdir + "/" + stem + ".npy";
     write_splits(file, ref.splits);
-    std::vector<double> fr;
+    std::vector<Real> fr;
     for (const FrozenLeaf& f : ref.frozen) {
         const LeafSplit& l = f.leaf;
-        fr.insert(fr.end(), {static_cast<double>(l.cell), static_cast<double>(l.face),
-                             static_cast<double>(l.iu), static_cast<double>(l.iv),
-                             static_cast<double>(l.leaf.level), static_cast<double>(l.leaf.x),
-                             static_cast<double>(l.leaf.y), f.ratio});
+        fr.insert(fr.end(), {static_cast<Real>(l.cell), static_cast<Real>(l.face),
+                             static_cast<Real>(l.iu), static_cast<Real>(l.iv),
+                             static_cast<Real>(l.leaf.level), static_cast<Real>(l.leaf.x),
+                             static_cast<Real>(l.leaf.y), f.ratio});
     }
     write_npy(sdir + "/" + stem + "_frozen.npy", fr, {ref.frozen.size(), 8});
     const std::string fdir =
@@ -95,7 +97,7 @@ int main(int argc, char** argv) {
                 "-> %s\n",
                 ref.rounds, ref.splits.size(), ref.frozen.size(), ref.itf.pieces.size(),
                 ref.itf.entry_count(),
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
+                std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count(),
                 file.c_str());
     return 0;
 }
