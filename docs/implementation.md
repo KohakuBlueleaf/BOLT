@@ -584,6 +584,17 @@ Everything below is that sentence applied at each stage.
   reflected camera times `k` (within noise). The lamp end against particles within the noise
   (particles follow the branches). The ledger. The read's walk on the traced estimator's
   numbers equals it.
+- **Cases settled with the ray half (on main).** A mirror lying in a face shared by two
+  cells belongs to the cell its front looks out of (the ownership rule, unchanged); its back,
+  if it is one-sided, absorbs, as any surface's back does. A chain of sharp events is cut at
+  its `(N+1)`-th, `N` the walk's cut for the largest weight in the scene, mirrors' `k`
+  included: the weight lost is at most `k^N <= 1e-9`; the cut holds across cells (the counts
+  of the passages a line composes add). A mirror that emits emits as a diffuse emitter does,
+  but no next-event estimate draws it (a shadow ray cannot pass a sharp surface): its light
+  is counted where a line meets it, and the cells' emitter lists hold smoothing emitters
+  only. The mirror furnace holds every pixel in `[Le (1 - rho^N) / (1 - rho), Le / (1 -
+  rho)]`: a path may pass more than `N` events in all (smoothing and sharp are cut apart),
+  so the series' own value is a bound, not an equality.
 - **Scenes.** A mirror lying in a wall's face; a mirror box standing on the floor; a tilted
   mirror that throws the lamp's light onto the floor (a caustic with a hard outline, seen
   directly and in a second mirror).
