@@ -1,9 +1,10 @@
-// scale_counts n K q m [--feet] SCENE...: the work of the interface, the hand-over and the empty
+// scale_counts n K q m [--s=S] [--feet] SCENE...: the work of the interface, the hand-over and the empty
 // space's table as counts, scene by scene (a measurement, not a stage): regions, faces,
 // pieces, entries, shared parts, cut lines; build_interface's face pairs tested, shared parts
 // scanned and subtracted, grid cells intersected; the table's directions, faces examined,
 // receivers kept and idle, fragment splits, receiving pieces intersected, values; the
-// largest resident memory and the times, a footnote. With --feet the floor's top face is
+// largest resident memory and the times, a footnote. --s=S: the table's s x s rule of
+// sub-directions for the receiving squares (8 when not given). With --feet the floor's top face is
 // refined, by builds in a loop, until no leaf holds the foot (the shared part) of more than
 // one region that is not a slab of the room: a use of the leaves driven from outside.
 #include <chrono>
@@ -22,7 +23,7 @@ using namespace bolt;
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (argc < 6) {
-        std::fprintf(stderr, "usage: scale_counts n K q m SCENE...\n");
+        std::fprintf(stderr, "usage: scale_counts n K q m [--s=S] [--feet] SCENE...\n");
         return 2;
     }
     const int n = std::stoi(argv[1]), K = std::stoi(argv[2]), q = std::stoi(argv[3]);
@@ -34,7 +35,12 @@ int main(int argc, char** argv) {
                 "receivers", "idle", "splits", "splits_idle", "piece_tests", "values", "rss_MB", "t_itf", "t_hand",
                 "t_table");
     int first = 5;
-    const bool feet = argc > 5 && std::string(argv[5]) == "--feet";
+    int sub = 8;
+    if (argc > first && std::string(argv[first]).rfind("--s=", 0) == 0) {
+        sub = std::stoi(std::string(argv[first]).substr(4));
+        first += 1;
+    }
+    const bool feet = argc > first && std::string(argv[first]) == "--feet";
     first += feet ? 1 : 0;
     for (int i = first; i < argc; ++i) {
         const Scene scene = scene_by_name(argv[i], 16, 9);
@@ -81,7 +87,7 @@ int main(int argc, char** argv) {
         const auto t1 = std::chrono::steady_clock::now();
         const Triplets h = hand_over(itf, m);
         const auto t2 = std::chrono::steady_clock::now();
-        const EmptyTable t = empty_table(itf, q);
+        const EmptyTable t = empty_table(itf, q, sub);
         const auto t3 = std::chrono::steady_clock::now();
         rusage ru{};
         getrusage(RUSAGE_SELF, &ru);
