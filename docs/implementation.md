@@ -904,3 +904,84 @@ sides) and a two-sided emitter (next-event estimation takes its front only). Rou
 media, textures, an environment that varies with direction, stored sides inside a cell and their look-up, instances
 sharing one operator, a cutting of found scenes. Each enters as one cell kind or one module
 behind the contract, with its own identity, after the chain above holds.
+
+## 13. The ray end's materials
+
+### A homogeneous medium (fog)
+
+Formulation 6.4: unscattered passage through a medium is a sharp branch, a scattering in it
+a smoothing vertex. Here the medium is written for the ray end only, the path tracer (the
+control) and the particles that share its walk: they are what the cell side of a medium is
+later held against. The cell side is not built yet (a scene with a medium is refused by
+`make_cells`: "the cell side of a medium is not built yet"), and so is the field side. The
+medium's law is a module of its own (`material/medium.hpp`), pure functions of the
+medium's numbers that the path tracer and any later cell kind ask.
+
+- **What it is.** A medium fills one region of the scene (a region holds at most one). Its
+  parameters, as the scene kit's documents give them: the **extinction** `sigma` (per unit
+  length, one number for the three channels, so a free flight is one distance), the
+  **albedo** `alpha`, a channel in `[0, 1)` (the share of a collision that scatters), and a
+  **phase function of one parameter**. The documents do not name the law: it is taken to be
+  the Henyey-Greenstein law of mean cosine `g` in `(-1, 1)`,
+  `p(cos) = (1 - g^2) / (4 pi (1 + g^2 - 2 g cos)^(3/2))`, `cos` between the direction the
+  line arrived along and the one it leaves along (it integrates to 1 over the sphere and
+  its mean cosine is `g`). One more number, `Le`, a radiance a collision adds: the medium
+  emits `sigma Le` per unit length, the emission rule below. `sigma` is content, not a
+  parameter of the algorithm: a scene scaled by `s` has its extinctions divided by `s` (rule
+  0.2 holds). A surface inside a medium's region is walked as always: the path tracer needs
+  no ownership.
+- **The free flight.** A line carries the optical depth `tau` it may still travel before it
+  scatters, drawn once for the line as `tau = -ln(1 - u)`, `u` keyed by (the path, the
+  event, the purpose `flight`); its density is `exp(-tau)`, and in length `sigma exp(-sigma
+  t)`. A medium crossed over a length `l` consumes `sigma l` of it; when `tau < sigma l` the
+  line scatters at the distance `tau / sigma` from where it entered the medium's region (or
+  started in it). The rest goes on to the next medium in order, past surfaces met and
+  sharp branches: by the exponential law's lack of memory this is the free-flight law along
+  the whole piecewise line. A line given no depth (a shadow line, the formulation's
+  `transmit`) never scatters: each medium it crosses multiplies the weight of its passage by
+  `exp(-sigma l)`. Unscattered passage is not a sharp event of the mark (next-event
+  estimation sees through it with that weight), so the emission rule of section 11 is
+  unchanged.
+- **A scattering** is a smoothing event at a point inside the region where the flight ends;
+  it has no normal and keeps the direction the line arrived along. Its weight (`rho`) is
+  `alpha`: the new direction is drawn from `p` itself, about the arrival direction
+  (`cos = (c + g (c^2 + 3) / 2 + g^2 c + g^3 (c^2 - 1) / 2) / (1 + g c)^2`, `c = 2 u - 1`, the
+  classical inversion written without the division by `g`, so `g = 0` is the uniform sphere
+  with no branch; the turn about the arrival direction is `2 pi` times a second number), so
+  `f / density = alpha`. `1 - alpha` of the flux is absorbed in the medium. The walk's cut
+  counts a scattering as an event, and the walk's largest albedo includes a medium's
+  albedo when its extinction is above 0 (a medium that cannot scatter returns no event).
+- **The event's law toward a direction** (what next-event estimation asks): `pi` times the
+  density with which the event draws that direction, a Lambert side's cosine (not positive
+  behind it), `pi p(cos)` for a scattering; the event returns `rho` times this over `pi`
+  toward that direction.
+- **The direct light at a scattering.** The same estimate as at a surface: a point uniform
+  in the solid angle of an emitter chosen by area; its value is `alpha p(cos) (omega / P) Le
+  T`, `T` the weight of the shadow line (the product of the transmittances of every medium
+  it crosses from the point to the emitter, the scattering's own region included). At a
+  surface event the same `T` multiplies the estimate (1 where the line crosses no medium).
+- **The emission rule.** The medium's collision emits `Le` (a flight of density `sigma exp(-
+  sigma t)` times `Le` is the emission `sigma Le` per unit length with its attenuation). No
+  next-event estimate draws a medium, so it is counted wherever a line meets a collision,
+  as a sharp surface's emission is (the emission rule of section 11 for surfaces is
+  unchanged).
+- **The particles** draw a flight for each segment, keyed by the particle and the event; at
+  a scattering the flux takes `alpha` and `1 - alpha` of it is booked as absorbed in the
+  medium's region (its crossings are the faces it passes). A particle's walk is the
+  control's. Particles from an emitting medium are not built (refused).
+- **Identities.** (a) The law (`check_medium_law`): the phase function integrates to 1 and
+  has mean cosine `g` by quadrature; the sampler's binned shares equal the integral of its
+  density, its mean cosine is `g`, a drawn direction is a unit vector at the cosine drawn
+  with a uniform turn; the free-flight sampler's mean is `1 / sigma`, its share beyond `l`
+  is `exp(-sigma l)`, its binned shares are the density's integrals. (b) A medium of zero
+  extinction: every picture is the same to the bit as the scene's without the medium. (c)
+  The medium furnace: every surface and the medium return the share `rho` and emit `Le`; by
+  the walk's own form every pixel is `Le (1 - rho^N) / (1 - rho)` to rounding, the camera
+  outside the medium and inside it, and the furnace with the medium's albedo changed is
+  not that value. (d) The particles' ledger: emitted = absorbed in surfaces + absorbed in
+  the medium + sink + cut, and every region's net flux out is its emission less its
+  absorption. (e) Next-event estimation and the walk's own form agree within their noise
+  on a scene with fog (this holds `sample` against `response` and the free flight against
+  the transmittance).
+- **Scene.** `fog`: scene 1's room and a block of fog standing on the floor under the
+  lamp, its own region (`sigma` 1.2, `alpha` 0.8, `g` 0.3), seen from the room's camera.
