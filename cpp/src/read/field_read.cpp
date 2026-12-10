@@ -130,7 +130,8 @@ namespace bolt {
                 L = L + (1.0 / PI) * (w * ev.surface.rho *
                                       direct_one(at, stream, sample, events, stats));
                 w = w * ev.surface.rho;
-                if (events == MAX_EVENTS) {
+                // p is the path's event 0: a path has MAX_EVENTS events in all.
+                if (events == MAX_EVENTS - 1) {
                     stats.cuts += 1;
                     return L;
                 }
@@ -227,6 +228,29 @@ namespace bolt {
             *error = at.rho * sd;
         }
         return at.emitted + (1.0 / PI) * (at.rho * (E_dir + E_ind));
+    }
+
+    Colour FieldReader::pixel_paths(int i, int j, int samples, FieldReadStats& stats) const {
+        const Camera& cam = scene_.camera;
+        const std::uint64_t stream =
+            static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) +
+            static_cast<std::uint64_t>(i);
+        Colour sum{};
+        for (int s = 0; s < samples; ++s) {
+            const std::uint64_t k = static_cast<std::uint64_t>(s);
+            const PathEvent p = world_.trace_camera(cam.eye, camera_direction(cam, i, j));
+            if (p.kind != PathEvent::SURFACE) {
+                continue;
+            }
+            const SurfaceEvent& at = p.surface;
+            const Colour E_dir = direct_one(p, stream, k, 0, stats);
+            const Vec3 d = cells_[static_cast<std::size_t>(p.cell)]->sample(
+                at, {keyed_uniform(stream, k, 0, PURPOSE_DIRECTION_U),
+                     keyed_uniform(stream, k, 0, PURPOSE_DIRECTION_V)});
+            const Colour Lin = indirect(p, d, stream, k, stats);
+            sum = sum + at.emitted + (1.0 / PI) * (at.rho * E_dir) + at.rho * Lin;
+        }
+        return (1.0 / samples) * sum;
     }
 
 }  // namespace bolt

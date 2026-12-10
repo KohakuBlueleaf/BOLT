@@ -38,6 +38,13 @@ namespace bolt {
         // taken as independent samples (a guide to its noise).
         Colour pixel(int i, int j, Colour* error, FieldReadStats& stats) const;
 
+        // For checks: the traced estimator's own estimate of pixel (i, j), the mean of
+        // `samples` paths, written on this read's walk with c_near as given: at p one
+        // emitter point and one direction drawn by the numbers the traced estimator draws
+        // (keyed by pixel, sample, event, purpose), the walk as in E_ind. With c_near = inf it
+        // must equal render(World) on the same scene path by path, to rounding.
+        Colour pixel_paths(int i, int j, int samples, FieldReadStats& stats) const;
+
     private:
         // E_dir at a surface event by a g x g lattice on every emitter, jittered by numbers
         // keyed by the pixel.
