@@ -183,6 +183,22 @@ cell's squares (within 1e-12; it happens between aligned faces when the receivin
 multiple of the sending rule's count) is shared equally by the two or four squares that meet
 there: rounding decides nothing.
 
+**A face's grid may be refined (the mechanism).** A grid cell of a face may be split into
+2 x 2 equal cells in the face's own axes, and those again: the face's grid is then a set of
+LEAVES, a quadtree over each cell of the grid that `n` gives. Everything above holds with
+"leaf" for "grid cell": a position piece is one connected component of a leaf with one
+part's open support, and the planes of touching cells cut the leaves their stretch meets.
+Nothing after the interface knows the tree: the hand-over, the empty space's table, the
+field form, the solve and the read see pieces, polygons with their areas, as they do now. A
+piece's neighbours (for the first difference of 6.2) are the pieces of the same part that
+share an edge of positive length with it, whatever their sizes; the interface gives them.
+A split is a ratio (a half of a leaf's side), so a refined grid is as scale invariant and as
+much the cell's own as the uniform one. Which leaves are split is each cell's own choice by
+its own light, never a criterion or a budget of the scene; with no leaf split the products
+are those of the uniform grid, to the bit. What refinement buys is lines: the boundary
+between rays and field moves nearer to a reader where the pieces are small (section 7); it
+is never what makes a picture right.
+
 **Entries.** An entry is (cell, face, position piece, direction square, in or out). Its
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
 radiance over it; its mean radiance is flux / nu.
