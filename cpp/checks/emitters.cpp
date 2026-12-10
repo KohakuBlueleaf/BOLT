@@ -10,6 +10,7 @@
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/geometry/region.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -19,7 +20,7 @@ int main() {
     for (const char* name :
          {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
           "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
-          "enclosure", "emitting_box", "open_sky"}) {
+          "enclosure", "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"}) {
         for (int moved = 0; moved < 2; ++moved) {
             Scene s = scene_by_name(name, 16, 9);
             if (moved) {
@@ -38,7 +39,7 @@ int main() {
             long count = 0, in_face = 0;
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 const Region& r = s.regions[c];
-                const double scale = std::max({r.half.x, r.half.y, r.half.z});
+                const double scale = region_scale(r);
                 for (int i = 0; i < cells[c]->emitter_count(); ++i) {
                     const EmitterPolygon p = cells[c]->emitter_polygon(i);
                     ++count;

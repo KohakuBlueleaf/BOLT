@@ -16,7 +16,7 @@ int main() {
     for (const char* name :
          {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
           "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
-          "enclosure", "emitting_box", "open_sky"}) {
+          "enclosure", "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"}) {
         for (int moved = 0; moved < 2; ++moved) {
             Scene s = scene_by_name(name, 16, 9);
             if (moved) {

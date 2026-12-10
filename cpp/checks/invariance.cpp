@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
     for (const char* name :
          {"room", "box", "sphere", "two_rooms", "wall_box", "big_lamp", "small_lamp",
           "two_lamps", "steps", "slit", "three_rooms", "two_boxes", "enclosure",
-          "emitting_box", "open_sky"}) {
+          "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"}) {
         const Scene s = scene_by_name(name, w, h);
         const Scene m =
             transform_scene(s, 10.0, {1.0, 2.0, 3.0}, 37.0, {3.0, -2.0, 5.0});

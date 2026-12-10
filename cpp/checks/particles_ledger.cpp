@@ -15,7 +15,8 @@ using namespace bolt;
 
 int main() {
     int failures = 0;
-    for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box"}) {
+    for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box",
+                             "sphere_tight", "prism", "ramp"}) {
         const Scene s = scene_by_name(name, 16, 9);
         std::vector<std::vector<Sum>> seen(
             static_cast<std::size_t>(omp_get_max_threads()),

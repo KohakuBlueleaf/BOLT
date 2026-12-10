@@ -8,6 +8,8 @@
 //     the picture is Le (1 - rho^(N+1)) / (1 - rho) within its noise: the picture's
 //     mean within 4 standard errors (from 16 batch means), and channels beyond 4
 //     standard errors of their pixel no more than one in a thousand, plus one.
+// (3) (1) again on the scenes sphere_tight, prism and ramp (regions that are not boxes)
+//     with every surface emitting Le and of albedo rho.
 // Arguments: [WIDTH HEIGHT SAMPLES] (48 27 16).
 #include <cmath>
 #include <cstdio>
@@ -120,5 +122,21 @@ int main(int argc, char** argv) {
     // the N events: N + 1 terms.
     const double nee_exact = le * (1.0 - std::pow(rho, cut + 1)) / (1.0 - rho);
     const bool c = judge_nee("traced", world, s.camera, spp * 64, nee_exact);
-    return a && b && c ? 0 : 1;
+    // The same furnace with regions that are not boxes: the scenes sphere_tight, prism
+    // and ramp with every surface emitting Le and of albedo rho: still a closed room,
+    // every path exactly Le (1 - rho^N) / (1 - rho) by the walk's own form.
+    bool d = true;
+    for (const char* name : {"sphere_tight", "prism", "ramp"}) {
+        Scene p = scene_by_name(name, w, h);
+        for (Material& m : p.materials) {
+            m.rho = {rho, rho, rho};
+            m.emitted = {le, le, le};
+        }
+        const ControlTracer pc(p);
+        const World pw(p, make_cells(p, own_scene(p)));
+        std::printf("%s (regions of planes):\n", name);
+        d = judge("control", render(pc, p.camera, spp, Direct::WALK), walk_exact) && d;
+        d = judge("traced", render(pw, p.camera, spp, Direct::WALK), walk_exact) && d;
+    }
+    return a && b && c && d ? 0 : 1;
 }
