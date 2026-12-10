@@ -6,20 +6,33 @@
 #include <fstream>
 #include <stdexcept>
 
+#include "bolt/core/numerics.hpp"
+
 namespace bolt {
 
-    namespace {
+    namespace npy_detail {
 
-        template <class T>
-        void write_any(const std::string& path, const std::vector<T>& data,
-                       const std::vector<std::size_t>& shape, const char* descr) {
+        const char* real_descr(std::size_t size) {
+            if (size == 8) {
+                return "<f8";
+            }
+            if (size == 4) {
+                return "<f4";
+            }
+            throw std::invalid_argument("write_npy: no numpy type for a real of " +
+                                        std::to_string(size) + " bytes");
+        }
+
+        void write_bytes(const std::string& path, const void* data,
+                         std::size_t elements, std::size_t size, const char* descr,
+                         const std::vector<std::size_t>& shape) {
             std::size_t count = 1;
             std::string dims;
             for (std::size_t n : shape) {
                 count *= n;
                 dims += std::to_string(n) + ", ";
             }
-            if (count != data.size()) {
+            if (count != elements) {
                 throw std::invalid_argument("write_npy: shape does not match the data");
             }
             if (shape.size() == 1) {
@@ -28,8 +41,10 @@ namespace bolt {
                 dims.resize(dims.size() - 2);
             }
             std::string header = std::string("{'descr': '") + descr +
-                                 "', 'fortran_order': False, 'shape': (" + dims + "), }";
-            // Magic (6) + version (2) + length (2) + header + newline: a multiple of 64.
+                                 "', 'fortran_order': False, 'shape': (" + dims +
+                                 "), }";
+            // Magic (6) + version (2) + length (2) + header + newline: a multiple
+            // of 64.
             const std::size_t total = 10 + header.size() + 1;
             header.append((64 - total % 64) % 64, ' ');
             header.push_back('\n');
@@ -44,12 +59,16 @@ namespace bolt {
                                        static_cast<char>(len >> 8)};
             out.write(len_bytes, 2);
             out.write(header.data(), static_cast<std::streamsize>(header.size()));
-            out.write(reinterpret_cast<const char*>(data.data()),
-                      static_cast<std::streamsize>(data.size() * sizeof(T)));
+            out.write(static_cast<const char*>(data),
+                      static_cast<std::streamsize>(elements * size));
             if (!out) {
                 throw std::runtime_error("write_npy: cannot write " + path);
             }
         }
+
+    }  // namespace npy_detail
+
+    namespace {
 
         template <class T>
         std::vector<T> read_any(const std::string& path, const char* descr) {
@@ -91,26 +110,8 @@ namespace bolt {
 
     }  // namespace
 
-    void write_npy(const std::string& path, const std::vector<double>& data,
-                   const std::vector<std::size_t>& shape) {
-        write_any(path, data, shape, "<f8");
-    }
-
-    void write_npy(const std::string& path, const std::vector<std::int32_t>& data,
-                   const std::vector<std::size_t>& shape) {
-        write_any(path, data, shape, "<i4");
-    }
-
-    void write_npy(const std::string& path, const std::vector<double>& data) {
-        write_any(path, data, {data.size()}, "<f8");
-    }
-
-    void write_npy(const std::string& path, const std::vector<std::int32_t>& data) {
-        write_any(path, data, {data.size()}, "<i4");
-    }
-
-    std::vector<double> read_npy_f8(const std::string& path) {
-        return read_any<double>(path, "<f8");
+    std::vector<Real> read_npy_f8(const std::string& path) {
+        return read_any<Real>(path, npy_detail::real_descr(sizeof(Real)));
     }
 
     std::vector<std::int32_t> read_npy_i4(const std::string& path) {
@@ -118,17 +119,25 @@ namespace bolt {
     }
 
     void write_picture(const std::string& base, int width, int height,
-                       const std::vector<double>& rgb) {
+                       const std::vector<Real>& rgb) {
         write_npy(
             base + ".npy", rgb,
             {static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3});
+        // The header: the numerical thresholds in force (docs/implementation.md 0.1),
+        // in the loader's own format.
+        std::ofstream header(base + ".numerics");
+        header << numerics_text();
+        if (!header) {
+            throw std::runtime_error("write_picture: cannot write " + base +
+                                     ".numerics");
+        }
         std::ofstream out(base + ".ppm", std::ios::binary);
         if (!out) {
             throw std::runtime_error("write_picture: cannot open " + base + ".ppm");
         }
         out << "P6\n" << width << " " << height << "\n255\n";
-        for (double v : rgb) {
-            const double g = std::pow(std::clamp(v, 0.0, 1.0), 1.0 / 2.2);
+        for (Real v : rgb) {
+            const Real g = std::pow(std::clamp<Real>(v, 0.0, 1.0), Real(1) / Real(2.2));
             out.put(static_cast<char>(static_cast<int>(std::lround(255.0 * g))));
         }
     }

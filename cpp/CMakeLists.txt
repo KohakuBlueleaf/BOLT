@@ -11,9 +11,14 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(OpenMP REQUIRED)
 
+# The one real type (docs/implementation.md 0.1).
+set(BOLT_REAL double CACHE STRING "the real type of every real number")
+message(STATUS "BOLT_REAL (the real type): ${BOLT_REAL}")
+
 # One static library a module (src/<module>/*.cpp), headers under include/bolt/<module>/.
-add_library(bolt_core INTERFACE)
-target_include_directories(bolt_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+add_library(bolt_core STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core/numerics.cpp)
+target_include_directories(bolt_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_definitions(bolt_core PUBLIC BOLT_REAL=${BOLT_REAL})
 
 function(bolt_module name)
     file(GLOB sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/${name}/*.cpp)

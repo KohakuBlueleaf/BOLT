@@ -4,6 +4,9 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
+
+#include "bolt/core/real.hpp"
 
 namespace bolt {
 
@@ -15,14 +18,18 @@ namespace bolt {
         return z ^ (z >> 31);
     }
 
-    // The uniform number in [0, 1) of the key (stream, sample, event, purpose).
-    inline double keyed_uniform(std::uint64_t stream, std::uint64_t sample,
-                                std::uint64_t event, std::uint64_t purpose) {
+    // The uniform number in [0, 1) of the key (stream, sample, event, purpose): the top
+    // bits of the hash, as many as Real's mantissa holds, so the value is exact and
+    // below 1.
+    inline Real keyed_uniform(std::uint64_t stream, std::uint64_t sample,
+                              std::uint64_t event, std::uint64_t purpose) {
         std::uint64_t h = mix64(stream);
         h = mix64(h ^ sample);
         h = mix64(h ^ event);
         h = mix64(h ^ purpose);
-        return static_cast<double>(h >> 11) * 0x1.0p-53;
+        constexpr int bits = std::numeric_limits<Real>::digits;
+        constexpr Real scale = Real(1) / static_cast<Real>(std::uint64_t(1) << bits);
+        return static_cast<Real>(h >> (64 - bits)) * scale;
     }
 
     // What a number decides: the emitter, the point on it (two), the direction (two).
