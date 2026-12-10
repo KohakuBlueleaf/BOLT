@@ -1,6 +1,8 @@
 #include "bolt/cells/ownership.hpp"
 
 #include <algorithm>
+#include <array>
+#include <map>
 #include <stdexcept>
 
 #include "bolt/cells/guard.hpp"
@@ -89,15 +91,50 @@ namespace bolt {
         for (std::size_t i = 0; i < n; ++i) {
             frames[i] = triangle_frame(s.triangles[i].p);
         }
+        // Candidates by normal: |m_i . m_j| >= 1 - 1e-12 puts m_j within 1.5e-6 of m_i
+        // or of -m_i, so the cells of a 1e-4 grid next to theirs hold every candidate;
+        // the greedy rule over them is the one over all pairs (the same groups).
+        const double cell = 1e-4;
+        auto key = [&](Vec3 v) {
+            return std::array<long, 3>{std::lround(std::floor(v.x / cell)),
+                                       std::lround(std::floor(v.y / cell)),
+                                       std::lround(std::floor(v.z / cell))};
+        };
+        std::map<std::array<long, 3>, std::vector<int>> by_normal;
+        for (std::size_t i = 0; i < n; ++i) {
+            by_normal[key(frames[i].m)].push_back(static_cast<int>(i));
+        }
         int count = 0;
+        std::vector<int> candidates;
         for (std::size_t i = 0; i < n; ++i) {
             if (group[i] >= 0) {
                 continue;
             }
             group[i] = count;
             const Vec3 m = frames[i].m, o = s.triangles[i].p[0];
-            for (std::size_t j = i + 1; j < n; ++j) {
-                if (group[j] >= 0 || std::abs(dot(frames[j].m, m)) < 1.0 - 1e-12) {
+            candidates.clear();
+            for (const Vec3 v : {m, -1.0 * m}) {
+                const std::array<long, 3> k = key(v);
+                for (long a = -1; a <= 1; ++a) {
+                    for (long b = -1; b <= 1; ++b) {
+                        for (long c = -1; c <= 1; ++c) {
+                            const auto it =
+                                by_normal.find({k[0] + a, k[1] + b, k[2] + c});
+                            if (it != by_normal.end()) {
+                                candidates.insert(candidates.end(), it->second.begin(),
+                                                  it->second.end());
+                            }
+                        }
+                    }
+                }
+            }
+            std::sort(candidates.begin(), candidates.end());
+            candidates.erase(std::unique(candidates.begin(), candidates.end()),
+                             candidates.end());
+            for (const int cj : candidates) {
+                const std::size_t j = static_cast<std::size_t>(cj);
+                if (j <= i || group[j] >= 0 ||
+                    std::abs(dot(frames[j].m, m)) < 1.0 - 1e-12) {
                     continue;
                 }
                 bool in = true;
