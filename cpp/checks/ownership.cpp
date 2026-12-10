@@ -1,0 +1,70 @@
+// Check (A4): on every scene, and on each moved by a scale and a rigid motion, every
+// triangle's pieces sum to its area to 1e-12, and points drawn on every triangle have
+// exactly one owner.
+#include <cmath>
+#include <cstdio>
+
+#include "bolt/cells/ownership.hpp"
+#include "bolt/cells/primitive.hpp"
+#include "bolt/core/keyed.hpp"
+#include "bolt/scene/scenes.hpp"
+
+using namespace bolt;
+
+int main() {
+    int failures = 0;
+    for (const char* name :
+         {"room", "box", "sphere", "two_rooms", "wall_box", "furnace"}) {
+        for (int moved = 0; moved < 2; ++moved) {
+            Scene s = scene_by_name(name, 16, 9);
+            if (moved) {
+                s = transform_scene(s, 10.0, {1.0, 2.0, 3.0}, 37.0, {3.0, -2.0, 5.0});
+            }
+            const Ownership own = own_scene(s);
+            double worst_area = 0.0, dropped = 0.0;
+            long pieces = 0, cut = 0;
+            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+                worst_area =
+                    std::max(worst_area,
+                             std::abs(own.owned_area[i] - own.area[i]) / own.area[i]);
+                dropped = std::max(dropped, own.dropped_area[i] / own.area[i]);
+            }
+            for (const auto& cell : own.cells) {
+                pieces += static_cast<long>(cell.size());
+                for (const Piece& p : cell) {
+                    cut +=
+                        p.p[0].x !=
+                            s.triangles[static_cast<std::size_t>(p.triangle)].p[0].x ||
+                        p.area != own.area[static_cast<std::size_t>(p.triangle)];
+                }
+            }
+            long points = 0, one = 0, edge = 0, bad = 0;
+            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+                for (int k = 0; k < 64; ++k) {
+                    const double u = keyed_uniform(i, k, 0, 7),
+                                 v = keyed_uniform(i, k, 0, 8);
+                    const Vec3 p = triangle_point(s.triangles[i].p, u, v);
+                    int owner = -1;
+                    const int n = point_owner_count(s, static_cast<int>(i), p, &owner);
+                    ++points;
+                    if (n == 1) {
+                        ++one;
+                    } else if (n < 0) {
+                        ++edge;
+                    } else {
+                        ++bad;
+                    }
+                }
+            }
+            const bool ok = worst_area <= 1e-12 && bad == 0;
+            std::printf(
+                "%-10s %-5s triangles %5zu pieces %5ld (clipped %ld)  area error %.2e  "
+                "dropped %.2e  points %ld: one owner %ld, on an edge %ld, other %ld  "
+                "%s\n",
+                name, moved ? "moved" : "", s.triangles.size(), pieces, cut, worst_area,
+                dropped, points, one, edge, bad, ok ? "ok" : "FAIL");
+            failures += ok ? 0 : 1;
+        }
+    }
+    return failures == 0 ? 0 : 1;
+}
