@@ -1,0 +1,158 @@
+// The ray part of a unified cell (docs/implementation.md 5.1): what the operator does
+// to one line, as four callables. Everything here is in the cell's own frame. Every
+// weight, value and radiance an answer gives is proportional to the weight of the line
+// it answers (the operator is linear); channels are independent.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <optional>
+
+#include "bolt/unified/field_part.hpp"
+
+namespace bolt {
+
+    // The cell's own record of an event: opaque to the back end, which copies it and
+    // gives it back to the same cell.
+    struct Handle {
+        std::array<std::uint64_t, 4> word{};
+    };
+
+    // A line that the cell is asked about.
+    struct Line {
+        // How it starts: enters through a face, starts inside the region, or leaves an
+        // event of this cell.
+        enum class Start { ENTER, INSIDE, LEAVE };
+        // The `channel` of a line that carries all three channels.
+        static constexpr int ALL_CHANNELS = -1;
+
+        Start start = Start::ENTER;
+        // ENTER: the face (index into the geometry's faces) and the point's face
+        // coordinates.
+        int face = -1;
+        Vec2 st;
+        // INSIDE: the start point.
+        Vec3 origin{};
+        // LEAVE: the event it leaves.
+        Handle handle;
+        // Its unit direction (ENTER: into the cell).
+        Vec3 direction{};
+        // The weight it carries, a channel each.
+        Colour weight{1.0, 1.0, 1.0};
+        // The one channel it carries (0 to 2), or ALL_CHANNELS; the weights of the
+        // others are 0 then.
+        int channel = ALL_CHANNELS;
+        // The key of the numbers the cell may draw for this line (determinism, 0.6).
+        std::uint64_t key = 0;
+    };
+
+    // Where a cell writes the row of an event: its weights on its own unknowns, any
+    // number of times, also none.
+    class Receiver {
+    public:
+        virtual ~Receiver() = default;
+        virtual void add(const Unknown& unknown, Colour weight) = 0;
+    };
+
+    // What a line met that no stage computes light with (the point, the normals, the
+    // side, a key): for visibility and for the cells that lend triangles.
+    struct Visibility {
+        Vec3 point{};
+        // The geometric and the shading normal on the side the line met.
+        Vec3 geometric_normal{}, shading_normal{};
+        // +1 the front side met, -1 the back side.
+        int side = 1;
+        // The cell's key of what was met (a triangle, a piece).
+        std::uint64_t key = 0;
+    };
+
+    // The answer to a line: one of four kinds, each with the distance along the line at
+    // which it happens.
+    struct Answer {
+        enum class Kind { PASS, EVENT, EMIT, ENDED };
+        Kind kind = Kind::ENDED;
+        // The distance from the line's start (a unit direction, so a length of the
+        // cell's frame).
+        Real distance = 0.0;
+
+        // PASS (leaves through a face): the face, the point (cell frame) and its face
+        // coordinates, the direction it leaves along, the weight it leaves with.
+        int face = -1;
+        Vec2 st;
+        Vec3 point{};
+        Vec3 direction{};
+        Colour weight{};
+
+        // EVENT: the cell's handle; the number n of lines the ray part gives from it
+        // (also none); the value it may carry; the visibility record. Its row went to
+        // the receiver.
+        Handle handle;
+        int lines = 0;
+        std::optional<Colour> value;
+        Visibility visibility;
+
+        // EMIT (met an emitter): the radiance toward the line (already times the line's
+        // weight), the point on the emitter (in `point`), the cosine of the emitter's
+        // normal with the line, the density with which the source would have drawn the
+        // point (in the source's measure, source.hpp).
+        Colour radiance{};
+        Real cosine = 0.0;
+        Real density = 0.0;
+    };
+
+    // The i-th line from an event: its direction, its weight and the density with which
+    // the direction was drawn (solid angle). i = lines is the field part drawn as one
+    // line by the cell's own law. The weight is per unit weight arriving at the event (the
+    // caller multiplies by the arriving line's weight).
+    struct LineDraw {
+        Vec3 direction{};
+        Colour weight{};
+        Real density = 0.0;
+    };
+
+    // A straight segment of the cell's frame: from `origin` along the unit `direction`
+    // for `length` (infinite for a ray to infinity). When it leaves the cell, `face`
+    // and `st` say through which face and where (face -1: it does not).
+    struct LineSegment {
+        Vec3 origin{};
+        Vec3 direction{};
+        Real length = std::numeric_limits<Real>::infinity();
+        int face = -1;
+        Vec2 st;
+    };
+
+    // What a connection from an event goes toward: a direction (unit) or a point.
+    struct Toward {
+        bool is_point = false;
+        Vec3 where{};
+    };
+
+    // The cell's response at an event toward a direction or a point.
+    struct KernelValue {
+        // The value of the response (cosine included), a channel each.
+        Colour value{};
+        // The density with which the cell's own law would have drawn that direction
+        // (solid angle).
+        Real density = 0.0;
+        // The segment that leaves the cell: what a connection needs.
+        LineSegment leaving;
+    };
+
+    struct RayPart {
+        // The line's first event (or its leaving the cell, or its end), the row of an
+        // event written to the receiver.
+        std::function<Answer(const Line&, Receiver&)> answer;
+        // The i-th line from an event (u two numbers in [0, 1)).
+        std::function<LineDraw(const Handle&, int i, Vec2 u)> line;
+        // The response at an event toward a direction or a point.
+        std::function<KernelValue(const Handle&, const Toward&)> kernel;
+        // The transmittance of a straight segment inside the cell, a channel each.
+        std::function<Colour(const LineSegment&)> transmit;
+
+        // A cell with no ray part is legal (it has no edges): `answer` is empty then.
+        bool present() const { return static_cast<bool>(answer); }
+    };
+
+}  // namespace bolt

@@ -1,0 +1,115 @@
+// The field part of a unified cell (docs/implementation.md 5.1): the operator on the
+// cell's entries as blocks, each from one set to one set in one storage format. The
+// formats are modes side by side: SPARSE is built, LOW_RANK and DENSE are declared
+// (their apply is not built yet), APPLY is the cell's own callback.
+#pragma once
+
+#include <functional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "bolt/core/vec.hpp"
+
+namespace bolt {
+
+    // Three channels, independent everywhere (the same type as the scene's Colour).
+    using Colour = Vec3;
+
+    // The sets a block goes between: the cell's in-entries, its out-entries, or a
+    // private set of unknowns the cell declares.
+    enum class SetKind { IN, OUT, PRIVATE };
+
+    struct SetId {
+        SetKind kind = SetKind::IN;
+        // For PRIVATE: the index into FieldPart::sets; 0 otherwise.
+        int index = 0;
+        bool operator==(const SetId&) const = default;
+    };
+
+    // One unknown of a cell: an entry of IN or OUT, or one of a private set.
+    struct Unknown {
+        SetId set;
+        int index = 0;
+    };
+
+    // A private set of unknowns, with an order.
+    struct PrivateSet {
+        std::string name;
+        // The number of unknowns.
+        int count = 0;
+        // The number of consecutive unknowns that form one group (1: each its own).
+        int group = 1;
+    };
+
+    // The storage formats of a block, in the order of Block::payload's alternatives.
+    enum class BlockFormat { SPARSE, LOW_RANK, DENSE, APPLY };
+
+    // A sparse table kept by group: y[rows[k]] += vals[k] x[cols[k]] a channel.
+    struct SparseBlock {
+        std::vector<int> rows, cols;
+        std::vector<Colour> vals;
+        // The triplets are ordered by the group of their column; group g of the
+        // from-set owns triplets group_begin[g] to group_begin[g + 1] - 1 (one more
+        // entry at the end); empty when the table is not kept by group.
+        std::vector<int> group_begin;
+    };
+
+    // One group of a low rank block: y[rows[i]] += sum over r of left[i * rank + r] *
+    // (sum over j of right[j * rank + r] x[cols[j]]); rank 1 is a diffuse surface.
+    struct LowRankGroup {
+        std::vector<int> rows, cols;
+        int rank = 0;
+        std::vector<Colour> left, right;
+    };
+    struct LowRankBlock {
+        std::vector<LowRankGroup> groups;
+    };
+
+    // One group of a dense block: y[rows[i]] += sum over j of values[i * cols.size() +
+    // j] x[cols[j]].
+    struct DenseGroup {
+        std::vector<int> rows, cols;
+        std::vector<Colour> values;
+    };
+    struct DenseBlock {
+        std::vector<DenseGroup> groups;
+    };
+
+    // A block applied by the cell itself: adds B x to y (x the from-set's vector).
+    struct ApplyBlock {
+        std::function<void(const std::vector<Colour>& x, std::vector<Colour>& y)> apply;
+    };
+
+    // One block of the operator: from one set to one set, in one format.
+    struct Block {
+        SetId from, to;
+        // The payload; its alternative is the format (the order of BlockFormat).
+        std::variant<SparseBlock, LowRankBlock, DenseBlock, ApplyBlock> payload;
+        BlockFormat format() const { return static_cast<BlockFormat>(payload.index()); }
+    };
+
+    // The operator on the cell's entries: its private sets and its blocks (the least is
+    // one block from the in-entries to the out-entries).
+    struct FieldPart {
+        std::vector<PrivateSet> sets;
+        std::vector<Block> blocks;
+    };
+
+    // A sparse block of the triplets, ordered by the group of their column
+    // (group_of_column[col], 0 to group_count - 1, a stable order inside a group) with
+    // group_begin set. Throws std::invalid_argument on sizes that disagree or a group
+    // out of range.
+    SparseBlock make_sparse_block(const std::vector<int>& rows,
+                                  const std::vector<int>& cols,
+                                  const std::vector<Colour>& vals,
+                                  const std::vector<int>& group_of_column,
+                                  int group_count);
+
+    // y += B x for one block, channels independent. SPARSE and APPLY are built;
+    // LOW_RANK and DENSE throw std::logic_error("not built yet"). An index out of x's
+    // or y's range throws std::out_of_range.
+    void apply_block(const Block& block, const std::vector<Colour>& x,
+                     std::vector<Colour>& y);
+
+}  // namespace bolt
