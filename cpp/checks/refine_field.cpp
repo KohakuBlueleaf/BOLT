@@ -205,6 +205,98 @@ namespace {
         return rgb;
     }
 
+
+    // The first difference on a light exactly linear in position over the floor's most cut
+    // face (Lbar = 1 + x . U at each piece's centroid, U the face's first axis, every square
+    // and channel): over a piece's own width it is |b| w_u for every interior piece whose
+    // neighbours are whole leaves, whatever their sizes (6.2). The largest |ratio - 1|, the
+    // pieces held, those with a neighbour of another size, and the largest ratio without
+    // the width factor.
+    void linear_light(const Refinement& a) {
+        const Interface& itf = a.itf;
+        int floor = -1;
+        for (std::size_t c = 0; c < itf.regions.size(); ++c) {
+            floor = itf.regions[c].name == "floor" ? static_cast<int>(c) : floor;
+        }
+        std::vector<int> count(static_cast<std::size_t>(itf.face_count(floor)), 0);
+        for (const PositionPiece& p : itf.pieces) {
+            count[static_cast<std::size_t>(p.face)] += p.cell == floor ? 1 : 0;
+        }
+        const int face =
+            static_cast<int>(std::max_element(count.begin(), count.end()) - count.begin());
+        const PlaneCoords pc = itf.plane(floor, face);
+        const Vec3 U = normalize(pc.eu);
+        const int fi = itf.face_index(floor, face);
+        auto centroid = [&](const PositionPiece& p) {
+            Vec3 sum{};
+            Real total = 0.0;
+            for (const Polygon& poly : p.polygons) {
+                for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+                    const Real w = cross(poly[i] - poly[0], poly[i + 1] - poly[0]);
+                    sum = sum + (w / 3.0) * (pc.point(poly[0]) + pc.point(poly[i]) +
+                                             pc.point(poly[i + 1]));
+                    total += w;
+                }
+            }
+            return (1.0 / total) * sum;
+        };
+        Solution lin = a.s;
+        std::vector<Real> x(itf.pieces.size(), 0.0);
+        for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
+            const PositionPiece& pp = itf.pieces[p];
+            if (pp.cell != floor || pp.face != face) {
+                continue;
+            }
+            x[p] = dot(centroid(pp), U);
+            for (int k = 0; k < itf.squares_of(floor); ++k) {
+                const int e = itf.entry(static_cast<int>(p), SIDE_OUT, k);
+                const Real v = (1.0 + x[p]) * itf.measure(e);
+                lin.u[static_cast<std::size_t>(e)] = {v, v, v};
+            }
+        }
+        const EntryErrors ee = entry_errors(itf, a.ff, a.tr, a.le.S, lin);
+        const std::vector<std::vector<int>> nb = edge_neighbours(itf);
+        auto whole = [&](int p) {
+            return itf.pieces[static_cast<std::size_t>(p)].area >=
+                   (1.0 - numerics().check_piece_area) * itf.leaf_area(p);
+        };
+        Real worst = 0.0, raw = 0.0;
+        int held = 0, mixed = 0;
+        for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
+            const PositionPiece& pp = itf.pieces[p];
+            if (pp.cell != floor || pp.face != face || !whole(static_cast<int>(p))) {
+                continue;
+            }
+            const Real w = length(pc.eu) /
+                           (static_cast<Real>(itf.face_nu[fi]) * std::ldexp(1.0, pp.leaf.level));
+            bool below = false, above = false, all_whole = true, other = false;
+            Real r = 0.0;
+            for (const int q : nb[p]) {
+                all_whole = all_whole && whole(q);
+                below = below || x[static_cast<std::size_t>(q)] < x[p] - 0.5 * w;
+                above = above || x[static_cast<std::size_t>(q)] > x[p] + 0.5 * w;
+                other = other || itf.pieces[static_cast<std::size_t>(q)].leaf.level != pp.leaf.level;
+                r = std::max(r, std::abs(x[static_cast<std::size_t>(q)] - x[p]) / w);
+            }
+            if (!all_whole || !below || !above) {
+                continue;
+            }
+            const int e = itf.entry(static_cast<int>(p), SIDE_OUT, 0);
+            const Real ratio = ee.D_pos[static_cast<std::size_t>(e)].x / w;
+            worst = std::max(worst, std::abs(ratio - 1.0));
+            held += 1;
+            mixed += other ? 1 : 0;
+            raw = std::max(raw, r);
+        }
+        std::printf("  linear light on %s face %d: %d interior whole-leaf pieces (%d beside a "
+                    "leaf of another size): D_pos / (|b| w_u) largest |ratio - 1| %.2e; "
+                    "without the width factor the ratio reaches %.3f\n",
+                    itf.regions[static_cast<std::size_t>(floor)].name.c_str(), face, held,
+                    mixed, worst, raw);
+        expect(held > 0 && mixed > 0, "the linear light meets leaves of different sizes");
+        expect(worst <= numerics().check_dpos_linear,
+               "on linear light D_pos is the piece's own width times the gradient");
+    }
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -239,6 +331,7 @@ int main(int argc, char** argv) {
                 a.frozen.empty() ? 0.0 : least);
     expect(a.frozen.empty() || least >= 0.75, "every frozen leaf's ratio is at least 3/4");
 
+    linear_light(a);
     const ColumnSums cs = column_sums(a.itf, a.ff);
     const Ledger l = ledger(a.itf, a.ff, a.tr, a.le, a.s);
     Real worst = 0.0;

@@ -193,6 +193,8 @@ namespace bolt {
             {"check_rows_same_rule", &Numerics::check_rows_same_rule, 1e-12,
              NumericKind::ROUNDING, 1.0},
             {"solve_stop", &Numerics::solve_stop, 1e-12, NumericKind::ROUNDING, 1.0},
+            {"check_dpos_linear", &Numerics::check_dpos_linear, 1e-12,
+             NumericKind::ROUNDING, 1.0},
         };
 
         Numerics& in_force() {

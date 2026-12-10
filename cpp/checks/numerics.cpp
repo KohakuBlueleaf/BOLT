@@ -125,6 +125,7 @@ namespace {
         {"check_rows_class_mean", "3e-3", "truncation"},
         {"check_rows_same_rule", "1e-12", "rounding"},
         {"solve_stop", "1e-12", "rounding"},
+        {"check_dpos_linear", "1e-12", "rounding"},
     };
 
     // The folders and files of this line's modules, programs and checks.

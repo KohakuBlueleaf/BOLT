@@ -276,6 +276,9 @@ namespace bolt {
         // Rounding: the solve's two-level iteration stops when the change of a plain
         // round is at most this (relative to the solution's sum, every channel).
         Real solve_stop;
+        // Rounding: check refine_field: on a light linear in position, D_pos over the
+        // piece's own width times the gradient is 1 (relative).
+        Real check_dpos_linear;
     };
 
     // The defaults for Real.
