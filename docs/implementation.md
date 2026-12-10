@@ -341,7 +341,118 @@ value of the empty space, in both forms of the same light:
   across a direction uniform on the sphere, each carrying its share of `L_env x pi R^2 x 4 pi`;
   only those that enter a region are booked, and emitted + entered = absorbed + sink.
 
-## 5. A cell: its ray form and its field form
+## 5. The unified cell: the boundary between the front end and the back end
+
+The program has two halves and one boundary.
+- The **front end** turns anything into lighting cells. Each kind of cell is a class of its
+  own with a private realisation (triangles with materials, a medium, a table, a closed-form
+  response, a lamp, the empty space, a cell a host gives). Complexity lives here, and a user
+  adds kinds here.
+- The **unified cell** is one concrete type. Every kind has one method that produces an
+  instance of it. It is all the back end ever sees of a cell.
+- The **back end** turns unified cells into the picture: the faces' assembly, the lamp
+  side, the solve, the read. It has numeric and mode knobs only. It includes no header of
+  the front end, never reads a scene, a triangle, a material or a medium, never multiplies
+  by an albedo or assumes a law of scattering or emission, never asks what kind a cell is,
+  and never refuses a legal operator. With a cell's placement, geometry and operator alone
+  (no ability flag set) it renders whatever the cell holds.
+
+Sections 5.2 on and sections 6, 7 and 11 were written before this boundary and describe the
+first kind (triangles with diffuse and mirror surfaces) mixed with the back end; where they
+give a stage outside the kind an albedo, a cosine law, a polygon of an emitter or the
+question "has it a sharp surface", this section holds and they are being restated on it.
+
+### 5.1 What a unified cell holds
+
+```
+struct UnifiedCell {
+    Abilities   abilities;    // short cuts it allows (below); may be empty
+    Placement   placement;    // the rigid placement of the cell's own frame in the world
+    CellGeometry geometry;    // its region and its own bins, in its own frame
+    FieldPart   field;        // the operator on its entries
+    RayPart     rays;         // the operator on lines; may be absent
+    Source      source;       // its emitters' light, both parts; may be absent
+    Callbacks   callbacks;    // its private items, by name
+    Declaration declaration;  // which parts it gives, on what premise, at what cost
+};
+```
+
+**Placement.** Geometry and operator are written in the cell's own frame, so a cell moved
+as a whole keeps both and is only solved again, and one operator may be placed many times.
+
+**Geometry.** The region (a convex polyhedron: its faces, each a planar convex polygon with
+the outward normal and the face's own two axes) and the cell's own bins on every face: its
+position grid (the counts or the leaves of section 3), its count `K` of direction squares,
+and its **blocked set** (where the face lies inside the cell's own opaque content: only the
+cell can know). The back end's assembly (section 3: what touches what, the cut along the
+planes of touching cells, the connected pieces) uses these and the placements and nothing
+else, and gives each cell back its **entries**: its final pieces a face, grouped (the
+direction squares of one piece, in or out, are one **group**), numbered in the cell's own
+order.
+
+**The field part.** The operator on the cell's entries, as blocks. A block goes from one
+set to one set (the cell's in-entries, its out-entries, or a private set of unknowns the cell
+declares, with an order) in one storage format: a sparse table (row, column, value, kept by
+group), low rank by group (rank 1 is a diffuse surface), dense by group, or applied by the
+cell itself (a callback). The least a cell gives is one block from its in-entries to its
+out-entries. The three stored formats are modes side by side and equally first class; the
+sparse table is built first and the grouping is in the format from the start. Because the
+entries exist only after the assembly, the field part is produced by the cell's callback
+`express(entries)`; a cell with a ray part and no `express` of its own gets the framework's
+builder (regular lines over each in-entry through the cell's own ray part); a cell that is
+only a table re-expresses by area, which is its own limit.
+
+**The ray part.** What the operator does to one line, as four callables.
+- `answer(line, receiver)`: a line enters through a face, starts inside the region, or
+  leaves an event of this cell. The answer is one of: `pass` (it leaves through a face: the
+  face, the point, the direction, the weight); `event`; `emit` (it met an emitter: the
+  radiance, the point, the cosine, the density with which the source would have drawn that
+  point); `ended`. Each carries the distance. An `event` is the general case: a **row**
+  (the cell calls `receiver.add(unknown, weight)` on its own entries or private unknowns, any
+  number of times, also none), **n lines** of the ray part (also none), an optional value, an
+  opaque handle, and a visibility record (the point, the normals, the side, a key) with
+  which no stage computes light. Stopping and branching are the two ends of this one case.
+- `line(handle, i, u)`: the `i`-th line of the ray part with its weight and density; `i = n`
+  is the field part drawn as one line by the cell's own law (what a rays-only walk and a
+  truth follow).
+- `kernel(handle, toward)`: the value of the cell's response toward a direction or a point,
+  the density, and the segment that leaves the cell: what a connection needs.
+- `transmit(segment)`: the transmittance of a straight segment.
+A cell without a ray part is legal: it has no edges, and a line that reaches it lands in its
+bins.
+
+**The source.** Field part: right-hand-side vectors on the cell's sets, one an arrival
+class. Ray part: `emit(k, of, u, v)` draws a line carrying light; `toward(x, u)` gives the
+radiance toward a point with the measure of its density (area or solid angle) and whether a
+line can reach it at all (a point light cannot); the emission a line meets is `answer`'s
+`emit`; and bounds for choosing among sources (a box, a cone of normals, a power).
+
+**Callbacks.** A map from a name to a private item of the cell. Each declares when it runs
+(once before the solve, inside the solve's loop, once after the solve), what it takes (the
+cell's out-field, in-field, private solutions, right-hand sides) and which named products it
+makes; the read looks products up by name. The back end calls by the declaration and knows
+no content. `express` above is one of them.
+
+**Declaration.** Which parts the cell gives: both, the field only, or the rays only; one
+part alone states its premise (the part left out is zero or small) and the test that
+measures it. And its costs (the most entries of a row, the most lines of an event).
+
+**Abilities.** A flag exists only where a short cut across the cell's boundary equals the
+general path: the content is triangles, lent with their pose (visibility may be found on
+them for all such cells at once); the source has an analytic description; the response at an
+event has an analytic description; the cell is empty (its operator is geometry alone: the
+table of section 4); private unknowns stay in the solve; the source has a field part; the
+cell is a source only. Every stage that uses a short cut has an identity that it equals the
+general path, and runs the general path where the flag is absent.
+
+**A unified cell is legal** when its operator is linear, non-negative, creates no light
+(every column of the field part with the losses sums to at most 1) and is reciprocal, all
+emission is in the source, and its field part is the bin average of its ray part where it
+gives both. These are checked on the object alone, whatever made it.
+
+**Adding a kind** adds one folder in the front end and changes no line of the back end.
+
+### 5.2 The first kind's realisation (triangles with materials), written before 5.1
 
 **The contract (ray form).** A cell answers one question: a ray enters its region at a face
 point with a direction (or starts at one of its own surface points); the cell follows it to the
