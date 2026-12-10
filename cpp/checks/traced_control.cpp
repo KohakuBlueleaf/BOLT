@@ -14,6 +14,7 @@
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -26,11 +27,11 @@ namespace {
 
     // The picture's largest absolute difference of a channel, control against traced,
     // at a cut.
-    double largest_difference(const Scene& s, const World& world, int spp, int cut) {
+    Real largest_difference(const Scene& s, const World& world, int spp, int cut) {
         const Rendering a =
             render(ControlTracer(s), s.camera, spp, Direct::NEXT_EVENT, cut);
         const Rendering b = render(world, s.camera, spp, Direct::NEXT_EVENT, cut);
-        double d = 0.0;
+        Real d = 0.0;
         for (std::size_t k = 0; k < a.mean.size(); ++k) {
             d = std::max(d, std::abs(a.mean[k] - b.mean[k]));
         }
@@ -40,6 +41,7 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const int w = argc > 3 ? std::atoi(argv[1]) : 64,
               h = argc > 3 ? std::atoi(argv[2]) : 36;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 2;
@@ -57,31 +59,32 @@ int main(int argc, char** argv) {
         guard::reset();
         const Rendering b = render(world, s.camera, spp, Direct::NEXT_EVENT, CHECK_CUT);
         const unsigned long long outside = guard::outside();
-        double mean = 0.0, worst = 0.0;
+        Real mean = 0.0, worst = 0.0;
         long parted = 0;
-        for (double v : a.mean) {
+        for (Real v : a.mean) {
             mean += v;
         }
-        mean /= static_cast<double>(a.mean.size());
+        mean /= static_cast<Real>(a.mean.size());
         for (std::size_t k = 0; k < a.mean.size(); ++k) {
-            const double d = std::abs(a.mean[k] - b.mean[k]);
+            const Real d = std::abs(a.mean[k] - b.mean[k]);
             worst = std::max(worst, d);
-            parted += d > 1e-9 * mean;
+            parted += d > numerics().check_traced_control * mean;
         }
-        const bool ok = worst <= 1e-9 * mean && outside == 0 && world.runaways() == 0;
+        const bool ok = worst <= numerics().check_traced_control * mean &&
+                        outside == 0 && world.runaways() == 0;
         std::printf(
             "%-10s %dx%d %d spp  mean %.6f  largest difference %.3e of the mean  "
             "channels parted %ld  ties %ld  runaways %ld  cut %.2e  %s\n",
             name, w, h, spp, mean, worst / mean, parted, world.ties(), world.runaways(),
-            b.stats.cut / static_cast<double>(b.stats.paths), ok ? "ok" : "FAIL");
+            b.stats.cut / static_cast<Real>(b.stats.paths), ok ? "ok" : "FAIL");
         std::printf("content accesses from outside cells: %llu\n", outside);
         failures += ok ? 0 : 1;
     }
     {
         const Scene s = scene_by_name("slit", w, h);
         const World world(s, make_cells(s, own_scene(s)));
-        const double d24 = largest_difference(s, world, spp, 24);
-        const double d56 = largest_difference(s, world, spp, 56);
+        const Real d24 = largest_difference(s, world, spp, 24);
+        const Real d56 = largest_difference(s, world, spp, 56);
         std::printf(
             "note (not judged): the rounding difference of the two computations of "
             "a path grows by %.2f an event (slit: largest channel difference %.3e at a "

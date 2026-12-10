@@ -10,12 +10,15 @@
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
+    (void)argv;
     int failures = 0;
     for (const char* name :
          {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
@@ -27,7 +30,7 @@ int main() {
                 s = transform_scene(s, 10.0, {1.0, 2.0, 3.0}, 37.0, {3.0, -2.0, 5.0});
             }
             const auto cells = make_cells(s, own_scene(s));
-            double scene_area = 0.0;
+            Real scene_area = 0.0;
             for (const Triangle& t : s.triangles) {
                 const Colour e =
                     s.materials[static_cast<std::size_t>(t.material)].emitted;
@@ -35,11 +38,11 @@ int main() {
                     scene_area += triangle_area(t.p);
                 }
             }
-            double polygons = 0.0, areas = 0.0, own_area = 0.0, back = 0.0;
+            Real polygons = 0.0, areas = 0.0, own_area = 0.0, back = 0.0;
             long count = 0, in_face = 0;
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 const Region& r = s.regions[c];
-                const double scale = region_scale(r);
+                const Real scale = region_scale(r);
                 for (int i = 0; i < cells[c]->emitter_count(); ++i) {
                     const EmitterPolygon p = cells[c]->emitter_polygon(i);
                     ++count;
@@ -50,7 +53,7 @@ int main() {
                         twice = twice + cross(p.vertices[k],
                                               p.vertices[(k + 1) % p.vertices.size()]);
                     }
-                    own_area = std::max(
+                    own_area = std::max<Real>(
                         own_area,
                         std::abs(0.5 * dot(twice, p.normal) - p.area) / p.area);
                     if (p.face < 0) {
@@ -70,10 +73,11 @@ int main() {
                 }
             }
             // A scene with no emitter has every sum 0 exactly.
-            const double gap =
+            const Real gap =
                 std::max(std::abs(polygons - areas), std::abs(polygons - scene_area));
-            const double sums = scene_area > 0.0 ? gap / scene_area : gap;
-            const bool ok = sums <= 1e-12 && own_area <= 1e-12 && back <= 1e-12;
+            const Real sums = scene_area > 0.0 ? gap / scene_area : gap;
+            const Real tol = numerics().check_emitters;
+            const bool ok = sums <= tol && own_area <= tol && back <= tol;
             std::printf(
                 "%-10s %-5s emitters %ld (in a face %ld)  areas %.2e  own area %.2e  "
                 "face coordinates back %.2e  %s\n",

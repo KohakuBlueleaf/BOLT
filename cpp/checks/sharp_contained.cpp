@@ -9,7 +9,11 @@
 #include <regex>
 #include <string>
 
-int main() {
+#include "bolt/core/numerics.hpp"
+
+int main(int argc, char** argv) {
+    bolt::numerics_from_args(argc, argv);
+    (void)argv;
     namespace fs = std::filesystem;
     const fs::path root = BOLT_SOURCE_DIR;
     const std::regex word("\\bmirrors?\\b", std::regex::icase);

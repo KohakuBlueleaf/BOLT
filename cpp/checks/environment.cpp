@@ -20,6 +20,7 @@
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/particles.hpp"
 #include "bolt/read/sum.hpp"
@@ -30,22 +31,22 @@ using namespace bolt;
 
 namespace {
 
-    double mean_of(const Rendering& r) {
-        double m = 0.0;
-        for (double v : r.mean) {
+    Real mean_of(const Rendering& r) {
+        Real m = 0.0;
+        for (Real v : r.mean) {
             m += v;
         }
-        return m / static_cast<double>(r.mean.size());
+        return m / static_cast<Real>(r.mean.size());
     }
 
-    double largest_difference(const Rendering& a, const Rendering& b, long* parted) {
-        const double mean = mean_of(a);
-        double worst = 0.0;
+    Real largest_difference(const Rendering& a, const Rendering& b, long* parted) {
+        const Real mean = mean_of(a);
+        Real worst = 0.0;
         *parted = 0;
         for (std::size_t k = 0; k < a.mean.size(); ++k) {
-            const double d = std::abs(a.mean[k] - b.mean[k]);
+            const Real d = std::abs(a.mean[k] - b.mean[k]);
             worst = std::max(worst, d);
-            *parted += d > 1e-9 * mean;
+            *parted += d > numerics().check_traced_control * mean;
         }
         return worst / mean;
     }
@@ -53,6 +54,7 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const int w = argc > 3 ? std::atoi(argv[1]) : 64;
     const int h = argc > 3 ? std::atoi(argv[2]) : 36;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 4;
@@ -68,8 +70,9 @@ int main(int argc, char** argv) {
         const Rendering b = render(world, s.camera, spp, form);
         const unsigned long long outside = guard::outside();
         long parted = 0;
-        const double d = largest_difference(a, b, &parted);
-        const bool good = d <= 1e-9 && parted == 0 && outside == 0;
+        const Real d = largest_difference(a, b, &parted);
+        const bool good =
+            d <= numerics().check_traced_control && parted == 0 && outside == 0;
         std::printf(
             "open_sky %s: traced = control: mean %.6f, largest difference %.3e of "
             "the mean, parted %ld, content accesses from outside cells %llu  %s\n",
@@ -80,7 +83,7 @@ int main(int argc, char** argv) {
 
     // (2) The sky furnace.
     Scene f = s;
-    const double rho = 0.5, env = 1.0;
+    const Real rho = 0.5, env = 1.0;
     f.environment = {env, env, env};
     for (Material& m : f.materials) {
         m.rho = {rho, rho, rho};
@@ -91,13 +94,14 @@ int main(int argc, char** argv) {
     for (const auto& [what, r] :
          {std::pair{"control", render(fc, f.camera, spp, Direct::WALK)},
           std::pair{"traced ", render(fw, f.camera, spp, Direct::WALK)}}) {
-        const double low = env * (1.0 - std::pow(rho, fc.cut()));
-        double below = 0.0, above = 0.0;
-        for (double v : r.mean) {
+        const Real low = env * (1.0 - std::pow(rho, fc.cut()));
+        Real below = 0.0, above = 0.0;
+        for (Real v : r.mean) {
             below = std::max(below, (low - v) / env);
             above = std::max(above, (v - env) / env);
         }
-        const bool good = below <= 1e-12 && above <= 1e-12;
+        const bool good = below <= numerics().check_exact_walk &&
+                          above <= numerics().check_exact_walk;
         std::printf(
             "sky furnace %s: every pixel in [L_env (1 - rho^N), L_env] = [%.12f, "
             "%.1f] (N %d): largest excess below %.3e, above %.3e, of L_env  %s\n",
@@ -124,23 +128,24 @@ int main(int argc, char** argv) {
         all += counts[t];
     }
     auto sum = [](Colour c) { return c.x + c.y + c.z; };
-    const double e = sum(led.entered);
-    const double global = std::abs(e + sum(led.emitted) - sum(led.absorbed) -
-                                   sum(led.sink) - sum(led.cut)) /
-                          e;
-    double worst = 0.0, worst_seen = 0.0;
+    const Real e = sum(led.entered);
+    const Real global = std::abs(e + sum(led.emitted) - sum(led.absorbed) -
+                                 sum(led.sink) - sum(led.cut)) /
+                        e;
+    Real worst = 0.0, worst_seen = 0.0;
     for (std::size_t r = 0; r < s.regions.size(); ++r) {
-        const double net = sum(led.region_out[r]) - sum(led.region_in[r]);
+        const Real net = sum(led.region_out[r]) - sum(led.region_in[r]);
         worst = std::max(worst, std::abs(net - sum(led.region_emitted[r]) +
                                          sum(led.region_absorbed[r])) /
                                     e);
-        double cb = 0.0;
+        Real cb = 0.0;
         for (const auto& t : seen) {
             cb += t[r].value();
         }
         worst_seen = std::max(worst_seen, std::abs(cb - net) / e);
     }
-    const bool good = global <= 1e-12 && worst <= 1e-12 && worst_seen <= 1e-12 &&
+    const Real tol = numerics().check_ledger;
+    const bool good = global <= tol && worst <= tol && worst_seen <= tol &&
                       flagged == all && sum(led.emitted) == 0.0 && e > 0.0;
     std::printf(
         "environment particles %ld: entered power %.6f, sink %.3e and cut %.3e of "

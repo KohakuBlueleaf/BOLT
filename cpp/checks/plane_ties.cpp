@@ -19,6 +19,7 @@
 
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/particles.hpp"
 #include "bolt/read/world.hpp"
@@ -51,24 +52,26 @@ namespace {
         return s;
     }
 
-    double largest_difference(const Rendering& a, const Rendering& b, long* parted) {
-        double mean = 0.0, worst = 0.0;
-        for (double v : a.mean) {
+    Real largest_difference(const Rendering& a, const Rendering& b, long* parted) {
+        Real mean = 0.0, worst = 0.0;
+        for (Real v : a.mean) {
             mean += v;
         }
-        mean /= static_cast<double>(a.mean.size());
+        mean /= static_cast<Real>(a.mean.size());
         *parted = 0;
         for (std::size_t k = 0; k < a.mean.size(); ++k) {
-            const double d = std::abs(a.mean[k] - b.mean[k]);
+            const Real d = std::abs(a.mean[k] - b.mean[k]);
             worst = std::max(worst, d);
-            *parted += d > 1e-9 * mean;
+            *parted += d > numerics().check_plane_ties * mean;
         }
         return mean > 0.0 ? worst / mean : worst;
     }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
+    (void)argv;
     bool ok = true;
 
     // (1) Two coincident quads.
@@ -78,11 +81,11 @@ int main() {
         const World world(s, make_cells(s, own_scene(s)));
         long rays = 0, control_absorbed = 0, world_absorbed = 0;
         for (int k = 0; k < 20000; ++k) {
-            const double x = 1.8 * keyed_uniform(k, 0, 0, 1) - 0.9;
-            const double z = 1.8 * keyed_uniform(k, 0, 0, 2) - 0.9;
-            const double tx = 0.6 * keyed_uniform(k, 0, 0, 3) - 0.3;
-            const double tz = 0.6 * keyed_uniform(k, 0, 0, 4) - 0.3;
-            for (const double side : {1.0, -1.0}) {
+            const Real x = 1.8 * keyed_uniform(k, 0, 0, 1) - 0.9;
+            const Real z = 1.8 * keyed_uniform(k, 0, 0, 2) - 0.9;
+            const Real tx = 0.6 * keyed_uniform(k, 0, 0, 3) - 0.3;
+            const Real tz = 0.6 * keyed_uniform(k, 0, 0, 4) - 0.3;
+            for (const Real side : {1.0, -1.0}) {
                 // From outside the slabs (|y| = 2), through the point (x, 0, z).
                 const Vec3 d = normalize(Vec3{tx, -side, tz});
                 const Vec3 o = Vec3{x, 0.0, z} - (2.0 / std::abs(d.y)) * d;
@@ -111,23 +114,23 @@ int main() {
         }
         // One tally a thread: as many as OpenMP may start.
         const std::size_t threads = static_cast<std::size_t>(omp_get_max_threads());
-        std::vector<double> out_bottom(threads, 0.0), out_all(threads, 0.0);
+        std::vector<Real> out_bottom(threads, 0.0), out_all(threads, 0.0);
         const ParticleLedger led = trace_environment_particles(
             s, 200000, 0, [&](int thread, const Crossing& c) {
                 if (c.region == box && !c.into) {
-                    const double f = c.flux.x + c.flux.y + c.flux.z;
+                    const Real f = c.flux.x + c.flux.y + c.flux.z;
                     out_all[static_cast<std::size_t>(thread)] += f;
                     if (c.face == 2) {  // the face of normal -y: the bottom
                         out_bottom[static_cast<std::size_t>(thread)] += f;
                     }
                 }
             });
-        double bottom = 0.0, all = 0.0;
+        Real bottom = 0.0, all = 0.0;
         for (std::size_t t = 0; t < out_bottom.size(); ++t) {
             bottom += out_bottom[t];
             all += out_all[t];
         }
-        const double entered = led.entered.x + led.entered.y + led.entered.z;
+        const Real entered = led.entered.x + led.entered.y + led.entered.z;
         const bool good = bottom == 0.0 && all > 0.0;
         std::printf(
             "open_sky, environment particles: flux out of the box %.6f, out of its "
@@ -143,10 +146,10 @@ int main() {
         const ControlTracer control(s);
         const World world(s, make_cells(s, own_scene(s)));
         long parted = 0;
-        const double d = largest_difference(
+        const Real d = largest_difference(
             render(control, s.camera, 4, Direct::NEXT_EVENT, CHECK_CUT),
             render(world, s.camera, 4, Direct::NEXT_EVENT, CHECK_CUT), &parted);
-        const bool good = d <= 1e-9 && parted == 0;
+        const bool good = d <= numerics().check_plane_ties && parted == 0;
         std::printf(
             "%-8s camera below the floor: traced = control: largest difference "
             "%.3e of the mean, parted %ld, the control's decided ties %ld  %s\n",

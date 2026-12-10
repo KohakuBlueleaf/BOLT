@@ -1,24 +1,28 @@
 // Check: every scene builds; every triangle has an area; every closed mesh encloses a
 // positive volume (its normals look out); every region has positive extents.
 #include <cstdio>
+#include <limits>
 #include <map>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
+    (void)argv;
     int failures = 0;
     for (const char* name :
          {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
           "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
           "enclosure", "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"}) {
         const Scene s = scene_by_name(name, 32, 18);
-        double smallest = 1e300;
-        std::map<int, double> volume;
+        Real smallest = std::numeric_limits<Real>::max();
+        std::map<int, Real> volume;
         for (const Triangle& t : s.triangles) {
             const Vec3 n = cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
-            smallest = std::min(smallest, 0.5 * length(n));
+            smallest = std::min<Real>(smallest, 0.5 * length(n));
             if (t.mesh >= 0) {
                 volume[t.mesh] += dot(t.p[0], cross(t.p[1], t.p[2])) / 6.0;
             }

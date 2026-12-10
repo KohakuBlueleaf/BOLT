@@ -7,11 +7,14 @@
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
+    (void)argv;
     int failures = 0;
     for (const char* name :
          {"room",     "box",          "sphere",     "two_rooms", "wall_box",
@@ -25,7 +28,7 @@ int main() {
                 s = transform_scene(s, 10.0, {1.0, 2.0, 3.0}, 37.0, {3.0, -2.0, 5.0});
             }
             const Ownership own = own_scene(s);
-            double worst_area = 0.0, dropped = 0.0;
+            Real worst_area = 0.0, dropped = 0.0;
             long pieces = 0, cut = 0;
             for (std::size_t i = 0; i < s.triangles.size(); ++i) {
                 worst_area =
@@ -45,8 +48,8 @@ int main() {
             long points = 0, one = 0, edge = 0, bad = 0;
             for (std::size_t i = 0; i < s.triangles.size(); ++i) {
                 for (int k = 0; k < 16; ++k) {
-                    const double u = keyed_uniform(i, k, 0, 7),
-                                 v = keyed_uniform(i, k, 0, 8);
+                    const Real u = keyed_uniform(i, k, 0, 7),
+                               v = keyed_uniform(i, k, 0, 8);
                     const Vec3 p = triangle_point(s.triangles[i].p, u, v);
                     int owner = -1;
                     const int n = point_owner_count(s, static_cast<int>(i), p, &owner);
@@ -60,7 +63,7 @@ int main() {
                     }
                 }
             }
-            const bool ok = worst_area <= 1e-12 && bad == 0;
+            const bool ok = worst_area <= numerics().check_ownership_area && bad == 0;
             std::printf(
                 "%-10s %-5s triangles %5zu pieces %5ld (clipped %ld)  area error %.2e  "
                 "dropped %.2e  points %ld: one owner %ld, on an edge %ld, other %ld  "

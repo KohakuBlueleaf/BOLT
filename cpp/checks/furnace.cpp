@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -34,13 +35,14 @@ namespace {
     // Judges a furnace with sharp surfaces: a path may pass more than N events in all
     // (N smoothing events and its sharp ones), so every pixel lies in [low, high], the
     // series cut at N and uncut, to 1e-12.
-    bool judge_between(const char* what, const Rendering& r, double low, double high) {
-        double below = 0.0, above = 0.0;
-        for (double v : r.mean) {
+    bool judge_between(const char* what, const Rendering& r, Real low, Real high) {
+        Real below = 0.0, above = 0.0;
+        for (Real v : r.mean) {
             below = std::max(below, (low - v) / low);
             above = std::max(above, (v - high) / high);
         }
-        const bool ok = below <= 1e-12 && above <= 1e-12;
+        const Real tol = numerics().check_exact_walk;
+        const bool ok = below <= tol && above <= tol;
         std::printf(
             "%-7s walk's own form: every pixel in [%.12f, %.12f]: largest excess "
             "below %.2e, above %.2e  %s\n",
@@ -48,15 +50,15 @@ namespace {
         return ok;
     }
 
-    bool judge(const char* what, const Rendering& r, double exact) {
-        double worst = 0.0;
+    bool judge(const char* what, const Rendering& r, Real exact) {
+        Real worst = 0.0;
         long differ = 0;
-        for (double v : r.mean) {
-            const double d = std::abs(v - exact) / exact;
+        for (Real v : r.mean) {
+            const Real d = std::abs(v - exact) / exact;
             worst = std::max(worst, d);
-            differ += d > 1e-12;
+            differ += d > numerics().check_exact_walk;
         }
-        const bool ok = worst <= 1e-12;
+        const bool ok = worst <= numerics().check_exact_walk;
         std::printf(
             "%-7s walk's own form: largest pixel difference %.3e of the exact %.15f,"
             " channels differing %ld of %zu  %s\n",
@@ -66,14 +68,14 @@ namespace {
 
     // Judges next-event estimation's picture against the exact value.
     bool judge_nee(const char* what, const World& world, const Camera& cam, int samples,
-                   double exact) {
+                   Real exact) {
         constexpr int B = 16;
         const int n = cam.width * cam.height;
-        std::vector<double> batch(B, 0.0);
+        std::vector<Real> batch(B, 0.0);
         long beyond = 0;
 #pragma omp parallel
         {
-            std::vector<double> local(B, 0.0);
+            std::vector<Real> local(B, 0.0);
             PathStats stats;
             long out = 0;
 #pragma omp for schedule(dynamic, 4)
@@ -87,9 +89,9 @@ namespace {
                     sq = sq + c * c;
                 }
                 for (int ch = 0; ch < 3; ++ch) {
-                    const double m = sum[ch] / samples;
-                    const double se = std::sqrt(
-                        std::max(0.0, sq[ch] / samples - m * m) / (samples - 1));
+                    const Real m = sum[ch] / samples;
+                    const Real se = std::sqrt(std::max<Real>(0.0, sq[ch] / samples - m * m) /
+                                              (samples - 1));
                     out += std::abs(m - exact) > 4.0 * se;
                 }
             }
@@ -102,17 +104,17 @@ namespace {
                 beyond += out;
             }
         }
-        const double per = 3.0 * n * (samples / B);
-        double mean = 0.0;
-        for (double v : batch) {
+        const Real per = 3.0 * n * (samples / B);
+        Real mean = 0.0;
+        for (Real v : batch) {
             mean += v / per / B;
         }
-        double var = 0.0;
-        for (double v : batch) {
+        Real var = 0.0;
+        for (Real v : batch) {
             var += (v / per - mean) * (v / per - mean);
         }
-        const double se = std::sqrt(var / (B - 1) / B);
-        const double z = (mean - exact) / se;
+        const Real se = std::sqrt(var / (B - 1) / B);
+        const Real z = (mean - exact) / se;
         const long channels = 3L * n;
         const bool ok = std::abs(z) < 4.0 && beyond <= channels / 1000 + 1;
         std::printf(
@@ -126,15 +128,16 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const int w = argc > 3 ? std::atoi(argv[1]) : 48;
     const int h = argc > 3 ? std::atoi(argv[2]) : 27;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 16;
-    const double le = 1.0, rho = 0.5;
+    const Real le = 1.0, rho = 0.5;
     const Scene s = scene_furnace(w, h, {le, le, le}, {rho, rho, rho});
     const ControlTracer control(s);
     const World world(s, make_cells(s, own_scene(s)));
     const int cut = walk_cut(rho);
-    const double walk_exact = le * (1.0 - std::pow(rho, cut)) / (1.0 - rho);
+    const Real walk_exact = le * (1.0 - std::pow(rho, cut)) / (1.0 - rho);
     std::printf("the walk's cut: N = %d (rho^N = %.3e)\n", cut, std::pow(rho, cut));
     const bool a =
         judge("control", render(control, s.camera, spp, Direct::WALK), walk_exact);
@@ -142,7 +145,7 @@ int main(int argc, char** argv) {
         judge("traced", render(world, s.camera, spp, Direct::WALK), walk_exact);
     // Next-event estimation counts the camera's emission and one estimate at each of
     // the N events: N + 1 terms.
-    const double nee_exact = le * (1.0 - std::pow(rho, cut + 1)) / (1.0 - rho);
+    const Real nee_exact = le * (1.0 - std::pow(rho, cut + 1)) / (1.0 - rho);
     const bool c = judge_nee("traced", world, s.camera, spp * 64, nee_exact);
     // The same furnace with regions that are not boxes: the scenes sphere_tight, prism
     // and ramp with every surface emitting Le and of albedo rho: still a closed room,
@@ -172,7 +175,7 @@ int main(int argc, char** argv) {
         const ControlTracer pc(p);
         const World pw(p, make_cells(p, own_scene(p)));
         std::printf("%s (mirrors, every surface emitting):\n", name);
-        const double high = le / (1.0 - rho);
+        const Real high = le / (1.0 - rho);
         e = judge_between("control", render(pc, p.camera, spp, Direct::WALK),
                           walk_exact, high) &&
             e;

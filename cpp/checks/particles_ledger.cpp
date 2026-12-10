@@ -7,13 +7,16 @@
 
 #include <omp.h>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/particles.hpp"
 #include "bolt/read/sum.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
+    (void)argv;
     int failures = 0;
     for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box",
                              "sphere_tight", "prism", "ramp", "grid_2", "grid_4",
@@ -29,22 +32,23 @@ int main() {
                         .add((c.into ? -1.0 : 1.0) * (c.flux.x + c.flux.y + c.flux.z));
             });
         auto sum = [](Colour c) { return c.x + c.y + c.z; };
-        const double e = sum(led.emitted);
-        const double global =
+        const Real e = sum(led.emitted);
+        const Real global =
             std::abs(e - sum(led.absorbed) - sum(led.sink) - sum(led.cut)) / e;
-        double worst = 0.0, worst_seen = 0.0;
+        Real worst = 0.0, worst_seen = 0.0;
         for (std::size_t r = 0; r < s.regions.size(); ++r) {
-            const double net = sum(led.region_out[r]) - sum(led.region_in[r]);
+            const Real net = sum(led.region_out[r]) - sum(led.region_in[r]);
             worst = std::max(worst, std::abs(net - sum(led.region_emitted[r]) +
                                              sum(led.region_absorbed[r])) /
                                         e);
-            double cb = 0.0;
+            Real cb = 0.0;
             for (const auto& t : seen) {
                 cb += t[r].value();
             }
             worst_seen = std::max(worst_seen, std::abs(cb - net) / e);
         }
-        const bool ok = global <= 1e-12 && worst <= 1e-12 && worst_seen <= 1e-12;
+        const Real tol = numerics().check_ledger;
+        const bool ok = global <= tol && worst <= tol && worst_seen <= tol;
         std::printf(
             "%-10s particles %ld  emitted %.6f  sink %.3e  cut %.3e  global %.2e  "
             "worst region %.2e  callback %.2e  unowned events %ld  %s\n",

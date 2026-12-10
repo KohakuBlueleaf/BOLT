@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -18,18 +19,17 @@ namespace {
     // (docs/implementation.md 9): beyond that it would measure the growth of rounding.
     constexpr int CHECK_CUT = 32;
 
-    double difference(const Rendering& a, const Rendering& b, double* mean,
-                      long* parted) {
-        double m = 0.0, worst = 0.0;
-        for (double v : a.mean) {
+    Real difference(const Rendering& a, const Rendering& b, Real* mean, long* parted) {
+        Real m = 0.0, worst = 0.0;
+        for (Real v : a.mean) {
             m += v;
         }
-        m /= static_cast<double>(a.mean.size());
+        m /= static_cast<Real>(a.mean.size());
         *parted = 0;
         for (std::size_t k = 0; k < a.mean.size(); ++k) {
-            const double d = std::abs(a.mean[k] - b.mean[k]);
+            const Real d = std::abs(a.mean[k] - b.mean[k]);
             worst = std::max(worst, d);
-            *parted += d > 1e-9 * m;
+            *parted += d > numerics().check_invariance * m;
         }
         *mean = m;
         return worst / m;
@@ -38,6 +38,7 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const int w = argc > 3 ? std::atoi(argv[1]) : 48,
               h = argc > 3 ? std::atoi(argv[2]) : 27;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 2;
@@ -53,16 +54,17 @@ int main(int argc, char** argv) {
             transform_scene(s, 10.0, {1.0, 2.0, 3.0}, 37.0, {3.0, -2.0, 5.0});
         const World ws(s, make_cells(s, own_scene(s))),
             wm(m, make_cells(m, own_scene(m)));
-        double mean;
+        Real mean;
         long parted_t, parted_c;
-        const double dt = difference(
+        const Real dt = difference(
             render(ws, s.camera, spp, Direct::NEXT_EVENT, CHECK_CUT),
             render(wm, m.camera, spp, Direct::NEXT_EVENT, CHECK_CUT), &mean, &parted_t);
-        const double dc = difference(
+        const Real dc = difference(
             render(ControlTracer(s), s.camera, spp, Direct::NEXT_EVENT, CHECK_CUT),
             render(ControlTracer(m), m.camera, spp, Direct::NEXT_EVENT, CHECK_CUT),
             &mean, &parted_c);
-        const bool ok = dt <= 1e-9 && dc <= 1e-9;
+        const Real tol = numerics().check_invariance;
+        const bool ok = dt <= tol && dc <= tol;
         std::printf(
             "%-10s mean %.6f  traced: largest difference %.3e of the mean, channels "
             "parted %ld  control: %.3e, parted %ld  %s\n",

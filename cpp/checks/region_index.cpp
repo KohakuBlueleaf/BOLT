@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region_index.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -21,7 +22,7 @@ namespace {
     // The linear search for the first region entered.
     int linear_entry(const std::vector<Region>& regions, Vec3 o, Vec3 d,
                      RegionExit* entry) {
-        double best = std::numeric_limits<double>::infinity();
+        Real best = std::numeric_limits<Real>::infinity();
         int hit = -1;
         RegionExit e;
         for (std::size_t r = 0; r < regions.size(); ++r) {
@@ -40,7 +41,9 @@ namespace {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
+    (void)argv;
     bool ok = true;
     for (const char* name :
          {"room",         "box",        "sphere",    "two_rooms",    "wall_box",
@@ -66,10 +69,9 @@ int main() {
                     (k % 2 == 0)
                         ? s.camera.eye
                         : corners[static_cast<std::size_t>(k / 2) % corners.size()];
-                const double z = 2.0 * keyed_uniform(key, 1, 0, 1) - 1.0;
-                const double phi =
-                    2.0 * 3.141592653589793 * keyed_uniform(key, 1, 0, 2);
-                const double rr = std::sqrt(std::max(0.0, 1.0 - z * z));
+                const Real z = 2.0 * keyed_uniform(key, 1, 0, 1) - 1.0;
+                const Real phi = 2.0 * 3.141592653589793 * keyed_uniform(key, 1, 0, 2);
+                const Real rr = std::sqrt(std::max<Real>(0.0, 1.0 - z * z));
                 const Vec3 d{rr * std::cos(phi), z, rr * std::sin(phi)};
                 RegionExit a, b;
                 const int la = linear_entry(s.regions, o, d, &a);
@@ -90,8 +92,8 @@ int main() {
                         for (const Vec3& v : poly) {
                             c = c + v;
                         }
-                        c = (1.0 / static_cast<double>(poly.size())) * c;
-                        const double w = keyed_uniform(r, f, k, 3);
+                        c = (1.0 / static_cast<Real>(poly.size())) * c;
+                        const Real w = keyed_uniform(r, f, k, 3);
                         const Vec3 q =
                             (1.0 - w) * c +
                             w * poly[static_cast<std::size_t>(k) % poly.size()];

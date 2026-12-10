@@ -18,12 +18,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/interface/interface.hpp"
 #include "bolt/scene/regions.hpp"
@@ -33,7 +35,7 @@ using namespace bolt;
 
 namespace {
 
-    double gap(Vec3 a, Vec3 b) {
+    Real gap(Vec3 a, Vec3 b) {
         return length(a - b);
     }
 
@@ -44,19 +46,19 @@ namespace {
     // -axis[a] (0, 2, 4) a box's own axes have eu x ev = -normal, where a region of
     // planes has v = normal x u (section 1.1): there v is the box's ev reversed and the
     // corners run the other way.
-    double box_against_planes(const Region& box) {
+    Real box_against_planes(const Region& box) {
         const Region r = cut_box_region(box, {});
         if (r.face_count() != box.face_count()) {
-            return 1e300;
+            return std::numeric_limits<Real>::max();
         }
-        double worst = 0.0;
-        const double size = region_scale(box);
+        Real worst = 0.0;
+        const Real size = region_scale(box);
         for (int f = 0; f < box.face_count(); ++f) {
             const bool positive = f % 2 == 1;
             auto pa = box.polygon(f);
             const auto pb = r.polygon(f);
             if (pa.size() != pb.size()) {
-                return 1e300;
+                return std::numeric_limits<Real>::max();
             }
             if (!positive) {
                 // The box's corners in the region's order: reversed, from the same
@@ -83,14 +85,14 @@ namespace {
             const Vec3 cb[4] = {fb.origin, fb.origin + fb.eu, fb.origin + fb.ev,
                                 fb.origin + fb.eu + fb.ev};
             for (const Vec3& x : ca) {
-                double nearest = 1e300;
+                Real nearest = std::numeric_limits<Real>::max();
                 for (const Vec3& y : cb) {
                     nearest = std::min(nearest, gap(x, y));
                 }
                 worst = std::max(worst, nearest);
             }
             const Frame a = box.frame(f), b = r.frame(f);
-            const double sign = positive ? 1.0 : -1.0;
+            const Real sign = positive ? 1.0 : -1.0;
             worst = std::max({worst, gap(a.t1, b.t1) * size,
                               gap(sign * a.t2, b.t2) * size, gap(a.m, b.m) * size});
         }
@@ -112,12 +114,14 @@ namespace {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
+    (void)argv;
     bool ok = true;
 
     // (1) A box cut by no plane.
     {
-        double worst = 0.0;
+        Real worst = 0.0;
         int boxes = 0;
         for (const char* name : {"box", "wall_box", "sphere"}) {
             for (int moved = 0; moved < 2; ++moved) {
@@ -132,7 +136,7 @@ int main() {
                 }
             }
         }
-        const bool good = worst <= 1e-12;
+        const bool good = worst <= numerics().check_polyhedra_plane;
         std::printf(
             "a box cut by no plane, %d boxes (plain, turned and moved): largest "
             "difference %.2e of the box's size  %s\n",
@@ -171,9 +175,10 @@ int main() {
         const int slant = 3;
         const Vec3 n = r.plane(slant).normal;
         long pieces = 0, in_face = 0, points = 0, owned = 0;
-        double area = 0.0, triangles_area = 0.0;
+        Real area = 0.0, triangles_area = 0.0;
         for (const Piece& pc : own.cells[static_cast<std::size_t>(wedge)]) {
-            if (std::abs(dot(pc.frame.m, n) - 1.0) <= 1e-12) {
+            if (std::abs(dot(pc.frame.m, n) - 1.0) <=
+                numerics().check_polyhedra_plane) {
                 ++pieces;
                 in_face += pc.face == slant;
                 area += pc.area;
@@ -181,7 +186,8 @@ int main() {
         }
         for (std::size_t i = 0; i < s.triangles.size(); ++i) {
             const Triangle& t = s.triangles[i];
-            if (std::abs(dot(triangle_frame(t.p).m, n) - 1.0) > 1e-12) {
+            if (std::abs(dot(triangle_frame(t.p).m, n) - 1.0) >
+                numerics().check_polyhedra_plane) {
                 continue;
             }
             triangles_area += triangle_area(t.p);
@@ -195,7 +201,8 @@ int main() {
             }
         }
         const bool good = pieces > 0 && in_face == pieces && points == owned &&
-                          std::abs(area - triangles_area) <= 1e-12 * triangles_area;
+                          std::abs(area - triangles_area) <=
+                              numerics().check_polyhedra_area * triangles_area;
         std::printf(
             "the ramp's slanted face (normal %.3f %.3f %.3f): pieces %ld, lying in "
             "that face %ld, area %.12f of %.12f; sampled points %ld, owned by the "
@@ -209,9 +216,10 @@ int main() {
     {
         const Scene s = scene_sphere_tight(16, 9);
         const Region& r = s.regions.back();
-        const double tol = 1e-12 * region_scale(r);
-        double outside = 0.0;
-        std::vector<double> nearest(static_cast<std::size_t>(r.face_count()), 1e300);
+        const Real tol = numerics().check_polyhedra_plane * region_scale(r);
+        Real outside = 0.0;
+        std::vector<Real> nearest(static_cast<std::size_t>(r.face_count()),
+                                  std::numeric_limits<Real>::max());
         for (const Triangle& t : s.triangles) {
             if (t.mesh != 0) {
                 continue;
@@ -219,7 +227,7 @@ int main() {
             for (const Vec3& p : t.p) {
                 for (int f = 0; f < r.face_count(); ++f) {
                     const Region::Plane q = r.plane(f);
-                    const double d = dot(q.normal, p - q.point);
+                    const Real d = dot(q.normal, p - q.point);
                     outside = std::max(outside, d);
                     nearest[static_cast<std::size_t>(f)] =
                         std::min(nearest[static_cast<std::size_t>(f)], -d);
@@ -239,7 +247,7 @@ int main() {
     }
     // (5) The seam with the interface.
     {
-        double worst_plane = 0.0, worst_area = 0.0;
+        Real worst_plane = 0.0, worst_area = 0.0;
         long faces = 0, counts_differ = 0;
         for (const char* name : {"prism", "sphere_tight", "ramp"}) {
             for (int moved = 0; moved < 2; ++moved) {
@@ -256,7 +264,7 @@ int main() {
                         ++counts_differ;
                         continue;
                     }
-                    const double size = region_scale(r);
+                    const Real size = region_scale(r);
                     for (int f = 0; f < r.face_count(); ++f) {
                         ++faces;
                         const Region::Plane q = r.plane(f);
@@ -272,9 +280,9 @@ int main() {
                         for (std::size_t k = 0; k < poly.size(); ++k) {
                             twice = twice + cross(poly[k], poly[(k + 1) % poly.size()]);
                         }
-                        const double area = 0.5 * std::abs(dot(twice, q.normal));
+                        const Real area = 0.5 * std::abs(dot(twice, q.normal));
                         // The parts on the face (a part's area is its true area).
-                        double parts = 0.0;
+                        Real parts = 0.0;
                         for (int pi : itf.face_parts[static_cast<std::size_t>(
                                  itf.face_index(cell, f))]) {
                             parts += itf.parts[static_cast<std::size_t>(pi)].area;
@@ -285,8 +293,9 @@ int main() {
                 }
             }
         }
-        const bool good =
-            counts_differ == 0 && worst_plane <= 1e-12 && worst_area <= 1e-12;
+        const bool good = counts_differ == 0 &&
+                          worst_plane <= numerics().check_polyhedra_plane &&
+                          worst_area <= numerics().check_polyhedra_area;
         std::printf(
             "the interface of prism, sphere_tight and ramp, plain and moved: built; "
             "faces %ld, face counts differ %ld, planes %.2e, parts' area against the "

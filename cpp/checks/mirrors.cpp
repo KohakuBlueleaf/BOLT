@@ -14,8 +14,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <vector>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -32,8 +34,10 @@ namespace {
 
     Flush find_mirror(const Scene& s, const ControlTracer& c) {
         Flush f;
-        f.lo = {1e300, 1e300, 1e300};
-        f.hi = {-1e300, -1e300, -1e300};
+        f.lo = {std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max(),
+                std::numeric_limits<Real>::max()};
+        f.hi = {-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max(),
+                -std::numeric_limits<Real>::max()};
         for (std::size_t i = 0; i < s.triangles.size(); ++i) {
             const Triangle& t = s.triangles[i];
             const Material& m = s.materials[static_cast<std::size_t>(t.material)];
@@ -56,13 +60,13 @@ namespace {
     // The point where the camera's line meets the mirror, if it does (inside its
     // bounds).
     bool meets(const Flush& f, Vec3 o, Vec3 d, Vec3* p) {
-        const double along = dot(f.normal, d);
+        const Real along = dot(f.normal, d);
         if (along >= 0.0) {
             return false;
         }
-        const double t = dot(f.normal, f.lo - o) / along;
+        const Real t = dot(f.normal, f.lo - o) / along;
         *p = o + t * d;
-        const double tol = 1e-9 * length(f.hi - f.lo);
+        const Real tol = numerics().check_mirror_bounds * length(f.hi - f.lo);
         for (int a = 0; a < 3; ++a) {
             if ((*p)[a] < f.lo[a] - tol || (*p)[a] > f.hi[a] + tol) {
                 return false;
@@ -87,8 +91,8 @@ namespace {
             return c.trace_from(e, d);
         }
         Vec3 sample(const PathEvent& e, Vec2 u) const { return c.sample(e, u); }
-        LightPoint light(double u, Vec2 uv, Vec3 x) const { return c.light(u, uv, x); }
-        double total_light_area() const { return c.total_light_area(); }
+        LightPoint light(Real u, Vec2 uv, Vec3 x) const { return c.light(u, uv, x); }
+        Real total_light_area() const { return c.total_light_area(); }
         int cut() const { return c.cut(); }
         bool is(const PathEvent& e, const LightPoint& l) const { return c.is(e, l); }
         Colour environment() const { return c.environment(); }
@@ -97,6 +101,7 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const int w = argc > 3 ? std::atoi(argv[1]) : 48;
     const int h = argc > 3 ? std::atoi(argv[2]) : 27;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 64;
@@ -107,8 +112,8 @@ int main(int argc, char** argv) {
     const Camera& cam = s.camera;
     const int other = 1 << 28;  // B's keys for (2)
     long pixels = 0, beyond = 0;
-    double worst = 0.0, mean = 0.0, zsum = 0.0, z2 = 0.0;
-    std::vector<double> same_a, same_b;
+    Real worst = 0.0, mean = 0.0, zsum = 0.0, z2 = 0.0;
+    std::vector<Real> same_a, same_b;
     PathStats stats;
     for (int j = 0; j < h; ++j) {
         for (int i = 0; i < w; ++i) {
@@ -117,7 +122,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             ++pixels;
-            double sa = 0.0, sa2 = 0.0, sb = 0.0, sb2 = 0.0;
+            Real sa = 0.0, sa2 = 0.0, sb = 0.0, sb2 = 0.0;
             for (int n = 0; n < spp; ++n) {
                 const Colour a = estimate_path(control, cam, i, j, n, stats);
                 const Colour b = estimate_path(reflected, cam, i, j, n, stats);
@@ -128,25 +133,25 @@ int main(int argc, char** argv) {
                 mean += a.x + a.y + a.z;
                 // (2) other keys for B, the three channels as one sample.
                 const Colour c = estimate_path(reflected, cam, i, j, n + other, stats);
-                const double xa = a.x + a.y + a.z;
-                const double xb = f.k.x * c.x + f.k.y * c.y + f.k.z * c.z;
+                const Real xa = a.x + a.y + a.z;
+                const Real xb = f.k.x * c.x + f.k.y * c.y + f.k.z * c.z;
                 sa += xa;
                 sa2 += xa * xa;
                 sb += xb;
                 sb2 += xb * xb;
             }
-            const double ma = sa / spp, mb = sb / spp;
-            const double va = std::max(0.0, sa2 / spp - ma * ma) / (spp - 1);
-            const double vb = std::max(0.0, sb2 / spp - mb * mb) / (spp - 1);
-            const double z = (va + vb) > 0.0 ? (ma - mb) / std::sqrt(va + vb) : 0.0;
+            const Real ma = sa / spp, mb = sb / spp;
+            const Real va = std::max<Real>(0.0, sa2 / spp - ma * ma) / (spp - 1);
+            const Real vb = std::max<Real>(0.0, sb2 / spp - mb * mb) / (spp - 1);
+            const Real z = (va + vb) > 0.0 ? (ma - mb) / std::sqrt(va + vb) : 0.0;
             zsum += ma - mb;
             z2 += va + vb;
             beyond += std::abs(z) > 4.0;
         }
     }
-    mean /= 3.0 * static_cast<double>(pixels) * spp;
-    const double pooled = z2 > 0.0 ? zsum / std::sqrt(z2) : 0.0;
-    const bool one = pixels > 0 && worst <= 1e-12 * mean;
+    mean /= 3.0 * static_cast<Real>(pixels) * spp;
+    const Real pooled = z2 > 0.0 ? zsum / std::sqrt(z2) : 0.0;
+    const bool one = pixels > 0 && worst <= numerics().check_mirror_same_keys * mean;
     const bool two = std::abs(pooled) < 4.0 && beyond <= pixels / 1000 + 1;
     std::printf(
         "mirror_wall, %ld pixels see the mirror (k %.2f %.2f %.2f), %d samples:\n",

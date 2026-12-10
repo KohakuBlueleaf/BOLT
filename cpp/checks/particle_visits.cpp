@@ -28,6 +28,7 @@
 
 #include "bolt/cells/make_cells.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/particles.hpp"
@@ -38,7 +39,7 @@ using namespace bolt;
 
 namespace {
 
-    double total(Colour c) {
+    Real total(Colour c) {
         return c.x + c.y + c.z;
     }
 
@@ -68,7 +69,7 @@ namespace {
             }
             const std::size_t t = static_cast<std::size_t>(thread);
             const std::size_t r = static_cast<std::size_t>(c.region);
-            const double f = total(c.flux);
+            const Real f = total(c.flux);
             all[t][r].add(f);
             if (c.born_here) {
                 born[t][r].add(f);
@@ -79,10 +80,10 @@ namespace {
             }
             orphans[t] += !c.born_here && c.in_face < 0;
         });
-        double worst = 0.0, out_all = 0.0;
+        Real worst = 0.0, out_all = 0.0;
         long orphan = 0;
         for (std::size_t r = 0; r < nr; ++r) {
-            double a = 0.0, parts = 0.0;
+            Real a = 0.0, parts = 0.0;
             for (std::size_t t = 0; t < threads; ++t) {
                 a += all[t][r].value();
                 parts += born[t][r].value() + untouched[t][r].value() +
@@ -94,7 +95,7 @@ namespace {
         for (long o : orphans) {
             orphan += o;
         }
-        const bool ok = worst <= 1e-12 * out_all && orphan == 0;
+        const bool ok = worst <= numerics().check_visits * out_all && orphan == 0;
         std::printf(
             "%-9s %ld particles: out flux = born + untouched + touched, worst region "
             "%.2e of the out flux; out crossings without their in-crossing %ld  %s\n",
@@ -112,7 +113,7 @@ namespace {
         const int air = static_cast<int>(s.regions.size()) - 1;
         const std::size_t threads = static_cast<std::size_t>(omp_get_max_threads());
         std::vector<long> outs(threads, 0), touched(threads, 0), entryless(threads, 0);
-        std::vector<double> turn(threads, 0.0);
+        std::vector<Real> turn(threads, 0.0);
         trace_particles(s, count, 0, [&](int thread, const Crossing& c) {
             if (c.into || c.region != air) {
                 return;
@@ -124,14 +125,15 @@ namespace {
             turn[t] = std::max(turn[t], length(c.in_direction - c.direction));
         });
         long o = 0, tc = 0, el = 0;
-        double worst = 0.0;
+        Real worst = 0.0;
         for (std::size_t t = 0; t < threads; ++t) {
             o += outs[t];
             tc += touched[t];
             el += entryless[t];
             worst = std::max(worst, turn[t]);
         }
-        const bool ok = o > 0 && tc == 0 && el == 0 && worst <= 1e-12;
+        const bool ok =
+            o > 0 && tc == 0 && el == 0 && worst <= numerics().check_visits_empty;
         std::printf(
             "an empty region (room with a box of air): out crossings %ld, with an "
             "event %ld, without their in-crossing %ld, largest turn between in and "
@@ -156,7 +158,7 @@ namespace {
                 return;
             }
             const std::size_t t = static_cast<std::size_t>(thread);
-            const double f = total(c.flux);
+            const Real f = total(c.flux);
             pw[t][static_cast<std::size_t>(c.face)].add(f);
             pw2[t][static_cast<std::size_t>(c.face)].add(f * f);
         });
@@ -164,7 +166,7 @@ namespace {
         const ControlTracer tr(s);
         const auto cells = make_cells(s, own_scene(s));
         const Cell& cell = *cells[static_cast<std::size_t>(box)];
-        const double area = tr.total_light_area();
+        const Real area = tr.total_light_area();
         std::vector<std::vector<Sum>> lw(threads, std::vector<Sum>(faces)),
             lw2(threads, std::vector<Sum>(faces));
         const std::uint64_t stream = 1ULL << 46;
@@ -179,7 +181,7 @@ namespace {
             const PathEvent at = tr.event(lp.piece, lp.point, false);
             const Vec3 d =
                 tr.sample(at, {u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)});
-            double t_hit;
+            Real t_hit;
             bool back = false;
             const int hit =
                 tr.nearest(lp.point, d, tr.planes()[static_cast<std::size_t>(lp.piece)],
@@ -194,26 +196,25 @@ namespace {
             if (e.kind != CellEvent::EXIT) {
                 continue;
             }
-            const double f =
-                total((PI * area / static_cast<double>(count)) * lp.emitted);
+            const Real f = total((PI * area / static_cast<Real>(count)) * lp.emitted);
             lw[t][static_cast<std::size_t>(e.exit.face)].add(f);
             lw2[t][static_cast<std::size_t>(e.exit.face)].add(f * f);
         }
         bool ok = true;
-        double worst = 0.0;
+        Real worst = 0.0;
         std::printf(
             "the ball's box in big_lamp, untouched and unscattered out flux by face "
             "(particles | lines | difference in standard errors):\n");
         for (int f = 0; f < faces; ++f) {
-            double a = 0.0, a2 = 0.0, b = 0.0, b2 = 0.0;
+            Real a = 0.0, a2 = 0.0, b = 0.0, b2 = 0.0;
             for (std::size_t t = 0; t < threads; ++t) {
                 a += pw[t][static_cast<std::size_t>(f)].value();
                 a2 += pw2[t][static_cast<std::size_t>(f)].value();
                 b += lw[t][static_cast<std::size_t>(f)].value();
                 b2 += lw2[t][static_cast<std::size_t>(f)].value();
             }
-            const double se = std::sqrt(a2 + b2);
-            const double z = se > 0.0 ? (a - b) / se : 0.0;
+            const Real se = std::sqrt(a2 + b2);
+            const Real z = se > 0.0 ? (a - b) / se : 0.0;
             worst = std::max(worst, std::abs(z));
             std::printf("  face %d: %.6f | %.6f | %+.2f\n", f, a, b, z);
         }
@@ -260,6 +261,7 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const long count = argc > 1 ? std::atol(argv[1]) : 100000;
     bool ok = partition("big_lamp", count);
     ok = partition("sphere", count) && ok;

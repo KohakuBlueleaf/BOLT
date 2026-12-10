@@ -69,6 +69,9 @@ bolt_check(particle_visits bolt_read)
 bolt_check(region_index bolt_geometry bolt_scene)
 bolt_check(mirrors bolt_read)
 bolt_check(sharp_contained)
+bolt_check(numerics)
+target_compile_definitions(check_numerics PRIVATE
+                           BOLT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(check_sharp_contained PRIVATE
                            BOLT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 bolt_check(field_form bolt_field bolt_scene)

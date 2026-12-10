@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -31,13 +32,13 @@ namespace {
     constexpr int NEE_CUT = 3, WALK_CUT = 4;
 
     struct Mean {
-        double value = 0.0, error = 0.0;
+        Real value = 0.0, error = 0.0;
     };
 
     // The picture's sums (all pixels and channels) by batch of samples (index mod
     // BATCHES).
     struct Tally {
-        std::vector<double> sum = std::vector<double>(BATCHES, 0.0);
+        std::vector<Real> sum = std::vector<Real>(BATCHES, 0.0);
         std::vector<long> paths = std::vector<long>(BATCHES, 0);
         int samples = 0;
     };
@@ -48,7 +49,7 @@ namespace {
         const int n = cam.width * cam.height, from = tally.samples;
 #pragma omp parallel
         {
-            std::vector<double> local(BATCHES, 0.0);
+            std::vector<Real> local(BATCHES, 0.0);
             PathStats stats;
 #pragma omp for schedule(dynamic, 4)
             for (int p = 0; p < n; ++p) {
@@ -77,17 +78,17 @@ namespace {
     // The mean and its error from the spread of the batch means.
     Mean mean_of(const Tally& t) {
         Mean m;
-        double total = 0.0;
+        Real total = 0.0;
         long paths = 0;
         for (int b = 0; b < BATCHES; ++b) {
             total += t.sum[static_cast<std::size_t>(b)];
             paths += t.paths[static_cast<std::size_t>(b)];
         }
-        m.value = total / static_cast<double>(paths);
-        double var = 0.0;
+        m.value = total / static_cast<Real>(paths);
+        Real var = 0.0;
         for (int b = 0; b < BATCHES; ++b) {
-            const double v = t.sum[static_cast<std::size_t>(b)] /
-                             static_cast<double>(t.paths[static_cast<std::size_t>(b)]);
+            const Real v = t.sum[static_cast<std::size_t>(b)] /
+                           static_cast<Real>(t.paths[static_cast<std::size_t>(b)]);
             var += (v - m.value) * (v - m.value);
         }
         m.error = std::sqrt(var / (BATCHES - 1) / BATCHES);
@@ -97,14 +98,14 @@ namespace {
     // Adds samples until the mean's error is below `target` of the mean (at most four
     // rounds).
     Mean converge(const World& world, const Camera& cam, int start, Direct direct,
-                  double target, int* samples) {
+                  Real target, int* samples) {
         Tally t;
         int to = start;
         Mean m;
         for (int round = 0; round < 4; ++round) {
             add_samples(world, cam, to, direct, t);
             m = mean_of(t);
-            const double need = m.error / (target * m.value);
+            const Real need = m.error / (target * m.value);
             if (need <= 1.0) {
                 break;
             }
@@ -117,6 +118,7 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+    numerics_from_args(argc, argv);
     const int w = argc > 3 ? std::atoi(argv[1]) : 16;
     const int h = argc > 3 ? std::atoi(argv[2]) : 9;
     const int spp = argc > 3 ? std::max(BATCHES, std::atoi(argv[3])) : 256;
@@ -129,7 +131,7 @@ int main(int argc, char** argv) {
         const Mean a =
             converge(world, s.camera, 8 * spp, Direct::NEXT_EVENT, 0.005, &na);
         const Mean b = converge(world, s.camera, 16 * spp, Direct::WALK, 0.0025, &nb);
-        const double z = (b.value - a.value) / std::hypot(a.error, b.error);
+        const Real z = (b.value - a.value) / std::hypot(a.error, b.error);
         const bool ok = std::abs(z) < 4.0 && a.error <= 0.005 * a.value &&
                         b.error <= 0.0025 * b.value;
         std::printf(
