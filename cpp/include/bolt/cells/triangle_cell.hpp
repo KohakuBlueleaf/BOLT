@@ -15,8 +15,10 @@ namespace bolt {
 
     class TriangleCell : public Cell {
     public:
+        // cut: the walk's cut N (walk_cut of the scene's largest albedo); a passage is
+        // cut at its (N + 1)-th sharp event.
         TriangleCell(const Region& region, std::vector<Piece> pieces,
-                     std::vector<Material> materials);
+                     std::vector<Material> materials, int cut);
 
         CellEvent enter(int face, Vec2 st, Vec3 q, Vec3 d) const override;
         CellEvent leave(const SurfaceEvent& from, Vec3 d) const override;
@@ -30,9 +32,17 @@ namespace bolt {
         EmitterPolygon emitter_polygon(int i) const override;
         EmitterPoint emitter_seen(int i, Vec3 x, Vec2 u) const override;
         double largest_albedo() const override;
+        bool has_sharp_surface() const override;
         bool reaches_plane_of(const SurfaceEvent& e, int piece) const override;
 
     private:
+        // The sharp chain from a first event: while it is a sharp surface, its branch
+        // is followed (its emission booked, the weight multiplied, the event counted)
+        // by the same rule as a leave; the answer carries the passage.
+        CellEvent follow(CellEvent first, Vec3 d) const;
+        // The first event of a line leaving the surface point of `from` along d.
+        CellEvent leave_raw(const SurfaceEvent& from, Vec3 d) const;
+        int cut_ = 1;
         // The first event of the ray from the local point lo (world o) along d, meeting
         // the pieces not in a face for t > 0 strictly, skipping the plane `skip_plane`.
         CellEvent march(Vec3 o, Vec3 d, const std::array<double, 3>& lo,

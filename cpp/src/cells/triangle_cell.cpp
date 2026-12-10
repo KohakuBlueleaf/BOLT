@@ -6,6 +6,7 @@
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/primitive.hpp"
+#include "bolt/cells/surface_law.hpp"
 #include "bolt/geometry/region.hpp"
 
 namespace bolt {
@@ -26,8 +27,9 @@ namespace bolt {
     }  // namespace
 
     TriangleCell::TriangleCell(const Region& region, std::vector<Piece> pieces,
-                               std::vector<Material> materials)
-        : region_(region),
+                               std::vector<Material> materials, int cut)
+        : cut_(cut),
+          region_(region),
           pieces_(std::move(pieces)),
           materials_(std::move(materials)),
           tree_(pieces_, inner_pieces(pieces_)) {
@@ -40,8 +42,11 @@ namespace bolt {
                     static_cast<int>(i));
             }
             guard::touch();
-            const Colour e = materials_[static_cast<std::size_t>(pc.material)].emitted;
-            if (e.x > 0.0 || e.y > 0.0 || e.z > 0.0) {
+            // The emitters next-event estimation draws: smoothing ones (a sharp surface's
+            // emission is met by lines only, docs/implementation.md 11).
+            const Material& mat = materials_[static_cast<std::size_t>(pc.material)];
+            const Colour e = mat.emitted;
+            if ((e.x > 0.0 || e.y > 0.0 || e.z > 0.0) && !is_sharp(mat)) {
                 emitters_.push_back(static_cast<int>(i));
             }
         }
@@ -89,18 +94,50 @@ namespace bolt {
         return e;
     }
 
+    CellEvent TriangleCell::follow(CellEvent e, Vec3 d) const {
+        Passage pass;
+        while (e.kind == CellEvent::SURFACE) {
+            guard::touch();
+            const Piece& pc = pieces_[static_cast<std::size_t>(e.surface.piece)];
+            const Material& m = materials_[static_cast<std::size_t>(pc.material)];
+            if (!is_sharp(m)) {
+                break;
+            }
+            if (pass.sharp >= cut_) {
+                // The (N + 1)-th sharp event of a passage: the line is cut (absorbed).
+                e = CellEvent{};
+                break;
+            }
+            pass.emitted = pass.emitted + pass.weight * m.emitted;
+            pass.weight = pass.weight * m.rho;
+            pass.sharp += 1;
+            d = sharp_branch(e.surface.normal, d);
+            const SurfaceEvent from = e.surface;
+            e = leave_raw(from, d);
+        }
+        e.passage = pass;
+        if (e.kind == CellEvent::EXIT) {
+            e.exit.direction = d;
+        }
+        return e;
+    }
+
     CellEvent TriangleCell::enter(int face, Vec2 st, Vec3 q, Vec3 d) const {
         guard::CellScope scope;
         for (int i : in_face_[static_cast<std::size_t>(face)]) {
             if (point_in_triangle_2d(st, pieces_[static_cast<std::size_t>(i)].st)) {
-                return surface(i, q, false, st);
+                return follow(surface(i, q, false, st), d);
             }
         }
-        return march(q, d, face_local(region_, face, st), -1);
+        return follow(march(q, d, face_local(region_, face, st), -1), d);
     }
 
     CellEvent TriangleCell::leave(const SurfaceEvent& from, Vec3 d) const {
         guard::CellScope scope;
+        return follow(leave_raw(from, d), d);
+    }
+
+    CellEvent TriangleCell::leave_raw(const SurfaceEvent& from, Vec3 d) const {
         const Piece& pc = pieces_[static_cast<std::size_t>(from.piece)];
         if (pc.face >= 0) {
             CellEvent e;
@@ -115,7 +152,18 @@ namespace bolt {
 
     CellEvent TriangleCell::start(Vec3 o, Vec3 d) const {
         guard::CellScope scope;
-        return march(o, d, region_local(region_, o), -1);
+        return follow(march(o, d, region_local(region_, o), -1), d);
+    }
+
+    bool TriangleCell::has_sharp_surface() const {
+        guard::CellScope scope;
+        for (const Piece& pc : pieces_) {
+            guard::touch();
+            if (is_sharp(materials_[static_cast<std::size_t>(pc.material)])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     Vec3 TriangleCell::sample(const SurfaceEvent& at, Vec2 u) const {
