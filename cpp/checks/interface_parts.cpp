@@ -365,6 +365,135 @@ namespace {
         return (split > 0 ? 0 : 1) + both + crossing;
     }
 
+    // Pieces with points on both sides of one of their face's cut lines inside its stretch
+    // (each piece's polygons clipped to the stretch, then to the two sides, both of area
+    // above 1e-12 of the polygon): must be none.
+    long across_cuts(const Interface& itf, long& lines) {
+        long bad = 0;
+        lines = 0;
+        for (const auto& c : itf.face_cuts) {
+            lines += static_cast<long>(c.size());
+        }
+        for (const PositionPiece& p : itf.pieces) {
+            for (const FaceCut& l : itf.face_cuts[itf.face_index(p.cell, p.face)]) {
+                const Vec2 dir = l.b - l.a;
+                bool both = false;
+                for (const Polygon& poly : p.polygons) {
+                    const Polygon q = clip(clip(poly, HalfPlane{dir, l.a}),
+                                           HalfPlane{-1.0 * dir, l.b});
+                    if (q.empty()) {
+                        continue;
+                    }
+                    const double a = area(poly);
+                    both = both || (area(clip(q, l.line)) > 1e-12 * a &&
+                                    area(clip(q, l.line.flipped())) > 1e-12 * a);
+                }
+                bad += both ? 1 : 0;
+            }
+        }
+        return bad;
+    }
+
+    // The scene that would have caught the missing cut: on every face a partition touches,
+    // no piece has points on both sides of a partition face's plane within the stretch of
+    // the partitions' contacts on that plane's line (computed here from the partitions'
+    // own regions, not from the interface's cut lines).
+    long across_partitions(const Interface& itf) {
+        auto partition = [](const std::string& n) {
+            return n.rfind("wall_left", 0) == 0 || n.rfind("wall_right", 0) == 0 ||
+                   n.rfind("mid_", 0) == 0 || n.rfind("door_wall_", 0) == 0;
+        };
+        struct Line {
+            Vec2 n;
+            double c, lo, hi;
+            Vec2 dir, base;
+        };
+        long bad = 0;
+        const int R = static_cast<int>(itf.regions.size());
+        for (int c = 0; c < R; ++c) {
+            for (int f = 0; f < Region::FACES; ++f) {
+                const int fi = itf.face_index(c, f);
+                const PlaneCoords pc = itf.plane(c, f);
+                std::vector<Line> lines;
+                for (const int pid : itf.face_parts[fi]) {
+                    const Part& pt = itf.parts[pid];
+                    if (!pt.shared) {
+                        continue;
+                    }
+                    const int other = pt.cell_a == c ? pt.cell_b : pt.cell_a;
+                    if (!partition(itf.regions[other].name)) {
+                        continue;
+                    }
+                    const PlaneCoords pa = itf.plane(pt.cell_a, pt.face_a);
+                    for (int g = 0; g < Region::FACES; ++g) {
+                        const RegionFace rg = itf.regions[other].face(g);
+                        Vec2 n{dot(pc.eu, rg.normal), dot(pc.ev, rg.normal)};
+                        double cc = dot(pc.origin - rg.origin, rg.normal);
+                        const double len = std::sqrt(dot(n, n));
+                        if (len <= 1e-9) {
+                            continue;
+                        }
+                        n = (1.0 / len) * n;
+                        cc /= len;
+                        const Vec2 dir{-n.y, n.x}, base = (-cc) * n;
+                        double lo = INFINITY, hi = -INFINITY;
+                        for (const Polygon& poly : pt.region) {
+                            for (const Vec2 v0 : poly) {
+                                const Vec2 v = pc.coords(pa.point(v0));
+                                if (std::fabs(dot(n, v) + cc) <= 1e-9) {
+                                    lo = std::min(lo, dot(dir, v - base));
+                                    hi = std::max(hi, dot(dir, v - base));
+                                }
+                            }
+                        }
+                        if (!(hi - lo > 1e-9)) {
+                            continue;
+                        }
+                        bool merged = false;
+                        for (Line& l : lines) {
+                            if (std::fabs(l.n.x - n.x) + std::fabs(l.n.y - n.y) < 1e-9 &&
+                                std::fabs(l.c - cc) < 1e-9) {
+                                l.lo = std::min(l.lo, lo);
+                                l.hi = std::max(l.hi, hi);
+                                merged = true;
+                            } else if (std::fabs(l.n.x + n.x) + std::fabs(l.n.y + n.y) < 1e-9 &&
+                                       std::fabs(l.c + cc) < 1e-9) {
+                                l.lo = std::min(l.lo, -hi);
+                                l.hi = std::max(l.hi, -lo);
+                                merged = true;
+                            }
+                        }
+                        if (!merged) {
+                            lines.push_back({n, cc, lo, hi, dir, base});
+                        }
+                    }
+                }
+                for (const PositionPiece& p : itf.pieces) {
+                    if (p.cell != c || p.face != f) {
+                        continue;
+                    }
+                    bool both = false;
+                    for (const Line& l : lines) {
+                        for (const Polygon& poly : p.polygons) {
+                            const Polygon q =
+                                clip(clip(poly, HalfPlane{l.dir, l.base + l.lo * l.dir}),
+                                     HalfPlane{-1.0 * l.dir, l.base + l.hi * l.dir});
+                            if (q.empty()) {
+                                continue;
+                            }
+                            const double a = area(poly);
+                            both = both || (area(clip(q, HalfPlane{l.n, l.base})) > 1e-12 * a &&
+                                            area(clip(q, HalfPlane{-1.0 * l.n, l.base})) >
+                                                1e-12 * a);
+                        }
+                    }
+                    bad += both ? 1 : 0;
+                }
+            }
+        }
+        return bad;
+    }
+
     // The same configuration scaled, turned and moved: the same pieces (areas scaled by
     // scale^2), the same entries and the same hand-over, to rounding.
     double compare_moved(const Scene& scene, int n, int K,
@@ -492,6 +621,48 @@ int main() {
                         "relative piece area and |hand-over value| difference %.2e\n",
                         run.scene, m);
             moved = std::max(moved, m);
+        }
+    }
+    // The cut by the planes of the cells that touch a face, on every configuration and every
+    // scene: no piece across a cut line inside its stretch, connected pieces, the moved
+    // scene vertex by vertex; the count of pieces and cut lines a scene.
+    {
+        std::vector<Scene> all = configs::all();
+        for (const char* name :
+             {"room", "box", "sphere", "two_rooms", "wall_box", "big_lamp", "small_lamp",
+              "two_lamps", "steps", "slit", "three_rooms", "two_boxes", "enclosure",
+              "emitting_box", "open_sky"}) {
+            all.push_back(scene_by_name(name, 4, 4));
+        }
+        long across = 0;
+        for (const Scene& s : all) {
+            for (const int n : {8, 16}) {
+                const Interface itf = build_interface(s, n, 4);
+                long lines = 0;
+                const long bad = across_cuts(itf, lines);
+                int disconnected = 0;
+                for (const PositionPiece& q : itf.pieces) {
+                    disconnected += components(q.polygons).size() == 1 ? 0 : 1;
+                }
+                std::printf("  cut: %-13s n %2d: pieces %5zu, cut lines %3ld, pieces across a "
+                            "cut line in its stretch %ld, disconnected %d\n",
+                            s.name.c_str(), n, itf.pieces.size(), lines, bad, disconnected);
+                across += bad + disconnected;
+            }
+            const double m = compare_moved(s, 8, 4);
+            moved = std::max(moved, m);
+        }
+        t.failures += static_cast<int>(across);
+        // The scenes that would have caught it.
+        for (const char* name : {"two_rooms", "slit", "three_rooms"}) {
+            for (const int n : {8, 16}) {
+                const Interface itf = build_interface(scene_by_name(name, 4, 4), n, 4);
+                const long bad = across_partitions(itf);
+                std::printf("  partitions: %-11s n %2d: pieces of the faces they touch with "
+                            "points on both sides of a partition's face plane in its stretch: "
+                            "%ld\n", name, n, bad);
+                t.failures += static_cast<int>(bad);
+            }
         }
     }
     // A piece is one connected component: the configuration that isolates it, and the
