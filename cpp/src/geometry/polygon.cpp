@@ -225,7 +225,7 @@ namespace bolt {
                     continue;
                 }
                 const Real y0 = at(s, x0), y1 = at(s, x1);
-                cuts.push_back({y0, y1, 0.5 * (y0 + y1), s.b.x > s.a.x ? 1 : -1});
+                cuts.push_back({y0, y1, Real(0.5 * (y0 + y1)), s.b.x > s.a.x ? 1 : -1});
             }
             std::sort(cuts.begin(), cuts.end(),
                       [](const Cut& p, const Cut& q) { return p.ym < q.ym; });

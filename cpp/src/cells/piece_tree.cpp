@@ -107,7 +107,7 @@ namespace bolt {
         if (nodes_.empty()) {
             return -1;
         }
-        const Vec3 inv{1.0 / d.x, 1.0 / d.y, 1.0 / d.z};
+        const Vec3 inv{Real(1.0 / d.x), Real(1.0 / d.y), Real(1.0 / d.z)};
         int hit = -1;
         int stack[128];
         int top = 0;

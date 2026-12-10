@@ -128,8 +128,8 @@ namespace bolt {
                     dot(q, rf.ev) / dot(rf.ev, rf.ev)};
         }
         const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
-        return {(l[b] + half_of(r, b)) / (2.0 * half_of(r, b)),
-                (l[c] + half_of(r, c)) / (2.0 * half_of(r, c))};
+        return {Real((l[b] + half_of(r, b)) / (2.0 * half_of(r, b))),
+                Real((l[c] + half_of(r, c)) / (2.0 * half_of(r, c)))};
     }
 
     Local face_local(const Region& r, int f, Vec2 st) {
