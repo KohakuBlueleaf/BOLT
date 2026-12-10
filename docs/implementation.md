@@ -82,7 +82,10 @@ A surface that lies in the plane does not block: it is content at distance 0 (se
 The open support of a part is the part minus its blocked set.
 
 **Position bins.** Each cell cuts each of its faces by a grid of its own, `n_u x n_v` cells in
-the face's own two axes (counts, not lengths). A **position piece** is the intersection of one
+the face's own two axes (counts, not lengths). A cell is given ONE count `n`; along each of its
+three axes the count is `max(1, round(n * extent / largest extent))`, so its grid cells are as
+near to squares as counts allow and of one size over all its faces, whichever way the cell is
+turned; a face's grid is the two counts of its own axes. A **position piece** is the intersection of one
 grid cell with one part's open support. A piece never spans two parts. A piece whose area is
 below `1e-12` of its grid cell's area does not exist; its area belongs to no entry and is
 reported.
