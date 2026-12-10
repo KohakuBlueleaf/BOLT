@@ -1,7 +1,7 @@
 // The field read (docs/implementation.md 7): the picture from the solved field.
 // Usage: render_field SCENE WIDTH HEIGHT g c_near n K l_p l_d m q  (reads the solution
 // written by solve_field; c_near "inf" never reads; writes
-// out/SCENE_field_g<g>_c<c_near>.{npy,ppm}).
+// out/SCENE_field_n<n>_lp<l_p>_ld<l_d>_g<g>_c<c_near>.{npy,ppm}).
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -77,8 +77,9 @@ int main(int argc, char** argv) {
     }
     mean /= static_cast<double>(rgb.size());
     const double se = std::sqrt(var) / static_cast<double>(rgb.size());
-    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_field_g" +
-                             std::to_string(g) + "_c" + c_arg;
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_field_n" +
+                             std::to_string(n) + "_lp" + std::to_string(l_p) + "_ld" +
+                             std::to_string(l_d) + "_g" + std::to_string(g) + "_c" + c_arg;
     write_picture(base, width, height, rgb);
     std::printf("field %s %dx%d g %d c_near %s (n %d K %d l_p %d l_d %d m %d q %d): mean pixel "
                 "%.6f +- %.6f; %.1f s -> %s.ppm\n",
