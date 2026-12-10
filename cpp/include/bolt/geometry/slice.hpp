@@ -29,4 +29,17 @@ namespace bolt {
     // plane blocks nothing.
     ConvexSet blocked_set(const std::vector<Triangle>& triangles, const PlaneCoords& plane);
 
+    // The closed meshes of a triangle list, each its triangles (in their order) and its box
+    // (widened by 1e-9 of its size: it only skips a mesh wholly on one side of a plane).
+    struct MeshIndex {
+        std::vector<int> meshes;
+        std::vector<std::vector<Triangle>> triangles;
+        std::vector<Vec3> lo, hi;
+    };
+    MeshIndex mesh_index(const std::vector<Triangle>& triangles);
+
+    // blocked_set from the index: the same answer, a mesh whose box lies wholly on one side
+    // of the plane (beyond its tolerance) not sliced.
+    ConvexSet blocked_set(const MeshIndex& index, const PlaneCoords& plane);
+
 }  // namespace bolt

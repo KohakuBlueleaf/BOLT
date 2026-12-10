@@ -79,6 +79,80 @@ namespace bolt {
         return out;
     }
 
+    MeshIndex mesh_index(const std::vector<Triangle>& triangles) {
+        std::set<int> ids;
+        for (const Triangle& t : triangles) {
+            if (t.mesh >= 0) {
+                ids.insert(t.mesh);
+            }
+        }
+        MeshIndex index;
+        index.meshes.assign(ids.begin(), ids.end());
+        index.triangles.resize(index.meshes.size());
+        std::vector<int> slot_of;
+        for (std::size_t k = 0; k < index.meshes.size(); ++k) {
+            const int m = index.meshes[k];
+            if (m >= static_cast<int>(slot_of.size())) {
+                slot_of.resize(m + 1, -1);
+            }
+            slot_of[m] = static_cast<int>(k);
+        }
+        for (const Triangle& t : triangles) {
+            if (t.mesh >= 0) {
+                index.triangles[slot_of[t.mesh]].push_back(t);
+            }
+        }
+        for (const std::vector<Triangle>& ts : index.triangles) {
+            Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+            for (const Triangle& t : ts) {
+                for (const Vec3 p : t.p) {
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+            const double w = 1e-9 * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
+            index.lo.push_back(lo - Vec3{w, w, w});
+            index.hi.push_back(hi + Vec3{w, w, w});
+        }
+        return index;
+    }
+
+    ConvexSet blocked_set(const MeshIndex& index, const PlaneCoords& plane) {
+        const Vec3 n = plane.unit_normal();
+        const double tol = 1e-12 * std::max(length(plane.eu), length(plane.ev));
+        ConvexSet out;
+        for (std::size_t k = 0; k < index.meshes.size(); ++k) {
+            // A mesh whose box lies wholly beyond the plane's tolerance on one side has
+            // every vertex there: no section at +0 or -0.
+            double lo = INFINITY, hi = -INFINITY;
+            for (int c = 0; c < 8; ++c) {
+                const Vec3 p{(c & 1) ? index.hi[k].x : index.lo[k].x,
+                             (c & 2) ? index.hi[k].y : index.lo[k].y,
+                             (c & 4) ? index.hi[k].z : index.lo[k].z};
+                const double d = dot(p - plane.origin, n);
+                lo = std::min(lo, d);
+                hi = std::max(hi, d);
+            }
+            if (lo > tol || hi < -tol) {
+                continue;
+            }
+            const int m = index.meshes[k];
+            const std::vector<Segment> up = slice_mesh(index.triangles[k], m, plane, 1);
+            if (up.empty()) {
+                continue;
+            }
+            const std::vector<Segment> down = slice_mesh(index.triangles[k], m, plane, -1);
+            if (down.empty()) {
+                continue;
+            }
+            ConvexSet both = intersect(trapezoids(up), trapezoids(down));
+            for (Polygon& p : both) {
+                out.push_back(std::move(p));
+            }
+        }
+        return out;
+    }
+
     ConvexSet blocked_set(const std::vector<Triangle>& triangles, const PlaneCoords& plane) {
         std::set<int> meshes;
         for (const Triangle& t : triangles) {
