@@ -18,6 +18,10 @@ namespace bolt {
         // The signed distance of the local point l beyond face f's plane (outward
         // positive).
         double beyond(const Region& r, int f, const Local& l) {
+            if (!r.is_box()) {
+                const RegionPlane& p = r.planes[static_cast<std::size_t>(f)];
+                return dot(p.normal, Vec3{l[0], l[1], l[2]} - p.point);
+            }
             const int a = f / 2;
             return ((f % 2 == 1) ? l[a] : -l[a]) - r.half[a];
         }
@@ -38,7 +42,7 @@ namespace bolt {
             for (int k = 0; k < 3; ++k) {
                 l[k] = region_local(r, p[k]);
             }
-            for (int f = 0; f < Region::FACES; ++f) {
+            for (int f = 0; f < r.face_count(); ++f) {
                 bool all = true;
                 for (int k = 0; k < 3 && all; ++k) {
                     all = std::abs(beyond(r, f, l[k])) <= tol;
@@ -230,7 +234,7 @@ namespace bolt {
                 }
                 std::vector<Vec3> poly(tri.p.begin(), tri.p.end());
                 bool cut = false;
-                for (int f = 0; f < Region::FACES && poly.size() >= 3; ++f) {
+                for (int f = 0; f < r.face_count() && poly.size() >= 3; ++f) {
                     if (f != face) {
                         poly = clip(poly, r, f, tol, &cut);
                     }
@@ -292,7 +296,7 @@ namespace bolt {
             const Local l = region_local(r, p);
             bool outside = false, inside = true;
             int on_face = -1, on_count = 0;
-            for (int f = 0; f < Region::FACES; ++f) {
+            for (int f = 0; f < r.face_count(); ++f) {
                 const double d = beyond(r, f, l);
                 if (d > tol) {
                     outside = true;

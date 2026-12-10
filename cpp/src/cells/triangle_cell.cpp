@@ -32,6 +32,7 @@ namespace bolt {
           materials_(std::move(materials)),
           tree_(pieces_, inner_pieces(pieces_)) {
         guard::CellScope scope;
+        in_face_.resize(static_cast<std::size_t>(region_.face_count()));
         for (std::size_t i = 0; i < pieces_.size(); ++i) {
             const Piece& pc = pieces_[i];
             if (pc.face >= 0) {

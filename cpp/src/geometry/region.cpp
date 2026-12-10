@@ -13,28 +13,128 @@ namespace bolt {
             return r.half[a];
         }
 
+        Vec3 as_vec(const Local& l) {
+            return {l[0], l[1], l[2]};
+        }
+
+        // The point x carried into the plane of face f along the plane's normal.
+        Vec3 onto(const RegionPlane& p, Vec3 x) {
+            return x - dot(p.normal, x - p.point) * p.normal;
+        }
+
+        Vec2 rect_coords(const Region& r, int f, Vec3 x) {
+            const RegionFace& rf = r.rectangles[static_cast<std::size_t>(f)];
+            const Vec3 q = x - rf.origin;
+            return {dot(q, rf.eu) / dot(rf.eu, rf.eu),
+                    dot(q, rf.ev) / dot(rf.ev, rf.ev)};
+        }
+
+        // Where the ray from x (inside or on the boundary) along d leaves a region of
+        // planes: the plane it reaches first moving outward; the point carried into
+        // that plane.
+        RegionExit plane_exit(const Region& r, const Local& lo, const Local& ld) {
+            const Vec3 x = as_vec(lo), d = as_vec(ld);
+            RegionExit e;
+            e.t = INF;
+            for (std::size_t f = 0; f < r.planes.size(); ++f) {
+                const RegionPlane& p = r.planes[f];
+                const double along = dot(p.normal, d);
+                if (along > 0.0) {
+                    const double t = dot(p.normal, p.point - x) / along;
+                    if (t < e.t) {
+                        e.t = t;
+                        e.face = static_cast<int>(f);
+                    }
+                }
+            }
+            e.t = std::max(e.t, 0.0);
+            const Vec3 y =
+                onto(r.planes[static_cast<std::size_t>(e.face)], x + e.t * d);
+            e.point = {y.x, y.y, y.z};
+            e.st = rect_coords(r, e.face, y);
+            return e;
+        }
+
+        // Where the ray from outside first enters a region of planes, for t > 0
+        // strictly.
+        bool plane_entry(const Region& r, Vec3 o, Vec3 d, RegionExit& entry) {
+            double t_near = -INF, t_far = INF;
+            int face = -1;
+            for (std::size_t f = 0; f < r.planes.size(); ++f) {
+                const RegionPlane& p = r.planes[f];
+                const double along = dot(p.normal, d);
+                const double beyond = dot(p.normal, o - p.point);
+                if (along == 0.0) {
+                    if (beyond > 0.0) {
+                        return false;
+                    }
+                    continue;
+                }
+                const double t = -beyond / along;
+                if (along < 0.0) {
+                    if (t > t_near) {
+                        t_near = t;
+                        face = static_cast<int>(f);
+                    }
+                } else {
+                    t_far = std::min(t_far, t);
+                }
+            }
+            if (face < 0 || !(t_near > 0.0) || !(t_near < t_far)) {
+                return false;
+            }
+            entry.t = t_near;
+            entry.face = face;
+            const Vec3 y =
+                onto(r.planes[static_cast<std::size_t>(face)], o + t_near * d);
+            entry.point = {y.x, y.y, y.z};
+            entry.st = rect_coords(r, face, y);
+            return true;
+        }
+
     }  // namespace
 
+    // A general region's local coordinates are the world's: its faces are its planes.
+
     Local region_local(const Region& r, Vec3 p) {
+        if (!r.is_box()) {
+            return {p.x, p.y, p.z};
+        }
         const Vec3 q = p - r.centre;
         return {dot(q, r.axis[0]), dot(q, r.axis[1]), dot(q, r.axis[2])};
     }
 
     Vec3 region_world(const Region& r, const Local& l) {
+        if (!r.is_box()) {
+            return {l[0], l[1], l[2]};
+        }
         return r.centre + l[0] * r.axis[0] + l[1] * r.axis[1] + l[2] * r.axis[2];
     }
 
     Local region_local_direction(const Region& r, Vec3 d) {
+        if (!r.is_box()) {
+            return {d.x, d.y, d.z};
+        }
         return {dot(d, r.axis[0]), dot(d, r.axis[1]), dot(d, r.axis[2])};
     }
 
     Vec2 face_coords(const Region& r, int f, const Local& l) {
+        if (!r.is_box()) {
+            const RegionFace& rf = r.rectangles[static_cast<std::size_t>(f)];
+            const Vec3 q = Vec3{l[0], l[1], l[2]} - rf.origin;
+            return {dot(q, rf.eu) / dot(rf.eu, rf.eu),
+                    dot(q, rf.ev) / dot(rf.ev, rf.ev)};
+        }
         const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
         return {(l[b] + half_of(r, b)) / (2.0 * half_of(r, b)),
                 (l[c] + half_of(r, c)) / (2.0 * half_of(r, c))};
     }
 
     Local face_local(const Region& r, int f, Vec2 st) {
+        if (!r.is_box()) {
+            const Vec3 p = r.rectangles[static_cast<std::size_t>(f)].point(st);
+            return {p.x, p.y, p.z};
+        }
         const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
         Local l{};
         l[a] = (f % 2 == 1) ? half_of(r, a) : -half_of(r, a);
@@ -44,6 +144,9 @@ namespace bolt {
     }
 
     RegionExit region_exit(const Region& r, const Local& lo, const Local& ld) {
+        if (!r.is_box()) {
+            return plane_exit(r, lo, ld);
+        }
         RegionExit e;
         e.t = INF;
         for (int a = 0; a < 3; ++a) {
@@ -72,6 +175,9 @@ namespace bolt {
     }
 
     bool region_entry(const Region& r, Vec3 o, Vec3 d, RegionExit& entry) {
+        if (!r.is_box()) {
+            return plane_entry(r, o, d, entry);
+        }
         const Local lo = region_local(r, o), ld = region_local_direction(r, d);
         double t_near = -INF, t_far = INF;
         int face = -1;
@@ -110,6 +216,14 @@ namespace bolt {
     }
 
     bool region_contains_strictly(const Region& r, Vec3 p, double tol) {
+        if (!r.is_box()) {
+            for (const RegionPlane& q : r.planes) {
+                if (!(dot(q.normal, p - q.point) < -tol)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         const Local l = region_local(r, p);
         for (int a = 0; a < 3; ++a) {
             if (!(std::abs(l[a]) < half_of(r, a) - tol)) {
@@ -120,24 +234,34 @@ namespace bolt {
     }
 
     double region_scale(const Region& r) {
+        if (!r.is_box()) {
+            double s = 0.0;
+            for (const auto& poly : r.polygons) {
+                for (const Vec3& x : poly) {
+                    s = std::max(s, length(x - r.centre));
+                }
+            }
+            return s;
+        }
         return std::max({r.half.x, r.half.y, r.half.z});
     }
 
     FacesAcross faces_across(const std::vector<Region>& regions) {
         FacesAcross across(regions.size());
         for (std::size_t a = 0; a < regions.size(); ++a) {
-            for (int f = 0; f < Region::FACES; ++f) {
-                const RegionFace fa = regions[a].face(f);
+            across[a].resize(static_cast<std::size_t>(regions[a].face_count()));
+            for (int f = 0; f < regions[a].face_count(); ++f) {
+                const Region::Plane fa = regions[a].plane(f);
                 for (std::size_t b = 0; b < regions.size(); ++b) {
                     if (b == a) {
                         continue;
                     }
                     const double tol = 1e-12 * std::max(region_scale(regions[a]),
                                                         region_scale(regions[b]));
-                    for (int g = 0; g < Region::FACES; ++g) {
-                        const RegionFace fb = regions[b].face(g);
+                    for (int g = 0; g < regions[b].face_count(); ++g) {
+                        const Region::Plane fb = regions[b].plane(g);
                         if (dot(fa.normal, fb.normal) < -1.0 + 1e-12 &&
-                            std::abs(dot(fb.origin - fa.origin, fa.normal)) <= tol) {
+                            std::abs(dot(fb.point - fa.point, fa.normal)) <= tol) {
                             across[a][static_cast<std::size_t>(f)].push_back(
                                 {static_cast<int>(b), g});
                         }
@@ -148,6 +272,26 @@ namespace bolt {
         return across;
     }
 
+    bool face_holds(const Region& r, int f, Vec2 st) {
+        if (st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0) {
+            return false;
+        }
+        if (r.is_box()) {
+            return true;
+        }
+        // In the polygon (counter-clockwise in the face's own coordinates), closed.
+        const std::vector<Vec3>& poly = r.polygons[static_cast<std::size_t>(f)];
+        const std::size_t k = poly.size();
+        for (std::size_t i = 0; i < k; ++i) {
+            const Vec2 a = rect_coords(r, f, poly[i]),
+                       b = rect_coords(r, f, poly[(i + 1) % k]);
+            if (cross(b - a, st - a) < 0.0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     int region_across(const std::vector<Region>& regions, const FacesAcross& across,
                       int r, int f, Vec3 q, int* face, Vec2* st, int* held) {
         int next = -1;
@@ -156,7 +300,7 @@ namespace bolt {
              across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)]) {
             const Region& rb = regions[static_cast<std::size_t>(b)];
             const Vec2 c = face_coords(rb, g, region_local(rb, q));
-            if (c.x >= 0.0 && c.x <= 1.0 && c.y >= 0.0 && c.y <= 1.0) {
+            if (face_holds(rb, g, c)) {
                 if ((*held)++ == 0) {
                     next = b;
                     *face = g;

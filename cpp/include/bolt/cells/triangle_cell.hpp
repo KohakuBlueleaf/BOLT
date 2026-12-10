@@ -43,7 +43,7 @@ namespace bolt {
         Region region_;
         std::vector<Piece> pieces_;
         std::vector<Material> materials_;
-        std::array<std::vector<int>, Region::FACES> in_face_;
+        std::vector<std::vector<int>> in_face_;  // the pieces lying in each face
         std::vector<int> emitters_;
         // The pieces not in a face, in a tree: the cell's private acceleration.
         PieceTree tree_;

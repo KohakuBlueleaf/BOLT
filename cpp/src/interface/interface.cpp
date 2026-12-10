@@ -102,6 +102,7 @@ namespace bolt {
 
     Interface build_interface(const Scene& scene, int n, int K,
                               const std::vector<CellCounts>& counts) {
+        require_boxes(scene, "the interface of a region that is not a box is not built yet");
         Interface itf;
         itf.n = n;
         itf.K = K;

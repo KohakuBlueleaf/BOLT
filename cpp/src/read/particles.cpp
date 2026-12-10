@@ -184,11 +184,24 @@ namespace bolt {
             Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
             std::vector<Vec3> corners;
             for (const Region& r : s.regions) {
-                for (int k = 0; k < 8; ++k) {
-                    Vec3 p = r.centre;
-                    for (int a = 0; a < 3; ++a) {
-                        p = p + (((k >> a) & 1) ? r.half[a] : -r.half[a]) * r.axis[a];
+                std::vector<Vec3> mine;
+                if (r.is_box()) {
+                    for (int k = 0; k < 8; ++k) {
+                        Vec3 p = r.centre;
+                        for (int a = 0; a < 3; ++a) {
+                            p = p +
+                                (((k >> a) & 1) ? r.half[a] : -r.half[a]) * r.axis[a];
+                        }
+                        mine.push_back(p);
                     }
+                } else {
+                    for (int f = 0; f < r.face_count(); ++f) {
+                        for (const Vec3& p : r.polygon(f)) {
+                            mine.push_back(p);
+                        }
+                    }
+                }
+                for (const Vec3& p : mine) {
                     corners.push_back(p);
                     lo = {std::min(lo.x, p.x), std::min(lo.y, p.y),
                           std::min(lo.z, p.z)};

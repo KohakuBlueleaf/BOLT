@@ -55,9 +55,13 @@ namespace bolt {
 
     // Per region and face: the (region, face) pairs whose face lies in the same plane
     // (to 1e-12 of the larger region's scale) with the opposite normal.
-    using FacesAcross =
-        std::vector<std::array<std::vector<std::pair<int, int>>, Region::FACES>>;
+    using FacesAcross = std::vector<std::vector<std::vector<std::pair<int, int>>>>;
     FacesAcross faces_across(const std::vector<Region>& regions);
+
+    // True if the face coordinates st of face f lie on its polygon (closed): for a box
+    // its whole rectangle, for a general region its polygon within the bounding
+    // rectangle.
+    bool face_holds(const Region& r, int f, Vec2 st);
 
     // The region on the other side of face f of region r at its point q: the first
     // region across whose coplanar face holds q (closed in its two coordinates), its
