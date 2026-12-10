@@ -298,30 +298,31 @@ The plain iteration stays in the check as the reference and nowhere else.
 
 The solve knows more about the light in an entry than its mean: an operator's row says which
 lights the entry is made of. This is made once after the loop, from the solved `u` and the
-operators' own rows, and stored an entry (the larger over the channels); the read looks it up.
+operators' own rows, and stored an entry and a channel, as radiances; the read looks it up.
 
-- **In direction, `eps_dir`.** An out-entry `e` of a cell holds `u_e = sum_j P[e,j] xu_j +
+- **In direction, `D_dir`.** An out-entry `e` of a cell holds `u_e = sum_j P[e,j] xu_j +
   (scattered part)`, where `P` is the cell's passage (`F0`; for the empty space its table
   `G`, with the sink's share as one more light, `L_env`). Radiance is unchanged along a free
   line, so the passing part of `e` is a set of lights of radiance `L_j = xu_j / m_j`, each
   over the share `P[e,j] m_j` of `e`'s measure; the scattered part (`F1 xu + S`) is one more
-  light over the rest of the measure. With `Lbar_e = u_e / m_e`,
+  light over the rest of the measure (the rest of the solved `u`, so that an entry of one
+  light is 0 exactly). With `Lbar_e = u_e / m_e`,
 
-      eps_dir(e) = sum over the lights k of  share_k |L_k - Lbar_e|  /  (m_e L_ref)
+      D_dir(e) = sum over the lights k of  share_k |L_k - Lbar_e|  /  m_e
 
   the L1 distance of the entry's lights to their mean. A face in which a diffuse surface
   lies has one light: 0. An entry that mixes light passing a region's free space with light
   scattered by its content, or the lights of several far entries, has what it mixes.
-- **In position, `eps_pos`.** The first difference of the solved light: the largest
-  `|Lbar_n - Lbar_E| / L_ref` over the entries `n` of the same direction square in the
+- **In position, `D_pos`.** The first difference of the solved light: the largest
+  `|Lbar_n - Lbar_E|` over the entries `n` of the same direction square in the
   pieces of the same part that share an edge with `E`'s piece.
-- **An in-entry** takes both through the hand-over: the shares of the out-entries it is
-  handed, each with its own value, and for `eps_dir` their distance to the in-entry's mean
-  as further lights.
-- `L_ref` of a cell: the mean radiance entering it (the sum of `xu` over its in-entries
-  over the sum of their measures), a channel.
+- **An in-entry** takes both through the hand-over (across a shared part, or the empty
+  space's table): the shares of the out-entries it is handed, each with its own value, and
+  for `D_dir` their distance to the in-entry's mean as further lights; the share of its
+  measure that no out-entry reaches (the sink's) is a light of radiance 0 in `u`.
 
-Both are pure numbers: nothing is a length. Finer bins make them smaller where the light is
+They are radiances and the read divides by the reader's own light: nothing is a length,
+and no scale is a cell's. Finer bins make them smaller where the light is
 smooth, and then more lines read earlier: that is all finer bins do.
 
 ## 7. The read
@@ -362,7 +363,9 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   ray otherwise: through the face into the next cell, by the same walk, reading where the
   rule next allows. For a line that would read in-entry `E` after a last segment `d`:
 
-      b_pos(t) eps_pos(E) + eps_dir(E) <= e,        t = d / sqrt(area of E's piece)
+      w ( b_pos(t) D_pos(E) + D_dir(E) ) <= e L(p),     t = d / sqrt(area of E's piece)
+
+  channel by channel (a line reads only if every channel allows it).
 
   - `b_pos(t) = 1 - (t^2 / (t^2 + 1/2))^(3/2)` is what the piece cannot hold of the READER
     in position: the fall of a point reader's density from the centre to the corner of a
@@ -370,9 +373,15 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
     two, 0.05 at four). In direction a point reader is never uniform in a square (from one
     point every position of the piece is seen in one direction), so the direction term
     carries no such factor.
-  - `eps_pos(E)` and `eps_dir(E)` are what the entry cannot hold of the LIGHT, in position
-    and in direction, relative to the mean radiance entering the cell: products of the
-    solve (6.2), looked up by the read.
+  - `D_pos(E)` and `D_dir(E)` are what the entry cannot hold of the LIGHT, in position and
+    in direction, as radiances: products of the solve (6.2), looked up by the read.
+  - `w` is the line's weight: 1 for a line of the lattice at `p`, times the albedo of every
+    event the walk has passed since.
+  - `L(p)` is the reader's own light, the thing the bias is a fraction of:
+    `(E_dir(p) + E_ind(p) of the bare field) / pi`, the second term being what `e = inf`
+    gives for the same lines (each read at its first face: a look-up along segments the
+    walk makes anyway). A pixel in a dark place is therefore held to the same fraction of
+    its own value as a pixel in a bright one, and no scale belongs to a cell or a face.
   - `e = 0` never reads: path tracing with next-event estimation, followed through the
     cells. `e = inf` reads at the first face: the bare field, a diagnostic and not a
     read-out. There is no other number: no distance in bin widths is given by hand.
@@ -417,7 +426,7 @@ Three pictures are made of every scene, by one program:
 | empty table | `sum G + sink = 1` to 1e-12 for every out-entry; `G nu` is symmetric under reversal (reciprocity); agrees with dense lines |
 | field form | columns sum to 1 with `absorbed`; non-negative; a rigid motion of the cell gives the same table |
 | solve | the ledger closes; entries agree with the particles within their errors; the furnace box is `Le / (1 - rho)` |
-| read | `e = 0` equals the control; `e` in {0.01, 0.02, 0.05} are shown beside it with their counts of segments; in the furnace every `eps` is 0 |
+| read | `e = 0` equals the control; `e` in {0.01, 0.02, 0.05} are shown beside it with their counts of segments; in the furnace every `D` is 0 to the field form's own noise |
 | invariance | the whole chain on a scene scaled by 10 and turned by 37 degrees gives the same pictures |
 
 ## 10. Scenes, from plain to hard
