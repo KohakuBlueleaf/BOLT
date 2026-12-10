@@ -25,7 +25,8 @@ namespace bolt {
     // H[E, o] m_o with its own D and its distance to E's mean as one more light; the measure
     // no out-entry reaches (the sink's share) is a light of radiance 0 in u. D_pos of an
     // out-entry: the largest |Lbar_n - Lbar_E| over
-    // the entries n of the same side and square in the pieces edge_neighbours gives.
+    // the entries n of the same side and square in the pieces edge_neighbours gives, each
+    // times 2 w_E / (w_E + w_n) (the leaves' widths: over E's own width).
     EntryErrors entry_errors(const Interface& itf, const FieldForm& ff, const Transport& tr,
                              const std::vector<Colour>& S, const Solution& sol);
 

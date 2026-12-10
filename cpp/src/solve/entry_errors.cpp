@@ -91,7 +91,9 @@ namespace bolt {
             ee.D_dir[i] = (1.0 / m) * sum;
         }
 
-        // Out-entries, in position: the first difference over edge-sharing pieces.
+        // Out-entries, in position: the first difference over edge-sharing pieces, over
+        // E's own width: x 2 w_E / (w_E + w_n) = 2 / (1 + 2^(l_E - l_n)) by the leaves' levels
+        // (1 between equal leaves).
         const std::vector<std::vector<int>> nb = edge_neighbours(itf);
 #pragma omp parallel for schedule(dynamic, 256) if (N > 200000)
         for (int e = 0; e < N; ++e) {
@@ -101,8 +103,12 @@ namespace bolt {
             const int p = itf.entry_piece(e), k = itf.entry_square(e);
             const Colour mean = radiance(sol.u, e);
             Colour worst{};
+            const int level = itf.pieces[static_cast<std::size_t>(p)].leaf.level;
             for (const int q : nb[static_cast<std::size_t>(p)]) {
-                const Colour d = absolute(radiance(sol.u, itf.entry(q, SIDE_OUT, k)) - mean);
+                const int ln = itf.pieces[static_cast<std::size_t>(q)].leaf.level;
+                const Real width = 2.0 / (1.0 + std::ldexp(1.0, level - ln));
+                const Colour d =
+                    width * absolute(radiance(sol.u, itf.entry(q, SIDE_OUT, k)) - mean);
                 worst = {std::max(worst.x, d.x), std::max(worst.y, d.y), std::max(worst.z, d.z)};
             }
             ee.D_pos[static_cast<std::size_t>(e)] = worst;
