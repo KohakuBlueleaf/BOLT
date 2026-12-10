@@ -210,6 +210,13 @@ its own light, never a criterion or a budget of the scene; with no leaf split th
 are those of the uniform grid, to the bit. What refinement buys is lines: the boundary
 between rays and field moves nearer to a reader where the pieces are small (section 7); it
 is never what makes a picture right.
+Cases: a cut line through leaves of two sizes divides each leaf its stretch meets, at that
+leaf's own size, by the whole line; the lattice of the empty space's table is a piece's own
+(`q x q` a square whatever the piece's size); a leaf's share below `1e-12` of the leaf's
+area is dropped and reported, as a grid cell's is; a leaf that holds no piece stays a leaf
+and may be split; a request to split a leaf that is not a current leaf is refused. A cell
+whose every leaf is split once is the cell at twice the count, exactly.
+
 
 **Entries.** An entry is (cell, face, position piece, direction square, in or out). Its
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
@@ -426,6 +433,28 @@ operators' own rows, and stored an entry and a channel, as radiances; the read l
 They are radiances and the read divides by the reader's own light: nothing is a length,
 and no scale is a cell's. Finer bins make them smaller where the light is
 smooth, and then more lines read earlier: that is all finer bins do.
+
+### 6.3 Which leaves a cell splits (after a solve; the loop build, solve, split)
+
+A reader of weight 1 at `t` widths of a piece reads its in-entry when (section 7)
+`b_pos(t) D_pos <= e L`, and `b_pos(t)` falls as `(3/4) / t^2`: around every piece there is
+a zone, `t* = sqrt((3/4) D_pos / (e L))` of its own widths, inside which a line cannot read
+and goes on as a ray. Halving a piece halves `D_pos` where the light is smooth, and the
+zone's size falls by `2^1.5`. So a cell asks of each of its pieces, by its own light alone:
+
+    r(P) = sum over the squares k of D_pos(E_Pk)  /  sum over k of Lbar(E_Pk)
+
+over the in-entries `E_Pk` of the piece `P` (the three channels summed in both sums): the
+first difference of the light entering through `P` against that light itself. The cell
+splits the leaf of `P` when `r(P) > tau`, with `tau = (4/3) e T^2`: `T` is the zone a piece
+may keep, in its own widths, a pure number and the one knob (lines against entries). A
+piece through which no light enters is not split. After the next solve, a child whose `r`
+is not below `3/4` of its parent's is at an EDGE of the light (a shadow's edge, a contact):
+no size of piece holds an edge, that light is the rays', and the leaf is not split again.
+The loop ends when a round splits nothing, or after the rounds the program is given.
+Nothing here is the scene's: no budget, no criterion over cells, no length; a cell given
+the same light makes the same leaves wherever it stands. The splits are a product (a file,
+in order); every later stage takes it and builds the same interface from it.
 
 ## 7. The read
 
