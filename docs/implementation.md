@@ -309,7 +309,7 @@ Three pictures are made of every scene, by one program:
 | --- | --- |
 | geometry | polygon intersection and difference areas add up to 1e-12; the square map's `mu` is `pi / K^2`; a direction and its reverse are in mirrored squares |
 | ownership | every surface point has exactly one owner; clipped pieces' areas sum to the triangle's |
-| traced = control | same random numbers: the two pictures agree path by path (to 1e-9 of a pixel); the furnace by the walk's own form is exact to rounding; next-event estimation and the walk's own form agree within their noise on every scene |
+| traced = control | same random numbers: the two pictures agree path by path (to 1e-9 of a pixel); the furnace by the walk's own form is exact to rounding; next-event estimation and the walk's own form agree within their noise on every scene; in this comparison, and in the comparison of a moved scene's picture with the plain one, the walks are cut after 32 events (the check's own number): two computations of one path differ by rounding, a diffuse bounce multiplies that difference (about 1.6 times an event, measured), and beyond some forty events it has grown to the size of a piece: a longer comparison would measure that growth and not the code |
 | interface | parts of a face sum to its area; pieces of a part sum to its open support; hand-over columns sum to 1; the direction hand-over is a permutation for the eight symmetries; a scene turned and moved as a whole gives the same entries and tables to rounding |
 | empty table | `sum G + sink = 1` to 1e-12 for every out-entry; `G nu` is symmetric under reversal (reciprocity); agrees with dense lines |
 | field form | columns sum to 1 with `absorbed`; non-negative; a rigid motion of the cell gives the same table |
