@@ -1,18 +1,49 @@
 #include "bolt/read/control.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <map>
+#include <tuple>
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/cells/ownership.hpp"
 #include "bolt/cells/primitive.hpp"
 #include "bolt/cells/surface_law.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/material/medium.hpp"
 #include "bolt/scene/scenes.hpp"
 
 namespace bolt {
 
     namespace {
+
+        // The interval [*t0, *t1] of o + t d, 0 <= t <= t_max, inside the region (cut by
+        // its planes): false when it is empty.
+        bool region_interval(const Region& r, Vec3 o, Vec3 d, Real t_max, Real* t0,
+                             Real* t1) {
+            Real lo = 0.0, hi = t_max;
+            for (int f = 0; f < r.face_count(); ++f) {
+                const Region::Plane p = r.plane(f);
+                const Real dn = dot(p.normal, d);
+                const Real s = dot(p.normal, o - p.point);
+                if (dn == 0.0) {
+                    if (s > 0.0) {
+                        return false;
+                    }
+                    continue;
+                }
+                const Real t = -s / dn;
+                if (dn < 0.0) {
+                    lo = std::max(lo, t);
+                } else {
+                    hi = std::min(hi, t);
+                }
+            }
+            *t0 = lo;
+            *t1 = hi;
+            return lo < hi;
+        }
 
         // True if the ray may meet the box [lo, hi] (inclusive; the box is a cull
         // only).
@@ -39,6 +70,7 @@ namespace bolt {
 
     ControlTracer::ControlTracer(const Scene& scene) : scene_(scene) {
         refuse_invalid(scene);
+        validate_media(scene);
         plane_ = plane_groups(scene);
         // A mesh is culled by runs of CHUNK triangles in index order, each in its box.
         constexpr int CHUNK = 64;
@@ -163,12 +195,78 @@ namespace bolt {
             scene_.triangles[static_cast<std::size_t>(i)].material)]);
     }
 
-    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip) const {
+    int ControlTracer::flight(Vec3 o, Vec3 d, Real t_max, Real* depth, Real* t) const {
+        std::vector<std::tuple<Real, Real, int>> along;
+        for (std::size_t m = 0; m < scene_.media.size(); ++m) {
+            const Medium& md = scene_.media[m];
+            Real t0, t1;
+            if (region_interval(scene_.regions[static_cast<std::size_t>(md.region)], o,
+                                d, t_max, &t0, &t1)) {
+                along.emplace_back(t0, t1, static_cast<int>(m));
+            }
+        }
+        std::sort(along.begin(), along.end());
+        for (const auto& [t0, t1, m] : along) {
+            guard::touch();
+            const Real sigma = scene_.media[static_cast<std::size_t>(m)].extinction;
+            const Real need = sigma * (t1 - t0);
+            if (*depth < need) {
+                *t = t0 + *depth / sigma;
+                return m;
+            }
+            *depth -= need;
+        }
+        return -1;
+    }
+
+    Real ControlTracer::transmittance(Vec3 o, Vec3 d, Real t_max) const {
+        Real tr = 1.0;
+        for (const Medium& md : scene_.media) {
+            Real t0, t1;
+            if (region_interval(scene_.regions[static_cast<std::size_t>(md.region)], o,
+                                d, t_max, &t0, &t1)) {
+                guard::touch();
+                tr *= bolt::transmittance(md.extinction, t1 - t0);
+            }
+        }
+        return tr;
+    }
+
+    PathEvent ControlTracer::scattering(int m, Vec3 p, Vec3 d) const {
+        guard::touch();
+        PathEvent e;
+        e.kind = PathEvent::SURFACE;
+        e.surface.point = p;
+        e.surface.rho = scene_.media[static_cast<std::size_t>(m)].albedo;
+        e.medium = m;
+        e.along = d;
+        return e;
+    }
+
+    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth) const {
         Passage pass;
         while (true) {
             Real t;
             bool back = false;
             const int i = nearest(o, d, skip, t, back);
+            if (!scene_.media.empty()) {
+                // The media before the surface met (13).
+                if (depth < 0.0) {
+                    const Real tr = transmittance(o, d, t);
+                    pass.weight = pass.weight * Colour{tr, tr, tr};
+                } else {
+                    Real ts;
+                    const int m = flight(o, d, t, &depth, &ts);
+                    if (m >= 0) {
+                        PathEvent e = scattering(m, o + ts * d, d);
+                        pass.emitted =
+                            pass.emitted +
+                            pass.weight * scene_.media[static_cast<std::size_t>(m)].emitted;
+                        e.passage = pass;
+                        return e;
+                    }
+                }
+            }
             if (i < 0) {
                 PathEvent e;
                 e.passage = pass;
@@ -195,16 +293,31 @@ namespace bolt {
         }
     }
 
-    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d) const {
-        return trace_ray(o, d, -1);
+    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth) const {
+        return trace_ray(o, d, -1, depth);
     }
 
-    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d) const {
+    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth) const {
+        const int piece = from.surface.piece;
         return trace_ray(from.surface.point, d,
-                         plane_[static_cast<std::size_t>(from.surface.piece)]);
+                         piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1, depth);
+    }
+
+    Real ControlTracer::response(const PathEvent& at, Vec3 toward) const {
+        if (at.medium >= 0) {
+            guard::touch();
+            return PI * phase(dot(at.along, toward),
+                              scene_.media[static_cast<std::size_t>(at.medium)].g);
+        }
+        return dot(at.surface.normal, toward);
     }
 
     Vec3 ControlTracer::sample(const PathEvent& at, Vec2 u) const {
+        if (at.medium >= 0) {
+            guard::touch();
+            return phase_direction(
+                at.along, scene_.media[static_cast<std::size_t>(at.medium)].g, u);
+        }
         return lambert_direction(frame_[static_cast<std::size_t>(at.surface.piece)],
                                  at.surface.back, u);
     }
@@ -247,7 +360,7 @@ namespace bolt {
         // The line reached the emitter's plane before anything else (see the cells'
         // reaches_plane_of): the same decision as the traced estimator's.
         return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 &&
-               !e.surface.back &&
+               !e.surface.back && e.surface.piece >= 0 &&
                plane_[static_cast<std::size_t>(e.surface.piece)] ==
                    plane_[static_cast<std::size_t>(l.piece)];
     }

@@ -80,17 +80,22 @@ namespace {
     struct Reflected {
         const ControlTracer& c;
         const Flush& f;
-        PathEvent trace_camera(Vec3 o, Vec3 d) const {
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE) const {
             Vec3 p;
             if (meets(f, o, d, &p)) {
-                return c.trace_ray(p, d - (2.0 * dot(d, f.normal)) * f.normal, f.plane);
+                return c.trace_ray(p, d - (2.0 * dot(d, f.normal)) * f.normal, f.plane,
+                                   depth);
             }
-            return c.trace_camera(o, d);
+            return c.trace_camera(o, d, depth);
         }
-        PathEvent trace_from(const PathEvent& e, Vec3 d) const {
-            return c.trace_from(e, d);
+        PathEvent trace_from(const PathEvent& e, Vec3 d,
+                             Real depth = TRANSMITTANCE) const {
+            return c.trace_from(e, d, depth);
         }
         Vec3 sample(const PathEvent& e, Vec2 u) const { return c.sample(e, u); }
+        Real response(const PathEvent& e, Vec3 toward) const {
+            return c.response(e, toward);
+        }
         LightPoint light(Real u, Vec2 uv, Vec3 x) const { return c.light(u, uv, x); }
         Real total_light_area() const { return c.total_light_area(); }
         int cut() const { return c.cut(); }

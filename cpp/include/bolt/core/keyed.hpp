@@ -32,13 +32,15 @@ namespace bolt {
         return static_cast<Real>(h >> (64 - bits)) * scale;
     }
 
-    // What a number decides: the emitter, the point on it (two), the direction (two).
+    // What a number decides: the emitter, the point on it (two), the direction (two),
+    // a line's flight (its optical depth, docs/implementation.md 13).
     enum Purpose : std::uint64_t {
         PURPOSE_EMITTER = 1,
         PURPOSE_EMITTER_U = 2,
         PURPOSE_EMITTER_V = 3,
         PURPOSE_DIRECTION_U = 4,
         PURPOSE_DIRECTION_V = 5,
+        PURPOSE_FLIGHT = 6,
     };
 
 }  // namespace bolt

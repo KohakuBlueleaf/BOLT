@@ -20,12 +20,26 @@ namespace bolt {
         // The line from o along d (skipping the plane skip, -1 none) to its first
         // smoothing vertex, absorption or the sink, following sharp surfaces by their
         // branch (11): the passage says what it met; cut at the (N + 1)-th sharp event.
-        PathEvent trace_ray(Vec3 o, Vec3 d, int skip) const;
+        // A line with an optical depth may scatter in a medium on the way; one with
+        // TRANSMITTANCE passes the media with their transmittance (13).
+        PathEvent trace_ray(Vec3 o, Vec3 d, int skip,
+                            Real depth = TRANSMITTANCE) const;
         // True if triangle i is a sharp surface (cells/surface_law).
         bool sharp(int i) const;
-        PathEvent trace_camera(Vec3 o, Vec3 d) const;
-        PathEvent trace_from(const PathEvent& from, Vec3 d) const;
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d,
+                             Real depth = TRANSMITTANCE) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
+        // pi times the density of sample toward a direction (cells/cell.hpp).
+        Real response(const PathEvent& at, Vec3 toward) const;
+        // The media along o + t d, 0 <= t <= t_max, in order (docs/implementation.md
+        // 13): the medium where a flight of optical depth *depth scatters and its
+        // distance *t; -1 when it passes them all, *depth then less what they consumed.
+        int flight(Vec3 o, Vec3 d, Real t_max, Real* depth, Real* t) const;
+        // The transmittance of the media along o + t d, 0 <= t <= t_max.
+        Real transmittance(Vec3 o, Vec3 d, Real t_max) const;
+        // The event of a scattering in medium m at p, the line arriving along d.
+        PathEvent scattering(int m, Vec3 p, Vec3 d) const;
         // A point of an emitter chosen by area (u) seen from x, uniform in its solid
         // angle there (uv): next-event estimation's point (docs/implementation.md 7).
         LightPoint light(Real u, Vec2 uv, Vec3 x) const;

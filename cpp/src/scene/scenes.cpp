@@ -807,6 +807,15 @@ namespace bolt {
         return mirror_tilt("mirror_tilt_wide", 0.6, width, height);
     }
 
+    Scene scene_fog(int width, int height) {
+        Scene s = room_content("fog");
+        s.regions.push_back(box_region("fog", {1.25, 0.0, 1.75}, {2.75, 1.5, 3.25}));
+        s.media.push_back({static_cast<int>(s.regions.size()) - 1, 1.2,
+                           {0.8, 0.8, 0.8}, 0.3, {}});
+        s.camera = room_camera(width, height);
+        return s;
+    }
+
     Scene scene_grid(int k, int width, int height) {
         if (k < 1 || k > 16 || (k & (k - 1)) != 0) {
             throw std::invalid_argument(
@@ -872,7 +881,8 @@ namespace bolt {
             {"mirror_wall", scene_mirror_wall},
             {"mirror_box", scene_mirror_box},
             {"mirror_tilt", scene_mirror_tilt},
-            {"mirror_tilt_wide", scene_mirror_tilt_wide}};
+            {"mirror_tilt_wide", scene_mirror_tilt_wide},
+            {"fog", scene_fog}};
         for (const auto& [n, build] : second) {
             if (name == n) {
                 return build(width, height);
@@ -913,6 +923,12 @@ namespace bolt {
             const Colour r = scene.materials[static_cast<std::size_t>(t.material)].rho;
             rho = std::max({rho, r.x, r.y, r.z});
         }
+        // A medium that can scatter (docs/implementation.md 13).
+        for (const Medium& m : scene.media) {
+            if (m.extinction > 0.0) {
+                rho = std::max({rho, m.albedo.x, m.albedo.y, m.albedo.z});
+            }
+        }
         return rho;
     }
 
@@ -946,6 +962,10 @@ namespace bolt {
                 ax = dir(ax);
             }
             r.half = scale * r.half;
+        }
+        // An extinction is per unit length: it scales inversely.
+        for (Medium& m : out.media) {
+            m.extinction = m.extinction / scale;
         }
         out.camera.eye = point(out.camera.eye);
         out.camera.forward = dir(out.camera.forward);

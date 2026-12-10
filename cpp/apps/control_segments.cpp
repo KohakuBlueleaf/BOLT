@@ -17,15 +17,19 @@ namespace {
     struct Counting {
         const ControlTracer& tr;
         mutable std::atomic<long> segments{0};
-        PathEvent trace_camera(Vec3 o, Vec3 d) const {
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE) const {
             segments += 1;
-            return tr.trace_camera(o, d);
+            return tr.trace_camera(o, d, depth);
         }
-        PathEvent trace_from(const PathEvent& from, Vec3 d) const {
+        PathEvent trace_from(const PathEvent& from, Vec3 d,
+                             Real depth = TRANSMITTANCE) const {
             segments += 1;
-            return tr.trace_from(from, d);
+            return tr.trace_from(from, d, depth);
         }
         Vec3 sample(const PathEvent& at, Vec2 u) const { return tr.sample(at, u); }
+        Real response(const PathEvent& at, Vec3 toward) const {
+            return tr.response(at, toward);
+        }
         LightPoint light(double u, Vec2 uv, Vec3 x) const { return tr.light(u, uv, x); }
         int cut() const { return tr.cut(); }
         double total_light_area() const { return tr.total_light_area(); }

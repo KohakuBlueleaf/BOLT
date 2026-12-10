@@ -1,7 +1,9 @@
 #include "bolt/read/particles.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <tuple>
 
 #include <omp.h>
@@ -13,6 +15,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/geometry/region_index.hpp"
+#include "bolt/material/medium.hpp"
 #include "bolt/read/control.hpp"
 #include "bolt/read/sum.hpp"
 
@@ -224,6 +227,12 @@ namespace bolt {
             const Scene& s, Source source, long count, long first,
             const std::function<void(int, const Crossing&)>& on_crossing) {
             const ControlTracer tr(s);
+            for (const Medium& m : s.media) {
+                if (m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0) {
+                    throw std::invalid_argument(
+                        "particles from an emitting medium are not built yet");
+                }
+            }
             const FacesAcross across = faces_across(s.regions);
             const RegionIndex index(s.regions);
             const std::size_t nr = s.regions.size();
@@ -334,19 +343,36 @@ namespace bolt {
                             d = branch ? sharp_branch(ev.surface.normal, d)
                                        : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
                                                         u(k, PURPOSE_DIRECTION_V)});
-                            skip =
-                                tr.planes()[static_cast<std::size_t>(ev.surface.piece)];
+                            skip = ev.surface.piece < 0
+                                       ? -1
+                                       : tr.planes()[static_cast<std::size_t>(
+                                             ev.surface.piece)];
                         }
                         Real t;
                         bool back = false;
                         const int hit = tr.nearest(o, d, skip, t, back);
-                        const Vec3 p = o + t * d;
-                        const Owner next = hit >= 0 ? owner_of(s, hit, p) : Owner{};
+                        // The media on the way (13): a flight keyed by the event ends
+                        // in one of them before the surface met, or does not.
+                        int medium = -1;
+                        Real ts = 0.0;
+                        if (!s.media.empty()) {
+                            Real depth = flight_depth(u(k, PURPOSE_FLIGHT));
+                            medium = tr.flight(
+                                o, d, hit >= 0 ? t : std::numeric_limits<Real>::infinity(),
+                                &depth, &ts);
+                        }
+                        const bool collide = medium >= 0;
+                        const Vec3 p = o + (collide ? ts : t) * d;
+                        const Owner next =
+                            collide ? Owner{s.media[static_cast<std::size_t>(medium)].region, -1}
+                                    : hit >= 0 ? owner_of(s, hit, p) : Owner{};
                         cross.clear();
                         walk_crossings(
                             s, across, index, o, own, d,
-                            hit >= 0 ? t : std::numeric_limits<Real>::infinity(),
-                            {hit, p, back, next}, cross);
+                            collide ? ts
+                                    : hit >= 0 ? t
+                                               : std::numeric_limits<Real>::infinity(),
+                            {collide ? -1 : hit, p, back, next}, cross);
                         if (!entered) {
                             if (cross.empty()) {
                                 break;  // it meets no region: not booked
@@ -354,7 +380,7 @@ namespace bolt {
                             entered = true;
                             led.entered.add(flux);
                         }
-                        if (hit >= 0 && next.region < 0) {
+                        if (!collide && hit >= 0 && next.region < 0) {
                             led.unowned_events += 1;
                         }
                         for (Crossing& c : cross) {
@@ -382,22 +408,28 @@ namespace bolt {
                                 c.flux);
                             on_crossing(thread, c);
                         }
-                        if (hit < 0) {
+                        if (!collide && hit < 0) {
                             led.sink.add(flux);
                             break;
                         }
-                        ev = tr.event(hit, p, back);
-                        if (ev.kind != PathEvent::SURFACE) {
-                            if (next.region >= 0) {
-                                add(led.region_absorbed, next.region, flux);
+                        if (collide) {
+                            // A scattering: a smoothing event inside the medium's
+                            // region, its weight the albedo.
+                            ev = tr.scattering(medium, p, d);
+                        } else {
+                            ev = tr.event(hit, p, back);
+                            if (ev.kind != PathEvent::SURFACE) {
+                                if (next.region >= 0) {
+                                    add(led.region_absorbed, next.region, flux);
+                                }
+                                led.absorbed.add(flux);
+                                break;
                             }
-                            led.absorbed.add(flux);
-                            break;
                         }
                         // A sharp surface (11): its branch, flux times its weight; a
                         // smoothing one: a direction drawn. Counted in the owner's
                         // visit.
-                        branch = tr.sharp(hit);
+                        branch = !collide && tr.sharp(hit);
                         if (next.region >= 0) {
                             Visit& v = visit[static_cast<std::size_t>(next.region)];
                             (branch ? v.sharp_events : v.events) += 1;

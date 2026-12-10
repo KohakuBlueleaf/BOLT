@@ -61,6 +61,7 @@ namespace bolt {
             {"check_solid_angle_outside", &Numerics::check_solid_angle_outside, 1e-12},
             {"check_mirror_bounds", &Numerics::check_mirror_bounds, 1e-9},
             {"check_mirror_same_keys", &Numerics::check_mirror_same_keys, 1e-12},
+            {"check_medium_law", &Numerics::check_medium_law, 1e-5},
             {"polygon_vertex_merge", &Numerics::polygon_vertex_merge, 1e-14},
             {"convex_touch_overlap", &Numerics::convex_touch_overlap, 1e-12},
             {"canonical_vertex_merge", &Numerics::canonical_vertex_merge, 1e-12},

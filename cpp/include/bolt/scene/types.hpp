@@ -106,11 +106,26 @@ namespace bolt {
         int width = 0, height = 0;
     };
 
+    // A homogeneous participating medium filling one region, its whole content
+    // (docs/implementation.md 13): the extinction (per unit length, one for the three
+    // channels), the albedo a channel in [0, 1), the Henyey-Greenstein phase function's
+    // mean cosine g in (-1, 1), and the radiance a collision emits (the medium emits
+    // extinction x emitted per unit length).
+    struct Medium {
+        int region = -1;
+        Real extinction = 0.0;
+        Colour albedo;
+        Real g = 0.0;
+        Colour emitted;
+    };
+
     struct Scene {
         std::string name;
         std::vector<Material> materials;
         std::vector<Triangle> triangles;
         std::vector<Region> regions;
+        // The media, each filling a region of its own (docs/implementation.md 13).
+        std::vector<Medium> media;
         Camera camera;
         // The environment's radiance, arriving from every direction
         // (docs/implementation.md 4.1): the object beyond the sink; zero unless the

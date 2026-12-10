@@ -104,6 +104,12 @@ namespace bolt {
     // outline soft, wide enough that 256 samples a pixel resolve it.
     Scene scene_mirror_tilt_wide(int width, int height);
 
+    // A medium (docs/implementation.md 13).
+
+    // Scene 1's room and a block of fog standing on the floor under the lamp, its own
+    // region (extinction 1.2, albedo 0.8, g 0.3).
+    Scene scene_fog(int width, int height);
+
     // Scenes of many cells: the room of scene box and its lamp, and K x K boxes
     // standing on its floor in a regular lattice, gaps of half a box's side between
     // them; each box a closed mesh in its own tight region, its height (a half to twice
@@ -118,7 +124,7 @@ namespace bolt {
     // The scene by its name: room, box, sphere, two_rooms, wall_box, big_lamp,
     // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure,
     // emitting_box, open_sky, sphere_tight, prism, ramp, mirror_wall, mirror_box,
-    // mirror_tilt, mirror_tilt_wide, grid_K (K = 1, 2, 4, 8, 16), furnace (le 1, rho
+    // mirror_tilt, mirror_tilt_wide, fog, grid_K (K = 1, 2, 4, 8, 16), furnace (le 1, rho
     // 0.5). An unknown name throws std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);
 
@@ -133,7 +139,8 @@ namespace bolt {
     // numerics' sharp_chain_cut_weight.
     int sharp_chain_cut(Real k_max);
 
-    // The largest albedo, a channel's, of the scene's surfaces.
+    // The largest albedo, a channel's, of the scene's surfaces and of its media that
+    // can scatter (extinction above 0).
     Real largest_albedo(const Scene& scene);
 
     // The scene moved as a whole: every point p goes to R (scale p) + shift, with R the

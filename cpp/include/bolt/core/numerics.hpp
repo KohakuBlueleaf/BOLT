@@ -135,6 +135,10 @@ namespace bolt {
         // Check of scene mirror_wall's flush sharp surface: A = k B with the
         // same keys (a channel, relative to the mean).
         Real check_mirror_same_keys;
+        // Check medium_law: the quadrature and the stratified sample that hold the
+        // phase function, its sampler and the free flight against their densities
+        // (relative to the total, or to the exact mean).
+        Real check_medium_law;
         // After a clip, vertices closer than this (relative to the polygon's
         // extent) are one.
         Real polygon_vertex_merge;

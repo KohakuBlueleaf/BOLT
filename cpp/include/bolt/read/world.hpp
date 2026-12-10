@@ -23,10 +23,15 @@ namespace bolt {
     public:
         World(const Scene& scene, std::vector<std::unique_ptr<Cell>> cells);
 
-        // The tracer of the estimator.
-        PathEvent trace_camera(Vec3 o, Vec3 d) const;
-        PathEvent trace_from(const PathEvent& from, Vec3 d) const;
+        // The tracer of the estimator. The optical depth a line may travel before a
+        // medium scatters it (docs/implementation.md 13) is not used: the cell side of
+        // a medium is not built yet, and a scene with one is refused by make_cells.
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d,
+                             Real depth = TRANSMITTANCE) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
+        // pi times the density of `sample` toward a direction: the cosine.
+        Real response(const PathEvent& at, Vec3 toward) const;
         // A point of an emitter chosen by area (u), as its cell gives it seen from x
         // (uniform in its solid angle there, uv): next-event estimation's point.
         LightPoint light(Real u, Vec2 uv, Vec3 x) const;

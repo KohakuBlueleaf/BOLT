@@ -104,7 +104,7 @@ namespace bolt {
         }
     }
 
-    PathEvent World::trace_camera(Vec3 o, Vec3 d) const {
+    PathEvent World::trace_camera(Vec3 o, Vec3 d, Real) const {
         thread_local std::vector<int> near;
         index_.near(o, &near);
         for (int ri : near) {
@@ -118,9 +118,13 @@ namespace bolt {
         return from_empty(o, d);
     }
 
-    PathEvent World::trace_from(const PathEvent& from, Vec3 d) const {
+    PathEvent World::trace_from(const PathEvent& from, Vec3 d, Real) const {
         const std::size_t c = static_cast<std::size_t>(from.cell);
         return carry(from.cell, cells_[c]->leave(from.surface, d));
+    }
+
+    Real World::response(const PathEvent& at, Vec3 toward) const {
+        return dot(at.surface.normal, toward);
     }
 
     Vec3 World::sample(const PathEvent& at, Vec2 u) const {

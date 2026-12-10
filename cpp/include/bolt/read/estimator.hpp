@@ -8,6 +8,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "bolt/cells/guard.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/material/medium.hpp"
 
 namespace bolt {
 
@@ -28,6 +30,11 @@ namespace bolt {
         // What the line met on its way to this event (docs/implementation.md 11): the
         // sharp surfaces passed, their weight and count, the emission met at them.
         Passage passage;
+        // A scattering in a medium (docs/implementation.md 13): the scene's medium index
+        // (-1 for a surface event) and the direction the line arrived along; `surface`
+        // holds its point, its albedo as rho, and piece -1.
+        int medium = -1;
+        Vec3 along{};
     };
 
     // A point on an emitter, with the handle of the surface it lies on.
@@ -80,8 +87,11 @@ namespace bolt {
     // sharp surfaces since the last one are the event's passage (tracers follow them).
     // One path's estimate of pixel (i, j), sample s, its walk cut after cut_events
     // events (0: the tracer's cut, walk_cut of the scene; a check may pass its own
-    // number). Tracer: trace_camera(o, d), trace_from(event, d), sample(event, u),
-    // light(u, uv, x), total_light_area(), cut(), is(event, light).
+    // number). Tracer: trace_camera(o, d, depth), trace_from(event, d, depth) (a
+    // shadow line without the depth), sample(event, u), response(event, toward),
+    // light(u, uv, x), total_light_area(), cut(), is(event, light). Each line carries
+    // the optical depth -ln(1 - u) keyed by its event and the purpose flight
+    // (docs/implementation.md 13); a shadow line carries the transmittance it met.
     template <class Tracer>
     Colour estimate_path(const Tracer& tr, const Camera& cam, int i, int j, int s,
                          PathStats& stats, Direct direct = Direct::NEXT_EVENT,
@@ -96,7 +106,10 @@ namespace bolt {
         Colour L{}, weight{1.0, 1.0, 1.0};
         const Real area = tr.total_light_area();
         const int cut = cut_events > 0 ? cut_events : tr.cut();
-        PathEvent ev = tr.trace_camera(cam.eye, camera_direction(cam, i, j));
+        auto flight = [&](int event) {
+            return flight_depth(u(event, PURPOSE_FLIGHT));
+        };
+        PathEvent ev = tr.trace_camera(cam.eye, camera_direction(cam, i, j), flight(0));
         stats.paths += 1;
         // Sharp surfaces on the camera's side of D, the first smoothing vertex.
         const int camera_sharp = ev.passage.sharp;
@@ -131,12 +144,14 @@ namespace bolt {
                     {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)}, at.point);
                 if (lp.weight > 0.0) {
                     const Vec3 wn = lp.direction;
-                    const Real cos_p = dot(at.normal, wn);
+                    // pi times the event's density toward wn (a surface's cosine).
+                    const Real cos_p = tr.response(ev, wn);
                     if (cos_p > 0.0) {
                         stats.shadow_rays += 1;
-                        if (tr.is(tr.trace_from(ev, wn), lp)) {
+                        const PathEvent shadow = tr.trace_from(ev, wn);
+                        if (tr.is(shadow, lp)) {
                             L = L + (cos_p * lp.weight / PI * weight) *
-                                        (at.rho * lp.emitted);
+                                        (at.rho * lp.emitted) * shadow.passage.weight;
                         }
                     }
                 }
@@ -148,7 +163,7 @@ namespace bolt {
             }
             const Vec3 d =
                 tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
-            ev = tr.trace_from(ev, d);
+            ev = tr.trace_from(ev, d, flight(k + 1));
         }
         return L;
     }
