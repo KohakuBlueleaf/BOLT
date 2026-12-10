@@ -60,6 +60,22 @@ namespace bolt {
         long shadow_rays = 0;
     };
 
+    // What the estimator counts (the caustic's truth, docs/implementation.md 11). The
+    // family F: light from a smoothing emitter that has met NO smoothing event since it
+    // left and AT LEAST ONE sharp surface, lighting the first smoothing vertex D the
+    // camera's line reaches. In light-to-eye notation, L S+ D S* E (the S* on the
+    // camera's side: D seen directly or through sharp surfaces). Its only term in the
+    // estimator: the emission met at the vertex after D (k == 1) with a sharp surface
+    // passed on the way (L the smoothing emitter met there). Light of the environment
+    // or emitted by a sharp surface itself is not of F.
+    // - ALL: everything (the estimator as it was).
+    // - WITHOUT_FAMILY: F left out (every L S+ D S* E).
+    // - WITHOUT_FAMILY_DIRECT: F left out only where D is seen directly (L S+ D E, no
+    //   sharp surface on the camera's side): the part light tracing connects to the
+    //   pinhole supplies (read/caustic.hpp); F through sharp surfaces (L S+ D S+ E)
+    //   stays here.
+    enum class Count { ALL, WITHOUT_FAMILY, WITHOUT_FAMILY_DIRECT };
+
     // The mark of a line (11): k, the smoothing events so far, is the loop's index; the
     // sharp surfaces since the last one are the event's passage (tracers follow them).
     // One path's estimate of pixel (i, j), sample s, its walk cut after cut_events
@@ -69,7 +85,7 @@ namespace bolt {
     template <class Tracer>
     Colour estimate_path(const Tracer& tr, const Camera& cam, int i, int j, int s,
                          PathStats& stats, Direct direct = Direct::NEXT_EVENT,
-                         int cut_events = 0) {
+                         int cut_events = 0, Count count = Count::ALL) {
         const std::uint64_t stream =
             static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) +
             static_cast<std::uint64_t>(i);
@@ -82,6 +98,8 @@ namespace bolt {
         const int cut = cut_events > 0 ? cut_events : tr.cut();
         PathEvent ev = tr.trace_camera(cam.eye, camera_direction(cam, i, j));
         stats.paths += 1;
+        // Sharp surfaces on the camera's side of D, the first smoothing vertex.
+        const int camera_sharp = ev.passage.sharp;
         for (int k = 0; k < cut; ++k) {
             // The sharp surfaces passed on the way (11): their emission (never drawn by
             // next-event estimation) counts; the line's weight takes the passage's.
@@ -98,7 +116,11 @@ namespace bolt {
             const SurfaceEvent& at = ev.surface;
             // Emission at a smoothing vertex: for the camera's line, after a sharp
             // surface since the last smoothing event, or in the walk's own form.
-            if (k == 0 || ps.sharp > 0 || direct == Direct::WALK) {
+            const bool family =
+                k == 1 && ps.sharp > 0 &&
+                (count == Count::WITHOUT_FAMILY ||
+                 (count == Count::WITHOUT_FAMILY_DIRECT && camera_sharp == 0));
+            if ((k == 0 || ps.sharp > 0 || direct == Direct::WALK) && !family) {
                 L = L + weight * at.emitted;
             }
             if (direct == Direct::NEXT_EVENT && area > 0.0) {
@@ -141,7 +163,8 @@ namespace bolt {
 
     template <class Tracer>
     Rendering render(const Tracer& tr, const Camera& cam, int samples,
-                     Direct direct = Direct::NEXT_EVENT, int cut_events = 0) {
+                     Direct direct = Direct::NEXT_EVENT, int cut_events = 0,
+                     Count count = Count::ALL) {
         Rendering out;
         out.width = cam.width;
         out.height = cam.height;
@@ -157,17 +180,17 @@ namespace bolt {
                 const int i = p % cam.width, j = p / cam.width;
                 Colour sum{}, sq{};
                 for (int s = 0; s < samples; ++s) {
-                    const Colour c =
-                        estimate_path(tr, cam, i, j, s, local, direct, cut_events);
+                    const Colour c = estimate_path(tr, cam, i, j, s, local, direct,
+                                                   cut_events, count);
                     sum = sum + c;
                     sq = sq + c * c;
                 }
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;
-                    const Real var = samples > 1
-                                         ? std::max<Real>(0.0, (sq[ch] / samples - m * m)) *
-                                               samples / (samples - 1)
-                                         : 0.0;
+                    const Real var =
+                        samples > 1 ? std::max<Real>(0.0, (sq[ch] / samples - m * m)) *
+                                          samples / (samples - 1)
+                                    : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
                     out.error[static_cast<std::size_t>(3 * p + ch)] =
                         std::sqrt(var / samples);
