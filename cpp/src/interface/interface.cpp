@@ -9,6 +9,31 @@ namespace bolt {
 
     namespace {
 
+        // Does segment ab run through the rectangle [x0, x1] x [y0, y1] over a positive
+        // length (more than 1e-12 of the rectangle's longer side; Liang-Barsky)?
+        bool segment_meets(Vec2 a, Vec2 b, double x0, double x1, double y0, double y1) {
+            double t0 = 0.0, t1 = 1.0;
+            const Vec2 d = b - a;
+            const double p[4] = {-d.x, d.x, -d.y, d.y};
+            const double q[4] = {a.x - x0, x1 - a.x, a.y - y0, y1 - a.y};
+            for (int i = 0; i < 4; ++i) {
+                if (p[i] == 0.0) {
+                    if (q[i] < 0.0) {
+                        return false;
+                    }
+                    continue;
+                }
+                const double r = q[i] / p[i];
+                if (p[i] < 0.0) {
+                    t0 = std::max(t0, r);
+                } else {
+                    t1 = std::min(t1, r);
+                }
+            }
+            const double len = std::sqrt(dot(d, d));
+            return (t1 - t0) * len > 1e-12 * std::max(x1 - x0, y1 - y0);
+        }
+
         const Polygon UNIT = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
 
         // A set in the coordinates of plane `from` carried to those of plane `to` (the same
@@ -184,6 +209,88 @@ namespace bolt {
             p.area = area(p.region) * face_scale(pc);
             p.open_area = area(p.open) * face_scale(pc);
         }
+        // The cut lines by face: for every touching cell (a shared part's other cell), the
+        // planes of its faces that run along its contact (to 1e-9 of the face's (s, t), which
+        // are relative); the contacts of all cells on one line taken together, the line cut
+        // from the first contact to the last (the openings between them included), measured
+        // where the contacts lie on the line.
+        std::vector<std::vector<FaceCut>> cuts(R * F);
+        {
+            for (int c = 0; c < R; ++c) {
+                for (int f = 0; f < F; ++f) {
+                    const int fi = itf.face_index(c, f);
+                    const PlaneCoords pc = itf.plane(c, f);
+                    struct Line {
+                        Vec2 n;
+                        double c;  // n . st + c = 0, |n| = 1
+                        double lo, hi;
+                        Vec2 dir, base;
+                    };
+                    std::vector<Line> lines;
+                    for (const int pid : itf.face_parts[fi]) {
+                        const Part& p = itf.parts[pid];
+                        if (!p.shared) {
+                            continue;
+                        }
+                        const int other = p.cell_a == c ? p.cell_b : p.cell_a;
+                        const ConvexSet contact =
+                            (p.cell_a == c && p.face_a == f)
+                                ? p.region
+                                : carry(p.region, itf.plane(p.cell_a, p.face_a), pc);
+                        for (int g = 0; g < F; ++g) {
+                            const RegionFace rg = itf.regions[other].face(g);
+                            // n_g . (origin + s eu + t ev - o_g) = 0 in face coordinates.
+                            Vec2 n{dot(pc.eu, rg.normal), dot(pc.ev, rg.normal)};
+                            double cc = dot(pc.origin - rg.origin, rg.normal);
+                            const double len = std::sqrt(dot(n, n));
+                            if (len <= 1e-9) {
+                                continue;  // parallel to the face
+                            }
+                            n = (1.0 / len) * n;
+                            cc /= len;
+                            const Vec2 dir{-n.y, n.x}, base = (-cc) * n;
+                            // The contact's points on the line: its vertices there.
+                            double lo = INFINITY, hi = -INFINITY;
+                            for (const Polygon& poly : contact) {
+                                for (const Vec2 v : poly) {
+                                    if (std::fabs(dot(n, v) + cc) <= 1e-9) {
+                                        lo = std::min(lo, dot(dir, v - base));
+                                        hi = std::max(hi, dot(dir, v - base));
+                                    }
+                                }
+                            }
+                            if (!(hi - lo > 1e-9)) {
+                                continue;  // the plane does not run along this contact
+                            }
+                            bool merged = false;
+                            for (Line& l : lines) {
+                                if (std::fabs(l.n.x - n.x) + std::fabs(l.n.y - n.y) < 1e-9 &&
+                                    std::fabs(l.c - cc) < 1e-9) {
+                                    l.lo = std::min(l.lo, lo);
+                                    l.hi = std::max(l.hi, hi);
+                                    merged = true;
+                                } else if (std::fabs(l.n.x + n.x) + std::fabs(l.n.y + n.y) <
+                                               1e-9 &&
+                                           std::fabs(l.c + cc) < 1e-9) {
+                                    // the same line, the other orientation
+                                    l.lo = std::min(l.lo, -hi);
+                                    l.hi = std::max(l.hi, -lo);
+                                    merged = true;
+                                }
+                            }
+                            if (!merged) {
+                                lines.push_back({n, cc, lo, hi, dir, base});
+                            }
+                        }
+                    }
+                    for (const Line& l : lines) {
+                        cuts[fi].push_back({{l.n, l.base},
+                                            l.base + l.lo * l.dir,
+                                            l.base + l.hi * l.dir});
+                    }
+                }
+            }
+        }
         // Pieces: each grid cell of each face intersected with each part's open support.
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < F; ++f) {
@@ -209,10 +316,45 @@ namespace bolt {
                             const double y1 = static_cast<double>(iv + 1) / nv;
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
                             const ConvexSet in = intersect(open, ConvexSet{cell});
+                            // The share divided by the whole of every cut line whose stretch
+                            // meets this grid cell: groups by side; components in each group.
+                            std::vector<ConvexSet> groups{in};
+                            for (const FaceCut& l : cuts[fi]) {
+                                if (!segment_meets(l.a, l.b, x0, x1, y0, y1)) {
+                                    continue;
+                                }
+                                std::vector<ConvexSet> next;
+                                for (const ConvexSet& gset : groups) {
+                                    ConvexSet plus, minus_side;
+                                    for (const Polygon& poly : gset) {
+                                        Polygon a1 = clip(poly, l.line);
+                                        Polygon a2 = clip(poly, l.line.flipped());
+                                        if (signed_area(a1) > 0.0) {
+                                            plus.push_back(std::move(a1));
+                                        }
+                                        if (signed_area(a2) > 0.0) {
+                                            minus_side.push_back(std::move(a2));
+                                        }
+                                    }
+                                    if (!plus.empty()) {
+                                        next.push_back(std::move(plus));
+                                    }
+                                    if (!minus_side.empty()) {
+                                        next.push_back(std::move(minus_side));
+                                    }
+                                }
+                                groups = std::move(next);
+                            }
+                            std::vector<ConvexSet> comps;
+                            for (const ConvexSet& gset : groups) {
+                                for (ConvexSet& cs : components(gset)) {
+                                    comps.push_back(std::move(cs));
+                                }
+                            }
                             // A piece is one connected component of the share; the
                             // components of one grid cell ordered by their canonical key.
                             std::vector<PositionPiece> found;
-                            for (const ConvexSet& part : components(in)) {
+                            for (const ConvexSet& part : comps) {
                                 const double a = area(part);
                                 if (a <= 0.0) {
                                     continue;
@@ -246,6 +388,7 @@ namespace bolt {
                 }
             }
         }
+        itf.face_cuts = std::move(cuts);
         itf.number_entries();
         return itf;
     }

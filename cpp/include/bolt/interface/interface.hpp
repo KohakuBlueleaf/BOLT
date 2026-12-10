@@ -46,6 +46,14 @@ namespace bolt {
         double area = 0.0;
     };
 
+    // A line that cuts a face (section 3, "Cut by the planes of the cells that touch a
+    // face"), in the face's (s, t): the line is the boundary of `line`; `a` to `b` is its
+    // stretch, from the first contact to the last.
+    struct FaceCut {
+        HalfPlane line;
+        Vec2 a, b;
+    };
+
     struct Interface {
         // The run's defaults. A cell's own counts are n_of(cell) and K_of(cell); n and K
         // here are the default only (kept for callers not yet moved to K_of).
@@ -66,6 +74,8 @@ namespace bolt {
         // For face index cell * 6 + face: the parts on it, and for each grid cell
         // (iu + n_u * iv) the pieces in it.
         std::vector<std::vector<int>> face_parts;
+        // By face index: the lines that cut it (build_interface's; the files do not hold them).
+        std::vector<std::vector<FaceCut>> face_cuts;
         std::vector<std::vector<std::vector<int>>> grid;
 
         int face_index(int cell, int face) const { return cell * Region::FACES + face; }
