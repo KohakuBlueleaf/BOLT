@@ -458,6 +458,12 @@ operators' own rows, and stored an entry and a channel, as radiances; the read l
   here: across it the light is different light by construction and no piece holds both
   sides, so the jump there says nothing of what `E`'s own mean hides. So the neighbours are
   the interface's list of edge-sharing pieces without the pairs that lie in one leaf.
+  Between two pieces whose leaves differ in size the difference is taken over `E`'s own
+  width: `|Lbar_n - Lbar_E| x 2 w_E / (w_E + w_n)`, `w` the leaves' widths (a ratio of
+  powers of two; 1 between equal leaves, so a uniform grid is unchanged). The two means
+  stand `(w_E + w_n) / 2` apart, not `w_E`: without the factor a leaf beside an unsplit
+  neighbour shows 3/4 of its parent's difference where the light is perfectly linear, and a
+  split would look as if it had met an edge of the light.
 - **An in-entry** takes both through the hand-over (across a shared part, or the empty
   space's table): the shares of the out-entries it is handed, each with its own value, and
   for `D_dir` their distance to the in-entry's mean as further lights; the share of its
