@@ -1,0 +1,75 @@
+// The cell contract, ray form (docs/implementation.md 5): a ray that enters the cell's
+// region at a face point, leaves one of its surface points or starts inside it is
+// followed to its first event; the cell also gives its emitters. This is all the rest
+// of the program may ask.
+#pragma once
+
+#include "bolt/core/frame.hpp"
+#include "bolt/scene/types.hpp"
+
+namespace bolt {
+
+    // An owned surface point met by a ray: what the contract answers, and the cell's
+    // own handle to it (piece and the private fields), to be given back to the same
+    // cell.
+    struct SurfaceEvent {
+        Vec3 point;
+        // The normal on the side the ray met (shading normal = geometric normal).
+        Vec3 normal;
+        Colour rho, emitted;
+        // The cell's handle: its piece, the side met, and the face coordinates when the
+        // piece lies in a face.
+        int piece = -1;
+        bool back = false;
+        Vec2 st;
+    };
+
+    // Where a ray leaves the region: the face, its two coordinates, the point.
+    struct ExitEvent {
+        int face = -1;
+        Vec2 st;
+        Vec3 point;
+    };
+
+    struct CellEvent {
+        enum Kind { EXIT, SURFACE, ABSORBED };
+        Kind kind = ABSORBED;
+        ExitEvent exit;
+        SurfaceEvent surface;
+    };
+
+    // A point on one of the cell's emitters.
+    struct EmitterPoint {
+        int piece = -1;
+        Vec3 point, normal;
+        Colour emitted;
+    };
+
+    class Cell {
+    public:
+        virtual ~Cell() = default;
+
+        // The ray entering through face f at the face coordinates st (the point q)
+        // along d.
+        virtual CellEvent enter(int face, Vec2 st, Vec3 q, Vec3 d) const = 0;
+
+        // The ray leaving the surface point of `from` (an event of this cell) along d.
+        virtual CellEvent leave(const SurfaceEvent& from, Vec3 d) const = 0;
+
+        // The ray starting at the point o strictly inside the region along d.
+        virtual CellEvent start(Vec3 o, Vec3 d) const = 0;
+
+        // The direction about the event's normal of the square point u, with density
+        // cos / pi (the concentric map); the walk's weight is the event's rho.
+        virtual Vec3 sample(const SurfaceEvent& at, Vec2 u) const = 0;
+
+        // The emitters: their number, each one's area and key (the scene's triangle it
+        // is a piece of), and the point of emitter i at the square point u, uniform in
+        // area.
+        virtual int emitter_count() const = 0;
+        virtual double emitter_area(int i) const = 0;
+        virtual int emitter_key(int i) const = 0;
+        virtual EmitterPoint emitter_point(int i, Vec2 u) const = 0;
+    };
+
+}  // namespace bolt

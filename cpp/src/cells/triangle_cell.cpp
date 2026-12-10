@@ -1,0 +1,144 @@
+#include "bolt/cells/triangle_cell.hpp"
+
+#include <limits>
+
+#include "bolt/cells/guard.hpp"
+#include "bolt/cells/primitive.hpp"
+#include "bolt/geometry/region.hpp"
+
+namespace bolt {
+
+    TriangleCell::TriangleCell(const Region& region, std::vector<Piece> pieces,
+                               std::vector<Material> materials)
+        : region_(region),
+          pieces_(std::move(pieces)),
+          materials_(std::move(materials)) {
+        guard::CellScope scope;
+        for (std::size_t i = 0; i < pieces_.size(); ++i) {
+            const Piece& pc = pieces_[i];
+            if (pc.face >= 0) {
+                in_face_[static_cast<std::size_t>(pc.face)].push_back(
+                    static_cast<int>(i));
+            } else {
+                inner_.push_back(static_cast<int>(i));
+            }
+            guard::touch();
+            const Colour e = materials_[static_cast<std::size_t>(pc.material)].emitted;
+            if (e.x > 0.0 || e.y > 0.0 || e.z > 0.0) {
+                emitters_.push_back(static_cast<int>(i));
+            }
+        }
+    }
+
+    CellEvent TriangleCell::surface(int i, Vec3 p, bool back, Vec2 st) const {
+        const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+        CellEvent e;
+        if (back && !pc.two_sided) {
+            e.kind = CellEvent::ABSORBED;
+            return e;
+        }
+        guard::touch();
+        const Material& m = materials_[static_cast<std::size_t>(pc.material)];
+        e.kind = CellEvent::SURFACE;
+        e.surface.point = p;
+        e.surface.normal = back ? -pc.frame.m : pc.frame.m;
+        e.surface.rho = m.rho;
+        e.surface.emitted = m.emitted;
+        e.surface.piece = i;
+        e.surface.back = back;
+        e.surface.st = st;
+        return e;
+    }
+
+    CellEvent TriangleCell::march(Vec3 o, Vec3 d, const Local& lo,
+                                  int skip_plane) const {
+        const RegionExit ex =
+            region_exit(region_, lo, region_local_direction(region_, d));
+        double best = ex.t;
+        int hit = -1;
+        for (int i : inner_) {
+            const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+            if (pc.plane == skip_plane) {
+                continue;
+            }
+            double t;
+            if (ray_triangle(o, d, pc.p, t) && t < best) {
+                best = t;
+                hit = i;
+            }
+        }
+        if (hit >= 0) {
+            const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
+            return surface(hit, o + best * d, dot(d, pc.frame.m) > 0.0, {});
+        }
+        // At the exit, a surface lying in that face is met from behind.
+        for (int i : in_face_[static_cast<std::size_t>(ex.face)]) {
+            if (point_in_triangle_2d(ex.st, pieces_[static_cast<std::size_t>(i)].st)) {
+                return surface(i, region_world(region_, ex.point), true, ex.st);
+            }
+        }
+        CellEvent e;
+        e.kind = CellEvent::EXIT;
+        e.exit = {ex.face, ex.st, region_world(region_, ex.point)};
+        return e;
+    }
+
+    CellEvent TriangleCell::enter(int face, Vec2 st, Vec3 q, Vec3 d) const {
+        guard::CellScope scope;
+        for (int i : in_face_[static_cast<std::size_t>(face)]) {
+            if (point_in_triangle_2d(st, pieces_[static_cast<std::size_t>(i)].st)) {
+                return surface(i, q, false, st);
+            }
+        }
+        return march(q, d, face_local(region_, face, st), -1);
+    }
+
+    CellEvent TriangleCell::leave(const SurfaceEvent& from, Vec3 d) const {
+        guard::CellScope scope;
+        const Piece& pc = pieces_[static_cast<std::size_t>(from.piece)];
+        if (pc.face >= 0) {
+            CellEvent e;
+            if (dot(d, region_.face(pc.face).normal) > 0.0) {
+                e.kind = CellEvent::EXIT;
+                e.exit = {pc.face, from.st, from.point};
+            }
+            return e;  // into the region from a surface that looks out of it: absorbed
+        }
+        return march(from.point, d, region_local(region_, from.point), pc.plane);
+    }
+
+    CellEvent TriangleCell::start(Vec3 o, Vec3 d) const {
+        guard::CellScope scope;
+        return march(o, d, region_local(region_, o), -1);
+    }
+
+    Vec3 TriangleCell::sample(const SurfaceEvent& at, Vec2 u) const {
+        guard::CellScope scope;
+        const Frame& f = pieces_[static_cast<std::size_t>(at.piece)].frame;
+        return lambert_direction(f, at.back, u);
+    }
+
+    int TriangleCell::emitter_count() const {
+        return static_cast<int>(emitters_.size());
+    }
+
+    double TriangleCell::emitter_area(int i) const {
+        return pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])]
+            .area;
+    }
+
+    int TriangleCell::emitter_key(int i) const {
+        return pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])]
+            .triangle;
+    }
+
+    EmitterPoint TriangleCell::emitter_point(int i, Vec2 u) const {
+        guard::CellScope scope;
+        const int k = emitters_[static_cast<std::size_t>(i)];
+        const Piece& pc = pieces_[static_cast<std::size_t>(k)];
+        guard::touch();
+        return {k, triangle_point(pc.p, u.x, u.y), pc.frame.m,
+                materials_[static_cast<std::size_t>(pc.material)].emitted};
+    }
+
+}  // namespace bolt

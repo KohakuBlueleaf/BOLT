@@ -1,0 +1,46 @@
+// The first kind of cell: owned triangles with Lambert materials. Surfaces lying in a
+// face are met by the exact rule in the face's two coordinates (the event at distance
+// 0, from the front when entering, from behind when leaving); the others for t > 0
+// strictly.
+#pragma once
+
+#include <array>
+#include <vector>
+
+#include "bolt/cells/cell.hpp"
+#include "bolt/cells/ownership.hpp"
+
+namespace bolt {
+
+    class TriangleCell : public Cell {
+    public:
+        TriangleCell(const Region& region, std::vector<Piece> pieces,
+                     std::vector<Material> materials);
+
+        CellEvent enter(int face, Vec2 st, Vec3 q, Vec3 d) const override;
+        CellEvent leave(const SurfaceEvent& from, Vec3 d) const override;
+        CellEvent start(Vec3 o, Vec3 d) const override;
+        Vec3 sample(const SurfaceEvent& at, Vec2 u) const override;
+
+        int emitter_count() const override;
+        double emitter_area(int i) const override;
+        int emitter_key(int i) const override;
+        EmitterPoint emitter_point(int i, Vec2 u) const override;
+
+    private:
+        // The first event of the ray from the local point lo (world o) along d, meeting
+        // the pieces not in a face for t > 0 strictly, skipping the plane `skip_plane`.
+        CellEvent march(Vec3 o, Vec3 d, const std::array<double, 3>& lo,
+                        int skip_plane) const;
+        // The event of meeting piece i at point p, from the front or from behind.
+        CellEvent surface(int i, Vec3 p, bool back, Vec2 st) const;
+
+        Region region_;
+        std::vector<Piece> pieces_;
+        std::vector<Material> materials_;
+        std::array<std::vector<int>, Region::FACES> in_face_;
+        std::vector<int> inner_;
+        std::vector<int> emitters_;
+    };
+
+}  // namespace bolt
