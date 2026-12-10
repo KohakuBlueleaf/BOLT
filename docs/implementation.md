@@ -147,8 +147,17 @@ go. So no piece lies on both sides of such a crossing:
   a door or a slit between two stretches of wall in one plane is an opening IN that plane,
   and the floor under it is cut at both of the wall's faces like the floor beside it;
 - beyond the last contact the line cuts nothing;
-- in every grid cell that the cut stretch meets, the grid cell's share is divided by the
-  whole line, and its shares on the two sides belong to different pieces.
+- in every grid cell that the cut stretch meets over a positive length, the grid cell's
+  share is divided by the whole line, and its shares on the two sides belong to different
+  pieces, those of shared parts too.
+- What counts as such a plane: a plane of a touching cell that runs ALONG that cell's
+  contact (two of the contact's corners lie on it), whatever its angle to the face; a plane
+  that crosses the face away from every contact cuts nothing. Contacts on one line are
+  merged whichever side their cells are on. A line that lies in the face's own boundary cuts
+  nothing. Each face is cut in its own grid by its own touching cells.
+- So around the foot of a box on a floor the exposed floor of a grid cell that holds a
+  corner of the foot is three pieces: the part facing one side of the box, the part facing
+  the other, and the corner that faces neither.
 This is a statement about cells and faces and holds whichever way the scene is turned. It
 was missing: pieces reached from a doorway into the room, and the partitions' far faces
 received 3 to 12 % too much light at any count of bins, 5 % of a dark room's picture.
