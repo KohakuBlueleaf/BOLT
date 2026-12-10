@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 #include "bolt/cells/guard.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/read/estimator.hpp"
+#include "bolt/geometry/region.hpp"
 #include "bolt/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -16,6 +18,8 @@ namespace bolt {
     namespace {
 
         constexpr std::uint64_t LAMP_STREAM = 6ULL << 60;
+        constexpr std::uint64_t ENV_STREAM = 7ULL << 60;
+        constexpr std::uint64_t PURPOSE_DISC_U = 15, PURPOSE_DISC_V = 16;
         constexpr std::uint64_t PURPOSE_POSITION_U = 11, PURPOSE_POSITION_V = 12;
         constexpr std::uint64_t PURPOSE_SQUARE_U = 13, PURPOSE_SQUARE_V = 14;
         // Chunks of points summed apart and added in their order: the sum does not depend on
@@ -68,8 +72,30 @@ namespace bolt {
 
         struct Tally {
             std::vector<Colour> S;
-            Colour sink, absorbed, cut, lost;
+            Colour sink, absorbed, cut, lost, entered;
         };
+
+        // The sphere about the regions' corners: its centre and radius.
+        void bounding_sphere(const Scene& s, Vec3* centre, double* radius) {
+            Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+            std::vector<Vec3> corners;
+            for (const Region& r : s.regions) {
+                for (int k = 0; k < 8; ++k) {
+                    Vec3 p = r.centre;
+                    for (int a = 0; a < 3; ++a) {
+                        p = p + (((k >> a) & 1) ? r.half[a] : -r.half[a]) * r.axis[a];
+                    }
+                    corners.push_back(p);
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+            *centre = 0.5 * (lo + hi);
+            *radius = 0.0;
+            for (const Vec3& p : corners) {
+                *radius = std::max(*radius, length(p - *centre));
+            }
+        }
 
         // The rest of a line from its first surface event `ev` in cell c: c's own walk
         // (C-STOCH) until it leaves c (S at that out-entry) or is absorbed.
@@ -111,7 +137,8 @@ namespace bolt {
 
     LampEnd lamp_end(const Scene& scene, const Interface& itf,
                      std::vector<std::unique_ptr<Cell>> world_cells,
-                     const std::vector<std::unique_ptr<Cell>>& cells, int lamp_p, int lamp_d) {
+                     const std::vector<std::unique_ptr<Cell>>& cells, int lamp_p, int lamp_d,
+                     int env_p, int env_d) {
         const World world(scene, std::move(world_cells));
         const int cut = walk_cut(largest_albedo(scene));
         const std::size_t n = static_cast<std::size_t>(itf.entry_count());
@@ -198,6 +225,103 @@ namespace bolt {
             le.lost = le.lost + t.lost;
         }
         le.lines = static_cast<long>(items.size()) * lamp_d * lamp_d;
+
+        // The environment's lines.
+        le.env_p = env_p;
+        le.env_d = env_d;
+        le.S_env.assign(n, {});
+        const Colour env = scene.environment;
+        if (env.x <= 0.0 && env.y <= 0.0 && env.z <= 0.0) {
+            return le;
+        }
+        if (env_p <= 0 || env_d <= 0) {
+            throw std::invalid_argument("lamp_end: a scene with an environment needs env_p, "
+                                        "env_d >= 1");
+        }
+        Vec3 centre;
+        double R = 0.0;
+        bounding_sphere(scene, &centre, &R);
+        const int dirs = env_d * env_d;
+        const double count = static_cast<double>(dirs) * env_p * env_p;
+        const Colour w = (PI * R * R * 4.0 * PI / count) * env;
+        std::vector<Tally> env_chunks(CHUNKS);
+        const int per_dir = (dirs + CHUNKS - 1) / CHUNKS;
+#pragma omp parallel
+        {
+#pragma omp for schedule(dynamic, 1)
+            for (int k = 0; k < CHUNKS; ++k) {
+                Tally& t = env_chunks[static_cast<std::size_t>(k)];
+                t.S.assign(n, {});
+                for (int j = k * per_dir; j < std::min(dirs, (k + 1) * per_dir); ++j) {
+                    const std::uint64_t dj = static_cast<std::uint64_t>(j);
+                    const double cz =
+                        1.0 - 2.0 * ((j % env_d) +
+                                     keyed_uniform(ENV_STREAM, dj, 0, PURPOSE_SQUARE_U)) /
+                                  env_d;
+                    const double phi =
+                        2.0 * PI *
+                        ((j / env_d) + keyed_uniform(ENV_STREAM, dj, 0, PURPOSE_SQUARE_V)) /
+                        env_d;
+                    const double sz = std::sqrt(std::max(0.0, 1.0 - cz * cz));
+                    const Vec3 d{sz * std::cos(phi), sz * std::sin(phi), cz};
+                    const Vec3 a = std::abs(d.x) < 0.5 ? Vec3{1.0, 0.0, 0.0}
+                                                       : Vec3{0.0, 1.0, 0.0};
+                    const Vec3 t1 = normalize(a - dot(a, d) * d), t2 = cross(d, t1);
+                    for (int b = 0; b < env_p; ++b) {
+                        for (int c = 0; c < env_p; ++c) {
+                            const std::uint64_t line = dj * static_cast<std::uint64_t>(env_p) *
+                                                           static_cast<std::uint64_t>(env_p) +
+                                                       static_cast<std::uint64_t>(c + env_p * b);
+                            const double rr =
+                                R * std::sqrt((c + keyed_uniform(ENV_STREAM, line, 0,
+                                                                 PURPOSE_DISC_U)) /
+                                              env_p);
+                            const double psi =
+                                2.0 * PI *
+                                (b + keyed_uniform(ENV_STREAM, line, 0, PURPOSE_DISC_V)) /
+                                env_p;
+                            const Vec3 o = centre - R * d + (rr * std::cos(psi)) * t1 +
+                                           (rr * std::sin(psi)) * t2;
+                            bool enters = false;
+                            RegionExit e;
+                            for (const Region& r : scene.regions) {
+                                if (region_entry(r, o, d, e)) {
+                                    enters = true;
+                                    break;
+                                }
+                            }
+                            if (!enters) {
+                                continue;
+                            }
+                            t.entered = t.entered + w;
+                            const PathEvent first = world.trace_camera(o, d);
+                            if (first.kind == PathEvent::SINK) {
+                                t.sink = t.sink + w;
+                            } else if (first.kind == PathEvent::ABSORBED) {
+                                t.absorbed = t.absorbed + w;
+                            } else {
+                                in_first_cell(itf, *cells[static_cast<std::size_t>(first.cell)],
+                                              first.cell, first.surface, w, ENV_STREAM, line,
+                                              cut, t);
+                            }
+                        }
+                    }
+                }
+            }
+            guard::flush();
+        }
+        for (const Tally& t : env_chunks) {
+            for (std::size_t e = 0; e < n; ++e) {
+                le.S_env[e] = le.S_env[e] + t.S[e];
+                le.S[e] = le.S[e] + t.S[e];
+            }
+            le.entered = le.entered + t.entered;
+            le.env_sink = le.env_sink + t.sink;
+            le.absorbed = le.absorbed + t.absorbed;
+            le.cut = le.cut + t.cut;
+            le.lost = le.lost + t.lost;
+        }
+        le.env_lines = static_cast<long>(count);
         return le;
     }
 

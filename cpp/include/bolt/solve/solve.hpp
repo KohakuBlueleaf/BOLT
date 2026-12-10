@@ -45,12 +45,12 @@ namespace bolt {
     Solution solve(const Interface& itf, const FieldForm& ff, const Transport& tr,
                    const std::vector<Colour>& S, double tol);
 
-    // The power, by channel: emitted = the lamp end's own (to the sink, absorbed, cut,
-    // lost in its first cell) + sum S, and sum S = the field's absorbed (the columns'
-    // absorbed applied to xu) + sink + lost (exits on no entry, H's lost) + cut, the
-    // residual of the whole.
+    // The power, by channel: emitted + entered (the environment's lines that enter a
+    // region) = the lamp end's own (to the sink, absorbed, cut, lost in its first cell) +
+    // sum S, and sum S = the field's absorbed (the columns' absorbed applied to xu) + sink +
+    // lost (exits on no entry, H's lost) + cut, the residual of the whole.
     struct Ledger {
-        Colour emitted, lamp_sink, lamp_absorbed, lamp_cut, lamp_lost, S;
+        Colour emitted, entered, lamp_sink, lamp_absorbed, lamp_cut, lamp_lost, S;
         Colour absorbed, sink, lost, cut, residual;
     };
     Ledger ledger(const Interface& itf, const FieldForm& ff, const Transport& tr,
@@ -63,6 +63,7 @@ namespace bolt {
     LampEnd load_lamp_end(const std::string& dir);
 
     // The directory of a solution under its field form's directory.
-    std::string solve_dir(const std::string& field, int m, int q, int lamp_p, int lamp_d);
+    std::string solve_dir(const std::string& field, int m, int q, int lamp_p, int lamp_d,
+                          int env_p, int env_d);
 
 }  // namespace bolt

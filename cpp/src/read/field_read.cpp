@@ -131,9 +131,18 @@ namespace bolt {
             stats.near_passes += 1;
             return false;
         };
+        // After a read, where the scene has an environment, the line goes on as a line to
+        // its first surface event or to the sink (4.1): the environment's unreflected light
+        // is never in the field.
+        const Colour env = scene_.environment;
+        const bool has_env = env.x > 0.0 || env.y > 0.0 || env.z > 0.0;
+        bool tail = false;
         while (true) {
             if (ev.kind == CellEvent::ABSORBED) {
                 stats.absorbed += 1;
+                return L;
+            }
+            if (ev.kind == CellEvent::SURFACE && tail) {
                 return L;
             }
             if (ev.kind == CellEvent::SURFACE) {
@@ -158,10 +167,19 @@ namespace bolt {
             }
             // An exit of `cell`: the light arriving along -d is the cell's in-light there.
             const Vec3 x = ev.exit.point;
-            const int in = find_entry(itf_, cell, ev.exit.face, ev.exit.st, -1.0 * d);
-            if (may_read(in, x)) {
-                stats.reads += 1;
-                return L + w * radiance(xu_, in);
+            if (!tail) {
+                const int in = find_entry(itf_, cell, ev.exit.face, ev.exit.st, -1.0 * d);
+                if (may_read(in, x)) {
+                    stats.reads += 1;
+                    L = L + w * radiance(xu_, in);
+                    if (!has_env) {
+                        return L;
+                    }
+                    tail = true;
+                }
+            }
+            if (tail) {
+                stats.env_crossings += 1;
             }
             int face = -1, held = 0;
             Vec2 st;
@@ -184,16 +202,26 @@ namespace bolt {
                 }
             }
             if (hit < 0) {
+                // A line that goes to the sink brings the environment back along itself.
                 stats.sinks += 1;
-                return L;
+                return L + w * env;
             }
             const Region& reg = scene_.regions[static_cast<std::size_t>(hit)];
             const Vec3 y = region_world(reg, entry.point);
             // The light arriving along -d is the out-light of the region entered.
-            const int out = find_entry(itf_, hit, entry.face, entry.st, -1.0 * d);
-            if (may_read(out, y)) {
-                stats.reads += 1;
-                return L + w * radiance(u_, out);
+            if (!tail) {
+                const int out = find_entry(itf_, hit, entry.face, entry.st, -1.0 * d);
+                if (may_read(out, y)) {
+                    stats.reads += 1;
+                    L = L + w * radiance(u_, out);
+                    if (!has_env) {
+                        return L;
+                    }
+                    tail = true;
+                }
+            }
+            if (tail) {
+                stats.env_crossings += 1;
             }
             cell = hit;
             ev = cells_[static_cast<std::size_t>(cell)]->enter(entry.face, entry.st, y, d);
@@ -209,6 +237,9 @@ namespace bolt {
         stats.segments += 1;
         if (error) {
             *error = {};
+        }
+        if (p.kind == PathEvent::SINK) {
+            return scene_.environment;
         }
         if (p.kind != PathEvent::SURFACE) {
             return {};
@@ -251,6 +282,10 @@ namespace bolt {
         for (int s = 0; s < samples; ++s) {
             const std::uint64_t k = static_cast<std::uint64_t>(s);
             const PathEvent p = world_.trace_camera(cam.eye, camera_direction(cam, i, j));
+            if (p.kind == PathEvent::SINK) {
+                sum = sum + scene_.environment;
+                continue;
+            }
             if (p.kind != PathEvent::SURFACE) {
                 continue;
             }

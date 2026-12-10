@@ -32,9 +32,13 @@ namespace bolt {
     // each crossing binned by find_entry. A particle's crossings come one after another in
     // one thread, and in a scene whose emitters all lie in a face and look out a particle's
     // first crossing is before its first surface event, so an unscattered crossing marks
-    // the start of a particle; a scene with an emitter elsewhere is refused (throws).
+    // the start of a particle; a scene with an emitter elsewhere is refused (throws). The
+    // environment's particles (source ENVIRONMENT) start outside every region, so their
+    // first crossing is unscattered too.
+    enum class Particles { LAMPS, ENVIRONMENT };
     ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
-                                   int batches, int first_batch = 0);
+                                   int batches, int first_batch = 0,
+                                   Particles source = Particles::LAMPS);
 
     // One quantity held against its counts: the flux-weighted mean of |solved - counted| /
     // counted, the entries beyond 3 standard errors against those chance allows (Student's
@@ -48,10 +52,11 @@ namespace bolt {
                     const std::vector<Colour>& counted, const std::vector<Colour>& error,
                     int side, int batches);
 
-    // Prints the three comparisons (S, u, xu) and the totals by face; returns them.
+    // Prints the three comparisons (S, u, xu; S alone when s is null) and the totals by
+    // face; returns them.
     std::vector<Agreement> report_against_particles(const Interface& itf,
                                                     const std::vector<Colour>& S,
-                                                    const Solution& s, const ParticleCounts& c,
+                                                    const Solution* s, const ParticleCounts& c,
                                                     bool by_face);
 
 }  // namespace bolt

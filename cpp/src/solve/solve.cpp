@@ -140,7 +140,8 @@ namespace bolt {
                   const LampEnd& le, const Solution& s) {
         Ledger l;
         l.emitted = le.emitted;
-        l.lamp_sink = le.sink;
+        l.entered = le.entered;
+        l.lamp_sink = le.sink + le.env_sink;
         l.lamp_absorbed = le.absorbed;
         l.lamp_cut = le.cut;
         l.lamp_lost = le.lost;
@@ -157,7 +158,7 @@ namespace bolt {
                 l.lost = l.lost + tr.lost[i] * s.u[i];
             }
         }
-        l.residual = l.emitted - l.lamp_sink - l.lamp_absorbed - l.lamp_cut - l.lamp_lost -
+        l.residual = l.emitted + l.entered - l.lamp_sink - l.lamp_absorbed - l.lamp_cut - l.lamp_lost -
                      l.absorbed - l.sink - l.lost - l.cut;
         return l;
     }
@@ -167,13 +168,15 @@ namespace bolt {
         write_colours(dir + "/u.npy", s.u);
         write_colours(dir + "/xu.npy", s.xu);
         write_colours(dir + "/S.npy", le.S);
-        write_colours(dir + "/lamp_totals.npy",
-                      {le.emitted, le.sink, le.absorbed, le.cut, le.lost});
+        write_colours(dir + "/S_env.npy", le.S_env);
+        write_colours(dir + "/lamp_totals.npy", {le.emitted, le.sink, le.absorbed, le.cut,
+                                                 le.lost, le.entered, le.env_sink});
         write_npy(dir + "/counts.npy",
-                  std::vector<double>{static_cast<double>(s.iterations),
-                                      static_cast<double>(le.lamp_p),
-                                      static_cast<double>(le.lamp_d),
-                                      static_cast<double>(le.lines)});
+                  std::vector<double>{
+                      static_cast<double>(s.iterations), static_cast<double>(le.lamp_p),
+                      static_cast<double>(le.lamp_d), static_cast<double>(le.lines),
+                      static_cast<double>(le.env_p), static_cast<double>(le.env_d),
+                      static_cast<double>(le.env_lines)});
     }
 
     Solution load_solution(const std::string& dir) {
@@ -187,22 +190,30 @@ namespace bolt {
     LampEnd load_lamp_end(const std::string& dir) {
         LampEnd le;
         le.S = read_colours(dir + "/S.npy");
+        le.S_env = read_colours(dir + "/S_env.npy");
         const std::vector<Colour> t = read_colours(dir + "/lamp_totals.npy");
         le.emitted = t[0];
         le.sink = t[1];
         le.absorbed = t[2];
         le.cut = t[3];
         le.lost = t[4];
+        le.entered = t[5];
+        le.env_sink = t[6];
         const std::vector<double> c = read_npy_f8(dir + "/counts.npy");
         le.lamp_p = static_cast<int>(c[1]);
         le.lamp_d = static_cast<int>(c[2]);
         le.lines = static_cast<long>(c[3]);
+        le.env_p = static_cast<int>(c[4]);
+        le.env_d = static_cast<int>(c[5]);
+        le.env_lines = static_cast<long>(c[6]);
         return le;
     }
 
-    std::string solve_dir(const std::string& field, int m, int q, int lamp_p, int lamp_d) {
+    std::string solve_dir(const std::string& field, int m, int q, int lamp_p, int lamp_d,
+                          int env_p, int env_d) {
         return field + "/solve_m" + std::to_string(m) + "_q" + std::to_string(q) + "_lamp" +
-               std::to_string(lamp_p) + "x" + std::to_string(lamp_d);
+               std::to_string(lamp_p) + "x" + std::to_string(lamp_d) + "_env" +
+               std::to_string(env_p) + "x" + std::to_string(env_d);
     }
 
 }  // namespace bolt

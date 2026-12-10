@@ -14,7 +14,7 @@
 namespace bolt {
 
     ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
-                                   int batches, int first_batch) {
+                                   int batches, int first_batch, Particles source) {
         for (const Triangle& t : scene.triangles) {
             const Colour le = scene.materials[static_cast<std::size_t>(t.material)].emitted;
             if (le.x + le.y + le.z == 0.0) {
@@ -45,35 +45,39 @@ namespace bolt {
             // Per thread: whether the current particle has left a cell since its first
             // surface event.
             std::vector<char> exited(static_cast<std::size_t>(threads), 0);
-            const ParticleLedger led = trace_particles(
-                scene, per_batch, static_cast<long>(first_batch + b) * per_batch,
-                [&](int t, const Crossing& c) {
-                    const std::size_t th = static_cast<std::size_t>(t);
-                    if (!c.scattered) {
-                        exited[th] = 0;
-                        return;
+            const auto tally = [&](int t, const Crossing& c) {
+                const std::size_t th = static_cast<std::size_t>(t);
+                if (!c.scattered) {
+                    exited[th] = 0;
+                    return;
+                }
+                const int e = find_entry(itf, c.region, c.face, c.st, c.direction);
+                const bool first = !c.into && !exited[th];
+                if (!c.into) {
+                    exited[th] = 1;
+                }
+                if (e < 0) {
+                    lost[th] += c.flux.x + c.flux.y + c.flux.z;
+                    return;
+                }
+                auto& L = local[th];
+                const std::size_t i = static_cast<std::size_t>(e);
+                if (c.into) {
+                    L[2][i] = L[2][i] + c.flux;
+                } else {
+                    L[1][i] = L[1][i] + c.flux;
+                    if (first) {
+                        L[0][i] = L[0][i] + c.flux;
                     }
-                    const int e = find_entry(itf, c.region, c.face, c.st, c.direction);
-                    const bool first = !c.into && !exited[th];
-                    if (!c.into) {
-                        exited[th] = 1;
-                    }
-                    if (e < 0) {
-                        lost[th] += c.flux.x + c.flux.y + c.flux.z;
-                        return;
-                    }
-                    auto& L = local[th];
-                    const std::size_t i = static_cast<std::size_t>(e);
-                    if (c.into) {
-                        L[2][i] = L[2][i] + c.flux;
-                    } else {
-                        L[1][i] = L[1][i] + c.flux;
-                        if (first) {
-                            L[0][i] = L[0][i] + c.flux;
-                        }
-                    }
-                });
-            emitted += led.emitted.x + led.emitted.y + led.emitted.z;
+                }
+            };
+            const long first = static_cast<long>(first_batch + b) * per_batch;
+            const ParticleLedger led =
+                source == Particles::LAMPS
+                    ? trace_particles(scene, per_batch, first, tally)
+                    : trace_environment_particles(scene, per_batch, first, tally);
+            emitted += led.emitted.x + led.emitted.y + led.emitted.z + led.entered.x +
+                       led.entered.y + led.entered.z;
             for (int k = 0; k < Q; ++k) {
                 double total = 0.0;
                 for (std::size_t e = 0; e < n; ++e) {
@@ -168,13 +172,14 @@ namespace bolt {
 
     std::vector<Agreement> report_against_particles(const Interface& itf,
                                                     const std::vector<Colour>& S,
-                                                    const Solution& s, const ParticleCounts& c,
+                                                    const Solution* s, const ParticleCounts& c,
                                                     bool by_face) {
-        constexpr int Q = 3;
-        const char* names[Q] = {"S", "u", "xu"};
-        const std::vector<Colour>* solved[Q] = {&S, &s.u, &s.xu};
-        const std::vector<Colour>* counted[Q] = {&c.S, &c.u, &c.xu};
-        const std::vector<Colour>* errors[Q] = {&c.S_error, &c.u_error, &c.xu_error};
+        // Without a solution only S is held.
+        const int Q = s ? 3 : 1;
+        const char* names[3] = {"S", "u", "xu"};
+        const std::vector<Colour>* solved[3] = {&S, s ? &s->u : nullptr, s ? &s->xu : nullptr};
+        const std::vector<Colour>* counted[3] = {&c.S, &c.u, &c.xu};
+        const std::vector<Colour>* errors[3] = {&c.S_error, &c.u_error, &c.xu_error};
         std::vector<Agreement> out;
         std::printf("  particles %ld in %d batches; crossings on no entry %.3e of the power\n",
                     c.particles, c.batches, c.unbinned);

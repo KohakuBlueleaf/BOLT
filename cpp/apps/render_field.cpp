@@ -1,6 +1,6 @@
 // The field read (docs/implementation.md 7): the picture from the solved field.
-// Usage: render_field SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d  (reads the
-// solution written by solve_field; c_near "inf" never reads; writes
+// Usage: render_field SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d env_p env_d
+// (reads the solution written by solve_field; c_near "inf" never reads; writes
 // out/SCENE_field_n<n>_K<K>_lp<l_p>_ld<l_d>_g<g>_c<c_near>.{npy,ppm} and _error.npy, each
 // pixel's error from its gather lattice's spread).
 #include <chrono>
@@ -20,9 +20,10 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
-    if (argc != 14) {
+    if (argc != 16) {
         std::fprintf(stderr,
-                     "usage: %s SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d\n",
+                     "usage: %s SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d "
+                     "env_p env_d\n",
                      argv[0]);
         return 2;
     }
@@ -34,12 +35,13 @@ int main(int argc, char** argv) {
     const int l_p = std::atoi(argv[8]), l_d = std::atoi(argv[9]);
     const int m = std::atoi(argv[10]), q = std::atoi(argv[11]);
     const int lamp_p = std::atoi(argv[12]), lamp_d = std::atoi(argv[13]);
+    const int env_p = std::atoi(argv[14]), env_d = std::atoi(argv[15]);
     const Scene scene = scene_by_name(argv[1], width, height);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = build_interface(scene, n, K);
     const Solution s =
         load_solution(solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m, q,
-                                lamp_p, lamp_d));
+                                lamp_p, lamp_d, env_p, env_d));
     const Ownership own = own_scene(scene);
     const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own), s.u,
                              s.xu, g, c_near);
@@ -70,6 +72,7 @@ int main(int argc, char** argv) {
             total.absorbed += st.absorbed;
             total.shadow_rays += st.shadow_rays;
             total.segments += st.segments;
+            total.env_crossings += st.env_crossings;
         }
     }
     const double secs =
@@ -91,12 +94,14 @@ int main(int argc, char** argv) {
                 "%.6f +- %.6f; %.1f s -> %s.ppm\n",
                 scene.name.c_str(), width, height, g, c_arg.c_str(), n, K, l_p, l_d, m, q,
                 mean, se, secs, base.c_str());
-    std::printf("  a pixel: %.1f segments walked + %.1f shadow rays, %.2f reads; near passes "
-                "%ld, unreadable %ld, sinks %ld, absorbed %ld, cuts %ld; content accesses "
-                "from outside cells %llu\n",
+    std::printf("  a pixel: %.1f segments walked + %.1f shadow rays, %.2f reads, %.2f face "
+                "crossings after a read for the environment; near passes %ld, unreadable %ld, "
+                "sinks %ld, absorbed %ld, cuts %ld; content accesses from outside cells %llu\n",
                 static_cast<double>(total.segments) / pixels,
                 static_cast<double>(total.shadow_rays) / pixels,
-                static_cast<double>(total.reads) / pixels, total.near_passes, total.unreadable,
+                static_cast<double>(total.reads) / pixels,
+                static_cast<double>(total.env_crossings) / pixels, total.near_passes,
+                total.unreadable,
                 total.sinks, total.absorbed, total.cuts,
                 static_cast<unsigned long long>(guard::outside()));
     return guard::outside() == 0 ? 0 : 1;

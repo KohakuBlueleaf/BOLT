@@ -1,7 +1,8 @@
 // Check (docs/implementation.md 9, read): THE IDENTITY: the read's walk with c_near = inf,
 // drawing the traced estimator's own keyed numbers (FieldReader::pixel_paths), equals the
 // traced estimator (render over the World) path by path, every pixel to 1e-12 of the
-// picture's mean; and the field read with c_near = inf (path tracing with next-event
+// picture's mean (open_sky too: the environment is found where the walk's line reaches the
+// sink, the same line the traced estimator follows); and the field read with c_near = inf (path tracing with next-event
 // estimation behind a g x g gather) agrees with the control within their noise: the
 // pictures' means with their standard errors and the difference in standard errors, under
 // 4 for a pass.
@@ -100,7 +101,7 @@ namespace {
 int main(int argc, char** argv) {
     bool ok = true;
     if (argc == 1) {
-        for (const char* s : {"room", "box", "two_rooms", "wall_box"}) {
+        for (const char* s : {"room", "box", "two_rooms", "wall_box", "open_sky"}) {
             ok = identity(s, 48, 27, 4) && ok;
         }
     }

@@ -2,7 +2,9 @@
 // event p; L = Le(p) + (rho / pi) (E_dir + E_ind), E_dir by a lattice of points on every
 // emitter with shadow rays through the cells, E_ind by a g x g lattice of directions about
 // the normal, each walked by the contract and reading the solved field u where it crosses
-// a face, unless the near rule sends it on as a ray.
+// a face, unless the near rule sends it on as a ray. Under an environment (4.1) a line
+// that reaches the sink brings L_env back, and after a read the line goes on to its first
+// surface event or the sink.
 #pragma once
 
 #include <cstdint>
@@ -22,6 +24,9 @@ namespace bolt {
         // Straight segments walked: the camera ray, every gather direction and every new
         // direction after a surface event (a segment that crosses faces is one segment).
         long segments = 0;
+        // Face crossings walked after a read to find the environment (only where the scene
+        // has one).
+        long env_crossings = 0;
     };
 
     class FieldReader {

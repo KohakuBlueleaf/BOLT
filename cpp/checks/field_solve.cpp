@@ -42,7 +42,7 @@ namespace {
         const auto cells = make_cells(scene, own);
         r.ff = field_form(r.itf, cells, l_p, l_d);
         const Transport tr = transport(r.itf, m, q);
-        r.le = lamp_end(scene, r.itf, make_cells(scene, own), cells, lamp_p, lamp_d);
+        r.le = lamp_end(scene, r.itf, make_cells(scene, own), cells, lamp_p, lamp_d, 0, 0);
         r.s = solve(r.itf, r.ff, tr, r.le.S, 1e-12);
         const Ledger l = ledger(r.itf, r.ff, tr, r.le, r.s);
         double worst = 0.0;

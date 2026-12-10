@@ -1,5 +1,6 @@
-// Check (docs/implementation.md 6 and 8, the lamp end): its ledger closes, emitted = sink +
-// absorbed + cut + lost + sum S, to 1e-10 (rounding of millions of lines); no value of S
+// Check (docs/implementation.md 4.1, 6 and 8, the lamp end): its ledger closes, emitted +
+// entered (the environment's lines that enter a region, on open_sky) = sink + absorbed +
+// cut + lost + sum S, to 1e-10 (rounding of millions of lines); no value of S
 // is negative; the scene scaled by 10, turned by 37 degrees and moved gives the same S
 // (times 100, the power) to 1e-12; a panel hung inside a region books its power; and S
 // holds against light particles tallied as S is defined (a particle's first exit after
@@ -36,7 +37,8 @@ namespace {
     LampEnd lamp(const Scene& s, const Interface& itf, int lamp_p, int lamp_d) {
         const Ownership own = own_scene(s);
         const auto cells = make_cells(s, own);
-        return lamp_end(s, itf, make_cells(s, own), cells, lamp_p, lamp_d);
+        // The environment's lines at the lamps' counts.
+        return lamp_end(s, itf, make_cells(s, own), cells, lamp_p, lamp_d, lamp_p, lamp_d);
     }
 
     LampEnd booked(const char* what, const Scene& s, const Interface& itf, int lamp_p,
@@ -48,13 +50,15 @@ namespace {
             sum = sum + c;
             smallest = std::min({smallest, c.x, c.y, c.z});
         }
-        const Colour rest = le.emitted - le.sink - le.absorbed - le.cut - le.lost - sum;
-        std::printf("  %-10s lamp %dx%d: %ld lines; emitted %.6f = sink %.3e + absorbed %.6f "
-                    "+ cut %.1e + lost %.1e + S %.6f; |rest| %.2e of it; smallest %.1e\n",
-                    what, lamp_p, lamp_d, le.lines, le.emitted.x, le.sink.x, le.absorbed.x,
-                    le.cut.x, le.lost.x, sum.x, max_channel(rest) / max_channel(le.emitted),
-                    smallest);
-        expect(max_channel(rest) <= 1e-10 * max_channel(le.emitted), "the lamp end's ledger");
+        const Colour in = le.emitted + le.entered;
+        const Colour rest = in - le.sink - le.env_sink - le.absorbed - le.cut - le.lost - sum;
+        std::printf("  %-10s lamp %dx%d: %ld + %ld lines; emitted %.6f + entered %.6f = sink "
+                    "%.6f + absorbed %.6f + cut %.1e + lost %.1e + S %.6f; |rest| %.2e of it; "
+                    "smallest %.1e\n",
+                    what, lamp_p, lamp_d, le.lines, le.env_lines, le.emitted.x, le.entered.x,
+                    le.sink.x + le.env_sink.x, le.absorbed.x, le.cut.x, le.lost.x, sum.x,
+                    max_channel(rest) / max_channel(in), smallest);
+        expect(max_channel(rest) <= 1e-10 * max_channel(in), "the lamp end's ledger");
         expect(smallest >= 0.0, "no value of S negative");
         return le;
     }
@@ -90,6 +94,8 @@ int main() {
     const Interface box_itf = build_interface(box, 4, 2);
     const LampEnd le_room = booked("room", room, room_itf, 64, 64);
     booked("box", box, box_itf, 32, 32);
+    const Scene sky = scene_by_name("open_sky", 16, 9);
+    booked("open_sky", sky, build_interface(sky, 4, 2), 32, 32);
     const Scene hp = hung_panel();
     const LampEnd le_hp = booked("hung panel", hp, build_interface(hp, 4, 2), 16, 16);
 
@@ -111,10 +117,8 @@ int main() {
     }
 
     std::printf("S against particles (room, n 4, K 2, lamp 64x64)\n");
-    const Solution none{std::vector<Colour>(le_room.S.size()),
-                        std::vector<Colour>(le_room.S.size()), 0};
     const ParticleCounts c = count_particles(room, room_itf, 62500, 32);
-    const std::vector<Agreement> a = report_against_particles(room_itf, le_room.S, none, c, false);
+    const std::vector<Agreement> a = report_against_particles(room_itf, le_room.S, nullptr, c, false);
     const double allowed = a[0].allowed + 4.0 * std::sqrt(a[0].allowed) + 2.0;
     double tse = 0.0;
     {

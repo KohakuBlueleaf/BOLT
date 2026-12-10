@@ -1,8 +1,9 @@
 // The solve (docs/implementation.md 6): the lamp end S by lines, then u = F H u + S from a
 // scene's field form (read from the field stage's files) and its hand-over and empty
 // table, with the ledger.
-// Usage: solve_field SCENE n K l_p l_d m q lamp_p lamp_d  (reads
-// out/field/SCENE_n<n>_K<K>_lp<l_p>_ld<l_d>/, writes solve_m<m>_q<q>_lamp<p>x<d>/ in it).
+// Usage: solve_field SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d  (reads
+// out/field/SCENE_n<n>_K<K>_lp<l_p>_ld<l_d>/, writes solve_m<m>_q<q>_lamp<p>x<d>_env<p>x<d>/
+// in it).
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -17,14 +18,16 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
-    if (argc != 10) {
-        std::fprintf(stderr, "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d\n", argv[0]);
+    if (argc != 12) {
+        std::fprintf(stderr, "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d\n",
+                     argv[0]);
         return 2;
     }
     const int n = std::atoi(argv[2]), K = std::atoi(argv[3]);
     const int l_p = std::atoi(argv[4]), l_d = std::atoi(argv[5]);
     const int m = std::atoi(argv[6]), q = std::atoi(argv[7]);
     const int lamp_p = std::atoi(argv[8]), lamp_d = std::atoi(argv[9]);
+    const int env_p = std::atoi(argv[10]), env_d = std::atoi(argv[11]);
     const Scene scene = scene_by_name(argv[1], 16, 9);
     const auto t0 = std::chrono::steady_clock::now();
     const std::string fdir = field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d);
@@ -36,26 +39,27 @@ int main(int argc, char** argv) {
     const Ownership own = own_scene(scene);
     const auto cells = make_cells(scene, own);
     guard::reset();
-    const LampEnd le = lamp_end(scene, itf, make_cells(scene, own), cells, lamp_p, lamp_d);
+    const LampEnd le = lamp_end(scene, itf, make_cells(scene, own), cells, lamp_p, lamp_d,
+                                env_p, env_d);
     const auto t1 = std::chrono::steady_clock::now();
     const Solution s = solve(itf, ff, tr, le.S, 1e-12);
     const auto t2 = std::chrono::steady_clock::now();
-    const std::string dir = solve_dir(fdir, m, q, lamp_p, lamp_d);
+    const std::string dir = solve_dir(fdir, m, q, lamp_p, lamp_d, env_p, env_d);
     save_solution(dir, s, le);
     const Ledger l = ledger(itf, ff, tr, le, s);
     auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
-    std::printf("solve_field %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d: %d entries; "
-                "%ld lines; iterations %d\n",
-                scene.name.c_str(), n, K, l_p, l_d, m, q, lamp_p, lamp_d, itf.entry_count(),
-                le.lines, s.iterations);
+    std::printf("solve_field %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d env %dx%d: %d "
+                "entries; %ld lines of the lamps, %ld of the environment; iterations %d\n",
+                scene.name.c_str(), n, K, l_p, l_d, m, q, lamp_p, lamp_d, env_p, env_d,
+                itf.entry_count(), le.lines, le.env_lines, s.iterations);
     for (int ch = 0; ch < 3; ++ch) {
         const double e = l.emitted[ch];
-        std::printf("  channel %d: emitted %.9f = lamp end (sink %.3e + absorbed %.9f + cut "
-                    "%.1e + lost %.1e) + S %.9f; S = field absorbed %.9f + sink %.3e + lost "
-                    "%.1e + cut %.1e; residual %.2e of the emitted\n",
-                    ch, e, l.lamp_sink[ch], l.lamp_absorbed[ch], l.lamp_cut[ch],
+        std::printf("  channel %d: emitted %.9f + entered %.9f = lamp end (sink %.6f + "
+                    "absorbed %.9f + cut %.1e + lost %.1e) + S %.9f; S = field absorbed %.9f + "
+                    "sink %.6f + lost %.1e + cut %.1e; residual %.2e\n",
+                    ch, e, l.entered[ch], l.lamp_sink[ch], l.lamp_absorbed[ch], l.lamp_cut[ch],
                     l.lamp_lost[ch], l.S[ch], l.absorbed[ch], l.sink[ch], l.lost[ch],
-                    l.cut[ch], l.residual[ch] / e);
+                    l.cut[ch], l.residual[ch] / (e + l.entered[ch]));
     }
     std::printf("  interface %.2f s (%zu pieces, %d entries); hand-over and empty table %.2f s "
                 "(%zu values); lamp end %.2f s; solve %.3f s (%zu + %zu values of F); "
