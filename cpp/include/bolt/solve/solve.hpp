@@ -1,7 +1,8 @@
 // The solve (docs/implementation.md 6, CARRY): with H the hand-over across shared parts
-// plus the empty space's table (rows in-entries, columns out-entries) and F = F0 + F1,
-//     y0 = F0 H y0 + s0,      u = F H u + F1 H y0 + s1,
-// both by plain iteration; x0 = H y0, xu = H u; and the ledger of the power.
+// plus the empty space's table (rows in-entries, columns out-entries), F = F0 + F1 and S
+// the lamp end (solve/lamp_end.hpp: light that has met no surface, carried by lines),
+//     u = F H u + S
+// by plain iteration; xu = H u; and the ledger of the power.
 #pragma once
 
 #include <string>
@@ -9,6 +10,7 @@
 
 #include "bolt/field/field_form.hpp"
 #include "bolt/interface/interface.hpp"
+#include "bolt/solve/lamp_end.hpp"
 
 namespace bolt {
 
@@ -34,29 +36,33 @@ namespace bolt {
     Transport transport(const Interface& itf, int m, int q);
 
     struct Solution {
-        std::vector<Colour> y0, u, x0, xu;  // by entry: y on out-entries, x on in-entries
-        int iterations_y0 = 0, iterations_u = 0;
+        std::vector<Colour> u, xu;  // by entry: u on out-entries, xu on in-entries
+        int iterations = 0;
     };
 
-    // Plain iteration from the source until the change is below tol of the solution's sum,
-    // every channel.
-    Solution solve(const Interface& itf, const FieldForm& ff, const Transport& tr, double tol);
+    // Plain iteration from S until the change is below tol of the solution's sum, every
+    // channel.
+    Solution solve(const Interface& itf, const FieldForm& ff, const Transport& tr,
+                   const std::vector<Colour>& S, double tol);
 
-    // The power, by channel: emitted = absorbed (in the cells, booked by the columns'
-    // absorbed applied to x0 + xu, plus the sources' own) + sink + lost (exits on no entry,
-    // H's lost, in-light on unlit entries) + cut, and the residual of that sum.
+    // The power, by channel: emitted = the lamp end's own (to the sink, absorbed, cut,
+    // lost in its first cell) + sum S, and sum S = the field's absorbed (the columns'
+    // absorbed applied to xu) + sink + lost (exits on no entry, H's lost) + cut, the
+    // residual of the whole.
     struct Ledger {
-        Colour emitted, absorbed, sink, lost, cut, residual;
+        Colour emitted, lamp_sink, lamp_absorbed, lamp_cut, lamp_lost, S;
+        Colour absorbed, sink, lost, cut, residual;
     };
     Ledger ledger(const Interface& itf, const FieldForm& ff, const Transport& tr,
-                  const Solution& s);
+                  const LampEnd& le, const Solution& s);
 
-    // A solution in the directory dir (made if missing): y0, u, x0, xu as (entries, 3),
-    // and read back.
-    void save_solution(const std::string& dir, const Solution& s);
+    // A solution in the directory dir (made if missing): u, xu as (entries, 3) and the
+    // lamp end (S and its totals), and read back.
+    void save_solution(const std::string& dir, const Solution& s, const LampEnd& le);
     Solution load_solution(const std::string& dir);
+    LampEnd load_lamp_end(const std::string& dir);
 
     // The directory of a solution under its field form's directory.
-    std::string solve_dir(const std::string& field, int m, int q);
+    std::string solve_dir(const std::string& field, int m, int q, int lamp_p, int lamp_d);
 
 }  // namespace bolt

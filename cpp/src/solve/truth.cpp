@@ -5,39 +5,76 @@
 
 #include <omp.h>
 
+#include <stdexcept>
+
+#include "bolt/cells/ownership.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/read/particles.hpp"
 
 namespace bolt {
 
     ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
                                    int batches, int first_batch) {
+        for (const Triangle& t : scene.triangles) {
+            const Colour le = scene.materials[static_cast<std::size_t>(t.material)].emitted;
+            if (le.x + le.y + le.z == 0.0) {
+                continue;
+            }
+            bool in_face = false;
+            for (const Region& r : scene.regions) {
+                in_face = in_face || face_lying_in(r, t.p) >= 0;
+            }
+            if (!in_face) {
+                throw std::invalid_argument(
+                    "count_particles: an emitter not lying in a face (the lamp end's tally "
+                    "needs each particle's start)");
+            }
+        }
         const std::size_t n = static_cast<std::size_t>(itf.entry_count());
         const int threads = omp_get_max_threads();
-        // Per batch the four quantities (y0, u, x0, xu); sums of the batches and their
-        // squares.
-        std::vector<std::vector<Colour>> sum(4, std::vector<Colour>(n)), sq = sum;
+        // Per batch the three quantities (S, u, xu); sums of the batches and their squares.
+        constexpr int Q = 3;
+        std::vector<std::vector<Colour>> sum(Q, std::vector<Colour>(n)), sq = sum;
         double unbinned = 0.0, emitted = 0.0;
-        std::vector<std::vector<double>> totals(4);
+        std::vector<std::vector<double>> totals(Q);
         for (int b = 0; b < batches; ++b) {
             std::vector<std::vector<std::vector<Colour>>> local(
                 static_cast<std::size_t>(threads),
-                std::vector<std::vector<Colour>>(4, std::vector<Colour>(n)));
+                std::vector<std::vector<Colour>>(Q, std::vector<Colour>(n)));
             std::vector<double> lost(static_cast<std::size_t>(threads), 0.0);
+            // Per thread: whether the current particle has left a cell since its first
+            // surface event.
+            std::vector<char> exited(static_cast<std::size_t>(threads), 0);
             const ParticleLedger led = trace_particles(
                 scene, per_batch, static_cast<long>(first_batch + b) * per_batch,
                 [&](int t, const Crossing& c) {
-                    const int e = find_entry(itf, c.region, c.face, c.st, c.direction);
-                    if (e < 0) {
-                        lost[static_cast<std::size_t>(t)] += c.flux.x + c.flux.y + c.flux.z;
+                    const std::size_t th = static_cast<std::size_t>(t);
+                    if (!c.scattered) {
+                        exited[th] = 0;
                         return;
                     }
-                    const int k = (c.into ? 2 : 0) + (c.scattered ? 1 : 0);
-                    auto& v = local[static_cast<std::size_t>(t)][static_cast<std::size_t>(k)]
-                                   [static_cast<std::size_t>(e)];
-                    v = v + c.flux;
+                    const int e = find_entry(itf, c.region, c.face, c.st, c.direction);
+                    const bool first = !c.into && !exited[th];
+                    if (!c.into) {
+                        exited[th] = 1;
+                    }
+                    if (e < 0) {
+                        lost[th] += c.flux.x + c.flux.y + c.flux.z;
+                        return;
+                    }
+                    auto& L = local[th];
+                    const std::size_t i = static_cast<std::size_t>(e);
+                    if (c.into) {
+                        L[2][i] = L[2][i] + c.flux;
+                    } else {
+                        L[1][i] = L[1][i] + c.flux;
+                        if (first) {
+                            L[0][i] = L[0][i] + c.flux;
+                        }
+                    }
                 });
             emitted += led.emitted.x + led.emitted.y + led.emitted.z;
-            for (int k = 0; k < 4; ++k) {
+            for (int k = 0; k < Q; ++k) {
                 double total = 0.0;
                 for (std::size_t e = 0; e < n; ++e) {
                     Colour v{};
@@ -59,10 +96,10 @@ namespace bolt {
         c.batches = batches;
         c.batch_totals = totals;
         c.unbinned = emitted > 0.0 ? unbinned / emitted : 0.0;
-        std::vector<Colour>* means[4] = {&c.y0, &c.u, &c.x0, &c.xu};
-        std::vector<Colour>* errors[4] = {&c.y0_error, &c.u_error, &c.x0_error, &c.xu_error};
+        std::vector<Colour>* means[Q] = {&c.S, &c.u, &c.xu};
+        std::vector<Colour>* errors[Q] = {&c.S_error, &c.u_error, &c.xu_error};
         const double B = batches;
-        for (int k = 0; k < 4; ++k) {
+        for (int k = 0; k < Q; ++k) {
             means[k]->assign(n, {});
             errors[k]->assign(n, {});
             for (std::size_t e = 0; e < n; ++e) {
@@ -81,9 +118,25 @@ namespace bolt {
         return c;
     }
 
+    double beyond_three(int dof) {
+        // P(|t| > 3) for Student's t with dof degrees of freedom, by Simpson's rule on
+        // [0, 3] of its density (the standard error is estimated from dof + 1 batches).
+        const double nu = dof;
+        const double c = std::exp(std::lgamma((nu + 1.0) / 2.0) - std::lgamma(nu / 2.0)) /
+                         std::sqrt(nu * PI);
+        auto f = [&](double t) { return c * std::pow(1.0 + t * t / nu, -(nu + 1.0) / 2.0); };
+        const int steps = 3000;
+        const double h = 3.0 / steps;
+        double sum = f(0.0) + f(3.0);
+        for (int i = 1; i < steps; ++i) {
+            sum += (i % 2 == 1 ? 4.0 : 2.0) * f(i * h);
+        }
+        return 1.0 - 2.0 * sum * h / 3.0;
+    }
+
     Agreement agree(const Interface& itf, const std::vector<Colour>& solved,
                     const std::vector<Colour>& counted, const std::vector<Colour>& error,
-                    int side) {
+                    int side, int batches) {
         Agreement a;
         double diff = 0.0;
         for (int e = 0; e < itf.entry_count(); ++e) {
@@ -107,24 +160,27 @@ namespace bolt {
             }
         }
         a.mean_relative = a.counted_total > 0.0 ? diff / a.counted_total : 0.0;
-        // Three channels a test: the chance that any of three lies beyond 3 se.
-        a.allowed = a.entries * (1.0 - std::pow(1.0 - 0.0027, 3));
+        // Three channels a test: the chance that any of three lies beyond 3 se, the se
+        // estimated from `batches` batches.
+        a.allowed = a.entries * (1.0 - std::pow(1.0 - beyond_three(batches - 1), 3));
         return a;
     }
 
-    std::vector<Agreement> report_against_particles(const Interface& itf, const Solution& s,
-                                                    const ParticleCounts& c, bool by_face) {
-        const char* names[4] = {"y0", "u", "x0", "xu"};
-        const std::vector<Colour>* solved[4] = {&s.y0, &s.u, &s.x0, &s.xu};
-        const std::vector<Colour>* counted[4] = {&c.y0, &c.u, &c.x0, &c.xu};
-        const std::vector<Colour>* errors[4] = {&c.y0_error, &c.u_error, &c.x0_error,
-                                                &c.xu_error};
+    std::vector<Agreement> report_against_particles(const Interface& itf,
+                                                    const std::vector<Colour>& S,
+                                                    const Solution& s, const ParticleCounts& c,
+                                                    bool by_face) {
+        constexpr int Q = 3;
+        const char* names[Q] = {"S", "u", "xu"};
+        const std::vector<Colour>* solved[Q] = {&S, &s.u, &s.xu};
+        const std::vector<Colour>* counted[Q] = {&c.S, &c.u, &c.xu};
+        const std::vector<Colour>* errors[Q] = {&c.S_error, &c.u_error, &c.xu_error};
         std::vector<Agreement> out;
         std::printf("  particles %ld in %d batches; crossings on no entry %.3e of the power\n",
                     c.particles, c.batches, c.unbinned);
-        for (int k = 0; k < 4; ++k) {
+        for (int k = 0; k < Q; ++k) {
             const int side = k < 2 ? SIDE_OUT : SIDE_IN;
-            const Agreement a = agree(itf, *solved[k], *counted[k], *errors[k], side);
+            const Agreement a = agree(itf, *solved[k], *counted[k], *errors[k], side, c.batches);
             double tse = 0.0;
             if (c.batches > 1) {
                 const std::vector<double>& t = c.batch_totals[static_cast<std::size_t>(k)];
@@ -147,7 +203,7 @@ namespace bolt {
         }
         if (by_face) {
             const int faces = static_cast<int>(itf.regions.size()) * Region::FACES;
-            for (int k = 0; k < 4; ++k) {
+            for (int k = 0; k < Q; ++k) {
                 std::vector<double> sv(static_cast<std::size_t>(faces)), cv = sv, ev = sv;
                 for (int e = 0; e < itf.entry_count(); ++e) {
                     if (itf.entry_side(e) != (k < 2 ? SIDE_OUT : SIDE_IN)) {

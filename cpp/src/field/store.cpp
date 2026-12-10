@@ -61,24 +61,18 @@ namespace bolt {
         write_colours(dir + "/absorbed.npy", ff.absorbed);
         write_colours(dir + "/cut.npy", ff.cut);
         write_colours(dir + "/lost.npy", ff.lost);
-        write_colours(dir + "/s0.npy", ff.s0);
-        write_colours(dir + "/s1.npy", ff.s1);
-        write_colours(dir + "/source_totals.npy",
-                      {ff.emitted, ff.source_absorbed, ff.source_cut, ff.source_lost});
         write_npy(dir + "/counts.npy",
                   std::vector<double>{static_cast<double>(ff.l_p), static_cast<double>(ff.l_d),
                                       static_cast<double>(ff.rays),
-                                      static_cast<double>(ff.source_rays),
                                       static_cast<double>(ff.fewest_points),
                                       static_cast<double>(ff.most_points)});
         std::ofstream h(dir + "/header.json");
         h << "{\"entries\": " << entries << ", \"l_p\": " << ff.l_p << ", \"l_d\": " << ff.l_d
-          << ", \"rays\": " << ff.rays << ", \"source_rays\": " << ff.source_rays
+          << ", \"rays\": " << ff.rays
           << ", \"F0_values\": " << ff.F0.vals.size() << ", \"F1_values\": "
           << ff.F1.vals.size() << ",\n \"files\": {\"F0\": \"(row out-entry, column "
           << "in-entry, r, g, b)\", \"F1\": \"as F0\", \"absorbed cut lost\": \"by "
-          << "in-entry\", \"s0 s1\": \"by out-entry\", \"source_totals\": \"emitted, "
-          << "absorbed, cut, lost\"}}\n";
+          << "in-entry\"}}\n";
     }
 
     FieldForm load_field_form(const std::string& dir) {
@@ -88,20 +82,12 @@ namespace bolt {
         ff.absorbed = read_colours(dir + "/absorbed.npy");
         ff.cut = read_colours(dir + "/cut.npy");
         ff.lost = read_colours(dir + "/lost.npy");
-        ff.s0 = read_colours(dir + "/s0.npy");
-        ff.s1 = read_colours(dir + "/s1.npy");
-        const std::vector<Colour> t = read_colours(dir + "/source_totals.npy");
-        ff.emitted = t[0];
-        ff.source_absorbed = t[1];
-        ff.source_cut = t[2];
-        ff.source_lost = t[3];
         const std::vector<double> counts = read_npy_f8(dir + "/counts.npy");
         ff.l_p = static_cast<int>(counts[0]);
         ff.l_d = static_cast<int>(counts[1]);
         ff.rays = static_cast<long>(counts[2]);
-        ff.source_rays = static_cast<long>(counts[3]);
-        ff.fewest_points = static_cast<int>(counts[4]);
-        ff.most_points = static_cast<int>(counts[5]);
+        ff.fewest_points = static_cast<int>(counts[3]);
+        ff.most_points = static_cast<int>(counts[4]);
         return ff;
     }
 

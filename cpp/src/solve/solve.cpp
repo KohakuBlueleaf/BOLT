@@ -113,10 +113,9 @@ namespace bolt {
     }
 
     Solution solve(const Interface& itf, const FieldForm& ff, const Transport& tr,
-                   double tol) {
+                   const std::vector<Colour>& S, double tol) {
         const int n = itf.entry_count();
         const std::size_t nn = static_cast<std::size_t>(n);
-        const Csr F0 = csr_of(n, ff.F0), F1 = csr_of(n, ff.F1);
         ColourTriplets all = ff.F0;
         all.rows.insert(all.rows.end(), ff.F1.rows.begin(), ff.F1.rows.end());
         all.cols.insert(all.cols.end(), ff.F1.cols.begin(), ff.F1.cols.end());
@@ -124,29 +123,12 @@ namespace bolt {
         const Csr F = csr_of(n, all);
         Solution s;
         std::vector<Colour> x(nn);
-        // y0 = F0 H y0 + s0.
-        s.y0 = ff.s0;
-        s.iterations_y0 = iterate(s.y0, tol, [&](const auto& y, auto& next) {
-            tr.H.apply(y, x);
-            F0.apply(x, next);
-            for (std::size_t e = 0; e < nn; ++e) {
-                next[e] = next[e] + ff.s0[e];
-            }
-        });
-        s.x0.assign(nn, {});
-        tr.H.apply(s.y0, s.x0);
-        // u = F H u + F1 H y0 + s1.
-        std::vector<Colour> b(nn);
-        F1.apply(s.x0, b);
-        for (std::size_t e = 0; e < nn; ++e) {
-            b[e] = b[e] + ff.s1[e];
-        }
-        s.u = b;
-        s.iterations_u = iterate(s.u, tol, [&](const auto& u, auto& next) {
+        s.u = S;
+        s.iterations = iterate(s.u, tol, [&](const auto& u, auto& next) {
             tr.H.apply(u, x);
             F.apply(x, next);
             for (std::size_t e = 0; e < nn; ++e) {
-                next[e] = next[e] + b[e];
+                next[e] = next[e] + S[e];
             }
         });
         s.xu.assign(nn, {});
@@ -155,54 +137,72 @@ namespace bolt {
     }
 
     Ledger ledger(const Interface& itf, const FieldForm& ff, const Transport& tr,
-                  const Solution& s) {
+                  const LampEnd& le, const Solution& s) {
         Ledger l;
-        l.emitted = ff.emitted;
-        l.absorbed = ff.source_absorbed;
-        l.cut = ff.source_cut;
-        l.lost = ff.source_lost;
+        l.emitted = le.emitted;
+        l.lamp_sink = le.sink;
+        l.lamp_absorbed = le.absorbed;
+        l.lamp_cut = le.cut;
+        l.lamp_lost = le.lost;
         for (int e = 0; e < itf.entry_count(); ++e) {
             const std::size_t i = static_cast<std::size_t>(e);
             if (itf.entry_side(e) == SIDE_IN) {
-                const Colour x = s.x0[i] + s.xu[i];
+                const Colour x = s.xu[i];
                 l.absorbed = l.absorbed + ff.absorbed[i] * x;
                 l.cut = l.cut + ff.cut[i] * x;
                 l.lost = l.lost + ff.lost[i] * x;
             } else {
-                const Colour y = s.y0[i] + s.u[i];
-                l.sink = l.sink + tr.sink[i] * y;
-                l.lost = l.lost + tr.lost[i] * y;
+                l.S = l.S + le.S[i];
+                l.sink = l.sink + tr.sink[i] * s.u[i];
+                l.lost = l.lost + tr.lost[i] * s.u[i];
             }
         }
-        l.residual = l.emitted - l.absorbed - l.sink - l.lost - l.cut;
+        l.residual = l.emitted - l.lamp_sink - l.lamp_absorbed - l.lamp_cut - l.lamp_lost -
+                     l.absorbed - l.sink - l.lost - l.cut;
         return l;
     }
 
-    void save_solution(const std::string& dir, const Solution& s) {
+    void save_solution(const std::string& dir, const Solution& s, const LampEnd& le) {
         std::filesystem::create_directories(dir);
-        write_colours(dir + "/y0.npy", s.y0);
         write_colours(dir + "/u.npy", s.u);
-        write_colours(dir + "/x0.npy", s.x0);
         write_colours(dir + "/xu.npy", s.xu);
-        write_npy(dir + "/iterations.npy", std::vector<double>{
-                                               static_cast<double>(s.iterations_y0),
-                                               static_cast<double>(s.iterations_u)});
+        write_colours(dir + "/S.npy", le.S);
+        write_colours(dir + "/lamp_totals.npy",
+                      {le.emitted, le.sink, le.absorbed, le.cut, le.lost});
+        write_npy(dir + "/counts.npy",
+                  std::vector<double>{static_cast<double>(s.iterations),
+                                      static_cast<double>(le.lamp_p),
+                                      static_cast<double>(le.lamp_d),
+                                      static_cast<double>(le.lines)});
     }
 
     Solution load_solution(const std::string& dir) {
         Solution s;
-        s.y0 = read_colours(dir + "/y0.npy");
         s.u = read_colours(dir + "/u.npy");
-        s.x0 = read_colours(dir + "/x0.npy");
         s.xu = read_colours(dir + "/xu.npy");
-        const std::vector<double> it = read_npy_f8(dir + "/iterations.npy");
-        s.iterations_y0 = static_cast<int>(it[0]);
-        s.iterations_u = static_cast<int>(it[1]);
+        s.iterations = static_cast<int>(read_npy_f8(dir + "/counts.npy")[0]);
         return s;
     }
 
-    std::string solve_dir(const std::string& field, int m, int q) {
-        return field + "/solve_m" + std::to_string(m) + "_q" + std::to_string(q);
+    LampEnd load_lamp_end(const std::string& dir) {
+        LampEnd le;
+        le.S = read_colours(dir + "/S.npy");
+        const std::vector<Colour> t = read_colours(dir + "/lamp_totals.npy");
+        le.emitted = t[0];
+        le.sink = t[1];
+        le.absorbed = t[2];
+        le.cut = t[3];
+        le.lost = t[4];
+        const std::vector<double> c = read_npy_f8(dir + "/counts.npy");
+        le.lamp_p = static_cast<int>(c[1]);
+        le.lamp_d = static_cast<int>(c[2]);
+        le.lines = static_cast<long>(c[3]);
+        return le;
+    }
+
+    std::string solve_dir(const std::string& field, int m, int q, int lamp_p, int lamp_d) {
+        return field + "/solve_m" + std::to_string(m) + "_q" + std::to_string(q) + "_lamp" +
+               std::to_string(lamp_p) + "x" + std::to_string(lamp_d);
     }
 
 }  // namespace bolt

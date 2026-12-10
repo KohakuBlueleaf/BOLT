@@ -15,7 +15,6 @@ namespace bolt {
     namespace {
 
         constexpr std::uint64_t FIELD_STREAM = 2ULL << 60;
-        constexpr std::uint64_t SOURCE_STREAM = 3ULL << 60;
         // What the jitter's numbers decide (event 0 of a ray; the walk's are events >= 1).
         constexpr std::uint64_t PURPOSE_POSITION_U = 11, PURPOSE_POSITION_V = 12;
         constexpr std::uint64_t PURPOSE_SQUARE_U = 13, PURPOSE_SQUARE_V = 14;
@@ -102,38 +101,6 @@ namespace bolt {
         Vec2 triangle_map(Vec2 a, Vec2 b, Vec2 c, double u, double v) {
             const double su = std::sqrt(u);
             return (1.0 - su) * a + (su * (1.0 - v)) * b + (su * v) * c;
-        }
-
-        // The source of an emitter lying in face f of cell c and looking out: its light
-        // leaves where it is emitted, so s0 = Le x area(piece and emitter) x mu on every
-        // square of the face's out-entries, the areas by exact clipping in the face's (s,
-        // t); the part on no piece (blocked or dropped) and the rounding slivers are lost.
-        void in_face_source(const Interface& itf, int c, const EmitterPolygon& poly,
-                            Fate& fate, Colour& power) {
-            const PlaneCoords plane = itf.plane(c, poly.face);
-            const double scale = length(cross(plane.eu, plane.ev));
-            const ConvexSet emitter{counter_clockwise(Polygon(poly.st.begin(), poly.st.end()))};
-            const int KK = itf.squares();
-            const double mu = PI / KK;
-            power = (poly.area * PI) * poly.emitted;
-            double placed = 0.0;
-            for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
-                const PositionPiece& pc = itf.pieces[static_cast<std::size_t>(p)];
-                if (pc.cell != c || pc.face != poly.face) {
-                    continue;
-                }
-                const double a = area(intersect(pc.polygons, emitter)) * scale;
-                // An overlap under 1e-12 of the piece's area is an emitter touching the
-                // piece along an edge, left a rounding sliver: none.
-                if (a <= 1e-12 * pc.area) {
-                    continue;
-                }
-                placed += a;
-                for (int k = 0; k < KK; ++k) {
-                    add(fate.f0, itf.entry(p, SIDE_OUT, k), (a * mu) * poly.emitted);
-                }
-            }
-            fate.lost = fate.lost + ((poly.area - placed) * PI) * poly.emitted;
         }
 
     }  // namespace
@@ -250,93 +217,7 @@ namespace bolt {
                 ff.lost[static_cast<std::size_t>(e)] = f.lost;
             }
         }
-        build_sources(itf, cells, l_p, l_d, ff);
         return ff;
-    }
-
-    void build_sources(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,
-                       int l_p, int l_d, FieldForm& ff) {
-        const int K = itf.K;
-        const std::size_t n_entries = static_cast<std::size_t>(itf.entry_count());
-        ff.s0.assign(n_entries, {});
-        ff.s1.assign(n_entries, {});
-        ff.emitted = ff.source_absorbed = ff.source_cut = ff.source_lost = Colour{};
-        ff.source_rays = 0;
-        struct Emitter {
-            int cell, index;
-        };
-        std::vector<Emitter> emitters;
-        for (std::size_t c = 0; c < cells.size(); ++c) {
-            for (int i = 0; i < cells[c]->emitter_count(); ++i) {
-                emitters.push_back({static_cast<int>(c), i});
-            }
-        }
-        const int n_dir = K * l_d;
-        std::vector<Fate> sources(emitters.size());
-        std::vector<Colour> powers(emitters.size());
-        std::vector<char> in_face(emitters.size(), 0);
-#pragma omp parallel
-        {
-#pragma omp for schedule(dynamic, 1)
-            for (std::size_t j = 0; j < emitters.size(); ++j) {
-                const Cell& cell = *cells[static_cast<std::size_t>(emitters[j].cell)];
-                const int i = emitters[j].index;
-                const EmitterPolygon poly = cell.emitter_polygon(i);
-                if (poly.face >= 0) {
-                    in_face[j] = 1;
-                    in_face_source(itf, emitters[j].cell, poly, sources[j], powers[j]);
-                    continue;
-                }
-                const double count = static_cast<double>(l_p) * l_p * n_dir * n_dir;
-                const std::uint64_t stream =
-                    mix64(SOURCE_STREAM ^ static_cast<std::uint64_t>(i));
-                std::uint64_t ray = 0;
-                for (int b = 0; b < l_p; ++b) {
-                    for (int a = 0; a < l_p; ++a) {
-                        const std::uint64_t pr = static_cast<std::uint64_t>(a + l_p * b);
-                        const EmitterPoint ep = cell.emitter_point(
-                            i, {(a + keyed_uniform(stream, pr, 0, PURPOSE_POSITION_U)) / l_p,
-                                (b + keyed_uniform(stream, pr, 0, PURPOSE_POSITION_V)) / l_p});
-                        const Colour share = (cell.emitter_area(i) * PI / count) * ep.emitted;
-                        powers[j] = powers[j] + static_cast<double>(n_dir * n_dir) * share;
-                        SurfaceEvent from;
-                        from.point = ep.point;
-                        from.normal = ep.normal;
-                        from.emitted = ep.emitted;
-                        from.piece = ep.piece;
-                        for (int y = 0; y < n_dir; ++y) {
-                            for (int x = 0; x < n_dir; ++x, ++ray) {
-                                const Vec3 d = cell.sample(
-                                    from,
-                                    {(x + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_U)) /
-                                         n_dir,
-                                     (y + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_V)) /
-                                         n_dir});
-                                walk(itf, cell, emitters[j].cell, cell.leave(from, d), d,
-                                     share, stream, ray, true, sources[j]);
-                            }
-                        }
-                    }
-                }
-            }
-            guard::flush();
-        }
-        for (std::size_t j = 0; j < emitters.size(); ++j) {
-            const Fate& f = sources[j];
-            for (const auto& [e, v] : f.f0) {
-                ff.s0[static_cast<std::size_t>(e)] = ff.s0[static_cast<std::size_t>(e)] + v;
-            }
-            for (const auto& [e, v] : f.f1) {
-                ff.s1[static_cast<std::size_t>(e)] = ff.s1[static_cast<std::size_t>(e)] + v;
-            }
-            ff.emitted = ff.emitted + powers[j];
-            ff.source_absorbed = ff.source_absorbed + f.absorbed;
-            ff.source_cut = ff.source_cut + f.cut;
-            ff.source_lost = ff.source_lost + f.lost;
-            if (!in_face[j]) {
-                ff.source_rays += static_cast<long>(l_p) * l_p * n_dir * n_dir;
-            }
-        }
     }
 
     ColumnSums column_sums(const Interface& itf, const FieldForm& ff) {

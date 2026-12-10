@@ -1,6 +1,6 @@
 // The field read (docs/implementation.md 7): the picture from the solved field.
-// Usage: render_field SCENE WIDTH HEIGHT g c_near n K l_p l_d m q  (reads the solution
-// written by solve_field; c_near "inf" never reads; writes
+// Usage: render_field SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d  (reads the
+// solution written by solve_field; c_near "inf" never reads; writes
 // out/SCENE_field_n<n>_K<K>_lp<l_p>_ld<l_d>_g<g>_c<c_near>.{npy,ppm} and _error.npy, each
 // pixel's error from its gather lattice's spread).
 #include <chrono>
@@ -20,8 +20,9 @@
 using namespace bolt;
 
 int main(int argc, char** argv) {
-    if (argc != 12) {
-        std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT g c_near n K l_p l_d m q\n",
+    if (argc != 14) {
+        std::fprintf(stderr,
+                     "usage: %s SCENE WIDTH HEIGHT g c_near n K l_p l_d m q lamp_p lamp_d\n",
                      argv[0]);
         return 2;
     }
@@ -32,11 +33,13 @@ int main(int argc, char** argv) {
     const int n = std::atoi(argv[6]), K = std::atoi(argv[7]);
     const int l_p = std::atoi(argv[8]), l_d = std::atoi(argv[9]);
     const int m = std::atoi(argv[10]), q = std::atoi(argv[11]);
+    const int lamp_p = std::atoi(argv[12]), lamp_d = std::atoi(argv[13]);
     const Scene scene = scene_by_name(argv[1], width, height);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = build_interface(scene, n, K);
     const Solution s =
-        load_solution(solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m, q));
+        load_solution(solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m, q,
+                                lamp_p, lamp_d));
     const Ownership own = own_scene(scene);
     const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own), s.u,
                              s.xu, g, c_near);

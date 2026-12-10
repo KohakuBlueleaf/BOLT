@@ -1,7 +1,7 @@
-// A cell's field form (FIELD, F_c = P_h M_c P_h) and its source (SRC) from its ray form
-// (docs/implementation.md 5): rays covering every in-entry, pushed through the cell's own
-// walk by the contract alone. Every table is in flux: a column is the fate of one
-// in-entry's flux.
+// A cell's field form (FIELD, F_c = P_h M_c P_h) from its ray form (docs/implementation.md
+// 5): rays covering every in-entry, pushed through the cell's own walk by the contract
+// alone. Every table is in flux: a column is the fate of one in-entry's flux. A cell keeps
+// no table of its emitters' light: that is the lamp end's, by lines (solve/lamp_end.hpp).
 #pragma once
 
 #include <cstdint>
@@ -27,13 +27,7 @@ namespace bolt {
         // By in-entry: the fractions absorbed, carried at the cut after MAX_EVENTS events,
         // and exiting where the exit has no entry; F0 + F1 + absorbed + cut + lost = 1.
         std::vector<Colour> absorbed, cut, lost;
-        // By out-entry: the emitters' flux leaving with no surface event after the
-        // emission (s0) and after at least one (s1).
-        std::vector<Colour> s0, s1;
-        // The sources' power emitted, absorbed in their own cell, cut, and exiting where
-        // the exit has no entry.
-        Colour emitted, source_absorbed, source_cut, source_lost;
-        long rays = 0, source_rays = 0;
+        long rays = 0;
         // The smallest and largest number of positions a piece.
         int fewest_points = 0, most_points = 0;
     };
@@ -54,20 +48,12 @@ namespace bolt {
     std::vector<WeightedPoint> piece_positions(const Interface& itf, int piece, int l_p,
                                                std::uint64_t stream);
 
-    // The field form and source of every cell: for each in-entry the piece's positions by
+    // The field form of every cell: for each in-entry the piece's positions by
     // l_d x l_d sub-cells of its square, every ray jittered by numbers keyed by (face,
     // the piece's grid indices and rank in its grid cell, square, ray), indices inside the
     // cell only.
     FieldForm field_form(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,
                          int l_p, int l_d);
-
-    // The source part of field_form alone (s0, s1 and the sources' totals of ff): for an
-    // emitter lying in a face and looking out, s0 = Le x area(piece and emitter) x mu by
-    // exact clipping and s1 = 0; for each other emitter an l_p x l_p lattice of points by (K l_d) x (K l_d) directions about its
-    // normal (Cell::sample), jittered and keyed by (the emitter's index in its cell, ray),
-    // each carrying Le x area x pi / count.
-    void build_sources(const Interface& itf, const std::vector<std::unique_ptr<Cell>>& cells,
-                       int l_p, int l_d, FieldForm& ff);
 
     // The identity of a field form over its in-entries, every channel: the worst
     // |F0 + F1 + absorbed + cut + lost - 1|, the smallest value of any table, the largest
