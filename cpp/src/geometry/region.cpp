@@ -279,13 +279,21 @@ namespace bolt {
         if (r.is_box()) {
             return true;
         }
-        // In the polygon (counter-clockwise in the face's own coordinates), closed.
+        // In the polygon, closed; the sign of its turn taken from its own signed area,
+        // so nothing here assumes which way its corners run.
         const std::vector<Vec3>& poly = r.polygons[static_cast<std::size_t>(f)];
         const std::size_t k = poly.size();
+        std::vector<Vec2> c(k);
+        double twice = 0.0;
         for (std::size_t i = 0; i < k; ++i) {
-            const Vec2 a = rect_coords(r, f, poly[i]),
-                       b = rect_coords(r, f, poly[(i + 1) % k]);
-            if (cross(b - a, st - a) < 0.0) {
+            c[i] = rect_coords(r, f, poly[i]);
+        }
+        for (std::size_t i = 0; i < k; ++i) {
+            twice += cross(c[i], c[(i + 1) % k]);
+        }
+        const double turn = twice > 0.0 ? 1.0 : -1.0;
+        for (std::size_t i = 0; i < k; ++i) {
+            if (turn * cross(c[(i + 1) % k] - c[i], st - c[i]) < 0.0) {
                 return false;
             }
         }
