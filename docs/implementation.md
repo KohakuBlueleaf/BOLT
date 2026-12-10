@@ -161,27 +161,46 @@ first event:
 - `surface`: an owned surface point (position, shading normal equal to the geometric normal,
   albedo, emitted radiance toward the ray);
 - `absorbed` (section 2).
-It also gives its emitters: points with a density, for next-event estimation and for the
-source. This is everything the rest of the program may ask (rule 0.7).
+It also gives its emitters: for each, its description as a flat polygon of uniform radiance
+(and the face it lies in, if any, with the polygon in that face's coordinates), and points on
+it with a density, for next-event estimation and for the source. This is everything the rest of the program may ask (rule 0.7).
 
 **The walk inside a cell** (C-STOCH): from a surface event, a new direction is drawn about the
 normal with density `cos / pi`, the weight is multiplied by `rho`, and the ray is followed by
 the same question, until it exits or is absorbed. No Russian roulette; a walk is cut after 64
 events and the cut weight is reported (it must be below 1e-9 of the total).
 
-**The field form** (FIELD) `F_c = P_h M_c P_h`: for every in-entry, a lattice of `l_p x l_p`
-positions in its piece (uniform in area over the open support) by `l_d x l_d` directions in
-its square (uniform in projected solid angle), each ray carrying `nu / (l_p l_d)^2` of unit
-radiance, pushed through the cell's own walk; where it exits, its weight is added to the
-out-entry that holds the exit (piece by rule 0.4, square in that face's frame). Two tables are
-kept apart: `F0` for the exits that met no surface event inside the cell (free passage through
-it) and `F1` for the others (6.4). Column sums: `F0 + F1 + absorbed = 1` for every in-entry, to
-rounding, `absorbed` booked by the walk.
+**The field form** (FIELD) `F_c = P_h M_c P_h`: every in-entry is covered by rays, uniform in
+its measure, pushed through the cell's own walk; where a ray exits, its weight is added to the
+out-entry that holds the exit (piece by rule 0.4, square in that face's own frame).
+- **Positions.** A piece is a set of convex polygons; each is cut into triangles (a fan), and
+  every triangle gets a lattice of its own by the area-preserving map of the unit square onto
+  a triangle, with a count in proportion to its share of the piece's area and never less than
+  one. A point's weight is its triangle's area over that triangle's count: the weights of a
+  piece sum to its area exactly, and no piece, however narrow, is without a ray. `l_p x l_p`
+  is the count a piece of average shape gets.
+- **Directions.** `l_d x l_d` sub-cells of the entry's square, equal in projected solid angle.
+- **Jitter.** Each ray is placed inside its position sub-cell and its direction sub-cell by
+  numbers keyed by (the face, the piece's grid indices, the square, the ray): indices inside
+  the cell only, so the table is a function of the cell alone and is the same wherever the
+  cell stands. Midpoints are not used: a lattice of midpoints sends rays exactly through
+  edges and corners of the region, a null set (A5) that rounding would then decide.
+Two tables are kept apart: `F0` for the exits that met no surface event inside the cell (free
+passage through it) and `F1` for the others (6.4). Column sums: `F0 + F1 + absorbed = 1` for
+every in-entry, to rounding, `absorbed` booked by the walk.
 
-**The source** `s_c` (SRC): for every emitting surface point of the cell, the light that leaves
-through the cell's faces. `s0`: emitted light that exits with no surface event (for an emitter
-lying in a face and looking out this is exact and needs no ray: `Le x area(piece ∩ emitter) x
-mu` on every square); `s1`: after at least one event inside the cell.
+**The source** `s_c` (SRC): for every emitter of the cell, the light that leaves through the
+cell's faces; `s0`: with no surface event after the emission, `s1`: after at least one.
+- A cell describes each of its emitters (a part of the contract, the analytic description of
+  a source): a flat polygon of uniform radiance `Le` with its normal, and, when it lies in a
+  face of the region and looks out, that face and the polygon in the face's coordinates.
+- **An emitter lying in a face:** its light leaves at the point where it is emitted, so
+  `s0 = Le x area(piece and emitter) x mu` on every square of the out-entries of the pieces it
+  covers, the areas by exact clipping; no ray is used and `s1 = 0`.
+- **An emitter inside the region:** a lattice of points on it (by the triangles' map, as
+  above) by directions about its normal uniform in projected solid angle, jittered and keyed
+  alike, each carrying its share of `Le x area x pi`, pushed through the cell's walk to `s0`
+  or `s1`.
 
 ## 6. The solve (CARRY)
 
