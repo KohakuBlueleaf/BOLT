@@ -1,7 +1,8 @@
-// empty_table SCENE n K q [OUT [s]]: the empty space's table by geometry with a q x q rule
-// and an s x s rule of sub-directions for the receiving squares (s 8 when not given), from
-// the interface in OUT/SCENE/n<n>_K<K>/interface alone, written to .../empty_q<q> (OUT = the
-// build's cpp/out when not given or given as -).
+// empty_table SCENE n K q [OUT [s [c [rings]]]]: the empty space's table by geometry
+// with a q x q rule, an s x s rule of sub-directions for the receiving squares (s 8
+// when not given) and the strata across the rim (c 1/4 and 3 rings when not given;
+// c "off" or 0: none), from the interface in OUT/SCENE/n<n>_K<K>/interface alone,
+// written to .../empty_q<q> (OUT = the build's cpp/out when not given or given as -).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -17,18 +18,23 @@ using namespace bolt;
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (argc < 5) {
-        std::fprintf(stderr, "usage: empty_table SCENE n K q [OUT [s]]\n");
+        std::fprintf(stderr, "usage: empty_table SCENE n K q [OUT [s [c [rings]]]]\n");
         return 2;
     }
     const std::string name = argv[1];
     const int n = std::stoi(argv[2]), K = std::stoi(argv[3]), q = std::stoi(argv[4]);
     const std::string out = argc > 5 && std::string(argv[5]) != "-" ? argv[5] : BOLT_OUT_DIR;
     const int s = argc > 6 ? std::stoi(argv[6]) : 8;
+    const Real c = argc > 7 ? (std::string(argv[7]) == "off"
+                                   ? Real(0.0)
+                                   : static_cast<Real>(std::stod(argv[7])))
+                            : Real(0.25);
+    const int rings = argc > 8 ? std::stoi(argv[8]) : 3;
     const std::string base = out + "/" + name + "/n" + std::to_string(n) + "_K" + std::to_string(K);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = read_interface(base + "/interface");
     const auto t1 = std::chrono::steady_clock::now();
-    const EmptyTable t = empty_table(itf, q, s);
+    const EmptyTable t = empty_table(itf, q, s, c, rings);
     const auto t2 = std::chrono::steady_clock::now();
     const std::string dir = base + "/empty_q" + std::to_string(q);
     write_empty_table(t, itf, dir);

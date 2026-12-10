@@ -1,10 +1,12 @@
-// scale_counts n K q m [--s=S] [--feet] SCENE...: the work of the interface, the hand-over and the empty
-// space's table as counts, scene by scene (a measurement, not a stage): regions, faces,
-// pieces, entries, shared parts, cut lines; build_interface's face pairs tested, shared parts
-// scanned and subtracted, grid cells intersected; the table's directions, faces examined,
-// receivers kept and idle, fragment splits, receiving pieces intersected, values; the
-// largest resident memory and the times, a footnote. --s=S: the table's s x s rule of
-// sub-directions for the receiving squares (8 when not given). With --feet the floor's top face is
+// scale_counts n K q m [--s=S] [--c=C] [--rings=R] [--feet] SCENE...: the work of the
+// interface, the hand-over and the empty space's table as counts, scene by scene (a
+// measurement, not a stage): regions, faces, pieces, entries, shared parts, cut lines;
+// build_interface's face pairs tested, shared parts scanned and subtracted, grid cells
+// intersected; the table's directions, faces examined, receivers kept and idle,
+// fragment splits, receiving pieces intersected, values; the largest resident memory
+// and the times, a footnote. --s=S: the table's s x s rule of sub-directions for the
+// receiving squares (8 when not given); --c=C (or off), --rings=R: the strata across
+// the rim (1/4 and 3 when not given). With --feet the floor's top face is
 // refined, by builds in a loop, until no leaf holds the foot (the shared part) of more than
 // one region that is not a slab of the room: a use of the leaves driven from outside.
 #include <chrono>
@@ -24,7 +26,8 @@ using namespace bolt;
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (argc < 6) {
-        std::fprintf(stderr, "usage: scale_counts n K q m [--s=S] [--feet] SCENE...\n");
+        std::fprintf(stderr, "usage: scale_counts n K q m [--s=S] [--c=C] [--rings=R] "
+                             "[--feet] SCENE...\n");
         return 2;
     }
     const int n = std::stoi(argv[1]), K = std::stoi(argv[2]), q = std::stoi(argv[3]);
@@ -36,10 +39,23 @@ int main(int argc, char** argv) {
                 "receivers", "idle", "splits", "splits_idle", "piece_tests", "values", "rss_MB", "t_itf", "t_hand",
                 "t_table");
     int first = 5;
-    int sub = 8;
-    if (argc > first && std::string(argv[first]).rfind("--s=", 0) == 0) {
-        sub = std::stoi(std::string(argv[first]).substr(4));
-        first += 1;
+    int sub = 8, rings = 3;
+    Real cut = 0.25;
+    for (; argc > first && std::string(argv[first]).rfind("--", 0) == 0 &&
+           std::string(argv[first]) != "--feet";
+         ++first) {
+        const std::string a = argv[first];
+        if (a.rfind("--s=", 0) == 0) {
+            sub = std::stoi(a.substr(4));
+        } else if (a.rfind("--c=", 0) == 0) {
+            cut = a.substr(4) == "off" ? Real(0.0)
+                                       : static_cast<Real>(std::stod(a.substr(4)));
+        } else if (a.rfind("--rings=", 0) == 0) {
+            rings = std::stoi(a.substr(8));
+        } else {
+            std::fprintf(stderr, "scale_counts: unknown option %s\n", a.c_str());
+            return 2;
+        }
     }
     const bool feet = argc > first && std::string(argv[first]) == "--feet";
     first += feet ? 1 : 0;
@@ -88,7 +104,7 @@ int main(int argc, char** argv) {
         const auto t1 = std::chrono::steady_clock::now();
         const Triplets h = hand_over(itf, m);
         const auto t2 = std::chrono::steady_clock::now();
-        const EmptyTable t = empty_table(itf, q, sub);
+        const EmptyTable t = empty_table(itf, q, sub, cut, rings);
         const auto t3 = std::chrono::steady_clock::now();
         rusage ru{};
         getrusage(RUSAGE_SELF, &ru);
@@ -102,6 +118,9 @@ int main(int argc, char** argv) {
                     c.subtractions, c.grid_cells, h.vals.size(), e.directions, e.faces_tested,
                     e.receivers, e.receivers_idle, e.splits, e.splits_idle, e.piece_tests, e.values,
                     ru.ru_maxrss / 1024.0, s(t0, t1), s(t1, t2), s(t2, t3));
+        std::printf("#   %s: strata across the rim (c %g, rings %d): samples divided "
+                    "%ld, strata landed %ld, samples at the cap of 16 %ld\n",
+                    argv[i], t.c, t.rings, e.strata_samples, e.strata, e.at_cap);
         std::fflush(stdout);
     }
     return 0;
