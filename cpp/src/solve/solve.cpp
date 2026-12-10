@@ -94,7 +94,7 @@ namespace bolt {
     }
 
     Solution solve(const Interface& itf, const FieldForm& ff, const Transport& tr,
-                   const std::vector<Colour>& S, double tol) {
+                   const std::vector<Colour>& S, double tol, int block) {
         const int n = itf.entry_count();
         const std::size_t nn = static_cast<std::size_t>(n);
         ColourTriplets all = ff.F0;
@@ -104,9 +104,14 @@ namespace bolt {
         const Csr F = csr_of(n, all);
         Solution s;
         const auto t0 = std::chrono::steady_clock::now();
-        const Coarse coarse(itf, F, tr.H);
+        // One application of T: the products F (H u) and the add of S, a channel.
+        s.apply_count = static_cast<double>(F.vals.size() + tr.H.vals.size()) + n;
+        int unknowns = 0;
+        s.coarse_block = block >= 0 ? block : coarse_block_size(itf, s.apply_count, &unknowns);
+        const Coarse coarse(itf, F, tr.H, s.coarse_block);
         const auto t1 = std::chrono::steady_clock::now();
         s.coarse_unknowns = coarse.unknowns();
+        s.factor_count = std::pow(static_cast<double>(s.coarse_unknowns), 3.0) / 3.0;
         std::vector<Colour> x(nn), next(nn), d(nn);
         s.u = S;
         for (int it = 1;; ++it) {

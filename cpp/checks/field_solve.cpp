@@ -1,8 +1,8 @@
 // Check (docs/implementation.md 8 and 9, solve): the ledger closes, emitted = the lamp
 // end's own + the field's absorbed + sink + lost + cut, to 1e-10 of the emitted (the
 // iteration stops at 1e-12 of the solution's sum); the two-level iteration (6.1) equals the
-// plain one, the reference kept only here, to 1e-10 of the solution's sum, both counts
-// printed; in the furnace (every surface emits Le
+// plain one, the reference kept only here, to 1e-10 of the solution's sum at the block size
+// the counts pick and at b = 1, 2, 4 and one unknown a face, every count of rounds printed; in the furnace (every surface emits Le
 // with albedo rho) the mean radiance of u over the walls' out-entries is Le rho / (1 - rho)
 // to 1e-10, and entry by entry to the lattices' noise, printed for three lattices (it must
 // fall); what an entry cannot hold (6.2): D_dir 0 exactly for an out-entry of a face in
@@ -11,11 +11,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <utility>
 
+#include <chrono>
+#include <cstdlib>
+
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/field/store.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "bolt/solve/coarse.hpp"
 #include "bolt/solve/entry_errors.hpp"
 #include "bolt/solve/solve.hpp"
 
@@ -132,18 +138,31 @@ namespace {
         {
             int count = 0;
             const std::vector<Colour> ref = plain(r.itf, r.ff, tr, r.le.S, 1e-12, &count);
-            double diff = 0.0, total = 0.0;
-            for (std::size_t e = 0; e < ref.size(); ++e) {
-                for (int ch = 0; ch < 3; ++ch) {
-                    diff += std::abs(r.s.u[e][ch] - ref[e][ch]);
-                    total += std::abs(ref[e][ch]);
+            auto difference = [&](const Solution& x) {
+                double diff = 0.0, total = 0.0;
+                for (std::size_t e = 0; e < ref.size(); ++e) {
+                    for (int ch = 0; ch < 3; ++ch) {
+                        diff += std::abs(x.u[e][ch] - ref[e][ch]);
+                        total += std::abs(ref[e][ch]);
+                    }
                 }
+                return diff / total;
+            };
+            std::printf("    two-level (6.1), plain %d rounds; the counts pick b %d (n_c %d, "
+                        "factorisation %.2e against 8 applications %.2e):",
+                        count, r.s.coarse_block, r.s.coarse_unknowns, r.s.factor_count,
+                        8.0 * r.s.apply_count);
+            const double d0 = difference(r.s);
+            expect(d0 <= 1e-10, "the two-level iteration equals the plain one");
+            for (const int b : {1, 2, 4, FACE_BLOCK}) {
+                const Solution x = solve(r.itf, r.ff, tr, r.le.S, 1e-12, b);
+                const double d = difference(x);
+                std::printf(" b %s: %d rounds, n_c %d, %.1e;",
+                            b == FACE_BLOCK ? "face" : std::to_string(b).c_str(), x.iterations,
+                            x.coarse_unknowns, d);
+                expect(d <= 1e-10, "the two-level iteration at every b equals the plain one");
             }
-            std::printf("    two-level (6.1): %d rounds against the plain iteration's %d; %d coarse "
-                        "unknowns; set-up %.3f s, loop %.3f s; |u - u_plain| %.2e of the sum\n",
-                        r.s.iterations, count, r.s.coarse_unknowns, r.s.setup_seconds,
-                        r.s.loop_seconds, diff / total);
-            expect(diff <= 1e-10 * total, "the two-level iteration equals the plain one");
+            std::printf("\n");
         }
         double worst = 0.0;
         for (int ch = 0; ch < 3; ++ch) {
@@ -161,7 +180,57 @@ namespace {
 
 }  // namespace
 
-int main() {
+// One row of the coarse level's table for a scene whose stages were written by
+// field_build and solve_field under OUT: pieces, the b the counts pick, n_c, the rounds of
+// the plain iteration, b = 1, the picked b and one unknown a face, and the whole time
+// (set-up + loop) of the plain iteration, b = 1 and the picked b at the threads given.
+int table_row(int argc, char** argv) {
+    const std::string out = argv[1];
+    const Scene scene = scene_by_name(argv[2], 16, 9);
+    const int n = std::atoi(argv[3]), K = std::atoi(argv[4]);
+    const std::string fdir = field_dir(out, scene.name, n, K, 16, 8);
+    const FieldForm ff = load_field_form(fdir);
+    const Interface itf = build_interface(scene, n, K);
+    const Transport tr = transport(itf, 4, 16);
+    const LampEnd le = load_lamp_end(solve_dir(fdir, 4, 16, 64, 64, 64, 64));
+    (void)argc;
+    const auto t0 = std::chrono::steady_clock::now();
+    int plain_rounds = 0;
+    const std::vector<Colour> ref = plain(itf, ff, tr, le.S, 1e-12, &plain_rounds);
+    const double plain_time =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const Solution picked = solve(itf, ff, tr, le.S, 1e-12);
+    const Solution one = solve(itf, ff, tr, le.S, 1e-12, 1);
+    const Solution face = solve(itf, ff, tr, le.S, 1e-12, FACE_BLOCK);
+    double worst = 0.0;
+    for (const Solution* x : {&picked, &one, &face}) {
+        double diff = 0.0, total = 0.0;
+        for (std::size_t e = 0; e < ref.size(); ++e) {
+            for (int ch = 0; ch < 3; ++ch) {
+                diff += std::abs(x->u[e][ch] - ref[e][ch]);
+                total += std::abs(ref[e][ch]);
+            }
+        }
+        worst = std::max(worst, diff / total);
+    }
+    std::printf("%-12s n %2d: pieces %5zu; picked b %s, n_c %5d (factorisation %.2e, 8 "
+                "applications %.2e); rounds plain %3d / b 1 %2d / picked %2d / face %2d; time s "
+                "plain %.3f / b 1 %.3f (set-up %.3f) / picked %.3f (set-up %.3f); |u - u_plain| "
+                "%.1e\n",
+                scene.name.c_str(), n, itf.pieces.size(),
+                picked.coarse_block == FACE_BLOCK ? "face" : std::to_string(picked.coarse_block).c_str(),
+                picked.coarse_unknowns, picked.factor_count, 8.0 * picked.apply_count,
+                plain_rounds, one.iterations, picked.iterations, face.iterations, plain_time,
+                one.setup_seconds + one.loop_seconds, one.setup_seconds,
+                picked.setup_seconds + picked.loop_seconds, picked.setup_seconds, worst);
+    return worst <= 1e-10 ? 0 : 1;
+}
+
+// With arguments OUT SCENE n K: one row of the coarse level's table (not part of ctest).
+int main(int argc, char** argv) {
+    if (argc == 5) {
+        return table_row(argc, argv);
+    }
     std::printf("the ledger\n");
     {
         const Run r = run(scene_by_name("room", 16, 9), 4, 2, 4, 2, 4, 4, 16, 16);

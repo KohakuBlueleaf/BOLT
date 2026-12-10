@@ -38,15 +38,21 @@ namespace bolt {
     struct Solution {
         std::vector<Colour> u, xu;  // by entry: u on out-entries, xu on in-entries
         // Rounds of the two-level iteration (each one application of T = F H), the coarse
-        // unknowns, the seconds of the set-up (R T, A_c factored) and of the loop.
-        int iterations = 0, coarse_unknowns = 0;
+        // level's block size b (0: a face) and unknowns n_c, the factorisation's count
+        // n_c^3 / 3 and one application's count (the nonzeros of F and H and the entries S
+        // is added to, a channel), the seconds of the set-up (R T, A_c factored) and of the
+        // loop.
+        int iterations = 0, coarse_block = 0, coarse_unknowns = 0;
+        double factor_count = 0.0, apply_count = 0.0;
         double setup_seconds = 0.0, loop_seconds = 0.0;
     };
 
     // The two-level iteration (6.1) from S until the change of a plain round is below tol of
     // the solution's sum, every channel: u' = T u + S, d = u' - u, u = u' + P A_c^-1 (R T) d.
+    // The coarse level's block size: by the counts (6.1) unless `block` is given (>= 1, or
+    // 0 for one unknown a face; -1: by the counts).
     Solution solve(const Interface& itf, const FieldForm& ff, const Transport& tr,
-                   const std::vector<Colour>& S, double tol);
+                   const std::vector<Colour>& S, double tol, int block = -1);
 
     // The power, by channel: emitted + entered (the environment's lines that enter a
     // region) = the lamp end's own (to the sink, absorbed, cut, lost in its first cell) +

@@ -1,6 +1,8 @@
 #include "bolt/solve/coarse.hpp"
 
 #include <algorithm>
+#include <array>
+#include <map>
 #include <cmath>
 #include <stdexcept>
 
@@ -76,96 +78,158 @@ namespace bolt {
 
     }  // namespace
 
-    Coarse::Coarse(const Interface& itf, const Csr& F, const Csr& H) : itf_(itf) {
-        np_ = static_cast<int>(itf.pieces.size());
+    std::vector<int> coarse_blocks(const Interface& itf, int b, int* blocks) {
+        std::vector<int> out(itf.pieces.size());
+        std::map<std::array<int, 5>, int> id;
+        for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
+            const PositionPiece& pc = itf.pieces[p];
+            // b = 1: the piece itself; b > 1: the pieces of one part of a face in one b x b
+            // block of its grid; a face: the pieces of one part of a face.
+            const int ip = static_cast<int>(p);
+            const std::array<int, 5> key =
+                b == 1 ? std::array<int, 5>{-1, ip, 0, 0, 0}
+                : b == FACE_BLOCK
+                    ? std::array<int, 5>{pc.cell, pc.face, pc.part, 0, 0}
+                    : std::array<int, 5>{pc.cell, pc.face, pc.part, pc.iu / b, pc.iv / b};
+            const auto [it, fresh] = id.try_emplace(key, static_cast<int>(id.size()));
+            out[p] = it->second;
+        }
+        *blocks = static_cast<int>(id.size());
+        return out;
+    }
+
+    int coarse_block_size(const Interface& itf, double apply_count, int* unknowns) {
+        int largest = 1;
+        for (std::size_t f = 0; f < itf.face_nu.size(); ++f) {
+            largest = std::max({largest, itf.face_nu[f], itf.face_nv[f]});
+        }
+        for (int b = 1; b < largest; b *= 2) {
+            int nc = 0;
+            coarse_blocks(itf, b, &nc);
+            const double factor = static_cast<double>(nc) * nc * nc / 3.0;
+            if (factor <= 8.0 * apply_count) {
+                *unknowns = nc;
+                return b;
+            }
+        }
+        coarse_blocks(itf, FACE_BLOCK, unknowns);
+        return FACE_BLOCK;
+    }
+
+    Coarse::Coarse(const Interface& itf, const Csr& F, const Csr& H, int b) : itf_(itf) {
+        block_ = coarse_blocks(itf, b, &nc_);
         const int N = itf.entry_count();
-        // R T row p = sum over p's out-entries e of F's row e, times H: accumulated in a
+        // Each block's out-entries and their shares of its measure.
+        entries_.assign(static_cast<std::size_t>(nc_), {});
+        shares_.assign(static_cast<std::size_t>(nc_), {});
+        std::vector<double> measure(static_cast<std::size_t>(nc_), 0.0);
+        for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
+            const std::size_t c = static_cast<std::size_t>(block_[static_cast<std::size_t>(p)]);
+            const int KK = itf.squares_of(itf.pieces[static_cast<std::size_t>(p)].cell);
+            for (int k = 0; k < KK; ++k) {
+                const int e = itf.entry(p, SIDE_OUT, k);
+                entries_[c].push_back(e);
+                shares_[c].push_back(itf.measure(e));
+                measure[c] += itf.measure(e);
+            }
+        }
+        for (std::size_t c = 0; c < entries_.size(); ++c) {
+            for (double& w : shares_[c]) {
+                w /= measure[c];
+            }
+        }
+        std::vector<int> block_of_entry(static_cast<std::size_t>(N), -1);
+        std::vector<double> share_of_entry(static_cast<std::size_t>(N), 0.0);
+        for (std::size_t c = 0; c < entries_.size(); ++c) {
+            for (std::size_t k = 0; k < entries_[c].size(); ++k) {
+                block_of_entry[static_cast<std::size_t>(entries_[c][k])] = static_cast<int>(c);
+                share_of_entry[static_cast<std::size_t>(entries_[c][k])] = shares_[c][k];
+            }
+        }
+        // R T row c = sum over c's out-entries e of F's row e, times H: accumulated in a
         // dense row of each thread's own (sized by the entry count, not by threads).
-        std::vector<std::vector<int>> cols(static_cast<std::size_t>(np_));
-        std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(np_));
+        std::vector<std::vector<int>> cols(static_cast<std::size_t>(nc_));
+        std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(nc_));
         // In parallel only for a large F (each thread holds a row of the entries' size).
 #pragma omp parallel if (F.vals.size() > 2000000)
         {
             std::vector<Colour> acc(static_cast<std::size_t>(N));
             std::vector<char> used(static_cast<std::size_t>(N), 0);
             std::vector<int> touched;
-#pragma omp for schedule(dynamic, 16)
-            for (int p = 0; p < np_; ++p) {
-                const int KK = itf.squares_of(itf.pieces[static_cast<std::size_t>(p)].cell);
-                for (int k = 0; k < KK; ++k) {
-                    const std::size_t e = static_cast<std::size_t>(itf.entry(p, SIDE_OUT, k));
+#pragma omp for schedule(dynamic, 4)
+            for (int c = 0; c < nc_; ++c) {
+                for (const int ei : entries_[static_cast<std::size_t>(c)]) {
+                    const std::size_t e = static_cast<std::size_t>(ei);
                     for (int a = F.start[e]; a < F.start[e + 1]; ++a) {
                         const std::size_t j = static_cast<std::size_t>(F.cols[static_cast<std::size_t>(a)]);
                         const Colour f = F.vals[static_cast<std::size_t>(a)];
-                        for (int b = H.start[j]; b < H.start[j + 1]; ++b) {
+                        for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
                             const std::size_t o =
-                                static_cast<std::size_t>(H.cols[static_cast<std::size_t>(b)]);
+                                static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
                             if (!used[o]) {
                                 used[o] = 1;
                                 touched.push_back(static_cast<int>(o));
                             }
-                            acc[o] = acc[o] + f * H.vals[static_cast<std::size_t>(b)];
+                            acc[o] = acc[o] + f * H.vals[static_cast<std::size_t>(bb)];
                         }
                     }
                 }
                 std::sort(touched.begin(), touched.end());
                 for (const int o : touched) {
-                    cols[static_cast<std::size_t>(p)].push_back(o);
-                    vals[static_cast<std::size_t>(p)].push_back(acc[static_cast<std::size_t>(o)]);
+                    cols[static_cast<std::size_t>(c)].push_back(o);
+                    vals[static_cast<std::size_t>(c)].push_back(acc[static_cast<std::size_t>(o)]);
                     acc[static_cast<std::size_t>(o)] = {};
                     used[static_cast<std::size_t>(o)] = 0;
                 }
                 touched.clear();
             }
         }
-        RT_.rows = np_;
-        RT_.start.assign(static_cast<std::size_t>(np_) + 1, 0);
-        for (int p = 0; p < np_; ++p) {
-            RT_.start[static_cast<std::size_t>(p) + 1] =
-                RT_.start[static_cast<std::size_t>(p)] +
-                static_cast<int>(cols[static_cast<std::size_t>(p)].size());
+        RT_.rows = nc_;
+        RT_.start.assign(static_cast<std::size_t>(nc_) + 1, 0);
+        for (int c = 0; c < nc_; ++c) {
+            RT_.start[static_cast<std::size_t>(c) + 1] =
+                RT_.start[static_cast<std::size_t>(c)] +
+                static_cast<int>(cols[static_cast<std::size_t>(c)].size());
         }
-        for (int p = 0; p < np_; ++p) {
-            RT_.cols.insert(RT_.cols.end(), cols[static_cast<std::size_t>(p)].begin(),
-                            cols[static_cast<std::size_t>(p)].end());
-            RT_.vals.insert(RT_.vals.end(), vals[static_cast<std::size_t>(p)].begin(),
-                            vals[static_cast<std::size_t>(p)].end());
+        for (int c = 0; c < nc_; ++c) {
+            RT_.cols.insert(RT_.cols.end(), cols[static_cast<std::size_t>(c)].begin(),
+                            cols[static_cast<std::size_t>(c)].end());
+            RT_.vals.insert(RT_.vals.end(), vals[static_cast<std::size_t>(c)].begin(),
+                            vals[static_cast<std::size_t>(c)].end());
         }
         // A_c = I - (R T) P, a channel.
-        const std::size_t n2 = static_cast<std::size_t>(np_) * static_cast<std::size_t>(np_);
+        const std::size_t n2 = static_cast<std::size_t>(nc_) * static_cast<std::size_t>(nc_);
         for (int ch = 0; ch < 3; ++ch) {
             lu_[ch].assign(n2, 0.0);
-            for (int p = 0; p < np_; ++p) {
-                lu_[ch][static_cast<std::size_t>(p) * np_ + p] = 1.0;
-                for (int a = RT_.start[static_cast<std::size_t>(p)];
-                     a < RT_.start[static_cast<std::size_t>(p) + 1]; ++a) {
-                    const int o = RT_.cols[static_cast<std::size_t>(a)];
-                    const int q = itf.entry_piece(o);
-                    const double share =
-                        1.0 / itf.squares_of(itf.pieces[static_cast<std::size_t>(q)].cell);
-                    lu_[ch][static_cast<std::size_t>(p) * np_ + q] -=
-                        RT_.vals[static_cast<std::size_t>(a)][ch] * share;
+            for (int c = 0; c < nc_; ++c) {
+                lu_[ch][static_cast<std::size_t>(c) * nc_ + c] = 1.0;
+                for (int a = RT_.start[static_cast<std::size_t>(c)];
+                     a < RT_.start[static_cast<std::size_t>(c) + 1]; ++a) {
+                    const std::size_t o = static_cast<std::size_t>(RT_.cols[static_cast<std::size_t>(a)]);
+                    const int q = block_of_entry[o];
+                    lu_[ch][static_cast<std::size_t>(c) * nc_ + static_cast<std::size_t>(q)] -=
+                        RT_.vals[static_cast<std::size_t>(a)][ch] * share_of_entry[o];
                 }
             }
-            factor(lu_[ch], pivot_[ch], np_);
+            factor(lu_[ch], pivot_[ch], nc_);
         }
     }
 
     void Coarse::correct(const std::vector<Colour>& d, std::vector<Colour>& u) const {
-        std::vector<Colour> r(static_cast<std::size_t>(np_));
+        std::vector<Colour> r(static_cast<std::size_t>(nc_));
         RT_.apply(d, r);
         for (int ch = 0; ch < 3; ++ch) {
-            std::vector<double> b(static_cast<std::size_t>(np_));
-            for (int p = 0; p < np_; ++p) {
-                b[static_cast<std::size_t>(p)] = r[static_cast<std::size_t>(p)][ch];
+            std::vector<double> b(static_cast<std::size_t>(nc_));
+            for (int c = 0; c < nc_; ++c) {
+                b[static_cast<std::size_t>(c)] = r[static_cast<std::size_t>(c)][ch];
             }
-            lu_solve(lu_[ch], pivot_[ch], np_, b);
-            for (int p = 0; p < np_; ++p) {
-                const int KK = itf_.squares_of(itf_.pieces[static_cast<std::size_t>(p)].cell);
-                const double share = b[static_cast<std::size_t>(p)] / KK;
-                for (int k = 0; k < KK; ++k) {
-                    Colour& v = u[static_cast<std::size_t>(itf_.entry(p, SIDE_OUT, k))];
-                    (ch == 0 ? v.x : ch == 1 ? v.y : v.z) += share;
+            lu_solve(lu_[ch], pivot_[ch], nc_, b);
+            for (int c = 0; c < nc_; ++c) {
+                const std::size_t ci = static_cast<std::size_t>(c);
+                for (std::size_t k = 0; k < entries_[ci].size(); ++k) {
+                    Colour& v = u[static_cast<std::size_t>(entries_[ci][k])];
+                    const double add = b[ci] * shares_[ci][k];
+                    (ch == 0 ? v.x : ch == 1 ? v.y : v.z) += add;
                 }
             }
         }
