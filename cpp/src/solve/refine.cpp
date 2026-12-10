@@ -5,14 +5,11 @@
 #include <set>
 
 #include "bolt/cells/make_cells.hpp"
+#include "bolt/core/numerics.hpp"
 
 namespace bolt {
 
     namespace {
-
-        // The solve's stop (section 6: the change of a plain round below this of the
-        // solution's sum), as solve_field gives it.
-        constexpr Real SOLVE_STOP = 1e-12;
 
         using LeafKey = std::array<int, 7>;  // cell, face, iu, iv, level, x, y
 
@@ -43,15 +40,15 @@ namespace bolt {
     }  // namespace
 
     std::vector<Real> piece_ratios(const Interface& itf, const Solution& s,
-                                     const EntryErrors& ee) {
+                                   const EntryErrors& ee) {
         std::vector<Real> r(itf.pieces.size(), -1.0);
         for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
             const int KK = itf.squares_of(itf.pieces[p].cell);
             Real d = 0.0, light = 0.0;
             for (int k = 0; k < KK; ++k) {
-                const int E = itf.entry(static_cast<int>(p), SIDE_IN, k);
+                const int E = itf.entry(static_cast<int>(p), SIDE_OUT, k);
                 const std::size_t i = static_cast<std::size_t>(E);
-                const Colour L = (1.0 / itf.measure(E)) * s.xu[i];
+                const Colour L = (1.0 / itf.measure(E)) * s.u[i];
                 d += ee.D_pos[i].x + ee.D_pos[i].y + ee.D_pos[i].z;
                 light += L.x + L.y + L.z;
             }
@@ -79,7 +76,7 @@ namespace bolt {
             out.tr = transport(itf, m, q);
             out.le = lamp_end(scene, itf, make_cells(scene, own), cells, lamp_p, lamp_d, env_p,
                               env_d);
-            out.s = solve(itf, out.ff, out.tr, out.le.S, SOLVE_STOP);
+            out.s = solve(itf, out.ff, out.tr, out.le.S, numerics().solve_stop);
             out.ee = entry_errors(itf, out.ff, out.tr, out.le.S, out.s);
             const std::vector<Real> r = piece_ratios(itf, out.s, out.ee);
 
@@ -94,6 +91,10 @@ namespace bolt {
             // A child at an edge: its r not below 3/4 of its parent piece's (the piece of the
             // split leaf, of the same part, that it overlaps most).
             std::map<LeafKey, Real> froze;
+            // By cell: the ratios judged, the child leaves and those with a piece above tau.
+            std::vector<std::vector<Real>> ratios(itf.regions.size());
+            std::vector<std::set<LeafKey>> children(itf.regions.size()),
+                unsettled(itf.regions.size());
             for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
                 const PositionPiece& pc = itf.pieces[p];
                 if (pc.leaf.level == 0 || r[p] < 0.0) {
@@ -103,6 +104,11 @@ namespace bolt {
                 const auto it = parents.find(parent_of(k));
                 if (it == parents.end()) {
                     continue;
+                }
+                const std::size_t cc = static_cast<std::size_t>(pc.cell);
+                children[cc].insert(k);
+                if (r[p] > tau) {
+                    unsettled[cc].insert(k);
                 }
                 const ParentPiece* best = nullptr;
                 Real most = 0.0;
@@ -120,6 +126,7 @@ namespace bolt {
                     continue;
                 }
                 const Real ratio = r[p] / best->r;
+                ratios[cc].push_back(ratio);
                 if (ratio >= 0.75) {
                     auto [f, fresh] = froze.try_emplace(k, ratio);
                     if (!fresh) {
@@ -153,8 +160,21 @@ namespace bolt {
                     by_cell[static_cast<std::size_t>(itf.pieces[p].cell)].push_back(r[p]);
                 }
             }
-            for (std::vector<Real>& v : by_cell) {
+            for (std::size_t cc = 0; cc < by_cell.size(); ++cc) {
+                std::vector<Real>& v = by_cell[cc];
                 RefineRound::CellRatios c;
+                std::vector<Real>& q = ratios[cc];
+                if (!q.empty()) {
+                    std::sort(q.begin(), q.end());
+                    c.judged = static_cast<int>(q.size());
+                    c.ratio_median = centile(q, 0.5);
+                    c.ratio_p90 = centile(q, 0.9);
+                }
+                c.children = static_cast<int>(children[cc].size());
+                for (const LeafKey& k : children[cc]) {
+                    c.children_frozen += froze.count(k) ? 1 : 0;
+                    c.children_settled += unsettled[cc].count(k) || froze.count(k) ? 0 : 1;
+                }
                 if (!v.empty()) {
                     std::sort(v.begin(), v.end());
                     c.lit = static_cast<int>(v.size());

@@ -64,6 +64,12 @@ int main(int argc, char** argv) {
                             "%.3e; above tau %d\n",
                             scene.regions[c].name.c_str(), x.lit, x.median, x.p90, x.largest,
                             x.above);
+                if (x.children > 0) {
+                    std::printf("    %-14s children: %d leaves, r(child) / r(parent) over %d "
+                                "pieces: median %.3f, 90th %.3f; frozen %d, settled %d\n",
+                                "", x.children, x.judged, x.ratio_median, x.ratio_p90,
+                                x.children_frozen, x.children_settled);
+                }
             }
             std::fflush(stdout);
         });
