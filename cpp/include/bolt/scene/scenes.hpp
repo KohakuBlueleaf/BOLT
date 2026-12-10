@@ -118,22 +118,28 @@ namespace bolt {
     // name throws std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);
 
-    // The walk's cut (docs/implementation.md 5): the least N with rho_max^N <= 1e-9,
-    // for the largest albedo rho_max (1 when rho_max is 0). Throws
-    // std::invalid_argument for rho_max outside [0, 1): the walk would never be cut.
-    int walk_cut(double rho_max);
+    // The walk's cut (docs/implementation.md 5): the least N with rho_max^N <= weight
+    // (numerics' walk_cut_weight unless given), for the largest albedo rho_max (1 when
+    // rho_max is 0). Throws std::invalid_argument for rho_max outside [0, 1): the walk
+    // would never be cut.
+    int walk_cut(Real rho_max);
+    int walk_cut(Real rho_max, Real weight);
+
+    // The cut of a chain of sharp events (docs/implementation.md 11): walk_cut with
+    // numerics' sharp_chain_cut_weight.
+    int sharp_chain_cut(Real k_max);
 
     // The largest albedo, a channel's, of the scene's surfaces.
-    double largest_albedo(const Scene& scene);
+    Real largest_albedo(const Scene& scene);
 
     // The scene moved as a whole: every point p goes to R (scale p) + shift, with R the
     // rotation by angle_degrees about the unit axis; regions and the camera move with
     // it.
-    Scene transform_scene(const Scene& scene, double scale, Vec3 axis,
-                          double angle_degrees, Vec3 shift);
+    Scene transform_scene(const Scene& scene, Real scale, Vec3 axis, Real angle_degrees,
+                          Vec3 shift);
 
     // A pinhole camera at eye looking at target, with horizontal field of view
     // fov_x_degrees, the image's up as near to the world's +y as the view allows.
-    Camera look_at(Vec3 eye, Vec3 target, double fov_x_degrees, int width, int height);
+    Camera look_at(Vec3 eye, Vec3 target, Real fov_x_degrees, int width, int height);
 
 }  // namespace bolt

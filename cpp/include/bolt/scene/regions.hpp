@@ -30,7 +30,7 @@ namespace bolt {
     // plane across up) to the height `height` along up: the bottom face, the top face,
     // one face an edge (u along the edge).
     Region prism_region(const std::string& name, const std::vector<Vec3>& base, Vec3 up,
-                        double height);
+                        Real height);
 
     // The box with planes cut off it: each cut a plane (outward unit normal, a point);
     // its u is the box's axis least along the normal, made orthogonal to it. With no

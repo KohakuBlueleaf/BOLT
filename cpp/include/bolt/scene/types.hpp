@@ -41,7 +41,7 @@ namespace bolt {
     // its extents.
     struct RegionFace {
         Vec3 origin, eu, ev, normal;
-        double area() const;
+        Real area() const;
         Vec3 point(Vec2 st) const { return origin + st.x * eu + st.y * ev; }
         // The face's own frame: the unit vectors of its two axes and the outward
         // normal.
@@ -103,7 +103,7 @@ namespace bolt {
     // - 1) * tan_half_y * up.
     struct Camera {
         Vec3 eye, forward, right, up;
-        double tan_half_x = 0.0, tan_half_y = 0.0;
+        Real tan_half_x = 0.0, tan_half_y = 0.0;
         int width = 0, height = 0;
     };
 
@@ -119,7 +119,7 @@ namespace bolt {
         Colour environment{};
     };
 
-    inline double RegionFace::area() const {
+    inline Real RegionFace::area() const {
         return length(cross(eu, ev));
     }
 
@@ -128,7 +128,7 @@ namespace bolt {
             return rectangles[static_cast<std::size_t>(f)];
         }
         const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
-        const double sign = (f % 2 == 1) ? 1.0 : -1.0;
+        const Real sign = (f % 2 == 1) ? 1.0 : -1.0;
         const Vec3 n = sign * axis[a];
         const Vec3 origin =
             centre + (sign * half[a]) * axis[a] - half[b] * axis[b] - half[c] * axis[c];

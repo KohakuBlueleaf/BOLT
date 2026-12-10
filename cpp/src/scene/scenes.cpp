@@ -1,5 +1,7 @@
 #include "bolt/scene/scenes.hpp"
 
+#include "bolt/core/numerics.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -20,7 +22,7 @@ namespace bolt {
         constexpr Vec3 Z{0.0, 0.0, 1.0};
 
         // The room's interior is [0, W] x [0, H] x [0, D]; walls are T thick.
-        constexpr double W = 4.0, H = 3.0, D = 5.0, T = 0.2;
+        constexpr Real W = 4.0, H = 3.0, D = 5.0, T = 0.2;
 
         int add_material(Scene& s, Colour rho, Colour emitted = {}) {
             s.materials.push_back({rho, emitted});
@@ -60,7 +62,7 @@ namespace bolt {
         }
 
         // The six slabs around the interior [0, w] x [0, h] x [0, d].
-        void add_room_slabs(Scene& s, double w, double h, double d) {
+        void add_room_slabs(Scene& s, Real w, Real h, Real d) {
             s.regions.push_back(box_region("floor", {-T, -T, -T}, {w + T, 0.0, d + T}));
             s.regions.push_back(
                 box_region("ceiling", {-T, h, -T}, {w + T, h + T, d + T}));
@@ -87,8 +89,8 @@ namespace bolt {
 
         // The ceiling's surface at y = h over [0, w] x [0, d] looking down, leaving out
         // the panel [x0, x1] x [z0, z1] (empty to leave nothing out).
-        void add_ceiling(Scene& s, double w, double h, double d, int material,
-                         double x0, double x1, double z0, double z1) {
+        void add_ceiling(Scene& s, Real w, Real h, Real d, int material, Real x0,
+                         Real x1, Real z0, Real z1) {
             if (x0 >= x1) {
                 add_quad(s, {0.0, h, 0.0}, w * X, d * Z, -1.0 * Y, material);
                 return;
@@ -101,7 +103,7 @@ namespace bolt {
 
         // The floor and the four walls' inner surfaces of the interior [0, w] x [0, h]
         // x [0, d].
-        void add_floor_and_walls(Scene& s, double w, double h, double d,
+        void add_floor_and_walls(Scene& s, Real w, Real h, Real d,
                                  const RoomMaterials& m) {
             add_quad(s, {0.0, 0.0, 0.0}, w * X, d * Z, Y, m.floor);
             add_quad(s, {0.0, 0.0, 0.0}, h * Y, d * Z, X, m.x0);
@@ -112,7 +114,7 @@ namespace bolt {
 
         // The panel [x0, x1] x [z0, z1] lying in the ceiling's face at y = h, looking
         // down.
-        void add_panel(Scene& s, double h, double x0, double x1, double z0, double z1) {
+        void add_panel(Scene& s, Real h, Real x0, Real x1, Real z0, Real z1) {
             const int lamp = add_material(s, {0.5, 0.5, 0.5}, {12.0, 11.0, 9.5});
             add_quad(s, {x0, h, z0}, (x1 - x0) * X, (z1 - z0) * Z, -1.0 * Y, lamp);
         }
@@ -133,13 +135,13 @@ namespace bolt {
             return look_at({2.0, 1.6, 4.85}, {2.0, 0.9, 0.0}, 70.0, width, height);
         }
 
-        Vec3 rotate(Vec3 p, Vec3 k, double c, double sn) {
+        Vec3 rotate(Vec3 p, Vec3 k, Real c, Real sn) {
             return c * p + sn * cross(k, p) + ((1.0 - c) * dot(k, p)) * k;
         }
 
     }  // namespace
 
-    Camera look_at(Vec3 eye, Vec3 target, double fov_x_degrees, int width, int height) {
+    Camera look_at(Vec3 eye, Vec3 target, Real fov_x_degrees, int width, int height) {
         Camera c;
         c.eye = eye;
         c.forward = normalize(target - eye);
@@ -147,7 +149,7 @@ namespace bolt {
         c.up = cross(c.right, c.forward);
         c.tan_half_x = std::tan(0.5 * fov_x_degrees * PI / 180.0);
         c.tan_half_y =
-            c.tan_half_x * static_cast<double>(height) / static_cast<double>(width);
+            c.tan_half_x * static_cast<Real>(height) / static_cast<Real>(width);
         c.width = width;
         c.height = height;
         return c;
@@ -171,11 +173,11 @@ namespace bolt {
         Scene s = room_content("sphere");
         const int m = add_material(s, {0.68, 0.62, 0.40});
         const Vec3 c{2.5, 0.7, 2.6};
-        const double r = 0.7;
+        const Real r = 0.7;
         const int n_lat = 96, n_lon = 192;
         // Rings 1 .. n_lat - 1 of latitude, the poles apart, exactly at c -+ r y.
         auto ring = [&](int i, int j) {
-            const double th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
+            const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
             return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th),
                             -r * std::sin(th) * std::sin(ph)};
         };
@@ -210,8 +212,8 @@ namespace bolt {
     Scene scene_two_rooms(int width, int height) {
         Scene s;
         s.name = "two_rooms";
-        const double d = 8.2, zw = 4.0, zw1 = zw + T;
-        const double door_x0 = 1.5, door_x1 = 2.5, door_h = 2.2;
+        const Real d = 8.2, zw = 4.0, zw1 = zw + T;
+        const Real door_x0 = 1.5, door_x1 = 2.5, door_h = 2.2;
         const RoomMaterials m = room_materials(s);
         const int wall = add_material(s, {0.62, 0.58, 0.52});
         add_room_slabs(s, W, H, d);
@@ -251,7 +253,7 @@ namespace bolt {
         }
         s.regions.push_back(box_region("wall_a", lo, {2.1, hi.y, hi.z}));
         s.regions.push_back(box_region("wall_b", {2.1, lo.y, lo.z}, hi));
-        const double a = 30.0 * PI / 180.0;
+        const Real a = 30.0 * PI / 180.0;
         const Vec3 u{std::cos(a), 0.0, -std::sin(a)}, w{std::sin(a), 0.0, std::cos(a)};
         add_box(s, "turned_box", {2.6, 0.45, 1.6}, {u, Y, w}, {0.45, 0.45, 0.45}, box,
                 1);
@@ -280,11 +282,11 @@ namespace bolt {
 
         // A rectangle [x0, x1] x [z0, z1] lying in the ceiling, emitting radiance le.
         struct Lamp {
-            double x0, x1, z0, z1, le;
+            Real x0, x1, z0, z1, le;
         };
 
         // A lamp by its centre, its half-sizes and its radiance (grey).
-        Lamp lamp_at(double cx, double cz, double hx, double hz, double le) {
+        Lamp lamp_at(Real cx, Real cz, Real hx, Real hz, Real le) {
             return {cx - hx, cx + hx, cz - hz, cz + hz, le};
         }
 
@@ -296,7 +298,7 @@ namespace bolt {
         // The room [x0, x1] x [0, y1] x [z0, z1]: its slabs (the ceiling's only when
         // `ceiling`), its inner surfaces, the ceiling's leaving out the lamps, the
         // lamps.
-        void add_room(Scene& s, double x0, double x1, double y1, double z0, double z1,
+        void add_room(Scene& s, Real x0, Real x1, Real y1, Real z0, Real z1,
                       const RoomColours& c, const std::vector<Lamp>& lamps,
                       bool ceiling = true) {
             s.regions.push_back(
@@ -311,7 +313,7 @@ namespace bolt {
                 box_region("wall_x1", {x1, 0.0, z0 - T}, {x1 + T, y1, z1 + T}));
             s.regions.push_back(box_region("wall_z0", {x0, 0.0, z0 - T}, {x1, y1, z0}));
             s.regions.push_back(box_region("wall_z1", {x0, 0.0, z1}, {x1, y1, z1 + T}));
-            const double w = x1 - x0, d = z1 - z0;
+            const Real w = x1 - x0, d = z1 - z0;
             add_quad(s, {x0, 0.0, z0}, w * X, d * Z, Y, add_material(s, c.floor));
             add_quad(s, {x0, 0.0, z0}, y1 * Y, d * Z, X, add_material(s, c.left));
             add_quad(s, {x1, 0.0, z0}, y1 * Y, d * Z, -1.0 * X,
@@ -323,7 +325,7 @@ namespace bolt {
                 return;
             }
             // The ceiling cut by every lamp's edges into rectangles; those not a lamp.
-            std::vector<double> xs{x0, x1}, zs{z0, z1};
+            std::vector<Real> xs{x0, x1}, zs{z0, z1};
             for (const Lamp& l : lamps) {
                 xs.insert(xs.end(), {l.x0, l.x1});
                 zs.insert(zs.end(), {l.z0, l.z1});
@@ -335,8 +337,8 @@ namespace bolt {
             const int m = add_material(s, c.ceiling);
             for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
                 for (std::size_t k = 0; k + 1 < zs.size(); ++k) {
-                    const double xm = 0.5 * (xs[i] + xs[i + 1]),
-                                 zm = 0.5 * (zs[k] + zs[k + 1]);
+                    const Real xm = 0.5 * (xs[i] + xs[i + 1]),
+                               zm = 0.5 * (zs[k] + zs[k + 1]);
                     bool lit = false;
                     for (const Lamp& l : lamps) {
                         lit = lit || (xm > l.x0 && xm < l.x1 && zm > l.z0 && zm < l.z1);
@@ -375,7 +377,7 @@ namespace bolt {
 
         // A ball of radius r resting with its lowest point exactly at `bottom`: a
         // closed mesh of 96 x 192 (36,480 triangles) in the tight box of its vertices.
-        void add_ball(Scene& s, const std::string& name, Vec3 bottom, double r,
+        void add_ball(Scene& s, const std::string& name, Vec3 bottom, Real r,
                       Colour rho) {
             const int m = add_material(s, rho);
             const int mesh = static_cast<int>(s.regions.size());
@@ -383,7 +385,7 @@ namespace bolt {
                        top = bottom + Vec3{0.0, 2.0 * r, 0.0};
             const int n_lat = 96, n_lon = 192;
             auto ring = [&](int i, int j) {
-                const double th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
+                const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
                 return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th),
                                 -r * std::sin(th) * std::sin(ph)};
             };
@@ -416,10 +418,10 @@ namespace bolt {
         }
 
         // A camera with a vertical field of view, as the descriptions give it.
-        Camera look_at_vertical(Vec3 eye, Vec3 target, double fov_y_degrees, int width,
+        Camera look_at_vertical(Vec3 eye, Vec3 target, Real fov_y_degrees, int width,
                                 int height) {
-            const double tan_y = std::tan(0.5 * fov_y_degrees * PI / 180.0);
-            const double fov_x = 2.0 * std::atan(tan_y * width / height) * 180.0 / PI;
+            const Real tan_y = std::tan(0.5 * fov_y_degrees * PI / 180.0);
+            const Real fov_x = 2.0 * std::atan(tan_y * width / height) * 180.0 / PI;
             return look_at(eye, target, fov_x, width, height);
         }
 
@@ -495,7 +497,7 @@ namespace bolt {
     Scene scene_slit(int width, int height) {
         Scene s;
         s.name = "slit";
-        const double x0 = -1.9, x1 = 1.9, y1 = 2.4, za = -0.65, zb = -0.55;
+        const Real x0 = -1.9, x1 = 1.9, y1 = 2.4, za = -0.65, zb = -0.55;
         RoomColours c;
         c.left = SKY;
         c.right = CREAM;
@@ -510,13 +512,13 @@ namespace bolt {
     Scene scene_three_rooms(int width, int height) {
         Scene s;
         s.name = "three_rooms";
-        const double x0 = -1.6, x1 = 1.6, y1 = 2.2;
+        const Real x0 = -1.6, x1 = 1.6, y1 = 2.2;
         add_room(s, x0, x1, y1, -6.0, 2.0, RoomColours{},
                  {lamp_at(0.0, -5.0, 0.3, 0.3, 25.0)});
         const Colour colours[2] = {CREAM, OCHRE};
-        const double centres[2] = {-1.3, -3.9};
+        const Real centres[2] = {-1.3, -3.9};
         for (int k = 0; k < 2; ++k) {
-            const double z0 = centres[k] - 0.06, z1 = centres[k] + 0.06;
+            const Real z0 = centres[k] - 0.06, z1 = centres[k] + 0.06;
             const std::string n = "door_wall_" + std::to_string(k);
             add_part(s, n + "_a", {x0, 0.0, z0}, {-0.45, y1, z1}, colours[k], "zZX");
             add_part(s, n + "_b", {0.45, 0.0, z0}, {x1, y1, z1}, colours[k], "zZx");
@@ -551,8 +553,8 @@ namespace bolt {
         c.right = TEAL;
         c.floor = CREAM;
         add_room(s, -1.8, 1.8, 2.3, -1.4, 2.2, c, {lamp_at(0.0, 0.2, 0.3, 0.3, 18.0)});
-        const double xa = -0.55, xb = 0.55, ya = 0.0, yb = 0.8, za = -0.75, zb = 0.05,
-                     t = 0.04;
+        const Real xa = -0.55, xb = 0.55, ya = 0.0, yb = 0.8, za = -0.75, zb = 0.05,
+                   t = 0.04;
         add_part(s, "bottom", {xa, ya, za}, {xb, ya + t, zb}, ORANGE, "xzXYZ");
         add_part(s, "top", {xa, yb - t, za}, {xb, yb, zb}, ORANGE, "xXyYzZ");
         add_part(s, "back", {xa, ya + t, za}, {xb, yb - t, za + t}, ORANGE, "xXzZ");
@@ -650,10 +652,10 @@ namespace bolt {
     Scene scene_prism(int width, int height) {
         Scene s = room_content("prism");
         const int m = add_material(s, {0.62, 0.48, 0.66});
-        const double cx = 1.4, cz = 1.8, r = 0.38, h = 1.1;
+        const Real cx = 1.4, cz = 1.8, r = 0.38, h = 1.1;
         std::vector<Vec3> base;
         for (int k = 0; k < 8; ++k) {
-            const double a = 2.0 * PI * k / 8.0 + PI / 8.0;
+            const Real a = 2.0 * PI * k / 8.0 + PI / 8.0;
             base.push_back({cx + r * std::cos(a), 0.0, cz - r * std::sin(a)});
         }
         const Region pillar = prism_region("pillar", base, Y, h);
@@ -672,7 +674,7 @@ namespace bolt {
         Scene s = room_content("ramp");
         const int slope = add_material(s, {0.66, 0.58, 0.40});
         const int sides = add_material(s, {0.50, 0.56, 0.62});
-        const double x0 = 0.6, x1 = 2.2, h = 0.9, z0 = 1.2, z1 = 2.6;
+        const Real x0 = 0.6, x1 = 2.2, h = 0.9, z0 = 1.2, z1 = 2.6;
         // A wedge: the right triangle (x0, 0), (x1, 0), (x0, h) across z, from z0 to
         // z1.
         const Region wedge = prism_region(
@@ -698,7 +700,7 @@ namespace bolt {
         // the hole [a0, a1] x [b0, b1] left out (four rectangles about it); the hole
         // filled with `fill` (a material, or -1 to leave it open).
         void add_holed_wall(Scene& s, Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front,
-                            int material, double a0, double a1, double b0, double b1,
+                            int material, Real a0, Real a1, Real b0, Real b1,
                             int fill) {
             add_quad(s, corner, ea, b0 * eb, front, material);
             add_quad(s, corner + b1 * eb, ea, (1.0 - b1) * eb, front, material);
@@ -753,7 +755,7 @@ namespace bolt {
         const RoomMaterials m = room_materials(s);
         add_room_slabs(s, W, H, D);
         // A small bright lamp in the ceiling.
-        const double lx = 1.0, lz = 1.2, lh = 0.07;
+        const Real lx = 1.0, lz = 1.2, lh = 0.07;
         add_quad(s, {0.0, 0.0, 0.0}, W * X, D * Z, Y, m.floor);
         add_quad(s, {W, 0.0, 0.0}, H * Y, D * Z, -1.0 * X, m.x1);
         add_quad(s, {0.0, 0.0, 0.0}, W * X, H * Y, Z, m.z0);
@@ -770,7 +772,7 @@ namespace bolt {
         const Vec3 c{2.4, 1.5, 1.4}, lamp_point{lx, H, lz}, target{3.0, 0.0, 3.0};
         const Vec3 n = normalize(normalize(lamp_point - c) + normalize(target - c));
         const Vec3 u = normalize(cross(n, Y)), v = cross(n, u);
-        const double a = 0.35, b = 0.22, thick = 0.03;
+        const Real a = 0.35, b = 0.22, thick = 0.03;
         const Vec3 base = c - thick * n;
         std::vector<Vec3> rect{base - a * u - b * v, base + a * u - b * v,
                                base + a * u + b * v, base - a * u + b * v};
@@ -799,12 +801,12 @@ namespace bolt {
                                add_material(s, {0.66, 0.48, 0.42})};
         // The lattice spans [0.4, 3.6] x [0.6, 3.8] of the floor: K sides and K - 1
         // gaps of half a side.
-        const double span = 3.2, x0 = 0.4, z0 = 0.6;
-        const double side = span / (1.5 * k - 0.5);
+        const Real span = 3.2, x0 = 0.4, z0 = 0.6;
+        const Real side = span / (1.5 * k - 0.5);
         for (int j = 0; j < k; ++j) {
             for (int i = 0; i < k; ++i) {
                 const std::uint64_t index = static_cast<std::uint64_t>(j * k + i);
-                const double h = side * (0.5 + 1.5 * keyed_uniform(index, k, 0, 1));
+                const Real h = side * (0.5 + 1.5 * keyed_uniform(index, k, 0, 1));
                 const int m =
                     albedo[static_cast<int>(3.0 * keyed_uniform(index, k, 0, 2))];
                 const Vec3 centre{x0 + side * (1.5 * i + 0.5), 0.5 * h,
@@ -866,20 +868,28 @@ namespace bolt {
         throw std::invalid_argument("unknown scene: " + name);
     }
 
-    int walk_cut(double rho_max) {
+    int walk_cut(Real rho_max) {
+        return walk_cut(rho_max, numerics().walk_cut_weight);
+    }
+
+    int sharp_chain_cut(Real k_max) {
+        return walk_cut(k_max, numerics().sharp_chain_cut_weight);
+    }
+
+    int walk_cut(Real rho_max, Real weight) {
         if (!(rho_max >= 0.0 && rho_max < 1.0)) {
             throw std::invalid_argument("walk_cut: an albedo must lie in [0, 1), not " +
                                         std::to_string(rho_max));
         }
         int n = 1;
-        for (double w = rho_max; w > 1e-9; w *= rho_max) {
+        for (Real w = rho_max; w > weight; w *= rho_max) {
             ++n;
         }
         return n;
     }
 
-    double largest_albedo(const Scene& scene) {
-        double rho = 0.0;
+    Real largest_albedo(const Scene& scene) {
+        Real rho = 0.0;
         for (const Triangle& t : scene.triangles) {
             const Colour r = scene.materials[static_cast<std::size_t>(t.material)].rho;
             rho = std::max({rho, r.x, r.y, r.z});
@@ -887,10 +897,10 @@ namespace bolt {
         return rho;
     }
 
-    Scene transform_scene(const Scene& scene, double scale, Vec3 axis,
-                          double angle_degrees, Vec3 shift) {
+    Scene transform_scene(const Scene& scene, Real scale, Vec3 axis, Real angle_degrees,
+                          Vec3 shift) {
         const Vec3 k = normalize(axis);
-        const double a = angle_degrees * PI / 180.0, c = std::cos(a), sn = std::sin(a);
+        const Real a = angle_degrees * PI / 180.0, c = std::cos(a), sn = std::sin(a);
         auto point = [&](Vec3 p) { return rotate(scale * p, k, c, sn) + shift; };
         auto dir = [&](Vec3 v) { return rotate(v, k, c, sn); };
         Scene out = scene;
