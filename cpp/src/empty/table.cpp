@@ -387,13 +387,141 @@ namespace bolt {
         return out;
     }
 
-    EmptyTable empty_table(const Interface& itf, int q, int s) {
+    namespace {
+
+        // A rectangle of the direction square, [x0, x1] x [y0, y1], and its share of a
+        // stratum's measure.
+        struct Rect {
+            Real x0, x1, y0, y1, share;
+        };
+
+        // One stratum across the rim: its share of the sub-square's projected solid
+        // angle, its node (a point of the square) and its part of the sub-square.
+        struct Stratum {
+            Real weight;
+            Vec2 node;
+            std::vector<Rect> rects;
+        };
+
+        // The strata, equal in d_n = sqrt(1 - rho^2), of the sub-square
+        // [x0, x1] x [y0, y1] of the square (lying in one quadrant of the disc
+        // coordinates a = 2x - 1, b = 2y - 1). In |a|, |b| the concentric map is
+        // uniform and rho = max(|a|, |b|), so the measure with rho <= r is
+        // A(r) = clamp(r - a_lo) clamp(r - b_lo) (each clamped to its side), a
+        // stratum's part is an L of two rectangles, and its mean d_n is the integral of
+        // sqrt(1 - r^2) against A'(r), linear between the sides' ends.
+        std::vector<Stratum> rim_strata(Real x0, Real x1, Real y0, Real y1, int t) {
+            const Real a0 = 2 * x0 - 1, a1 = 2 * x1 - 1;
+            const Real b0 = 2 * y0 - 1, b1 = 2 * y1 - 1;
+            const Real sa = a0 + a1 < 0 ? -1.0 : 1.0, sb = b0 + b1 < 0 ? -1.0 : 1.0;
+            const Real alo = std::min(std::fabs(a0), std::fabs(a1));
+            const Real ahi = std::max(std::fabs(a0), std::fabs(a1));
+            const Real blo = std::min(std::fabs(b0), std::fabs(b1));
+            const Real bhi = std::max(std::fabs(b0), std::fabs(b1));
+            const Real wa = ahi - alo, wb = bhi - blo;
+            auto clampw = [](Real v, Real hi) {
+                return std::min<Real>(std::max<Real>(v, 0.0), hi);
+            };
+            auto A = [&](Real r) { return clampw(r - alo, wa) * clampw(r - blo, wb); };
+            auto dA = [&](Real r) {
+                const Real fa = r > alo && r < ahi ? 1.0 : 0.0;
+                const Real fb = r > blo && r < bhi ? 1.0 : 0.0;
+                return fa * clampw(r - blo, wb) + clampw(r - alo, wa) * fb;
+            };
+            auto F1 = [](Real r) {
+                return 0.5 * (r * std::sqrt(std::max<Real>(0.0, 1 - r * r)) +
+                              std::asin(std::min<Real>(1.0, r)));
+            };
+            auto F2 = [](Real r) {
+                const Real u = std::max<Real>(0.0, 1 - r * r);
+                return -u * std::sqrt(u) / 3.0;
+            };
+            // The integral of sqrt(1 - r^2) A'(r) over [r1, r2].
+            auto moment = [&](Real r1, Real r2) {
+                std::vector<Real> cuts{r1, r2};
+                for (const Real e : {alo, ahi, blo, bhi}) {
+                    if (e > r1 && e < r2) {
+                        cuts.push_back(e);
+                    }
+                }
+                std::sort(cuts.begin(), cuts.end());
+                Real sum = 0.0;
+                for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
+                    const Real u = cuts[i], v = cuts[i + 1];
+                    if (!(v > u)) {
+                        continue;
+                    }
+                    // A' is linear on (u, v): alpha + beta r from two inner points.
+                    const Real p = u + (v - u) / 3, q2 = u + 2 * (v - u) / 3;
+                    const Real beta = (dA(q2) - dA(p)) / (q2 - p);
+                    const Real alpha = dA(p) - beta * p;
+                    sum += alpha * (F1(v) - F1(u)) + beta * (F2(v) - F2(u));
+                }
+                return sum;
+            };
+            const Real rmin = std::max(alo, blo), rmax = std::max(ahi, bhi);
+            const Real dlo = std::sqrt(std::max<Real>(0.0, 1 - rmax * rmax));
+            const Real dhi = std::sqrt(std::max<Real>(0.0, 1 - rmin * rmin));
+            // The centre's azimuth on the disc.
+            const Vec2 dc = square_to_disc({Real(0.5 * (x0 + x1)), Real(0.5 * (y0 + y1))});
+            const Real lc = std::sqrt(dot(dc, dc));
+            auto to_x = [&](Real v) -> Real { return 0.5 * (sa * v + 1); };
+            auto to_y = [&](Real v) -> Real { return 0.5 * (sb * v + 1); };
+            std::vector<Stratum> out;
+            const Real total = wa * wb;
+            for (int k = 0; k < t; ++k) {
+                // Stratum k: d_n in [d_k, d_k+1], so rho in [r_lo, r_hi].
+                const Real dk = dlo + (dhi - dlo) * k / t;
+                const Real dk1 = dlo + (dhi - dlo) * (k + 1) / t;
+                const Real r_hi =
+                    k == 0 ? rmax : std::sqrt(std::max<Real>(0.0, 1 - dk * dk));
+                const Real r_lo =
+                    k + 1 == t ? rmin : std::sqrt(std::max<Real>(0.0, 1 - dk1 * dk1));
+                const Real m = A(r_hi) - A(r_lo);
+                if (!(m > 0.0)) {
+                    continue;
+                }
+                const Real dbar = moment(r_lo, r_hi) / m;
+                const Real rho = std::sqrt(std::max<Real>(0.0, 1 - dbar * dbar));
+                Stratum st;
+                st.weight = m / total;
+                st.node = disc_to_square((rho / lc) * dc);
+                // The L: [A1, A2] x [b_lo, B2] and [a_lo, A1] x [B1, B2].
+                const Real A1 = alo + clampw(r_lo - alo, wa);
+                const Real A2 = alo + clampw(r_hi - alo, wa);
+                const Real B1 = blo + clampw(r_lo - blo, wb);
+                const Real B2 = blo + clampw(r_hi - blo, wb);
+                const Real s1 = (A2 - A1) * (B2 - blo), s2 = (A1 - alo) * (B2 - B1);
+                for (const auto& [ua, va, ub, vb, ar] :
+                     {std::array<Real, 5>{A1, A2, blo, B2, s1},
+                      std::array<Real, 5>{alo, A1, B1, B2, s2}}) {
+                    if (ar > 0.0) {
+                        st.rects.push_back(
+                            {std::min(to_x(ua), to_x(va)), std::max(to_x(ua), to_x(va)),
+                             std::min(to_y(ub), to_y(vb)), std::max(to_y(ub), to_y(vb)),
+                             ar / m});
+                    }
+                }
+                out.push_back(std::move(st));
+            }
+            return out;
+        }
+
+    }  // namespace
+
+    EmptyTable empty_table(const Interface& itf, int q, int s, Real c, int rings) {
         if (s < 1) {
             throw std::invalid_argument("empty_table: s must be at least 1");
+        }
+        if (!(c >= 0.0) || rings < 0) {
+            throw std::invalid_argument(
+                "empty_table: c and rings must not be negative");
         }
         EmptyTable t;
         t.q = q;
         t.s = s;
+        t.c = c;
+        t.rings = c > 0.0 ? rings : 0;
         const int ne = itf.entry_count();
         t.sink.assign(ne, 0.0);
         t.lost.assign(ne, 0.0);
@@ -411,6 +539,23 @@ namespace bolt {
             const Frame frame = itf.regions[piece.cell].frame(piece.face);
             // The q rule in the squares of the sending cell's own K.
             const int K = itf.K_of(piece.cell);
+            // The piece's centroid (for the strata's move).
+            Vec3 centroid{0.0, 0.0, 0.0};
+            if (c > 0.0) {
+                const PlaneCoords pp = itf.plane(piece.cell, piece.face);
+                Real twice = 0.0;
+                Vec2 m{0.0, 0.0};
+                for (const Polygon& poly : piece.polygons) {
+                    for (std::size_t i = 0; i < poly.size(); ++i) {
+                        const Vec2 u = poly[i], v = poly[(i + 1) % poly.size()];
+                        const Real cr = u.x * v.y - v.x * u.y;
+                        twice += cr;
+                        m = m + cr * (u + v);
+                    }
+                }
+                centroid = pp.point((1.0 / (3.0 * twice)) * m);
+            }
+            const int N = K * q;
             for (int k = 0; k < K * K; ++k) {
                 const int ku = k % K, kv = k / K;
                 std::map<int, Real> column;
@@ -418,9 +563,10 @@ namespace bolt {
                 std::vector<Vec3> sub(static_cast<std::size_t>(s) * s);
                 for (int b = 0; b < q; ++b) {
                     for (int a = 0; a < q; ++a) {
-                        const Vec2 c{Real((ku + (a + 0.5) / q) / K), Real((kv + (b + 0.5) / q) / K)};
-                        const Landing l =
-                            land(itf, index, p, face_square_direction(frame, c, true));
+                        const Vec2 ctr{Real((ku + (a + 0.5) / q) / K),
+                                       Real((kv + (b + 0.5) / q) / K)};
+                        const Landing l = land(itf, index, p,
+                                               face_square_direction(frame, ctr, true));
                         EmptyTable::Counts& n = counted[p];
                         n.directions += 1;
                         n.faces_tested += l.faces_tested;
@@ -429,6 +575,112 @@ namespace bolt {
                         n.splits += l.splits;
                         n.splits_idle += l.splits_idle;
                         n.piece_tests += l.piece_tests;
+                        // Near the rim: t strata across it when the landing moves by
+                        // more than c of a receiving piece between the inner and outer
+                        // edges.
+                        const int gu = ku * q + a, gv = kv * q + b;
+                        const int ring = std::min({gu, gv, N - 1 - gu, N - 1 - gv});
+                        std::vector<Stratum> strata;
+                        if (c > 0.0 && ring < rings) {
+                            const Real x0 = static_cast<Real>(gu) / N;
+                            const Real x1 = static_cast<Real>(gu + 1) / N;
+                            const Real y0 = static_cast<Real>(gv) / N;
+                            const Real y1 = static_cast<Real>(gv + 1) / N;
+                            const bool across_u =
+                                std::fabs(2 * ctr.x - 1) >= std::fabs(2 * ctr.y - 1);
+                            const Vec2 in_edge = across_u ? Vec2{x0, ctr.y}
+                                                          : Vec2{ctr.x, y0};
+                            const Vec2 out_edge = across_u ? Vec2{x1, ctr.y}
+                                                           : Vec2{ctr.x, y1};
+                            const Vec3 e1 =
+                                face_square_direction(frame, in_edge, true);
+                            const Vec3 e2 =
+                                face_square_direction(frame, out_edge, true);
+                            Real move = 0.0;
+                            for (const int e : l.entries) {
+                                const PositionPiece& rp =
+                                    itf.pieces[itf.entry_piece(e)];
+                                const RegionFace rf =
+                                    itf.regions[rp.cell].face(rp.face);
+                                // A direction within strata_plane_reach of the
+                                // receiving plane does not reach it (the rim's outer
+                                // edge lies in the sending plane: parallel to a plane
+                                // facing it).
+                                const Real g1 = dot(e1, rf.normal);
+                                const Real g2 = dot(e2, rf.normal);
+                                const Real reach = numerics().strata_plane_reach;
+                                if (!(g1 < -reach) || !(g2 < -reach)) {
+                                    continue;
+                                }
+                                const Real h = dot(rf.origin - centroid, rf.normal);
+                                const Real t1 = h / g1, t2 = h / g2;
+                                if (!(t1 > 0.0) || !(t2 > 0.0)) {
+                                    continue;
+                                }
+                                move = std::max<Real>(move, length(t1 * e1 - t2 * e2) /
+                                                                std::sqrt(rp.area));
+                            }
+                            // A ratio within strata_count_tie of an integer above it
+                            // counts as that integer, so that rounding decides no
+                            // count.
+                            const Real ratio =
+                                move / c * (1.0 - numerics().strata_count_tie);
+                            if (ratio > 1.0) {
+                                const int tt = ratio >= 16.0
+                                                   ? 16
+                                                   : static_cast<int>(std::ceil(ratio));
+                                n.at_cap += ratio > 16.0 ? 1 : 0;
+                                strata = rim_strata(x0, x1, y0, y1, tt);
+                            }
+                        }
+                        if (!strata.empty()) {
+                            n.strata_samples += 1;
+                            for (const Stratum& st : strata) {
+                                const Landing ls = land(
+                                    itf, index, p,
+                                    face_square_direction(frame, st.node, true));
+                                n.directions += 1;
+                                n.strata += 1;
+                                n.faces_tested += ls.faces_tested;
+                                n.receivers += ls.receivers;
+                                n.receivers_idle += ls.receivers_idle;
+                                n.splits += ls.splits;
+                                n.splits_idle += ls.splits_idle;
+                                n.piece_tests += ls.piece_tests;
+                                // The s x s rule over each rectangle of the stratum's
+                                // part (at s 1 the rectangle's centre, not the node).
+                                std::vector<std::pair<Vec3, Real>> dirs;
+                                for (const Rect& rc : st.rects) {
+                                    for (int j = 0; j < s; ++j) {
+                                        for (int i = 0; i < s; ++i) {
+                                            const Real fx = (rc.x1 - rc.x0) * (i + 0.5);
+                                            const Real fy = (rc.y1 - rc.y0) * (j + 0.5);
+                                            const Vec2 u{rc.x0 + fx / s,
+                                                         rc.y0 + fy / s};
+                                            dirs.push_back(
+                                                {face_square_direction(frame, u, true),
+                                                 rc.share / static_cast<Real>(s * s)});
+                                        }
+                                    }
+                                }
+                                for (size_t i = 0; i < ls.entries.size(); ++i) {
+                                    const int rp = itf.entry_piece(ls.entries[i]);
+                                    const PositionPiece& r = itf.pieces[rp];
+                                    const Frame fr = itf.regions[r.cell].frame(r.face);
+                                    const int Kr = itf.K_of(r.cell);
+                                    for (const auto& [dsub, ds] : dirs) {
+                                        for (const auto& [sq, sw] :
+                                             squares_holding(fr, dsub, Kr)) {
+                                            column[itf.entry(rp, SIDE_IN, sq)] +=
+                                                w * st.weight * ds * sw * ls.shares[i];
+                                        }
+                                    }
+                                }
+                                sink += w * st.weight * ls.sink;
+                                lost += w * st.weight * ls.lost;
+                            }
+                            continue;
+                        }
                         if (s == 1) {
                             for (size_t i = 0; i < l.entries.size(); ++i) {
                                 column[l.entries[i]] += w * l.shares[i];
@@ -478,6 +730,9 @@ namespace bolt {
             t.counts.receivers_idle += n.receivers_idle;
             t.counts.splits += n.splits;
             t.counts.splits_idle += n.splits_idle;
+            t.counts.strata_samples += n.strata_samples;
+            t.counts.strata += n.strata;
+            t.counts.at_cap += n.at_cap;
             t.counts.piece_tests += n.piece_tests;
         }
         for (const Triplets& b : by_piece) {

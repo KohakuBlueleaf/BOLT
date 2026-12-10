@@ -268,6 +268,16 @@ namespace bolt {
         // Check empty_table: a table at s 8 against s 1 where the two rules give the
         // same squares (K 2; the flux between opposite faces), relative or absolute as printed.
         Real check_rows_same_rule;
+        // Check empty_table: at K 4, q 16, with the strata across the rim, the mean of
+        // R - 1 over the pieces of one row from a face's edge (the rule's order).
+        Real check_rows_position;
+        // The empty table's strata across the rim: a sample's move over c within this
+        // (relative) above an integer counts as that integer.
+        Real strata_count_tie;
+        // The empty table's strata across the rim: a direction whose cosine with a
+        // receiving plane's normal is within this of 0 does not reach that plane
+        // (absolute).
+        Real strata_plane_reach;
         // The solve's two-level iteration stops when the change of a plain
         // round is at most this (relative to the solution's sum, every channel).
         Real solve_stop;

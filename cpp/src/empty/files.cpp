@@ -17,6 +17,8 @@ namespace bolt {
         j << "{\n"
           << "  \"q\": " << t.q << ",\n"
           << "  \"s\": " << t.s << ",\n"
+          << "  \"c\": " << t.c << ",\n"
+          << "  \"rings\": " << t.rings << ",\n"
           << "  \"entries\": " << itf.entry_count() << ",\n"
           << "  \"values\": " << t.G.vals.size() << ",\n"
           << numerics_json()
