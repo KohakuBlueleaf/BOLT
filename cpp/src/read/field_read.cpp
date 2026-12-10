@@ -20,8 +20,8 @@ namespace bolt {
     FieldReader::FieldReader(const Scene& scene, const Interface& itf,
                              std::vector<std::unique_ptr<Cell>> world_cells,
                              std::vector<std::unique_ptr<Cell>> cells, std::vector<Colour> u,
-                             std::vector<Colour> xu, std::vector<double> eps_dir,
-                             std::vector<double> eps_pos, int g, double e)
+                             std::vector<Colour> xu, std::vector<Colour> D_dir,
+                             std::vector<Colour> D_pos, int g, double e)
         : scene_(scene),
           itf_(itf),
           world_(scene, std::move(world_cells)),
@@ -29,8 +29,8 @@ namespace bolt {
           across_(faces_across(scene.regions)),
           u_(std::move(u)),
           xu_(std::move(xu)),
-          eps_dir_(std::move(eps_dir)),
-          eps_pos_(std::move(eps_pos)),
+          D_dir_(std::move(D_dir)),
+          D_pos_(std::move(D_pos)),
           g_(g),
           e_(e) {}
 
@@ -117,39 +117,64 @@ namespace bolt {
         return (cos_p * lp.weight) * lp.emitted;
     }
 
+    Colour FieldReader::reader_light(const PathEvent& p, Colour E_dir,
+                                     const std::vector<Vec3>& ds, std::uint64_t stream,
+                                     FieldReadStats& stats) const {
+        FieldReadStats bare;
+        Colour sum{};
+        for (std::size_t s = 0; s < ds.size(); ++s) {
+            sum = sum + indirect(p, ds[s], stream, static_cast<std::uint64_t>(s), INFINITY,
+                                 Colour{}, bare);
+        }
+        stats.bare_segments += bare.segments;
+        stats.bare_events += bare.events;
+        stats.bare_shadow_rays += bare.shadow_rays;
+        // E_ind of the bare field = pi x the lines' mean radiance.
+        const Colour E_ind = (PI / static_cast<double>(ds.size())) * sum;
+        return (1.0 / PI) * (E_dir + E_ind);
+    }
+
     Colour FieldReader::indirect(const PathEvent& from, Vec3 d, std::uint64_t stream,
-                                 std::uint64_t sample, FieldReadStats& stats) const {
+                                 std::uint64_t sample, double e, Colour Lp,
+                                 FieldReadStats& stats) const {
         Colour L{}, w{1.0, 1.0, 1.0};
         int cell = from.cell, events = 0;
         Vec3 origin = from.surface.point;
         CellEvent ev = cells_[static_cast<std::size_t>(cell)]->leave(from.surface, d);
         stats.segments += 1;
         // Reads the field at an entry where the boundary between field and rays lets it
-        // (section 7): b_pos(t) eps_pos + eps_dir <= e, t the last segment over the square
-        // root of the entry's piece's area; e = 0 never reads, e = inf reads at once.
+        // (section 7): w (b_pos(t) D_pos + D_dir) <= e L(p) in every channel, t the last
+        // segment over the square root of the entry's piece's area, w the line's weight;
+        // e = 0 never reads, e = inf reads at once.
         auto may_read = [&](int entry, Vec3 x) {
             if (entry < 0) {
                 stats.unreadable += 1;
                 return false;
             }
-            if (e_ == 0.0) {
+            if (e == 0.0) {
                 return false;
             }
-            if (std::isinf(e_)) {
+            if (std::isinf(e)) {
                 return true;
             }
             const PositionPiece& pc =
                 itf_.pieces[static_cast<std::size_t>(itf_.entry_piece(entry))];
             const std::size_t i = static_cast<std::size_t>(entry);
-            const double t = length(x - origin) / std::sqrt(pc.area);
-            if (b_pos(t) * eps_pos_[i] + eps_dir_[i] <= e_) {
+            const double b = b_pos(std::sqrt(dot(x - origin, x - origin) / pc.area));
+            bool ok = true, dir_alone = false;
+            for (int ch = 0; ch < 3; ++ch) {
+                const double bound = e * Lp[ch];
+                ok = ok && w[ch] * (b * D_pos_[i][ch] + D_dir_[i][ch]) <= bound;
+                dir_alone = dir_alone || w[ch] * D_dir_[i][ch] > bound;
+            }
+            if (ok) {
                 return true;
             }
             if (stats.refused_dir.empty()) {
                 stats.refused_dir.assign(scene_.regions.size(), 0);
                 stats.refused_pos.assign(scene_.regions.size(), 0);
             }
-            (eps_dir_[i] > e_ ? stats.refused_dir : stats.refused_pos)[static_cast<std::size_t>(
+            (dir_alone ? stats.refused_dir : stats.refused_pos)[static_cast<std::size_t>(
                 pc.cell)] += 1;
             return false;
         };
@@ -280,14 +305,21 @@ namespace bolt {
             const double x = (a + 0.5) / g_ + o;
             return x - std::floor(x);
         };
+        std::vector<Vec3> ds;
+        ds.reserve(static_cast<std::size_t>(g_) * static_cast<std::size_t>(g_));
         for (int b = 0; b < g_; ++b) {
             for (int a = 0; a < g_; ++a) {
-                const std::uint64_t s = static_cast<std::uint64_t>(a + g_ * b);
-                const Vec3 d = cell.sample(at, {shifted(a, ou), shifted(b, ov)});
-                const Colour Lin = indirect(p, d, stream, s, stats);
-                sum = sum + Lin;
-                sq = sq + Lin * Lin;
+                ds.push_back(cell.sample(at, {shifted(a, ou), shifted(b, ov)}));
             }
+        }
+        // The reader's own light, needed only where the boundary is neither end.
+        const Colour Lp = (e_ > 0.0 && !std::isinf(e_)) ? reader_light(p, E_dir, ds, stream, stats)
+                                                         : Colour{};
+        for (std::size_t s = 0; s < ds.size(); ++s) {
+            const Colour Lin =
+                indirect(p, ds[s], stream, static_cast<std::uint64_t>(s), e_, Lp, stats);
+            sum = sum + Lin;
+            sq = sq + Lin * Lin;
         }
         const double n = static_cast<double>(g_) * g_;
         const Colour mean = (1.0 / n) * sum;
@@ -324,7 +356,10 @@ namespace bolt {
             const Vec3 d = cells_[static_cast<std::size_t>(p.cell)]->sample(
                 at, {keyed_uniform(stream, k, 0, PURPOSE_DIRECTION_U),
                      keyed_uniform(stream, k, 0, PURPOSE_DIRECTION_V)});
-            const Colour Lin = indirect(p, d, stream, k, stats);
+            const Colour Lp = (e_ > 0.0 && !std::isinf(e_))
+                                  ? reader_light(p, E_dir, {d}, stream, stats)
+                                  : Colour{};
+            const Colour Lin = indirect(p, d, stream, k, e_, Lp, stats);
             sum = sum + at.emitted + (1.0 / PI) * (at.rho * E_dir) + at.rho * Lin;
         }
         return (1.0 / samples) * sum;

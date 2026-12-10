@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     EntryErrors ee = load_entry_errors(sdir);
     const Ownership own = own_scene(scene);
     const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own), s.u,
-                             s.xu, std::move(ee.eps_dir), std::move(ee.eps_pos), g, e);
+                             s.xu, std::move(ee.D_dir), std::move(ee.D_pos), g, e);
     guard::reset();
     const int pixels = width * height;
     std::vector<double> rgb(static_cast<std::size_t>(3 * pixels)), err(rgb.size());
@@ -69,6 +69,9 @@ int main(int argc, char** argv) {
         {
             total.reads += st.reads;
             total.events += st.events;
+            total.bare_segments += st.bare_segments;
+            total.bare_events += st.bare_events;
+            total.bare_shadow_rays += st.bare_shadow_rays;
             if (total.refused_dir.empty()) {
                 total.refused_dir.assign(scene.regions.size(), 0);
                 total.refused_pos.assign(scene.regions.size(), 0);
@@ -111,7 +114,8 @@ int main(int argc, char** argv) {
         refused_pos += total.refused_pos[c];
     }
     const double candidates = static_cast<double>(total.reads + refused_dir + refused_pos);
-    std::printf("  a pixel: %.2f segments, %.2f surface events, %.2f shadow rays, %.2f reads, "
+    std::printf("  a pixel: %.2f segments, %.2f surface events, %.2f shadow rays, %.2f reads; "
+                "the pass for L(p): %.2f segments, %.2f surface events, %.2f shadow rays; "
                 "%.2f face crossings after a read for the environment; candidate reads refused "
                 "by the direction term %.1f %%, by the position term %.1f %%; unreadable %ld, "
                 "sinks %ld, absorbed %ld, cuts %ld; content accesses from outside cells %llu\n",
@@ -119,6 +123,9 @@ int main(int argc, char** argv) {
                 static_cast<double>(total.events) / pixels,
                 static_cast<double>(total.shadow_rays) / pixels,
                 static_cast<double>(total.reads) / pixels,
+                static_cast<double>(total.bare_segments) / pixels,
+                static_cast<double>(total.bare_events) / pixels,
+                static_cast<double>(total.bare_shadow_rays) / pixels,
                 static_cast<double>(total.env_crossings) / pixels,
                 candidates > 0 ? 100.0 * refused_dir / candidates : 0.0,
                 candidates > 0 ? 100.0 * refused_pos / candidates : 0.0, total.unreadable,

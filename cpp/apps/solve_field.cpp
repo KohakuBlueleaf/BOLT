@@ -69,12 +69,14 @@ int main(int argc, char** argv) {
     }
     std::printf("  what an entry cannot hold (6.2), %.2f s, a cell:\n", secs(t2, t3));
     std::vector<char> lit(static_cast<std::size_t>(itf.entry_count()), 0);
+    std::vector<Colour> mean(static_cast<std::size_t>(itf.entry_count()));
     for (int e = 0; e < itf.entry_count(); ++e) {
         const Colour v = itf.entry_side(e) == SIDE_OUT ? s.u[static_cast<std::size_t>(e)]
                                                        : s.xu[static_cast<std::size_t>(e)];
         lit[static_cast<std::size_t>(e)] = v.x + v.y + v.z > 0.0;
+        mean[static_cast<std::size_t>(e)] = (1.0 / itf.measure(e)) * v;
     }
-    print_entry_errors(itf, ee, lit, 0.02);
+    print_entry_errors(itf, ee, mean, lit, 0.02);
     std::printf("  interface %.2f s (%zu pieces, %d entries); hand-over and empty table %.2f s "
                 "(%zu values); lamp end %.2f s; solve %.3f s (%zu + %zu values of F); "
                 "content accesses from outside cells %llu -> %s\n",

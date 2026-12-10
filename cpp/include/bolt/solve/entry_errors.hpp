@@ -1,8 +1,7 @@
 // What an entry cannot hold of the solved light (docs/implementation.md 6.2), made once
-// after the loop from the solved u and the operators' own rows: eps_dir (the L1 distance of
-// the lights an entry is made of to their mean) and eps_pos (the first difference of the
-// solved light over edge-sharing pieces), relative to L_ref, the mean radiance entering
-// the entry's cell; the larger over the channels.
+// after the loop from the solved u and the operators' own rows, an entry and a channel, as
+// radiances: D_dir (the L1 distance of the lights an entry is made of to their mean) and
+// D_pos (the first difference of the solved light over edge-sharing pieces).
 #pragma once
 
 #include <string>
@@ -15,8 +14,7 @@
 namespace bolt {
 
     struct EntryErrors {
-        std::vector<double> eps_dir, eps_pos;  // by entry
-        std::vector<Colour> L_ref;             // by cell
+        std::vector<Colour> D_dir, D_pos;  // by entry
     };
 
     // Out-entry e of a cell: its lights are the passage's (F0[e, j] carries the light of
@@ -24,9 +22,9 @@ namespace bolt {
     // scattered part (the rest of the solved u: F1 xu + S at the fixed point) over the rest
     // of the measure. In-entry E: the out-entries it is handed (H:
     // the hand-over across a shared part or the empty space's table G), each over its share
-    // H[E, o] m_o with its own eps (scaled to E's cell's L_ref) and its distance to E's
-    // mean as one more light; the measure no out-entry reaches (the sink's share) is a light
-    // of radiance 0 in u. eps_pos of an out-entry: the largest |Lbar_n - Lbar_E| / L_ref over
+    // H[E, o] m_o with its own D and its distance to E's mean as one more light; the measure
+    // no out-entry reaches (the sink's share) is a light of radiance 0 in u. D_pos of an
+    // out-entry: the largest |Lbar_n - Lbar_E| over
     // the entries n of the same side and square in the pieces of the same part that share
     // an edge with E's piece.
     EntryErrors entry_errors(const Interface& itf, const FieldForm& ff, const Transport& tr,
@@ -36,10 +34,12 @@ namespace bolt {
     // stretch of a grid line between neighbouring grid cells), from the pieces' polygons.
     std::vector<std::vector<int>> edge_neighbours(const Interface& itf);
 
-    // Per cell: the entries, and over those that hold light (`lit`, by entry) the median and
-    // largest eps_dir and eps_pos and the share with eps_dir above `threshold`; one line a
-    // cell.
+    // Per cell, for reading only: the entries, and over those that hold light (`lit`, by
+    // entry) the median and largest D_dir and D_pos relative to the mean radiance of those
+    // entries (the larger channel), and the share with that relative D_dir above
+    // `threshold`; one line a cell.
     void print_entry_errors(const Interface& itf, const EntryErrors& ee,
+                            const std::vector<Colour>& mean_radiance,
                             const std::vector<char>& lit, double threshold);
 
     void save_entry_errors(const std::string& dir, const EntryErrors& ee);

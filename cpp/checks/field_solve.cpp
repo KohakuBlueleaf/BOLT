@@ -5,9 +5,9 @@
 // printed; in the furnace (every surface emits Le
 // with albedo rho) the mean radiance of u over the walls' out-entries is Le rho / (1 - rho)
 // to 1e-10, and entry by entry to the lattices' noise, printed for three lattices (it must
-// fall); what an entry cannot hold (6.2): 0 exactly for an out-entry of a face in which a
-// diffuse surface lies (room, furnace), and in the furnace every other eps only the
-// lattices' noise, falling with them.
+// fall); what an entry cannot hold (6.2): D_dir 0 exactly for an out-entry of a face in
+// which a diffuse surface lies (room, furnace), and in the furnace every other D over the
+// entry's light only the lattices' noise, falling with them.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -75,9 +75,10 @@ namespace {
         Transport tr;
     };
 
-    // What the entries cannot hold (6.2): the largest eps_dir of a lit out-entry (in a scene
-    // whose every surface lies in a face, 0 exactly: one light), and the largest and mean
-    // eps_dir of the lit in-entries and eps_pos of every lit entry.
+    // What the entries cannot hold (6.2), D over the entry's own mean radiance (the larger
+    // channel): the largest D_dir of a lit out-entry (in a scene whose every surface lies in
+    // a face, 0 exactly: one light), and the largest and mean D_dir of the lit in-entries
+    // and D_pos of every lit entry.
     struct EpsRow {
         double out_dir = 0.0, in_dir = 0.0, pos = 0.0, in_dir_mean = 0.0, pos_mean = 0.0;
     };
@@ -93,20 +94,25 @@ namespace {
                 continue;
             }
             all += 1;
-            row.pos = std::max(row.pos, ee.eps_pos[i]);
-            row.pos_mean += ee.eps_pos[i];
+            const double m = r.itf.measure(e);
+            auto rel = [&](Colour D) {
+                return std::max({D.x * m / v.x, D.y * m / v.y, D.z * m / v.z});
+            };
+            const double dpos = rel(ee.D_pos[i]), ddir = rel(ee.D_dir[i]);
+            row.pos = std::max(row.pos, dpos);
+            row.pos_mean += dpos;
             if (out) {
-                row.out_dir = std::max(row.out_dir, ee.eps_dir[i]);
+                row.out_dir = std::max(row.out_dir, ddir);
             } else {
                 ins += 1;
-                row.in_dir = std::max(row.in_dir, ee.eps_dir[i]);
-                row.in_dir_mean += ee.eps_dir[i];
+                row.in_dir = std::max(row.in_dir, ddir);
+                row.in_dir_mean += ddir;
             }
         }
         row.in_dir_mean /= std::max(ins, 1);
         row.pos_mean /= std::max(all, 1);
-        std::printf("    eps (6.2): lit out-entries' eps_dir largest %.3e; lit in-entries' eps_dir "
-                    "largest %.3e, mean %.3e; eps_pos largest %.3e, mean %.3e\n",
+        std::printf("    D / L (6.2): lit out-entries' D_dir largest %.3e; lit in-entries' D_dir "
+                    "largest %.3e, mean %.3e; D_pos largest %.3e, mean %.3e\n",
                     row.out_dir, row.in_dir, row.in_dir_mean, row.pos, row.pos_mean);
         return row;
     }
@@ -160,7 +166,7 @@ int main() {
     {
         const Run r = run(scene_by_name("room", 16, 9), 4, 2, 4, 2, 4, 4, 16, 16);
         expect(eps_row(r).out_dir == 0.0,
-               "an out-entry of a face in which a diffuse surface lies has eps_dir 0");
+               "an out-entry of a face in which a diffuse surface lies has D_dir 0");
     }
     run(scene_by_name("box", 16, 9), 4, 2, 4, 2, 4, 4, 16, 16);
     std::printf("the furnace, Le 1, rho 0.5: u is the reflected part, Le rho / (1 - rho)\n");
@@ -192,12 +198,12 @@ int main() {
         // walk directions, the lamp end's lines): it must fall as both grow.
         expect(mean / lit < last, "the furnace by entry falls with the rays");
         last = mean / lit;
-        // Every eps of the furnace is 0 but for the lattices' own noise: exactly 0 for the
+        // Every D of the furnace is 0 but for the lattices' own noise: exactly 0 for the
         // out-entries (one light each), falling with the rays elsewhere.
         const EpsRow row = eps_row(r);
-        expect(row.out_dir == 0.0, "the furnace's out-entries have eps_dir 0");
+        expect(row.out_dir == 0.0, "the furnace's out-entries have D_dir 0");
         expect(row.in_dir_mean < last_in && row.pos_mean < last_pos,
-               "the furnace's eps fall with the rays");
+               "the furnace's D / L fall with the rays");
         last_in = row.in_dir_mean;
         last_pos = row.pos_mean;
     }

@@ -44,8 +44,7 @@ namespace {
         const std::vector<Colour> zero(static_cast<std::size_t>(itf.entry_count()));
         const Ownership own = own_scene(scene);
         const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own),
-                                 zero, zero, std::vector<double>(zero.size()),
-                                 std::vector<double>(zero.size()), g, 0.0);
+                                 zero, zero, zero, zero, g, 0.0);
         const int pixels = width * height;
         double fm = 0.0, fv = 0.0;
         long reads = 0;
@@ -76,8 +75,7 @@ namespace {
         const Interface itf = build_interface(scene, 2, 1);
         const std::vector<Colour> zero(static_cast<std::size_t>(itf.entry_count()));
         const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own),
-                                 zero, zero, std::vector<double>(zero.size()),
-                                 std::vector<double>(zero.size()), 1, 0.0);
+                                 zero, zero, zero, zero, 1, 0.0);
         const int pixels = width * height;
         double worst = 0.0, mean = 0.0;
         long parted = 0;
@@ -118,7 +116,7 @@ namespace {
         std::printf("  %-4s reads a pixel at e =", name.c_str());
         for (const double e : {static_cast<double>(INFINITY), 0.05, 0.02, 0.01, 0.0}) {
             const FieldReader reader(scene, itf, make_cells(scene, own), make_cells(scene, own),
-                                     sol.u, sol.xu, ee.eps_dir, ee.eps_pos, 4, e);
+                                     sol.u, sol.xu, ee.D_dir, ee.D_pos, 4, e);
             long reads = 0;
 #pragma omp parallel for schedule(dynamic, 8) reduction(+ : reads)
             for (int p = 0; p < 48 * 27; ++p) {
