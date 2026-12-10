@@ -66,8 +66,10 @@ int main(int argc, char** argv) {
                             x.above);
                 if (x.children > 0) {
                     std::printf("    %-14s children: %d leaves, r(child) / r(parent) over %d "
-                                "pieces: median %.3f, 90th %.3f; frozen %d, settled %d\n",
+                                "pieces: median %.3f, 90th %.3f (beside a coarser leaf %d: "
+                                "median %.3f; the others: %.3f); frozen %d, settled %d\n",
                                 "", x.children, x.judged, x.ratio_median, x.ratio_p90,
+                                x.judged_coarser, x.ratio_coarser, x.ratio_level,
                                 x.children_frozen, x.children_settled);
                 }
             }

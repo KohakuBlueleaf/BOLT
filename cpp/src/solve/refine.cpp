@@ -93,6 +93,9 @@ namespace bolt {
             std::map<LeafKey, Real> froze;
             // By cell: the ratios judged, the child leaves and those with a piece above tau.
             std::vector<std::vector<Real>> ratios(itf.regions.size());
+            std::vector<std::vector<Real>> coarser_ratios(itf.regions.size()),
+                level_ratios(itf.regions.size());
+            const std::vector<std::vector<int>> nb = edge_neighbours(itf);
             std::vector<std::set<LeafKey>> children(itf.regions.size()),
                 unsettled(itf.regions.size());
             for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
@@ -127,6 +130,12 @@ namespace bolt {
                 }
                 const Real ratio = r[p] / best->r;
                 ratios[cc].push_back(ratio);
+                bool coarser = false;
+                for (const int qn : nb[p]) {
+                    coarser = coarser ||
+                              itf.pieces[static_cast<std::size_t>(qn)].leaf.level < pc.leaf.level;
+                }
+                (coarser ? coarser_ratios : level_ratios)[cc].push_back(ratio);
                 if (ratio >= 0.75) {
                     auto [f, fresh] = froze.try_emplace(k, ratio);
                     if (!fresh) {
@@ -169,6 +178,14 @@ namespace bolt {
                     c.judged = static_cast<int>(q.size());
                     c.ratio_median = centile(q, 0.5);
                     c.ratio_p90 = centile(q, 0.9);
+                }
+                c.judged_coarser = static_cast<int>(coarser_ratios[cc].size());
+                for (auto* v : {&coarser_ratios[cc], &level_ratios[cc]}) {
+                    if (!v->empty()) {
+                        std::sort(v->begin(), v->end());
+                        (v == &coarser_ratios[cc] ? c.ratio_coarser : c.ratio_level) =
+                            centile(*v, 0.5);
+                    }
                 }
                 c.children = static_cast<int>(children[cc].size());
                 for (const LeafKey& k : children[cc]) {

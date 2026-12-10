@@ -45,6 +45,10 @@ namespace bolt {
             Real median = 0.0, p90 = 0.0, largest = 0.0;
             int judged = 0, children = 0, children_frozen = 0, children_settled = 0;
             Real ratio_median = 0.0, ratio_p90 = 0.0;
+            // The same median over the children with a neighbour of a coarser leaf, and over
+            // the others.
+            int judged_coarser = 0;
+            Real ratio_coarser = 0.0, ratio_level = 0.0;
         };
         std::vector<CellRatios> cells;
     };
