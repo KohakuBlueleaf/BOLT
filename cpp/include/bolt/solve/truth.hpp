@@ -17,16 +17,20 @@ namespace bolt {
         // in-entries.
         std::vector<Colour> y0, u, x0, xu;
         std::vector<Colour> y0_error, u_error, x0_error, xu_error;
+        // The batches' totals of each quantity (y0, u, x0, xu; channels summed): their
+        // standard error is that of a total.
+        std::vector<std::vector<double>> batch_totals;
         long particles = 0;
         int batches = 0;
         // Flux of crossings that find_entry places on no entry, over the emitted power.
         double unbinned = 0.0;
     };
 
-    // `batches` independent batches of `per_batch` particles (read/particles.hpp), each
-    // crossing binned by find_entry.
+    // `batches` independent batches of `per_batch` particles (read/particles.hpp), the
+    // first numbered first_batch (so runs with different first batches are independent),
+    // each crossing binned by find_entry.
     ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
-                                   int batches);
+                                   int batches, int first_batch = 0);
 
     // One quantity held against its counts: the flux-weighted mean of |solved - counted| /
     // counted, the entries beyond 3 standard errors against those chance allows (0.27 % of

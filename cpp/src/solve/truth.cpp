@@ -10,20 +10,21 @@
 namespace bolt {
 
     ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
-                                   int batches) {
+                                   int batches, int first_batch) {
         const std::size_t n = static_cast<std::size_t>(itf.entry_count());
         const int threads = omp_get_max_threads();
         // Per batch the four quantities (y0, u, x0, xu); sums of the batches and their
         // squares.
         std::vector<std::vector<Colour>> sum(4, std::vector<Colour>(n)), sq = sum;
         double unbinned = 0.0, emitted = 0.0;
+        std::vector<std::vector<double>> totals(4);
         for (int b = 0; b < batches; ++b) {
             std::vector<std::vector<std::vector<Colour>>> local(
                 static_cast<std::size_t>(threads),
                 std::vector<std::vector<Colour>>(4, std::vector<Colour>(n)));
             std::vector<double> lost(static_cast<std::size_t>(threads), 0.0);
             const ParticleLedger led = trace_particles(
-                scene, per_batch, static_cast<long>(b) * per_batch,
+                scene, per_batch, static_cast<long>(first_batch + b) * per_batch,
                 [&](int t, const Crossing& c) {
                     const int e = find_entry(itf, c.region, c.face, c.st, c.direction);
                     if (e < 0) {
@@ -37,6 +38,7 @@ namespace bolt {
                 });
             emitted += led.emitted.x + led.emitted.y + led.emitted.z;
             for (int k = 0; k < 4; ++k) {
+                double total = 0.0;
                 for (std::size_t e = 0; e < n; ++e) {
                     Colour v{};
                     for (int t = 0; t < threads; ++t) {
@@ -44,7 +46,9 @@ namespace bolt {
                     }
                     sum[static_cast<std::size_t>(k)][e] = sum[static_cast<std::size_t>(k)][e] + v;
                     sq[static_cast<std::size_t>(k)][e] = sq[static_cast<std::size_t>(k)][e] + v * v;
+                    total += v.x + v.y + v.z;
                 }
+                totals[static_cast<std::size_t>(k)].push_back(total);
             }
             for (double l : lost) {
                 unbinned += l;
@@ -53,6 +57,7 @@ namespace bolt {
         ParticleCounts c;
         c.particles = per_batch * batches;
         c.batches = batches;
+        c.batch_totals = totals;
         c.unbinned = emitted > 0.0 ? unbinned / emitted : 0.0;
         std::vector<Colour>* means[4] = {&c.y0, &c.u, &c.x0, &c.xu};
         std::vector<Colour>* errors[4] = {&c.y0_error, &c.u_error, &c.x0_error, &c.xu_error};
@@ -120,12 +125,24 @@ namespace bolt {
         for (int k = 0; k < 4; ++k) {
             const int side = k < 2 ? SIDE_OUT : SIDE_IN;
             const Agreement a = agree(itf, *solved[k], *counted[k], *errors[k], side);
-            std::printf("  %-2s: total solved %.6f counted %.6f (%+.3e); flux-weighted mean "
-                        "|solved - counted| / counted %.3e; beyond 3 se %d of %d entries "
-                        "(chance %.1f)\n",
-                        names[k], a.solved_total, a.counted_total,
-                        a.solved_total / a.counted_total - 1.0, a.mean_relative, a.beyond,
-                        a.entries, a.allowed);
+            double tse = 0.0;
+            if (c.batches > 1) {
+                const std::vector<double>& t = c.batch_totals[static_cast<std::size_t>(k)];
+                double m = 0.0, q = 0.0;
+                for (double v : t) {
+                    m += v;
+                    q += v * v;
+                }
+                m /= c.batches;
+                tse = std::sqrt(std::max(0.0, q / c.batches - m * m) / (c.batches - 1.0));
+            }
+            std::printf("  %-2s: total solved %.6f counted %.6f +- %.6f (%+.3e, %+.1f se); "
+                        "flux-weighted mean |solved - counted| / counted %.3e; beyond 3 se %d "
+                        "of %d entries (chance %.1f)\n",
+                        names[k], a.solved_total, a.counted_total, tse,
+                        a.solved_total / a.counted_total - 1.0,
+                        tse > 0.0 ? (a.solved_total - a.counted_total) / tse : 0.0,
+                        a.mean_relative, a.beyond, a.entries, a.allowed);
             out.push_back(a);
         }
         if (by_face) {
