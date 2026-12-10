@@ -77,6 +77,45 @@ namespace bolt {
         write_npy(d + "region_centre.npy", centre, {R, 3});
         write_npy(d + "region_axis.npy", axis, {R, 3, 3});
         write_npy(d + "region_half.npy", half, {R, 3});
+        // Regions that are not boxes: each region's first face, whether it is a box, and
+        // for every face its plane (normal, point, first axis u), its bounding rectangle
+        // (origin, eu, ev, normal) and its polygon's corners; written only when a region
+        // is not a box (a scene of boxes writes exactly what it always wrote).
+        bool general = false;
+        for (const Region& r : itf.regions) {
+            general = general || !r.is_box();
+        }
+        if (general) {
+            I4 box;
+            F8 planes, rects, corners;
+            I4 corner_start{0};
+            for (const Region& r : itf.regions) {
+                box.push_back(r.is_box() ? 1 : 0);
+                for (int f = 0; f < r.face_count(); ++f) {
+                    const Region::Plane pl = r.plane(f);
+                    const Frame fr = r.frame(f);
+                    for (const Vec3 v : {pl.normal, pl.point, fr.t1}) {
+                        planes.insert(planes.end(), {v.x, v.y, v.z});
+                    }
+                    const RegionFace rf = r.face(f);
+                    for (const Vec3 v : {rf.origin, rf.eu, rf.ev, rf.normal}) {
+                        rects.insert(rects.end(), {v.x, v.y, v.z});
+                    }
+                    for (const Vec3 v : r.polygon(f)) {
+                        corners.insert(corners.end(), {v.x, v.y, v.z});
+                    }
+                    corner_start.push_back(static_cast<int32_t>(corners.size() / 3));
+                }
+            }
+            const std::size_t NF = static_cast<std::size_t>(itf.face_total());
+            write_npy(d + "region_face_start.npy",
+                      I4(itf.face_start.begin(), itf.face_start.end()));
+            write_npy(d + "region_is_box.npy", box);
+            write_npy(d + "face_plane.npy", planes, {NF, 3, 3});
+            write_npy(d + "face_rectangle.npy", rects, {NF, 4, 3});
+            write_npy(d + "face_corner_start.npy", corner_start);
+            write_npy(d + "face_corners.npy", corners, {corners.size() / 3, 3});
+        }
         write_npy(d + "face_nu.npy", I4(itf.face_nu.begin(), itf.face_nu.end()));
         write_npy(d + "face_nv.npy", I4(itf.face_nv.begin(), itf.face_nv.end()));
         write_npy(d + "cell_n.npy", I4(itf.cell_n.begin(), itf.cell_n.end()));
@@ -171,7 +210,8 @@ namespace bolt {
           << "  \"K\": " << itf.K << ",\n"
           << "  \"handover_m\": " << m << ",\n"
           << "  \"regions\": " << itf.regions.size() << ",\n"
-          << "  \"faces_per_region\": " << Region::FACES << ",\n"
+          << (general ? std::string("  \"faces_per_region\": \"region_face_start\",\n")
+                      : "  \"faces_per_region\": " + std::to_string(Region::FACES) + ",\n")
           << "  \"parts\": " << itf.parts.size() << ",\n"
           << "  \"pieces\": " << itf.pieces.size() << ",\n"
           << "  \"dropped\": " << itf.dropped.size() << ",\n"
@@ -223,6 +263,38 @@ namespace bolt {
             }
             itf.regions.push_back(g);
         }
+        // Regions that are not boxes, when the files hold them.
+        if (std::filesystem::exists(d + "region_face_start.npy")) {
+            const I4 start = read_npy_i4(d + "region_face_start.npy");
+            const I4 box = read_npy_i4(d + "region_is_box.npy");
+            const F8 planes = read_npy_f8(d + "face_plane.npy");
+            const F8 rects = read_npy_f8(d + "face_rectangle.npy");
+            const I4 cstart = read_npy_i4(d + "face_corner_start.npy");
+            const F8 corners = read_npy_f8(d + "face_corners.npy");
+            auto v3 = [](const F8& a, std::size_t i) { return Vec3{a[i], a[i + 1], a[i + 2]}; };
+            for (size_t r = 0; r < R; ++r) {
+                if (box[r] != 0) {
+                    continue;
+                }
+                Region& g = itf.regions[r];
+                for (int f = start[r]; f < start[r + 1]; ++f) {
+                    const std::size_t p = 9 * static_cast<std::size_t>(f);
+                    g.planes.push_back({v3(planes, p), v3(planes, p + 3), v3(planes, p + 6)});
+                    const std::size_t q = 12 * static_cast<std::size_t>(f);
+                    g.rectangles.push_back(
+                        {v3(rects, q), v3(rects, q + 3), v3(rects, q + 6), v3(rects, q + 9)});
+                    std::vector<Vec3> poly;
+                    for (int k = cstart[f]; k < cstart[f + 1]; ++k) {
+                        poly.push_back(v3(corners, 3 * static_cast<std::size_t>(k)));
+                    }
+                    g.polygons.push_back(std::move(poly));
+                }
+            }
+        }
+        itf.face_start.assign(1, 0);
+        for (const Region& g : itf.regions) {
+            itf.face_start.push_back(itf.face_start.back() + g.face_count());
+        }
         const I4 nu = read_npy_i4(d + "face_nu.npy"), nv = read_npy_i4(d + "face_nv.npy");
         itf.face_nu.assign(nu.begin(), nu.end());
         itf.face_nv.assign(nv.begin(), nv.end());
@@ -236,7 +308,7 @@ namespace bolt {
         const F8 popen = read_npy_f8(d + "part_open_area.npy");
         std::vector<ConvexSet> regions = read_sets(d + "part_region");
         std::vector<ConvexSet> opens = read_sets(d + "part_open");
-        itf.face_parts.assign(R * Region::FACES, {});
+        itf.face_parts.assign(itf.face_total(), {});
         for (size_t p = 0; p < shared.size(); ++p) {
             Part part;
             part.shared = shared[p] != 0;
@@ -260,7 +332,7 @@ namespace bolt {
         const I4 pu = read_npy_i4(d + "piece_iu.npy"), pv = read_npy_i4(d + "piece_iv.npy");
         const F8 pa = read_npy_f8(d + "piece_area.npy");
         std::vector<ConvexSet> polys = read_sets(d + "piece");
-        itf.grid.assign(R * Region::FACES, {});
+        itf.grid.assign(itf.face_total(), {});
         for (size_t f = 0; f < itf.grid.size(); ++f) {
             itf.grid[f].assign(itf.face_nu[f] * itf.face_nv[f], {});
         }

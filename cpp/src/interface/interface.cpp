@@ -36,6 +36,21 @@ namespace bolt {
 
         const Polygon UNIT = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
 
+        // A face's polygon in its own (s, t) (the coordinates of its bounding rectangle),
+        // counter-clockwise there: the unit square for a box's face.
+        Polygon face_polygon_st(const Interface& itf, int cell, int face) {
+            const Region& r = itf.regions[cell];
+            if (r.is_box()) {
+                return UNIT;
+            }
+            const PlaneCoords pc = itf.plane(cell, face);
+            Polygon p;
+            for (const Vec3 x : r.polygon(face)) {
+                p.push_back(pc.coords(x));
+            }
+            return counter_clockwise(std::move(p));
+        }
+
         // A set in the coordinates of plane `from` carried to those of plane `to` (the same
         // plane): an affine map, counter-clockwise again.
         ConvexSet carry(const ConvexSet& s, const PlaneCoords& from, const PlaneCoords& to) {
@@ -102,7 +117,6 @@ namespace bolt {
 
     Interface build_interface(const Scene& scene, int n, int K,
                               const std::vector<CellCounts>& counts) {
-        require_boxes(scene, "the interface of a region that is not a box is not built yet");
         Interface itf;
         itf.n = n;
         itf.K = K;
@@ -114,18 +128,46 @@ namespace bolt {
             itf.cell_n.push_back(given.n > 0 ? given.n : r.n > 0 ? r.n : n);
             itf.cell_K.push_back(given.K > 0 ? given.K : r.K > 0 ? r.K : K);
         }
-        const int F = Region::FACES;
-        itf.face_parts.assign(R * F, {});
-        itf.face_nu.assign(R * F, 0);
-        itf.face_nv.assign(R * F, 0);
-        itf.grid.assign(R * F, {});
+        itf.face_start.assign(1, 0);
         for (int c = 0; c < R; ++c) {
-            const std::array<int, 3> axis = axis_counts(itf.regions[c], itf.cell_n[c]);
-            for (int f = 0; f < F; ++f) {
-                // Face f's own axes are axis[(a + 1) % 3] (s) and axis[(a + 2) % 3] (t).
-                const int a = f / 2, fi = itf.face_index(c, f);
-                itf.face_nu[fi] = axis[(a + 1) % 3];
-                itf.face_nv[fi] = axis[(a + 2) % 3];
+            itf.face_start.push_back(itf.face_start.back() + itf.regions[c].face_count());
+        }
+        const int NF = itf.face_total();
+        itf.face_parts.assign(NF, {});
+        itf.face_nu.assign(NF, 0);
+        itf.face_nv.assign(NF, 0);
+        itf.grid.assign(NF, {});
+        for (int c = 0; c < R; ++c) {
+            const Region& r = itf.regions[c];
+            if (r.is_box()) {
+                const std::array<int, 3> axis = axis_counts(r, itf.cell_n[c]);
+                for (int f = 0; f < itf.face_count(c); ++f) {
+                    // Face f's own axes are axis[(a + 1) % 3] (s) and axis[(a + 2) % 3] (t).
+                    const int a = f / 2, fi = itf.face_index(c, f);
+                    itf.face_nu[fi] = axis[(a + 1) % 3];
+                    itf.face_nv[fi] = axis[(a + 2) % 3];
+                }
+            } else {
+                // One grid cell side s for the region: the largest extent of any of its
+                // faces along either of that face's axes, over n; a face's counts
+                // max(1, round(extent / s)) on its bounding rectangle.
+                double largest = 0.0;
+                for (int f = 0; f < itf.face_count(c); ++f) {
+                    const RegionFace rf = r.face(f);
+                    largest = std::max({largest, length(rf.eu), length(rf.ev)});
+                }
+                const double side = largest / itf.cell_n[c];
+                for (int f = 0; f < itf.face_count(c); ++f) {
+                    const RegionFace rf = r.face(f);
+                    const int fi = itf.face_index(c, f);
+                    itf.face_nu[fi] =
+                        std::max(1, static_cast<int>(std::lround(length(rf.eu) / side)));
+                    itf.face_nv[fi] =
+                        std::max(1, static_cast<int>(std::lround(length(rf.ev) / side)));
+                }
+            }
+            for (int f = 0; f < itf.face_count(c); ++f) {
+                const int fi = itf.face_index(c, f);
                 itf.grid[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], {});
             }
         }
@@ -133,11 +175,11 @@ namespace bolt {
         // Shared parts: coplanar faces of opposite normals; their rectangles intersected.
         for (int c = 0; c < R; ++c) {
             for (int c2 = c + 1; c2 < R; ++c2) {
-                for (int f = 0; f < F; ++f) {
+                for (int f = 0; f < itf.face_count(c); ++f) {
                     const RegionFace fa = itf.regions[c].face(f);
                     const PlaneCoords pa = itf.plane(c, f);
                     const double size = std::max(length(fa.eu), length(fa.ev));
-                    for (int g = 0; g < F; ++g) {
+                    for (int g = 0; g < itf.face_count(c2); ++g) {
                         const RegionFace fb = itf.regions[c2].face(g);
                         if (dot(fa.normal, fb.normal) > -1.0 + 1e-12) {
                             continue;
@@ -147,11 +189,13 @@ namespace bolt {
                         if (std::fabs(gap) > 1e-12 * sz) {
                             continue;
                         }
+                        // The two faces' polygons intersected, in face a's (s, t).
                         Polygon b;
-                        for (const Vec2 st : UNIT) {
+                        for (const Vec2 st : face_polygon_st(itf, c2, g)) {
                             b.push_back(pa.coords(fb.point(st)));
                         }
-                        Polygon shared = intersect_convex(UNIT, counter_clockwise(b));
+                        Polygon shared = intersect_convex(face_polygon_st(itf, c, f),
+                                                          counter_clockwise(b));
                         if (area(shared) <= 1e-12) {
                             continue;
                         }
@@ -174,9 +218,9 @@ namespace bolt {
         // Exposed parts: each face minus its shared parts.
         const size_t n_shared = itf.parts.size();
         for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < F; ++f) {
+            for (int f = 0; f < itf.face_count(c); ++f) {
                 const PlaneCoords pc = itf.plane(c, f);
-                ConvexSet rest{UNIT};
+                ConvexSet rest{face_polygon_st(itf, c, f)};
                 for (size_t k = 0; k < n_shared; ++k) {
                     const Part& sp = itf.parts[k];
                     if (sp.cell_a == c && sp.face_a == f) {
@@ -197,11 +241,11 @@ namespace bolt {
             }
         }
         // Open supports: each part minus the blocked set of its plane (side a's face).
-        std::vector<ConvexSet> blocked(R * F);
+        std::vector<ConvexSet> blocked(itf.face_total());
         for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < F; ++f) {
+            for (int f = 0; f < itf.face_count(c); ++f) {
                 blocked[itf.face_index(c, f)] =
-                    intersect(blocked_set(scene.triangles, itf.plane(c, f)), ConvexSet{UNIT});
+                    intersect(blocked_set(scene.triangles, itf.plane(c, f)), ConvexSet{face_polygon_st(itf, c, f)});
             }
         }
         for (Part& p : itf.parts) {
@@ -215,10 +259,10 @@ namespace bolt {
         // are relative); the contacts of all cells on one line taken together, the line cut
         // from the first contact to the last (the openings between them included), measured
         // where the contacts lie on the line.
-        std::vector<std::vector<FaceCut>> cuts(R * F);
+        std::vector<std::vector<FaceCut>> cuts(itf.face_total());
         {
             for (int c = 0; c < R; ++c) {
-                for (int f = 0; f < F; ++f) {
+                for (int f = 0; f < itf.face_count(c); ++f) {
                     const int fi = itf.face_index(c, f);
                     const PlaneCoords pc = itf.plane(c, f);
                     struct Line {
@@ -238,7 +282,7 @@ namespace bolt {
                             (p.cell_a == c && p.face_a == f)
                                 ? p.region
                                 : carry(p.region, itf.plane(p.cell_a, p.face_a), pc);
-                        for (int g = 0; g < F; ++g) {
+                        for (int g = 0; g < itf.face_count(other); ++g) {
                             const RegionFace rg = itf.regions[other].face(g);
                             // n_g . (origin + s eu + t ev - o_g) = 0 in face coordinates.
                             Vec2 n{dot(pc.eu, rg.normal), dot(pc.ev, rg.normal)};
@@ -294,7 +338,7 @@ namespace bolt {
         }
         // Pieces: each grid cell of each face intersected with each part's open support.
         for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < F; ++f) {
+            for (int f = 0; f < itf.face_count(c); ++f) {
                 const int fi = itf.face_index(c, f);
                 const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
                 const double cell_st = 1.0 / static_cast<double>(nu * nv);
@@ -450,11 +494,34 @@ namespace bolt {
         if (piece < 0) {
             return -1;
         }
-        return itf.entry(piece, side, face_square_of(rf.frame(), w, itf.K_of(cell)));
+        return itf.entry(piece, side, face_square_of(itf.regions[cell].frame(face), w, itf.K_of(cell)));
     }
 
     int find_entry_at(const Interface& itf, int cell, int face, Vec3 x, Vec3 w, bool* settled) {
         return find_entry(itf, cell, face, itf.plane(cell, face).coords(x), w, settled);
+    }
+
+    std::vector<std::pair<int, double>> squares_holding(const Frame& f, Vec3 w, int K) {
+        const Vec2 t = disc_to_square({dot(w, f.t1), dot(w, f.t2)});
+        auto cells = [K](double x) {
+            const double y = x * K, r = std::round(y);
+            if (r > 0.0 && r < K && std::fabs(y - r) <= 1e-12 * K) {
+                return std::vector<int>{static_cast<int>(r) - 1, static_cast<int>(r)};
+            }
+            return std::vector<int>{interval_of(x, K)};
+        };
+        const std::vector<int> us = cells(t.x), vs = cells(t.y);
+        if (us.size() == 1 && vs.size() == 1) {
+            return {{face_square_of(f, w, K), 1.0}};
+        }
+        const double share = 1.0 / static_cast<double>(us.size() * vs.size());
+        std::vector<std::pair<int, double>> out;
+        for (const int v : vs) {
+            for (const int u : us) {
+                out.push_back({u + K * v, share});
+            }
+        }
+        return out;
     }
 
     std::vector<double> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
@@ -462,30 +529,27 @@ namespace bolt {
         const int cs = a_to_b ? part.cell_a : part.cell_b;
         const int cr = a_to_b ? part.cell_b : part.cell_a;
         const int Ks = itf.K_of(cs), KKs = Ks * Ks, Kr = itf.K_of(cr), KKr = Kr * Kr;
-        const Frame from = itf.regions[cs].face(a_to_b ? part.face_a : part.face_b).frame();
-        const Frame to = itf.regions[cr].face(a_to_b ? part.face_b : part.face_a).frame();
+        const Frame from = itf.regions[cs].frame(a_to_b ? part.face_a : part.face_b);
+        const Frame to = itf.regions[cr].frame(a_to_b ? part.face_b : part.face_a);
         std::vector<double> q(static_cast<size_t>(KKs) * KKr, 0.0);
-        std::vector<long> count(q.size(), 0);
         for (int k = 0; k < KKs; ++k) {
             for (int b = 0; b < m; ++b) {
                 for (int a = 0; a < m; ++a) {
                     const Vec2 s{(k % Ks + (a + 0.5) / m) / Ks, (k / Ks + (b + 0.5) / m) / Ks};
                     const Vec3 w = face_square_direction(from, s, true);
-                    const Vec2 t = disc_to_square({dot(w, to.t1), dot(w, to.t2)});
-                    if (on_boundary) {
-                        const double x = t.x * Kr, y = t.y * Kr;
-                        if (std::fabs(x - std::round(x)) <= 1e-12 * Kr ||
-                            std::fabs(y - std::round(y)) <= 1e-12 * Kr) {
-                            *on_boundary += 1;
-                        }
+                    const std::vector<std::pair<int, double>> held = squares_holding(to, w, Kr);
+                    if (on_boundary && held.size() > 1) {
+                        *on_boundary += 1;
                     }
-                    count[face_square_of(to, w, Kr) + KKr * k] += 1;
+                    for (const auto& [k2, share] : held) {
+                        q[k2 + KKr * k] += share;
+                    }
                 }
             }
         }
         const double mm = static_cast<double>(m) * m;
         for (size_t i = 0; i < q.size(); ++i) {
-            q[i] = static_cast<double>(count[i]) / mm;
+            q[i] /= mm;
         }
         return q;
     }

@@ -78,7 +78,12 @@ namespace bolt {
         std::vector<std::vector<FaceCut>> face_cuts;
         std::vector<std::vector<std::vector<int>>> grid;
 
-        int face_index(int cell, int face) const { return cell * Region::FACES + face; }
+        // By cell: the index of its first face (its faces follow; one more at the end, the
+        // number of faces): cell * 6 + face while every region is a box.
+        std::vector<int> face_start;
+        int face_index(int cell, int face) const { return face_start[cell] + face; }
+        int face_count(int cell) const { return face_start[cell + 1] - face_start[cell]; }
+        int face_total() const { return face_start.empty() ? 0 : face_start.back(); }
         // A cell's own counts.
         int n_of(int cell) const { return cell_n[cell]; }
         int K_of(int cell) const { return cell_K[cell]; }
@@ -143,6 +148,13 @@ namespace bolt {
         std::vector<int> rows, cols;
         std::vector<double> vals;
     };
+
+    // The squares (iu + K iv) of a face's own K x K that hold the direction w, and their
+    // shares: its square, or, when its square point lies within 1e-12 of an interior
+    // boundary of the K x K (between faces turned against each other by a symmetry of the
+    // square a rule's points can fall exactly there), the two or four squares that meet
+    // there, equally, so that rounding decides nothing.
+    std::vector<std::pair<int, double>> squares_holding(const Frame& f, Vec3 w, int K);
 
     // The direction part of the hand-over across a shared part (section 3.2, Q): out of the
     // face of side a (a_to_b) or of side b, element [k' + K_r^2 k] the share of square k of the
