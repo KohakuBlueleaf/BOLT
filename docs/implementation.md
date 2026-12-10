@@ -85,8 +85,14 @@ The open support of a part is the part minus its blocked set.
 the face's own two axes (counts, not lengths). A cell is given ONE count `n`; along each of its
 three axes the count is `max(1, round(n * extent / largest extent))`, so its grid cells are as
 near to squares as counts allow and of one size over all its faces, whichever way the cell is
-turned; a face's grid is the two counts of its own axes. A **position piece** is the intersection of one
-grid cell with one part's open support. A piece never spans two parts. A piece whose area is
+turned; a face's grid is the two counts of its own axes. A **position piece** is one CONNECTED
+component of the intersection of one grid cell with one part's open support. A piece never
+spans two parts, and never two pieces of surface that do not touch: where another region's
+face lies across a face (a wall standing on a floor, a wall between two rooms meeting the side
+wall), the grid cells it crosses are cut by it into separate pieces, one on each side. A bin
+that held both sides would hand the light of one room to the other: a leak that no stage
+after it can undo. Two polygons of a grid cell's share belong to one piece when they share
+an edge of positive length. A piece whose area is
 below `1e-12` of its grid cell's area does not exist; its area belongs to no entry and is
 reported.
 
