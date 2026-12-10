@@ -97,6 +97,8 @@ namespace bolt {
              1.0},
             {"check_ownership_area", &Numerics::check_ownership_area, 1e-12,
              NumericKind::ROUNDING, 1.0},
+            {"check_gltf_vertices", &Numerics::check_gltf_vertices, 1e-12,
+             NumericKind::ROUNDING, 1.0},
             {"check_polyhedra_plane", &Numerics::check_polyhedra_plane, 1e-12,
              NumericKind::ROUNDING, 1.0},
             {"check_polyhedra_area", &Numerics::check_polyhedra_area, 1e-12,

@@ -129,6 +129,9 @@ namespace bolt {
         // Rounding: Check ownership: the owned area of every triangle equals its area
         // (relative).
         Real check_ownership_area;
+        // Rounding: Check gltf_scene: a vertex a glTF file's quaternion rotation gives
+        // equals the hand-built one (relative to the scene's extent).
+        Real check_gltf_vertices;
         // Rounding: Check polyhedra: a corner on its plane and a normal unit (relative
         // to the region's scale, absolute for a normal).
         Real check_polyhedra_plane;

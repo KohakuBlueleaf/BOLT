@@ -97,6 +97,35 @@ as close to it as its planes allow, and a host's own cells are whatever convex s
   planes, first axes, corners and bounding rectangles, its corners in the other turn on
   those three faces.
 
+### 1.2 A scene file: glTF 2.0 and its regions file
+
+A scene may be read from a glTF 2.0 file (`.gltf` with its buffers or data URIs, or `.glb`)
+beside a regions file of the repository's own plain format (the same path with the extension
+`.regions`: boxes, oriented boxes and convex polyhedra, a camera, an environment, material
+overrides; the header of `scene/gltf.hpp` lists the lines). glTF has no word for regions and
+cutting is not part of the algorithm, so a file with no regions file is refused.
+
+- The node tree of the default scene (TRS or matrix; a matrix of negative determinant turns
+  the winding over so the front stays the side the file means), meshes' primitives of
+  triangles, strips and fans, indices of any unsigned type, accessors of any component type.
+  A triangle is two-sided where its material is `doubleSided`, one-sided otherwise. A closed
+  one-sided primitive of outward normals (every directed edge between welded vertices has its
+  reverse once, positive volume) is a closed mesh.
+- A material is read as: metallic 0 with roughness 1 a Lambert surface of rho the base colour;
+  metallic 1 with roughness 0 a mirror of rho the base colour; metallic 1 with base colour 0 a
+  surface that reflects nothing; the emitted radiance is the emissive factor times
+  `KHR_materials_emissive_strength`. A channel of rho outside [0, 1) is refused, never clamped.
+  Any other metallic or roughness, transmission, an alpha mode other than OPAQUE, a texture
+  slot (until textures are read), COLOR_0, morph targets, skins, sparse accessors and an
+  extension required that is not read are refused at load by name; what is read and not used
+  (punctual lights, NORMAL, TEXCOORD_0, `ior` and volume factors of a surface that does not
+  use them, animations) is named in the load report.
+- The camera is the first perspective camera of the scene's nodes (forward its -Z, up its +Y);
+  its vertical field of view is the file's and the horizontal one follows the picture's aspect.
+- An override line of the regions file changes a material's factor before the rules above are
+  applied (the factor's name, the numbers); each applied override is reported with the value it
+  replaced.
+
 ## 2. Ownership (A4)
 
 - A surface point strictly inside a region belongs to that region's cell.

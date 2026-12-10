@@ -76,6 +76,7 @@ namespace {
         {"check_visits_empty", "1e-12", "rounding"},
         {"check_emitters", "1e-12", "rounding"},
         {"check_ownership_area", "1e-12", "rounding"},
+        {"check_gltf_vertices", "1e-12", "rounding"},
         {"check_polyhedra_plane", "1e-12", "rounding"},
         {"check_polyhedra_area", "1e-12", "rounding"},
         {"check_solid_angle_outside", "1e-12", "rounding"},
