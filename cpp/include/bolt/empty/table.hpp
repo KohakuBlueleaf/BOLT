@@ -12,11 +12,11 @@ namespace bolt {
     struct EmptyTable {
         int q = 0;
         Triplets G;                // rows in-entries, columns out-entries on exposed parts
-        std::vector<double> sink;  // by entry: the share of an out-entry that meets nothing
+        std::vector<Real> sink;  // by entry: the share of an out-entry that meets nothing
         // By entry: the share that lands on a receiving face where it has no entry (a shared
         // part, a blocked set, a dropped piece): nothing from the empty space can, so this
         // is rounding; reported, never added anywhere.
-        std::vector<double> lost;
+        std::vector<Real> lost;
         // Counts of the work done (not products): directions landed, faces examined as
         // receivers, receivers kept, of them those that took nothing, fragment splits,
         // receiving pieces intersected, values written.
@@ -40,8 +40,8 @@ namespace bolt {
     // sink and lost. Exposed for the checks.
     struct Landing {
         std::vector<int> entries;
-        std::vector<double> shares;
-        double sink = 0.0, lost = 0.0;
+        std::vector<Real> shares;
+        Real sink = 0.0, lost = 0.0;
         long faces_tested = 0, receivers = 0, receivers_idle = 0, splits = 0, splits_idle = 0,
              piece_tests = 0;
     };
@@ -60,7 +60,7 @@ namespace bolt {
         // The candidate regions, in increasing index, for the plane coordinates `pe` with
         // the point `at3` and normal `ne`, the direction d (d . ne = dne) and the bounding
         // box [lo, hi] in pe's (s, t).
-        void candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, double dne, Vec3 d, Vec2 lo,
+        void candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, Real dne, Vec3 d, Vec2 lo,
                         Vec2 hi, std::vector<int>* out) const;
 
         // A piece's bounding box in its face's (s, t).

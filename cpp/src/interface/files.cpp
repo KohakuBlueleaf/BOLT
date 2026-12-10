@@ -3,7 +3,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 
 namespace bolt {
@@ -11,7 +13,7 @@ namespace bolt {
     namespace {
 
         using I4 = std::vector<int32_t>;
-        using F8 = std::vector<double>;
+        using F8 = std::vector<Real>;
 
         // A list of convex sets as three arrays: each set's first polygon (and the end),
         // each polygon's first vertex (and the end), the vertices (s, t).
@@ -51,6 +53,22 @@ namespace bolt {
         }
 
     }  // namespace
+
+    std::string numerics_json() {
+        std::istringstream lines(numerics_text());
+        std::string line, out = "  \"numerics\": {";
+        bool first = true;
+        while (std::getline(lines, line)) {
+            const std::size_t eq = line.find(" = ");
+            if (eq == std::string::npos) {
+                continue;
+            }
+            out += (first ? "\n    \"" : ",\n    \"") + line.substr(0, eq) +
+                   "\": " + line.substr(eq + 3);
+            first = false;
+        }
+        return out + "\n  },\n";
+    }
 
     void write_triplets(const Triplets& t, const std::string& dir, const std::string& prefix) {
         write_npy(dir + "/" + prefix + "_rows.npy", I4(t.rows.begin(), t.rows.end()));
@@ -256,6 +274,7 @@ namespace bolt {
           << "  \"dropped\": " << itf.dropped.size() << ",\n"
           << "  \"entries\": " << itf.entry_count() << ",\n"
           << "  \"empty_space\": " << EMPTY_SPACE << ",\n"
+          << numerics_json()
           << "  \"index\": {\n"
           << "    \"face\": \"cell * 6 + face; face 2a+1 has normal +axis[a], 2a normal -axis[a]; "
              "its (s, t) run along axis[(a+1)%3], axis[(a+2)%3]\",\n"

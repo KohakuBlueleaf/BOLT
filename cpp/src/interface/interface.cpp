@@ -5,6 +5,7 @@
 #include <map>
 #include <stdexcept>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 
 namespace bolt {
@@ -13,11 +14,11 @@ namespace bolt {
 
         // Does segment ab run through the rectangle [x0, x1] x [y0, y1] over a positive
         // length (more than 1e-12 of the rectangle's longer side; Liang-Barsky)?
-        bool segment_meets(Vec2 a, Vec2 b, double x0, double x1, double y0, double y1) {
-            double t0 = 0.0, t1 = 1.0;
+        bool segment_meets(Vec2 a, Vec2 b, Real x0, Real x1, Real y0, Real y1) {
+            Real t0 = 0.0, t1 = 1.0;
             const Vec2 d = b - a;
-            const double p[4] = {-d.x, d.x, -d.y, d.y};
-            const double q[4] = {a.x - x0, x1 - a.x, a.y - y0, y1 - a.y};
+            const Real p[4] = {-d.x, d.x, -d.y, d.y};
+            const Real q[4] = {a.x - x0, x1 - a.x, a.y - y0, y1 - a.y};
             for (int i = 0; i < 4; ++i) {
                 if (p[i] == 0.0) {
                     if (q[i] < 0.0) {
@@ -25,29 +26,29 @@ namespace bolt {
                     }
                     continue;
                 }
-                const double r = q[i] / p[i];
+                const Real r = q[i] / p[i];
                 if (p[i] < 0.0) {
                     t0 = std::max(t0, r);
                 } else {
                     t1 = std::min(t1, r);
                 }
             }
-            const double len = std::sqrt(dot(d, d));
-            return (t1 - t0) * len > 1e-12 * std::max(x1 - x0, y1 - y0);
+            const Real len = std::sqrt(dot(d, d));
+            return (t1 - t0) * len > numerics().cut_meets_leaf * std::max(x1 - x0, y1 - y0);
         }
 
         const Polygon UNIT = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
 
         // The length (in the scene's units) along which two sets of polygons of one face share
         // edges: pairs of edges on one line (to tol in (s, t)) overlapping by more than tol.
-        double shared_boundary(const ConvexSet& a, const ConvexSet& b, const PlaneCoords& pc,
-                               double tol) {
-            double total = 0.0;
+        Real shared_boundary(const ConvexSet& a, const ConvexSet& b, const PlaneCoords& pc,
+                               Real tol) {
+            Real total = 0.0;
             for (const Polygon& pa : a) {
                 for (std::size_t i = 0; i < pa.size(); ++i) {
                     const Vec2 p1 = pa[i], p2 = pa[(i + 1) % pa.size()];
                     const Vec2 e = p2 - p1;
-                    const double len = std::sqrt(dot(e, e));
+                    const Real len = std::sqrt(dot(e, e));
                     if (len <= tol) {
                         continue;
                     }
@@ -59,9 +60,9 @@ namespace bolt {
                                 std::fabs(cross(u, q2 - p1)) > tol) {
                                 continue;
                             }
-                            const double a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
-                            const double lo = std::max(0.0, std::min(a0, a1));
-                            const double hi = std::min(len, std::max(a0, a1));
+                            const Real a0 = dot(u, q1 - p1), a1 = dot(u, q2 - p1);
+                            const Real lo = std::max<Real>(0.0, std::min(a0, a1));
+                            const Real hi = std::min(len, std::max(a0, a1));
                             if (hi - lo > tol) {
                                 total += length(pc.point(p1 + hi * u) - pc.point(p1 + lo * u));
                             }
@@ -103,7 +104,7 @@ namespace bolt {
             return out;
         }
 
-        double face_scale(const PlaneCoords& pc) { return length(pc.eu) * length(pc.ev); }
+        Real face_scale(const PlaneCoords& pc) { return length(pc.eu) * length(pc.ev); }
 
         bool boxes_overlap(Vec2 alo, Vec2 ahi, Vec2 blo, Vec2 bhi) {
             return alo.x <= bhi.x && blo.x <= ahi.x && alo.y <= bhi.y && blo.y <= ahi.y;
@@ -122,9 +123,9 @@ namespace bolt {
 
     }  // namespace
 
-    double Interface::measure(int e) const {
+    Real Interface::measure(int e) const {
         const PositionPiece& p = pieces[entry_piece(e)];
-        return p.area * PI / static_cast<double>(squares_of(p.cell));
+        return p.area * PI / static_cast<Real>(squares_of(p.cell));
     }
 
     void Interface::number_entries() {
@@ -137,13 +138,13 @@ namespace bolt {
         }
     }
 
-    double Interface::leaf_area(int piece) const {
+    Real Interface::leaf_area(int piece) const {
         const PositionPiece& p = pieces[piece];
         const int fi = face_index(p.cell, p.face);
         const PlaneCoords pc = plane(p.cell, p.face);
-        const double k = static_cast<double>(1 << p.leaf.level);
+        const Real k = static_cast<Real>(1 << p.leaf.level);
         return length(pc.eu) * length(pc.ev) /
-               (static_cast<double>(face_nu[fi]) * face_nv[fi] * k * k);
+               (static_cast<Real>(face_nu[fi]) * face_nv[fi] * k * k);
     }
 
     PlaneCoords Interface::plane(int cell, int face) const {
@@ -152,7 +153,7 @@ namespace bolt {
     }
 
     std::array<int, 3> axis_counts(const Region& r, int n) {
-        const double largest = std::max({r.half.x, r.half.y, r.half.z});
+        const Real largest = std::max({r.half.x, r.half.y, r.half.z});
         std::array<int, 3> out{};
         for (int a = 0; a < 3; ++a) {
             out[a] = std::max(1, static_cast<int>(std::lround(n * r.half[a] / largest)));
@@ -197,12 +198,12 @@ namespace bolt {
                 // One grid cell side s for the region: the largest extent of any of its
                 // faces along either of that face's axes, over n; a face's counts
                 // max(1, round(extent / s)) on its bounding rectangle.
-                double largest = 0.0;
+                Real largest = 0.0;
                 for (int f = 0; f < itf.face_count(c); ++f) {
                     const RegionFace rf = r.face(f);
                     largest = std::max({largest, length(rf.eu), length(rf.ev)});
                 }
-                const double side = largest / itf.cell_n[c];
+                const Real side = largest / itf.cell_n[c];
                 for (int f = 0; f < itf.face_count(c); ++f) {
                     const RegionFace rf = r.face(f);
                     const int fi = itf.face_index(c, f);
@@ -251,12 +252,12 @@ namespace bolt {
         // pairs are then tested exactly in the order of the regions and faces.
         {
             struct Plane {
-                double offset;
+                Real offset;
                 int sign, c, f;
             };
             std::vector<Plane> planes;
             const Vec3 generic{1.0, 0.6180339887498949, 0.3819660112501051};
-            double scale = 0.0;
+            Real scale = 0.0;
             for (int c = 0; c < R; ++c) {
                 for (int f = 0; f < itf.face_count(c); ++f) {
                     const RegionFace rf = itf.regions[c].face(f);
@@ -270,7 +271,7 @@ namespace bolt {
             std::sort(planes.begin(), planes.end(), [](const Plane& x, const Plane& y) {
                 return x.offset < y.offset;
             });
-            const double window = 1e-5 * scale;
+            const Real window = numerics().shared_plane_window * scale;
             std::vector<std::array<int, 4>> pairs;
             for (std::size_t i = 0; i < planes.size(); ++i) {
                 for (std::size_t j = i + 1;
@@ -292,14 +293,14 @@ namespace bolt {
                 itf.counts.face_pairs += 1;
                 const RegionFace fa = itf.regions[c].face(f);
                 const PlaneCoords pa = itf.plane(c, f);
-                const double size = std::max(length(fa.eu), length(fa.ev));
+                const Real size = std::max(length(fa.eu), length(fa.ev));
                 const RegionFace fb = itf.regions[c2].face(g);
-                if (dot(fa.normal, fb.normal) > -1.0 + 1e-12) {
+                if (dot(fa.normal, fb.normal) > -1.0 + numerics().shared_normal_opposite) {
                     continue;
                 }
-                const double gap = dot(fb.origin - fa.origin, fa.normal);
-                const double sz = std::max(size, std::max(length(fb.eu), length(fb.ev)));
-                if (std::fabs(gap) > 1e-12 * sz) {
+                const Real gap = dot(fb.origin - fa.origin, fa.normal);
+                const Real sz = std::max(size, std::max(length(fb.eu), length(fb.ev)));
+                if (std::fabs(gap) > numerics().shared_plane_gap * sz) {
                     continue;
                 }
                 // The two faces' polygons intersected, in face a's (s, t).
@@ -309,7 +310,7 @@ namespace bolt {
                 }
                 Polygon shared =
                     intersect_convex(face_polygon_st(itf, c, f), counter_clockwise(b));
-                if (area(shared) <= 1e-12) {
+                if (area(shared) <= numerics().shared_part_area) {
                     continue;
                 }
                 Part p;
@@ -343,7 +344,7 @@ namespace bolt {
                         rest = minus(rest, carry(sp.region, itf.plane(sp.cell_a, sp.face_a), pc));
                     }
                 }
-                if (area(rest) <= 1e-12) {
+                if (area(rest) <= numerics().exposed_part_area) {
                     continue;
                 }
                 Part p;
@@ -383,8 +384,8 @@ namespace bolt {
                     const PlaneCoords pc = itf.plane(c, f);
                     struct Line {
                         Vec2 n;
-                        double c;  // n . st + c = 0, |n| = 1
-                        double lo, hi;
+                        Real c;  // n . st + c = 0, |n| = 1
+                        Real lo, hi;
                         Vec2 dir, base;
                     };
                     std::vector<Line> lines;
@@ -402,37 +403,37 @@ namespace bolt {
                             const RegionFace rg = itf.regions[other].face(g);
                             // n_g . (origin + s eu + t ev - o_g) = 0 in face coordinates.
                             Vec2 n{dot(pc.eu, rg.normal), dot(pc.ev, rg.normal)};
-                            double cc = dot(pc.origin - rg.origin, rg.normal);
-                            const double len = std::sqrt(dot(n, n));
-                            if (len <= 1e-9) {
+                            Real cc = dot(pc.origin - rg.origin, rg.normal);
+                            const Real len = std::sqrt(dot(n, n));
+                            if (len <= numerics().cut_plane_parallel) {
                                 continue;  // parallel to the face
                             }
                             n = (1.0 / len) * n;
                             cc /= len;
                             const Vec2 dir{-n.y, n.x}, base = (-cc) * n;
                             // The contact's points on the line: its vertices there.
-                            double lo = INFINITY, hi = -INFINITY;
+                            Real lo = INFINITY, hi = -INFINITY;
                             for (const Polygon& poly : contact) {
                                 for (const Vec2 v : poly) {
-                                    if (std::fabs(dot(n, v) + cc) <= 1e-9) {
+                                    if (std::fabs(dot(n, v) + cc) <= numerics().cut_on_contact) {
                                         lo = std::min(lo, dot(dir, v - base));
                                         hi = std::max(hi, dot(dir, v - base));
                                     }
                                 }
                             }
-                            if (!(hi - lo > 1e-9)) {
+                            if (!(hi - lo > numerics().cut_stretch_length)) {
                                 continue;  // the plane does not run along this contact
                             }
                             bool merged = false;
                             for (Line& l : lines) {
-                                if (std::fabs(l.n.x - n.x) + std::fabs(l.n.y - n.y) < 1e-9 &&
-                                    std::fabs(l.c - cc) < 1e-9) {
+                                if (std::fabs(l.n.x - n.x) + std::fabs(l.n.y - n.y) < numerics().cut_same_line &&
+                                    std::fabs(l.c - cc) < numerics().cut_same_line) {
                                     l.lo = std::min(l.lo, lo);
                                     l.hi = std::max(l.hi, hi);
                                     merged = true;
                                 } else if (std::fabs(l.n.x + n.x) + std::fabs(l.n.y + n.y) <
-                                               1e-9 &&
-                                           std::fabs(l.c + cc) < 1e-9) {
+                                               numerics().cut_same_line &&
+                                           std::fabs(l.c + cc) < numerics().cut_same_line) {
                                     // the same line, the other orientation
                                     l.lo = std::min(l.lo, -hi);
                                     l.hi = std::max(l.hi, -lo);
@@ -473,11 +474,11 @@ namespace bolt {
                           // Each leaf of the base cell (the base cell itself when unsplit).
                           for (const Leaf& leaf : itf.leaves[fi][iu + nu * iv]) {
                             const int k = 1 << leaf.level;
-                            const double x0 = static_cast<double>(iu * k + leaf.x) / (nu * k);
-                            const double x1 = static_cast<double>(iu * k + leaf.x + 1) / (nu * k);
-                            const double y0 = static_cast<double>(iv * k + leaf.y) / (nv * k);
-                            const double y1 = static_cast<double>(iv * k + leaf.y + 1) / (nv * k);
-                            const double cell_st = 1.0 / static_cast<double>(nu * k * nv * k);
+                            const Real x0 = static_cast<Real>(iu * k + leaf.x) / (nu * k);
+                            const Real x1 = static_cast<Real>(iu * k + leaf.x + 1) / (nu * k);
+                            const Real y0 = static_cast<Real>(iv * k + leaf.y) / (nv * k);
+                            const Real y1 = static_cast<Real>(iv * k + leaf.y + 1) / (nv * k);
+                            const Real cell_st = 1.0 / static_cast<Real>(nu * k * nv * k);
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
                             itf.counts.grid_cells += 1;
                             const ConvexSet in = intersect(open, ConvexSet{cell});
@@ -520,17 +521,17 @@ namespace bolt {
                             // components of one grid cell ordered by their canonical key.
                             std::vector<PositionPiece> found;
                             for (const ConvexSet& part : comps) {
-                                const double a = area(part);
+                                const Real a = area(part);
                                 if (a <= 0.0) {
                                     continue;
                                 }
-                                if (a < 1e-12 * cell_st) {
+                                if (a < numerics().piece_sliver * cell_st) {
                                     itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                     continue;
                                 }
                                 // Its polygons in the canonical form; a polygon under 1e-12
                                 // of the piece left out keeps its area in the piece's area.
-                                ConvexSet poly = canonical(part, 1e-12 * a);
+                                ConvexSet poly = canonical(part, numerics().piece_polygon_sliver * a);
                                 if (poly.empty()) {
                                     itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                     continue;
@@ -573,7 +574,7 @@ namespace bolt {
             return -1;
         }
         const RegionFace rf = itf.regions[cell].face(face);
-        const double wn = dot(w, rf.normal);
+        const Real wn = dot(w, rf.normal);
         if (wn == 0.0) {
             return -1;
         }
@@ -607,10 +608,10 @@ namespace bolt {
         // The tiles that hold the point closed; of several, the one the half-open rule names;
         // of none (a rounding gap), the nearest within 1e-12 of the grid cell's shorter side.
         int found = -1, closed = 0, open = 0, open_piece = -1;
-        double best = -INFINITY;
+        Real best = -INFINITY;
         int best_piece = -1;
         for (const int pid : *here) {
-            double margin = -INFINITY;
+            Real margin = -INFINITY;
             bool half = false;
             for (const Polygon& poly : itf.pieces[pid].polygons) {
                 margin = std::max(margin, inside_margin(poly, st));
@@ -634,7 +635,7 @@ namespace bolt {
             piece = found;
         } else if (closed > 1 && open == 1) {
             piece = open_piece;
-        } else if (best_piece >= 0 && best >= -1e-12 / std::max(nu, nv)) {
+        } else if (best_piece >= 0 && best >= -numerics().entry_settle / std::max(nu, nv)) {
             piece = best_piece;
             if (settled) {
                 *settled = true;
@@ -650,11 +651,11 @@ namespace bolt {
         return find_entry(itf, cell, face, itf.plane(cell, face).coords(x), w, settled);
     }
 
-    std::vector<std::pair<int, double>> squares_holding(const Frame& f, Vec3 w, int K) {
+    std::vector<std::pair<int, Real>> squares_holding(const Frame& f, Vec3 w, int K) {
         const Vec2 t = disc_to_square({dot(w, f.t1), dot(w, f.t2)});
-        auto cells = [K](double x) {
-            const double y = x * K, r = std::round(y);
-            if (r > 0.0 && r < K && std::fabs(y - r) <= 1e-12 * K) {
+        auto cells = [K](Real x) {
+            const Real y = x * K, r = std::round(y);
+            if (r > 0.0 && r < K && std::fabs(y - r) <= numerics().square_boundary * K) {
                 return std::vector<int>{static_cast<int>(r) - 1, static_cast<int>(r)};
             }
             return std::vector<int>{interval_of(x, K)};
@@ -663,8 +664,8 @@ namespace bolt {
         if (us.size() == 1 && vs.size() == 1) {
             return {{face_square_of(f, w, K), 1.0}};
         }
-        const double share = 1.0 / static_cast<double>(us.size() * vs.size());
-        std::vector<std::pair<int, double>> out;
+        const Real share = 1.0 / static_cast<Real>(us.size() * vs.size());
+        std::vector<std::pair<int, Real>> out;
         for (const int v : vs) {
             for (const int u : us) {
                 out.push_back({u + K * v, share});
@@ -673,20 +674,20 @@ namespace bolt {
         return out;
     }
 
-    std::vector<double> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
+    std::vector<Real> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
                                             int m, long* on_boundary) {
         const int cs = a_to_b ? part.cell_a : part.cell_b;
         const int cr = a_to_b ? part.cell_b : part.cell_a;
         const int Ks = itf.K_of(cs), KKs = Ks * Ks, Kr = itf.K_of(cr), KKr = Kr * Kr;
         const Frame from = itf.regions[cs].frame(a_to_b ? part.face_a : part.face_b);
         const Frame to = itf.regions[cr].frame(a_to_b ? part.face_b : part.face_a);
-        std::vector<double> q(static_cast<size_t>(KKs) * KKr, 0.0);
+        std::vector<Real> q(static_cast<size_t>(KKs) * KKr, 0.0);
         for (int k = 0; k < KKs; ++k) {
             for (int b = 0; b < m; ++b) {
                 for (int a = 0; a < m; ++a) {
                     const Vec2 s{(k % Ks + (a + 0.5) / m) / Ks, (k / Ks + (b + 0.5) / m) / Ks};
                     const Vec3 w = face_square_direction(from, s, true);
-                    const std::vector<std::pair<int, double>> held = squares_holding(to, w, Kr);
+                    const std::vector<std::pair<int, Real>> held = squares_holding(to, w, Kr);
                     if (on_boundary && held.size() > 1) {
                         *on_boundary += 1;
                     }
@@ -696,7 +697,7 @@ namespace bolt {
                 }
             }
         }
-        const double mm = static_cast<double>(m) * m;
+        const Real mm = static_cast<Real>(m) * m;
         for (size_t i = 0; i < q.size(); ++i) {
             q[i] /= mm;
         }
@@ -718,8 +719,8 @@ namespace bolt {
             const PlaneCoords pb = itf.plane(p.cell_b, p.face_b);
             const int KKa = itf.squares_of(p.cell_a), KKb = itf.squares_of(p.cell_b);
             const int KKmax = std::max(KKa, KKb);
-            const std::vector<double> qab = direction_hand_over(itf, p, true, m, on_boundary);
-            const std::vector<double> qba = direction_hand_over(itf, p, false, m, on_boundary);
+            const std::vector<Real> qab = direction_hand_over(itf, p, true, m, on_boundary);
+            const std::vector<Real> qba = direction_hand_over(itf, p, false, m, on_boundary);
             std::vector<int> side_a, side_b;
             for (const int i : by_part[pid]) {
                 (itf.pieces[i].cell == p.cell_a ? side_a : side_b).push_back(i);
@@ -741,11 +742,12 @@ namespace bolt {
                         continue;
                     }
                     const int j = side_b[jj];
-                    const double common =
+                    const Real common =
                         area(intersect(itf.pieces[i].polygons, b_in_a[jj])) * face_scale(pa);
                     // An overlap under 1e-12 of the smaller piece's area is two pieces that
                     // touch along an edge, left a rounding sliver: no overlap (as a piece).
-                    if (common <= 1e-12 * std::min(itf.pieces[i].area, itf.pieces[j].area)) {
+                    if (common <= numerics().handover_touch_overlap *
+                                      std::min(itf.pieces[i].area, itf.pieces[j].area)) {
                         continue;
                     }
                     // Square k of the sender to k2 of the receiver, both ways, interleaved
@@ -807,14 +809,14 @@ namespace bolt {
                             const PositionPiece& pb = itf.pieces[b];
                             Vec2 blo, bhi;
                             set_bounds(pb.polygons, blo, bhi);
-                            const double ext = std::max({ahi.x - alo.x, ahi.y - alo.y,
+                            const Real ext = std::max({ahi.x - alo.x, ahi.y - alo.y,
                                                          bhi.x - blo.x, bhi.y - blo.y});
-                            const double tol = 1e-12 * ext;
+                            const Real tol = numerics().neighbour_edge * ext;
                             if (alo.x > bhi.x + tol || blo.x > ahi.x + tol ||
                                 alo.y > bhi.y + tol || blo.y > ahi.y + tol) {
                                 continue;
                             }
-                            const double shared =
+                            const Real shared =
                                 shared_boundary(pa.polygons, pb.polygons, pc, tol);
                             if (shared > 0.0) {
                                 out[a].push_back({b, shared});

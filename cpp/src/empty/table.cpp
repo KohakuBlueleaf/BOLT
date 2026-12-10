@@ -4,6 +4,7 @@
 #include <cmath>
 #include <map>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 
 namespace bolt {
@@ -12,10 +13,10 @@ namespace bolt {
 
         // An affine function of the emitting plane's (s, t): value + grad . (st - at).
         struct Affine {
-            double value = 0.0;
+            Real value = 0.0;
             Vec2 grad;
             Vec2 at;
-            double operator()(Vec2 st) const { return value + dot(grad, st - at); }
+            Real operator()(Vec2 st) const { return value + dot(grad, st - at); }
         };
 
         // The half-plane f >= 0; `always` / `never` when f is constant.
@@ -25,7 +26,7 @@ namespace bolt {
         };
 
         Side positive(const Affine& f) {
-            const double g2 = dot(f.grad, f.grad);
+            const Real g2 = dot(f.grad, f.grad);
             if (g2 == 0.0) {
                 return {f.value > 0.0, f.value <= 0.0, {}};
             }
@@ -90,7 +91,7 @@ namespace bolt {
                     hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                 }
             }
-            const double w = 1e-9 * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
+            const Real w = numerics().receiver_tree_pad * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
             lo_.push_back(lo - Vec3{w, w, w});
             hi_.push_back(hi + Vec3{w, w, w});
         }
@@ -133,7 +134,7 @@ namespace bolt {
         return id;
     }
 
-    void ReceiverIndex::candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, double dne, Vec3 d,
+    void ReceiverIndex::candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, Real dne, Vec3 d,
                                    Vec2 plo, Vec2 phi, std::vector<int>* out) const {
         out->clear();
         if (nodes_.empty()) {
@@ -145,7 +146,7 @@ namespace bolt {
             Vec2 a{INFINITY, INFINITY}, b{-INFINITY, -INFINITY};
             for (int c = 0; c < 8; ++c) {
                 const Vec3 x{(c & 1) ? hi.x : lo.x, (c & 2) ? hi.y : lo.y, (c & 4) ? hi.z : lo.z};
-                const double back = dot(x - at3, ne) / dne;
+                const Real back = dot(x - at3, ne) / dne;
                 const Vec2 st = pe.coords(x - back * d);
                 a = {std::min(a.x, st.x), std::min(a.y, st.y)};
                 b = {std::max(b.x, st.x), std::max(b.y, st.y)};
@@ -180,8 +181,8 @@ namespace bolt {
         const PositionPiece& piece = itf.pieces[piece_id];
         const PlaneCoords pe = itf.plane(piece.cell, piece.face);
         const Vec3 ne = itf.regions[piece.cell].face(piece.face).normal;
-        const double dne = dot(d, ne);
-        const double piece_area = area(piece.polygons);
+        const Real dne = dot(d, ne);
+        const Real piece_area = area(piece.polygons);
         Vec2 plo, phi;
         {
             plo = {INFINITY, INFINITY};
@@ -207,7 +208,7 @@ namespace bolt {
             for (int f = 0; f < itf.face_count(c); ++f) {
                 out.faces_tested += 1;
                 const RegionFace rf = itf.regions[c].face(f);
-                const double dn = dot(d, rf.normal);
+                const Real dn = dot(d, rf.normal);
                 if (!(dn < 0.0)) {
                     continue;
                 }
@@ -223,7 +224,7 @@ namespace bolt {
                 }
                 Polygon shadow;
                 for (const Vec3 x : corners) {
-                    const double back = dot(x - at3, ne) / dne;
+                    const Real back = dot(x - at3, ne) / dne;
                     shadow.push_back(pe.coords(x - back * d));
                 }
                 shadow = counter_clockwise(std::move(shadow));
@@ -309,16 +310,16 @@ namespace bolt {
             }
         }
         // Each owned fragment carried to its receiving face and divided by its pieces.
-        std::map<int, double> shares;
+        std::map<int, Real> shares;
         for (const Fragment& fr : frags) {
-            const double share = area(fr.poly) / piece_area;
+            const Real share = area(fr.poly) / piece_area;
             if (fr.owner < 0) {
                 out.sink += share;
                 continue;
             }
             // A fragment under 1e-12 of the piece is a rounding sliver of a shadow's edge
             // (as a piece): it stays in `lost`.
-            if (share < 1e-12) {
+            if (share < numerics().landing_fragment_sliver) {
                 out.lost += share;
                 continue;
             }
@@ -329,7 +330,7 @@ namespace bolt {
                 there.push_back(pr.coords(pe.point(st) + rv.depth(st) * d));
             }
             there = counter_clockwise(std::move(there));
-            const double there_area = area(there);
+            const Real there_area = area(there);
             if (there_area <= 0.0) {
                 out.lost += share;
                 continue;
@@ -340,9 +341,9 @@ namespace bolt {
             const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
             const int u0 = interval_of(lo.x, nu), u1 = interval_of(hi.x, nu);
             const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
-            double landed = 0.0;
+            Real landed = 0.0;
             const auto& grid = itf.grid[fi];
-            const std::vector<std::pair<int, double>> squares =
+            const std::vector<std::pair<int, Real>> squares =
                 squares_holding(itf.regions[rv.cell].frame(rv.face), d,
                                   itf.K_of(rv.cell));
             for (int iv = v0; iv <= v1; ++iv) {
@@ -359,14 +360,14 @@ namespace bolt {
                         if (part.shared) {
                             continue;
                         }
-                        double a = 0.0, own = 0.0;
+                        Real a = 0.0, own = 0.0;
                         for (const Polygon& poly : rp.polygons) {
                             a += area(intersect_convex(there, poly));
                             own += area(poly);
                         }
                         // Under 1e-12 of the smaller of the two: they touch along an edge,
                         // a rounding sliver (as a piece); it stays in `lost`.
-                        if (a <= 1e-12 * std::min(own, there_area)) {
+                        if (a <= numerics().landing_touch_overlap * std::min(own, there_area)) {
                             continue;
                         }
                         landed += a;
@@ -394,7 +395,7 @@ namespace bolt {
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<Triplets> by_piece(P);
         std::vector<EmptyTable::Counts> counted(P);
-        const double w = 1.0 / static_cast<double>(q * q);
+        const Real w = 1.0 / static_cast<Real>(q * q);
         const ReceiverIndex index(itf);
 #pragma omp parallel for schedule(dynamic)
         for (int p = 0; p < P; ++p) {
@@ -407,8 +408,8 @@ namespace bolt {
             const int K = itf.K_of(piece.cell);
             for (int k = 0; k < K * K; ++k) {
                 const int ku = k % K, kv = k / K;
-                std::map<int, double> column;
-                double sink = 0.0, lost = 0.0;
+                std::map<int, Real> column;
+                Real sink = 0.0, lost = 0.0;
                 for (int b = 0; b < q; ++b) {
                     for (int a = 0; a < q; ++a) {
                         const Vec2 s{(ku + (a + 0.5) / q) / K, (kv + (b + 0.5) / q) / K};

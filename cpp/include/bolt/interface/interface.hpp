@@ -26,7 +26,7 @@ namespace bolt {
         int cell_b = EMPTY_SPACE, face_b = -1;
         ConvexSet region;  // the part, in side a's face coordinates (s, t)
         ConvexSet open;    // the part minus its blocked set, in side a's coordinates
-        double area = 0.0, open_area = 0.0;
+        Real area = 0.0, open_area = 0.0;
     };
 
     // One grid cell of a cell's face intersected with one part's open support.
@@ -52,7 +52,7 @@ namespace bolt {
         // canonical): a polygon under 1e-12 of the piece's area is left out, its area kept in
         // `area`, so `area` exceeds the polygons' sum by under 1e-12 of itself.
         ConvexSet polygons;
-        double area = 0.0;
+        Real area = 0.0;
         // The leaf of base cell (iu, iv) it lies in.
         Leaf leaf;
     };
@@ -61,7 +61,7 @@ namespace bolt {
     // grid cell's area): its area belongs to no entry.
     struct DroppedPiece {
         int cell = 0, face = 0, part = 0, iu = 0, iv = 0;
-        double area = 0.0;
+        Real area = 0.0;
     };
 
     // A line that cuts a face (section 3, "Cut by the planes of the cells that touch a
@@ -139,9 +139,9 @@ namespace bolt {
         // reader call it).
         void number_entries();
         // The area of the leaf a piece lies in (its base cell's when unsplit).
-        double leaf_area(int piece) const;
+        Real leaf_area(int piece) const;
         // (BIN) nu = area x pi / K^2, K the entry's cell's own.
-        double measure(int e) const;
+        Real measure(int e) const;
         // The coordinates of a cell's face as a plane, (s, t) in [0, 1]^2.
         PlaneCoords plane(int cell, int face) const;
     };
@@ -171,7 +171,7 @@ namespace bolt {
     // leaves, with the length shared (in the scene's units), in increasing piece order.
     struct Neighbour {
         int piece = 0;
-        double length = 0.0;
+        Real length = 0.0;
     };
     std::vector<std::vector<Neighbour>> piece_neighbours(const Interface& itf);
 
@@ -190,7 +190,7 @@ namespace bolt {
     // A sparse matrix as triplets: value at (row, column).
     struct Triplets {
         std::vector<int> rows, cols;
-        std::vector<double> vals;
+        std::vector<Real> vals;
     };
 
     // The squares (iu + K iv) of a face's own K x K that hold the direction w, and their
@@ -198,7 +198,7 @@ namespace bolt {
     // boundary of the K x K (between faces turned against each other by a symmetry of the
     // square a rule's points can fall exactly there), the two or four squares that meet
     // there, equally, so that rounding decides nothing.
-    std::vector<std::pair<int, double>> squares_holding(const Frame& f, Vec3 w, int K);
+    std::vector<std::pair<int, Real>> squares_holding(const Frame& f, Vec3 w, int K);
 
     // The direction part of the hand-over across a shared part (section 3.2, Q): out of the
     // face of side a (a_to_b) or of side b, element [k' + K_r^2 k] the share of square k of the
@@ -206,7 +206,7 @@ namespace bolt {
     // m x m lattice of midpoints in
     // each sending square. `on_boundary` (if given) counts the lattice points whose image
     // lies within 1e-12 of a square's boundary (settled by the half-open interval rule).
-    std::vector<double> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
+    std::vector<Real> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
                                             int m, long* on_boundary = nullptr);
 
     // (HAND) in entries: out-entry (piece i of c, square k) to in-entry (piece j of the other
