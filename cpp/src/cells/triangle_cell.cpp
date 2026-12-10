@@ -90,7 +90,7 @@ namespace bolt {
         }
         CellEvent e;
         e.kind = CellEvent::EXIT;
-        e.exit = {ex.face, ex.st, region_world(region_, ex.point)};
+        e.exit = {ex.face, ex.st, region_world(region_, ex.point), d};
         return e;
     }
 
@@ -143,7 +143,7 @@ namespace bolt {
             CellEvent e;
             if (dot(d, region_.face(pc.face).normal) > 0.0) {
                 e.kind = CellEvent::EXIT;
-                e.exit = {pc.face, from.st, from.point};
+                e.exit = {pc.face, from.st, from.point, d};
             }
             return e;  // into the region from a surface that looks out of it: absorbed
         }
