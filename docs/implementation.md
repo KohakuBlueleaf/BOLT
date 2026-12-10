@@ -63,6 +63,13 @@ that is checked without looking at a picture. Speed is whatever that costs.
   tested, for `t > 0` strictly.
 - A ray that starts inside a closed mesh, or meets a one-sided surface from behind, is
   absorbed: no light is reflected and none passes.
+- **Two surfaces in one plane** (a box's bottom on a floor: one looks down, one up). Each lies
+  just inside its own cell, that is, just behind its own plane as its front sees it. So a ray
+  that reaches the plane meets FIRST the one it meets from behind, and is absorbed there; it
+  never reaches the other. This is a statement about the surfaces alone, and every tracer
+  follows it, the one without cells too: of two events at the same distance in one plane, the
+  one met from behind comes first. Two coincident surfaces that face the same way are one
+  surface given twice and are refused at load.
 
 ## 3. The interface: faces, parts, bins, entries
 
