@@ -330,7 +330,10 @@ It is computed by geometry, without a line:
   moves between the sub-square's inner and outer edges, over the square root of the area of
   the receiving piece (the largest over the pieces the centre's landing finds; a direction
   that does not reach the receiving plane is left out), and `c = 1/4`: across one stratum
-  the landing moves by at most a quarter of a piece. A sender close to the receiving face,
+  the landing moves by at most a quarter of a piece. A sample with `m <= c` is not divided:
+  it stays the centre sample, so the undivided samples, and the whole table with the rule
+  switched off, are the earlier table to the bit. With `s = 1` a stratum is attributed at
+  its rectangle's centre. A sender close to the receiving face,
   a far receiver and a fine `q K` get few strata, finer pieces more: the cut follows what it
   is for. (Halving a sub-square in the square's own coordinate does not do this: each outer
   half keeps the branch; and a cut wherever the landing merely moves far, without the
@@ -411,13 +414,16 @@ as a whole keeps both and is only solved again, and one operator may be placed m
 
 **Geometry.** The region (a convex polyhedron: its faces, each a planar convex polygon with
 the outward normal and the face's own two axes) and the cell's own bins on every face: its
-position grid (the counts or the leaves of section 3), its count `K` of direction squares,
-and its **blocked set** (where the face lies inside the cell's own opaque content: only the
+position grid (the counts or the leaves of section 3), its one count `K` of direction squares
+(a cell's, not a face's), and its **blocked set** (where the face lies inside the cell's own opaque content: only the
 cell can know). The back end's assembly (section 3: what touches what, the cut along the
 planes of touching cells, the connected pieces) uses these and the placements and nothing
 else, and gives each cell back its **entries**: its final pieces a face, grouped (the
 direction squares of one piece, in or out, are one **group**), numbered in the cell's own
-order.
+order, with each piece's neighbours (the pieces of the same part that share an edge with it).
+A face's coordinates are one thing in the whole program: a point of the face is `origin + s
+eu + t ev`, with `eu, ev` the face's own two axes (3.1) as two orthogonal vectors of any
+length in its plane; polygons, blocked sets, pieces and the points of lines are in `(s, t)`.
 
 **The field part.** The operator on the cell's entries, as blocks. A block goes from one
 set to one set (the cell's in-entries, its out-entries, or a private set of unknowns the cell
@@ -433,7 +439,8 @@ only a table re-expresses by area, which is its own limit.
 
 **The ray part.** What the operator does to one line, as four callables.
 - `answer(line, receiver)`: a line enters through a face, starts inside the region, or
-  leaves an event of this cell. The answer is one of: `pass` (it leaves through a face: the
+  leaves an event of this cell. A line says what it **carries**: light (it comes from a
+  source) or radiance (it comes from the camera). The answer is one of: `pass` (it leaves through a face: the
   face, the point, the direction, the weight); `event`; `emit` (it met an emitter: the
   radiance, the point, the cosine, the density with which the source would have drawn that
   point); `ended`. Each carries the distance. An `event` is the general case: a **row**
@@ -441,6 +448,11 @@ only a table re-expresses by area, which is its own limit.
   number of times, also none), **n lines** of the ray part (also none), an optional value, an
   opaque handle, and a visibility record (the point, the normals, the side, a key) with
   which no stage computes light. Stopping and branching are the two ends of this one case.
+  The row is defined by what the line carries: for light, where that light goes in the field
+  (weights on the cell's out-entries or private unknowns: the lamp side adds flux times
+  weight to the right-hand side); for radiance, what the event reads (weights on the cell's
+  in-entries, private unknowns or the unknowns of its named products: the read adds weight
+  times the solution to the pixel). The two are the column and the row of one block.
 - `line(handle, i, u)`: the `i`-th line of the ray part with its weight and density; `i = n`
   is the field part drawn as one line by the cell's own law (what a rays-only walk and a
   truth follow).
@@ -457,7 +469,8 @@ line can reach it at all (a point light cannot); the emission a line meets is `a
 `emit`; and bounds for choosing among sources (a box, a cone of normals, a power).
 
 **Callbacks.** A map from a name to a private item of the cell. Each declares when it runs
-(once before the solve, inside the solve's loop, once after the solve), what it takes (the
+(once before the solve or once after it; what a cell does inside the solve's loop is a block
+of its field part applied by the cell, a split of its operator, never a callback), what it takes (the
 cell's out-field, in-field, private solutions, right-hand sides) and which named products it
 makes; the read looks products up by name. The back end calls by the declaration and knows
 no content. `express` above is one of them.
