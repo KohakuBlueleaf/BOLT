@@ -57,6 +57,7 @@ namespace bolt {
             c.region = r;
             c.face = f;
             c.into = into;
+            c.point = q;
             c.st = face_coords(reg, f, region_local(reg, q));
             return c;
         }
@@ -294,6 +295,7 @@ namespace bolt {
                     Owner own;
                     Colour flux;
                     Vec3 o, d;
+                    int crossed = 0;  // the crossings reported so far of this particle
                     int skip = -1;
                     if (source == Source::LAMPS) {
                         const LightPoint lp = tr.light_by_area(
@@ -400,6 +402,8 @@ namespace bolt {
                         for (Crossing& c : cross) {
                             c.direction = d;
                             c.flux = flux;
+                            c.particle = first + n;
+                            c.ordinal = crossed++;
                             c.scattered = scattered;
                             c.sharp_events = sharp_since;
                             c.environment = source == Source::ENVIRONMENT;

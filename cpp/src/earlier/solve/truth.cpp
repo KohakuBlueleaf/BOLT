@@ -15,21 +15,6 @@ namespace bolt {
 
     ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
                                    int batches, int first_batch, Particles source) {
-        for (const Triangle& t : scene.triangles) {
-            const Colour le = scene.materials[static_cast<std::size_t>(t.material)].emitted;
-            if (le.x + le.y + le.z == 0.0) {
-                continue;
-            }
-            bool in_face = false;
-            for (const Region& r : scene.regions) {
-                in_face = in_face || face_lying_in(r, t.p) >= 0;
-            }
-            if (!in_face) {
-                throw std::invalid_argument(
-                    "count_particles: an emitter not lying in a face (the lamp end's tally "
-                    "needs each particle's start)");
-            }
-        }
         const std::size_t n = static_cast<std::size_t>(itf.entry_count());
         const int threads = omp_get_max_threads();
         // Per batch the three quantities (S, u, xu); sums of the batches and their squares.
@@ -47,8 +32,11 @@ namespace bolt {
             std::vector<char> exited(static_cast<std::size_t>(threads), 0);
             const auto tally = [&](int t, const Crossing& c) {
                 const std::size_t th = static_cast<std::size_t>(t);
-                if (!c.scattered) {
+                // A particle's first crossing starts it, wherever it was emitted.
+                if (c.ordinal == 0) {
                     exited[th] = 0;
+                }
+                if (!c.scattered) {
                     return;
                 }
                 const int e = find_entry(itf, c.region, c.face, c.st, c.direction);

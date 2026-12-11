@@ -30,11 +30,10 @@ namespace bolt {
     // `batches` independent batches of `per_batch` particles (read/particles.hpp), the
     // first numbered first_batch (so runs with different first batches are independent),
     // each crossing binned by find_entry. A particle's crossings come one after another in
-    // one thread, and in a scene whose emitters all lie in a face and look out a particle's
-    // first crossing is before its first surface event, so an unscattered crossing marks
-    // the start of a particle; a scene with an emitter elsewhere is refused (throws). The
-    // environment's particles (source ENVIRONMENT) start outside every region, so their
-    // first crossing is unscattered too.
+    // one thread, the first of them (ordinal 0) starting it, wherever its emitter lies: S
+    // is the flux of its first exit after its first smoothing event or scattering, u of
+    // every exit and xu of every entry after one. The environment's particles (source
+    // ENVIRONMENT) start outside every region.
     enum class Particles { LAMPS, ENVIRONMENT };
     ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
                                    int batches, int first_batch = 0,

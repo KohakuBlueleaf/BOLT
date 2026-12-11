@@ -18,9 +18,19 @@ namespace bolt {
     struct Crossing {
         int region = -1, face = -1;
         bool into = false;
+        // The point in the face's own two coordinates, and in the world.
         Vec2 st;
+        Vec3 point;
         Vec3 direction;
         Colour flux;
+        // The particle that crosses: its index (the number it was keyed by: `first` + its
+        // number in the batch) and this crossing's number among its crossings, 0 for the
+        // first. A particle's crossings come one after another on one thread, so a binner
+        // knows where a particle starts (ordinal 0) without inferring it from the crossing.
+        long particle = -1;
+        int ordinal = 0;
+        // True once the particle has had a smoothing surface event or a scattering in a
+        // medium since it started (a sharp surface or free passage is not one).
         bool scattered = false;
         // On every crossing: the sharp surfaces met since the particle's last smoothing
         // event (or since its emission): with scattered false, light that has met no
