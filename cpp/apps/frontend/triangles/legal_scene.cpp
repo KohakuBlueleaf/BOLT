@@ -9,8 +9,8 @@
 // line): n, K (the cells' bins), hm, q, s (the assembly's lattices), lp, ld (the builder's
 // positions and directions), events (the builder's cut; 0 takes the scene's walk cut), se
 // (the standard errors a sampled quantity may stand from its truth), only (a cell number:
-// only that cell), recheck (1: a failing cell is run again with the builder's lines
-// multiplied by 16 (l_p and l_d doubled), to say whether a row falls with them), finer (1: also
+// only that cell), recheck (default 0; 1: a failing cell is run again with the builder's lines
+// multiplied by 16 (l_p and l_d doubled), to say whether a row falls with them), finer (default 0; 1: also
 // the part against a build at 16 times the lines, the noise measured, and the sampled column
 // sums at both), width, height (the scene's picture).
 // The row column_sums_sampled states what legal()'s row column_sums states of the columns the
@@ -273,8 +273,8 @@ int main(int argc, char** argv) {
     };
     const std::string name = positional[0];
     const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8), q = key("q", 4),
-              s = key("s", 8), lp = key("lp", 3), ld = key("ld", 6);
-    const int only = key("only", -1), recheck = key("recheck", 1), finer = key("finer", 1);
+              s = key("s", 8), lp = key("lp", FieldBuildCounts().l_p), ld = key("ld", FieldBuildCounts().l_d);
+    const int only = key("only", -1), recheck = key("recheck", 0), finer = key("finer", 0);
     const Real standard_errors = static_cast<Real>(key("se", 6));
 
     const std::vector<std::string> own = triangle_scenes::names();

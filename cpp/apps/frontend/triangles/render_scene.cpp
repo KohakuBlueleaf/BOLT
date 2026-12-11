@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     const int walk_events = walk_cut(largest_albedo(*scene));
     const int gd = key("gd", g), n = key("n", 8), K = key("K", 4);
     const int hm = key("hm", 8), q = key("q", 4), s = key("s", 8);
-    const int lp = key("lp", 3), ld = key("ld", 6);
+    const int lp = key("lp", FieldBuildCounts().l_p), ld = key("ld", FieldBuildCounts().l_d);
     const int events = key("events", 0) > 0 ? key("events", 0) : walk_events;
     const int steps = key("steps", 0) > 0 ? key("steps", 0) : 4 * events;
     const int lamp_lines = key("lamp", 200000), lamp_d = key("lampd", 4);

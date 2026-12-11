@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
     ArrangementCounts counts;
     counts.n = key("n", 6);
     counts.K = key("K", 4);
-    counts.passage = {key("lp", 3), key("ld", 6), key("bev", 4),
+    counts.passage = {key("lp", FieldBuildCounts().l_p), key("ld", FieldBuildCounts().l_d), key("bev", 4),
                       static_cast<std::uint64_t>(key("bkey", 1))};
     const int hm = key("hm", 8), q = key("q", 4), s = key("s", 8);
     const int events = key("events", 128), steps = key("steps", 512);

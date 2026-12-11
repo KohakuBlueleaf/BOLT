@@ -358,7 +358,7 @@ int main(int argc, char** argv) {
     const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
     const int hm = static_cast<int>(key("hm", 8)), q = static_cast<int>(key("q", 4)),
               s = static_cast<int>(key("s", 8));
-    const int lp = static_cast<int>(key("lp", 3)), ld = static_cast<int>(key("ld", 6));
+    const int lp = static_cast<int>(key("lp", FieldBuildCounts().l_p)), ld = static_cast<int>(key("ld", FieldBuildCounts().l_d));
     const int calls = static_cast<int>(key("calls", 8));
     const long per_call = key("per_call", 10000);
     const std::string ref = keys.count("ref") ? keys["ref"] : "";

@@ -756,28 +756,18 @@ Two tables are kept apart: `F0` for the exits that met no surface event inside t
 passage through it) and `F1` for the others (6.4). Column sums: `F0 + F1 + absorbed = 1` for
 every in-entry, to rounding, `absorbed` booked by the walk.
 
-**The builder's default counts** (`l_p`, `l_d`; measured by `render_unified` on the room given
-as rays-only slabs, so that every field part is the builder's: the picture at `e = inf`, where
-the field's own error shows most, 240 x 135, 16 samples, against the rays-only truth, with two
-builder keys; the lamp side's and the read's keys fixed, so the change between the two keys is
-the builder's noise alone). A piece that is a grid cell has two triangles, each `k x k`
-positions with `k = round(0.707 l_p)`, so a column has `2 k^2 l_d^2` lines:
-
-| lines an in-entry (`l_p`, `l_d`) | builder lines, whole room | picture's change between keys: mean, rms pixel, rms 8 x 8 block, worst block (% of the mean) | builder time |
-| --- | --- | --- | --- |
-| 18 (1, 3) | 0.22 M | -0.46, 0.94, 0.96, 4.28 | 0.0 s |
-| 66 (3, 3) | 0.82 M | -0.26, 0.48, 0.50, 2.09 | 0.1 s |
-| 265 (3, 6) | 3.3 M | -0.09, 0.21, 0.19, 0.65 | 0.2 s |
-| 1052 (6, 6) | 13.1 M | -0.03, 0.12, 0.11, 0.25 | 0.7 s |
-
-The change between keys falls as `1/sqrt(lines)`; a key's own noise is the change over
-`sqrt 2`. The deviation of the bare field from the truth is the same at every count (-0.23 to
--0.26 % of the mean; 248 of 510 blocks beyond 3 standard errors): it is the bins' own
-averaging (it falls with the position bins: -0.067 % at twice the count `n`), not the
-builder. The default stays `l_p 3, l_d 6` (288 nominal): the builder's noise there (0.19 %
-rms by block) is clearly below the bare field's averaging error (whole percents by block), and
-at the default `e` the field is read only where it is smooth; `l_p 6, l_d 6` costs four times
-the lines and no picture shows the difference.
+**The builder's default counts** (`l_p`, `l_d`) are a QUALITY KNOB; the default is `l_p 1, l_d 3`. A piece
+that is a grid cell has two triangles, each `k x k` positions with `k = round(0.707 l_p)`, so a column
+has `2 k^2 l_d^2` lines: 18 at the default (`l_p 3, l_d 6` is 288). The expected noise is arithmetic.
+A column's value made of `N` lines, each an independent draw in its own stratum, has a standard error
+of at most `sqrt(p (1 - p) / N)` on a share `p`: 0.24 at `p = 1/2` for `N = 18`, and it falls as
+`1/sqrt(N)`. A face's flux is a sum of `E` entries whose lines are independent, so its noise falls by
+a further `sqrt(E)`. A column's mean never exceeds 1 however few the lines: each line carries
+its stratum's share of the entry, so what the lines deposit and what they lose add up to the whole
+(1 to rounding for the law of a diffuse or sharp event), and no light is created by few lines; a law
+whose draw can weigh above 1 (the rough one) gives a sampled sum above 1 only by its own standard
+error, which `legal()`'s rule for a sampled column allows and counts. The count is raised where a result needs it (a key of every
+program that builds); it is not raised to hide the bins' own averaging.
 
 **The source** (SRC). A cell keeps no table of its emitters' unreflected light: every
 emitter's light is carried by lines to its first surface event, wherever that is (section 6,
