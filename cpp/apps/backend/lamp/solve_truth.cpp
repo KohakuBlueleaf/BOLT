@@ -294,6 +294,20 @@ namespace {
                         s.n, s.wsys(), s.raw(), s.mean_err(), s.rmsz(), s.beyond3, s.ratio());
         }
         std::printf("\n");
+        {
+            // The fraction of the scene's light the solve puts in the wrong face: the sum over
+            // the faces of the face's share of the flux times its relative deviation, and the
+            // tally's standard error counted the same way.
+            Real flux = 0.0, wrong = 0.0, noise = 0.0;
+            for (const auto& kv : r.faces) {
+                flux += kv.second.t;
+                wrong += std::fabs(kv.second.m - kv.second.t);
+                noise += kv.second.e;
+            }
+            std::printf("    m %.4f (the share of the light in a wrong face: sum of share x |deviation| over %zu faces), "
+                        "m_err %.4f (the tally's error the same way)\n",
+                        flux > 0.0 ? wrong / flux : 0.0, r.faces.size(), flux > 0.0 ? noise / flux : 0.0);
+        }
         Real total = 0.0;
         for (const auto& kv : r.face_wd2) {
             total += std::max<Real>(0.0, kv.second);
@@ -491,6 +505,10 @@ int main(int argc, char** argv) {
     fc.builder.max_events = events;
     fc.builder.stream = stream;
     fc.solve.max_rounds = rounds;
+    fc.on_begin = [t_frame = Clock::now()](const std::string& stage) {
+        std::printf("stage begins: %s (%.1f s into the frame)\n", stage.c_str(), seconds_since(t_frame));
+        std::fflush(stdout);
+    };
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
     print_cost_table(stdout, frame);
 

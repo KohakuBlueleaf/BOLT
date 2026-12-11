@@ -129,7 +129,11 @@ namespace bolt {
             return row;
         }
 
-        void run_stage(const Stage& stage, StageContext& ctx, std::vector<StageCost>& costs) {
+        void run_stage(const Stage& stage, StageContext& ctx, std::vector<StageCost>& costs,
+                       const FrameCounts& counts) {
+            if (counts.on_begin) {
+                counts.on_begin(stage.name);
+            }
             StageCost cost;
             const auto t0 = Clock::now();
             stage.run(ctx, cost);
@@ -164,9 +168,12 @@ namespace bolt {
             r.products.make<std::vector<char>>(product::KEPT_CELLS, chosen, "frame");
             StageContext ctx{cells, r.scene(), r.operators(), carrier, r.products};
             for (const std::size_t i : order.before) {
-                run_stage(stages[i], ctx, r.costs);
+                run_stage(stages[i], ctx, r.costs, counts);
             }
             // The loop.
+            if (counts.on_begin) {
+                counts.on_begin("loop");
+            }
             const auto t0 = Clock::now();
             const EntryRelation* relation =
                 r.products.has(product::KEPT_RELATION)
@@ -205,7 +212,7 @@ namespace bolt {
             r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");
             r.costs.push_back(loop);
             for (const std::size_t i : order.after) {
-                run_stage(stages[i], ctx, r.costs);
+                run_stage(stages[i], ctx, r.costs, counts);
             }
         }
 
@@ -282,10 +289,16 @@ namespace bolt {
         FrameResult r;
         std::vector<UnifiedCell>& bound =
             r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
+        if (counts.on_begin) {
+            counts.on_begin("assembly");
+        }
         auto t0 = Clock::now();
         AssembledScene scene = assemble(bound, counts.handover_m, counts.table_q,
                                         counts.table_s);
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
+        if (counts.on_begin) {
+            counts.on_begin("builder");
+        }
         t0 = Clock::now();
         Operators ops = prepare_operators(bound, scene, counts.builder, counts.storage);
         for (std::size_t c = 0; c < bound.size(); ++c) {

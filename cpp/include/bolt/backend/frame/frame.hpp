@@ -13,6 +13,7 @@
 // solve). This area may include every stage; no stage includes it.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -35,6 +36,9 @@ namespace bolt {
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;
         SolveOptions solve;
+        // Called with the name of each step of the frame as it begins (assembly, builder, each
+        // stage, loop): a run that does not finish can be placed. Empty: none.
+        std::function<void(const std::string&)> on_begin;
     };
 
     // What the frame returns: the registry (cells, scene, operators, carrier, solution and
