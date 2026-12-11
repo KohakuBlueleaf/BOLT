@@ -1,6 +1,7 @@
 #include "bolt/backend/solve/operators.hpp"
 
 #include <exception>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -112,13 +113,6 @@ namespace bolt {
                 if (!taken(b, formats)) {
                     continue;
                 }
-                const BlockFormat f = b.format();
-                if (f == BlockFormat::LOW_RANK || f == BlockFormat::DENSE) {
-                    throw std::logic_error(std::string("apply: ") +
-                                           (f == BlockFormat::LOW_RANK ? "LOW_RANK"
-                                                                       : "DENSE") +
-                                           " format not built yet");
-                }
                 const std::vector<Colour>& from =
                     b.from.kind == SetKind::IN
                         ? x_in
@@ -142,11 +136,14 @@ namespace bolt {
     }  // namespace
 
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
-                                const FieldBuildCounts& counts) {
+                                const FieldBuildCounts& counts, const StorageMode& mode) {
         if (cells.size() != scene.cell_entries.size()) {
             throw std::invalid_argument("prepare_operators: the cells of the assembly");
         }
         Operators ops;
+        ops.mode = mode;
+        // The converted parts, once for each part the builder's cache shared.
+        std::map<const FieldPart*, std::shared_ptr<const FieldPart>> converted;
         ops.parts.assign(cells.size(), nullptr);
         ops.losses.assign(cells.size(), nullptr);
         FieldCache cache;
@@ -168,6 +165,7 @@ namespace bolt {
                 ops.losses[u] = std::shared_ptr<const FieldLosses>(built, &built->losses);
                 if (cache.misses > misses) {
                     ops.lines += built->total_rays;
+                    ops.answers += built->total_answers;
                 }
             } else {
                 throw std::invalid_argument(
@@ -177,6 +175,25 @@ namespace bolt {
             }
             validate(*ops.parts[u], u);
             cell.field = *ops.parts[u];
+            if (mode.format != BlockFormat::SPARSE) {
+                // The stored operator in the mode (the cell keeps the part it gave). A
+                // part the builder's cache shares (it lives as long as the cache does, so
+                // its address names it) is converted once; a part `express` made is
+                // converted for its cell alone.
+                const FieldPart* given = ops.parts[u].get();
+                const bool shared = ops.losses[u] != nullptr;
+                const auto done = shared ? converted.find(given) : converted.end();
+                if (done != converted.end()) {
+                    ops.parts[u] = done->second;
+                } else {
+                    auto made = std::make_shared<const FieldPart>(
+                        convert_field_part(*given, entries, mode));
+                    if (shared) {
+                        converted.emplace(given, made);
+                    }
+                    ops.parts[u] = made;
+                }
+            }
             // The source's field form on the same entries, in the same step.
             if (cell.callbacks.express_source) {
                 cell.source.field = cell.callbacks.express_source(entries);
@@ -227,13 +244,18 @@ namespace bolt {
     long apply_count(const Operators& ops) {
         long count = 0;
         for (const std::shared_ptr<const FieldPart>& part : ops.parts) {
-            if (!part) {
-                continue;
+            if (part) {
+                count += cost_of(*part).multiply_adds;
             }
-            for (const Block& b : part->blocks) {
-                if (!is_row_of_a_read(b) && b.format() == BlockFormat::SPARSE) {
-                    count += static_cast<long>(std::get<SparseBlock>(b.payload).vals.size());
-                }
+        }
+        return count;
+    }
+
+    long stored_count(const Operators& ops) {
+        long count = 0;
+        for (const std::shared_ptr<const FieldPart>& part : ops.parts) {
+            if (part) {
+                count += cost_of(*part).stored;
             }
         }
         return count;

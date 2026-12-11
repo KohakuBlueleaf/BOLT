@@ -9,9 +9,11 @@
 //     application against the formulas of the toy operator written apart from the
 //     blocks (IN, OUT and PRIVATE sets mapped to the scene's unknowns), as a SPARSE form
 //     and as an APPLY form, the two equal.
-// (c) The formats: a LOW_RANK or DENSE block throws "format not built yet" by name and is
-//     passed over when the mask leaves it out; a block from OUT is refused at prepare;
-//     a cell with a region and no operator source is refused.
+// (c) The formats: the toy operator held DENSE and LOW_RANK (the stored operator the mode
+//     converts to; the toy's table of a piece is rank 1, exact at tolerance 1e-3) applies
+//     as the SPARSE one does, to rounding, and the counts of the operator are those of cost_of; a converted block
+//     is passed over when the mask leaves its format out; a block from OUT is refused at
+//     prepare; a cell with a region and no operator source is refused.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -218,51 +220,89 @@ namespace {
     void check_formats() {
         std::printf("(c) formats and refusals\n");
         const int n = 2, K = 2;
-        const auto cell_with = [&](SetId from, SetId to, bool low_rank, bool dense) {
+        const auto cell_with = [&](SetId from, SetId to) {
             return box_cell({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0},
                             [=](const CellEntries& e) {
                                 FieldPart part;
+                                part.sets = {{"a", 3, 1}, {"b", 2, 1}};
                                 part.blocks.push_back(make_block(
                                     {SetKind::IN, 0}, {SetKind::OUT, 0},
                                     toy_in_out(e, K), e.in_count(), false));
-                                Block b;
-                                b.from = from;
-                                b.to = to;
-                                if (low_rank) {
-                                    b.payload = LowRankBlock{};
-                                } else if (dense) {
-                                    b.payload = DenseBlock{};
-                                } else {
-                                    b.payload = SparseBlock{};
+                                // The private sets' blocks (never converted).
+                                std::vector<Triplet> via_b;
+                                for (int o = 0; o < e.out_group[0].count; ++o) {
+                                    via_b.push_back({e.out_group[0].first + o, 0,
+                                                     Colour{0.1, 0.1, 0.1}});
                                 }
-                                part.blocks.push_back(b);
+                                part.blocks.push_back(make_block({SetKind::PRIVATE, 1},
+                                                                 {SetKind::OUT, 0}, via_b, 2,
+                                                                 false));
+                                if (from.kind != SetKind::IN || to.kind != SetKind::OUT) {
+                                    Block b;
+                                    b.from = from;
+                                    b.to = to;
+                                    b.payload = SparseBlock{};
+                                    part.blocks.push_back(b);
+                                }
                                 return part;
                             });
         };
-        for (const bool low_rank : {true, false}) {
-            std::vector<UnifiedCell> cells{cell_with({SetKind::IN, 0}, {SetKind::OUT, 0},
-                                                     low_rank, !low_rank)};
-            AssembledScene scene = assemble(cells, 4, 4, 4);
-            const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
-            std::vector<Colour> x(static_cast<std::size_t>(scene.numbering.unknown_count),
-                                  Colour{1.0, 1.0, 1.0});
-            std::string said;
-            try {
-                apply(ops, scene, x);
-            } catch (const std::logic_error& error) {
-                said = error.what();
+        // The toy operator's IN -> OUT block in each mode, applied: the same output.
+        {
+            std::vector<Colour> reference;
+            long reference_stored = 0;
+            for (const StorageMode mode :
+                 {StorageMode{BlockFormat::SPARSE, 0.0}, StorageMode{BlockFormat::DENSE, 0.0},
+                  StorageMode{BlockFormat::LOW_RANK, 1e-3}}) {
+                std::vector<UnifiedCell> cells{cell_with({SetKind::IN, 0}, {SetKind::OUT, 0})};
+                AssembledScene scene = assemble(cells, 4, 4, 4);
+                const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{}, mode);
+                std::vector<Colour> x(static_cast<std::size_t>(scene.numbering.unknown_count));
+                for (std::size_t k = 0; k < x.size(); ++k) {
+                    x[k] = {1.0 + 0.01 * static_cast<Real>(k % 7), 2.0, 0.5 + 0.1 * static_cast<Real>(k % 5)};
+                }
+                const std::vector<Colour> y = apply(ops, scene, x);
+                const char* name = mode.format == BlockFormat::SPARSE ? "SPARSE"
+                                   : mode.format == BlockFormat::DENSE ? "DENSE" : "LOW_RANK";
+                const BlockCost cost = cost_of(*ops.parts[0]);
+                std::printf("  %s: stored %ld, multiply-adds %ld (operators: %ld and %ld)\n", name,
+                            cost.stored, cost.multiply_adds, stored_count(ops), apply_count(ops));
+                bool cost_ok = apply_count(ops) == cost.multiply_adds && stored_count(ops) == cost.stored;
+                if (mode.format == BlockFormat::SPARSE) {
+                    reference = y;
+                    reference_stored = cost.stored;
+                    expect(ops.parts[0]->blocks[0].format() == BlockFormat::SPARSE && cost_ok,
+                           "SPARSE mode keeps the cell's part and counts it by cost_of");
+                    continue;
+                }
+                Real worst = 0.0, scale = 0.0;
+                for (std::size_t k = 0; k < y.size(); ++k) {
+                    worst = std::max({worst, std::fabs(y[k].x - reference[k].x),
+                                      std::fabs(y[k].y - reference[k].y),
+                                      std::fabs(y[k].z - reference[k].z)});
+                    scale = std::max(scale, y[k].x);
+                }
+                expect(ops.parts[0]->blocks[0].format() == mode.format && cost_ok &&
+                           (mode.format == BlockFormat::DENSE || cost.stored < reference_stored) &&
+                           worst <= numerics().check_operator_columns * scale,
+                       std::string(name) + " mode: the toy operator applies as the SPARSE one, to rounding "
+                           "(worst difference " + std::to_string(worst) + ", stored " +
+                           std::to_string(cost.stored) + " against " + std::to_string(reference_stored) + ")");
+                // The mask: the converted block is passed over by a SPARSE-only application.
+                const std::vector<Colour> sparse_only = apply(ops, scene, x, FORMAT_SPARSE);
+                Real taken = 0.0;
+                for (const int g : scene.numbering.out_global[0]) {
+                    taken += std::fabs(sparse_only[static_cast<std::size_t>(g)].x);
+                }
+                expect(taken > 0.0, std::string(name) +
+                                        ": a SPARSE-only application leaves the converted block out "
+                                        "(the private sets' block still reaches the out-entries)");
             }
-            const std::string name = low_rank ? "LOW_RANK" : "DENSE";
-            expect(said.find(name) != std::string::npos &&
-                       said.find("format not built yet") != std::string::npos,
-                   name + " throws \"" + said + "\"");
-            const std::vector<Colour> y = apply(ops, scene, x, FORMAT_SPARSE);
-            expect(y.size() == x.size(), name + " is passed over when the mask leaves it out");
         }
         // A block that goes from OUT is refused at prepare, in words.
         {
             std::vector<UnifiedCell> cells{
-                cell_with({SetKind::OUT, 0}, {SetKind::OUT, 0}, false, false)};
+                cell_with({SetKind::OUT, 0}, {SetKind::OUT, 0})};
             AssembledScene scene = assemble(cells, 4, 4, 4);
             std::string said;
             try {

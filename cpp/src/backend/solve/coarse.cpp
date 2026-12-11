@@ -195,15 +195,11 @@ namespace bolt {
                     blk.to.kind != SetKind::OUT) {
                     continue;
                 }
-                if (blk.format() == BlockFormat::LOW_RANK ||
-                    blk.format() == BlockFormat::DENSE) {
-                    throw std::logic_error(
-                        "CoarseLevel: a LOW_RANK or DENSE block: format not built yet");
-                }
-                if (blk.format() != BlockFormat::SPARSE) {
+                if (blk.format() == BlockFormat::APPLY) {
                     continue;
                 }
-                const SparseBlock& s = std::get<SparseBlock>(blk.payload);
+                // The rows of a block of any stored format: its values as triplets.
+                const SparseBlock s = triplets_of(blk);
                 for (std::size_t k = 0; k < s.vals.size(); ++k) {
                     const int out = num.out_global[u][static_cast<std::size_t>(s.rows[k])];
                     bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]

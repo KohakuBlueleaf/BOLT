@@ -28,6 +28,8 @@ namespace bolt {
     struct FrameCounts {
         int handover_m = 0, table_q = 0, table_s = 0;
         FieldBuildCounts builder;
+        // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
+        StorageMode storage;
         SolveOptions solve;
         std::vector<LeafSplit> splits;
     };

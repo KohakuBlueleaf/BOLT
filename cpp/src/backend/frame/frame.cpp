@@ -115,11 +115,14 @@ namespace bolt {
             StageCost row;
             row.name = "builder";
             row.lines = ops.lines;
-            row.stored_values = static_cast<Real>(apply_count(ops));
+            row.segments = ops.answers;
+            row.stored_values = static_cast<Real>(stored_count(ops));
             row.seconds = seconds;
-            row.note = "built " + std::to_string(ops.builds) + " cells, cache hits " +
+            row.note = std::string(ops.mode.format == BlockFormat::SPARSE ? "sparse"
+                                   : ops.mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
+                       ", built " + std::to_string(ops.builds) + " cells, cache hits " +
                        std::to_string(ops.cache_hits) + ", expressed " +
-                       std::to_string(ops.expressed) + "; answers of the builder not counted";
+                       std::to_string(ops.expressed);
             return row;
         }
 
@@ -168,7 +171,7 @@ namespace bolt {
                                  static_cast<Real>(solution.corrections) *
                                      solution.coarse_correction_count +
                                  solution.coarse_build_count;
-            loop.stored_values = static_cast<Real>(apply_count(r.operators())) +
+            loop.stored_values = static_cast<Real>(stored_count(r.operators())) +
                                  static_cast<Real>(r.scene().handover.vals.size() +
                                                    r.scene().table.G.vals.size()) +
                                  static_cast<Real>(solution.coarse_unknowns) *
@@ -235,7 +238,7 @@ namespace bolt {
                                         counts.table_s, counts.splits);
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
         t0 = Clock::now();
-        Operators ops = prepare_operators(bound, scene, counts.builder);
+        Operators ops = prepare_operators(bound, scene, counts.builder, counts.storage);
         for (std::size_t c = 0; c < bound.size(); ++c) {
             UnifiedCell& cell = bound[c];
             // A cell with a field part and no ray part, or that gives the field part

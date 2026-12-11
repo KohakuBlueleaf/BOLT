@@ -1028,25 +1028,41 @@ and nothing of what a cell is made of.
   it binds the cell, 5.1), else the framework's builder through one cache. The part is also
   stored as the cell's `field`, and the private unknowns are numbered. `apply` is `F x`
   block by block, parallel over cells (a cell writes only its own out-entries and private
-  unknowns); a block with a PRODUCT set is a read's row and is never applied here; LOW_RANK
-  and DENSE throw "format not built yet" by name. A block that goes from an out-entry or to
-  an in-entry is refused at prepare. In the same step a cell's `express_source` gives its
-  source's field form on the same entries, stored as `source.field` (a vector of the wrong length or on an undeclared private
-  set is refused), so that the lamp side lays the source's light by it; a cell without keeps
-  its lines.
+  unknowns); a block with a PRODUCT set is a read's row and is never applied here. A block
+  that goes from an out-entry or to an in-entry is refused at prepare. In the same step a
+  cell's `express_source` gives its source's field form on the same entries, stored as
+  `source.field` (a vector of the wrong length or on an undeclared private set is refused),
+  so that the lamp side lays the source's light by it; a cell without keeps its lines.
+- **The apply by format and the storage mode.** `apply` takes a block of every format: a
+  SPARSE block by its triplets, a DENSE block by one matrix a pair of groups (a piece's
+  in-entries by a piece's out-entries), a LOW_RANK block by `U (V^T x)` a pair of groups
+  (the pairs that do not pay kept dense), an APPLY block by the cell. `prepare_operators`
+  takes a storage mode (SPARSE, the default, DENSE, or LOW_RANK with its tolerance, the one
+  cost-against-quality knob) and converts each cell's bound field part after validation
+  (`convert_field_part`; the parts the builder's cache shares are converted once; the cell
+  keeps the part it gave in `field`, the operators hold the converted one). The counts of
+  the operators are those of `cost_of` (stored values; multiply-adds of one application of
+  `F`, a channel), and the loop's row of the cost table reads them. The coarse level reads a
+  block of any stored format by its triplets, and `make_differences` reads a KEPT block so.
+  What a mode does: DENSE is the same operator (u equal to rounding; the coarse level's
+  block size follows the count of one application of `T`, which a mode changes, so the
+  rounds compare at the same block size); LOW_RANK is the operator to its tolerance, and a
+  truncated column may gain or lose a little (its sum above or below 1 by up to about the
+  tolerance), so the builders' columns no longer book what they take: the ledger's residual
+  is that gap (`builder_gap`) and is within the tolerance.
 - **The iteration.** The plain round `u' = T u + b`, the stop on the plain round's own
   change (the worst channel's `sum |u' - u| / sum |u'|` at most `solve_stop`), then the
   correction. A solve that has not stopped after `max_rounds` (an argument, no default)
   throws.
 - **The coarse level** as in 6.1 with the unknowns of a unified scene: blocks of out
   position pieces (a part of a face, `b x b` grid cells), `R`, `P`, `R T = (R F) X` made
-  block by block from the SPARSE blocks that end on out-entries (rows summed into their
+  block by block from the blocks of any stored format that end on out-entries (rows summed into their
   block by the source unknown, then an in-entry source times its row of `H`, a private
   source straight through), `A_c = I - (R T) P` factored. The private unknowns are not
   coarse unknowns: the correction `P e_c` lies on out-entries and the private unknowns are
   carried by the fine rounds; the iteration's fixed point is the solution whatever the
   coarse space. The block size is the rule of 6.1 with one application of `T` counted as the
-  nonzeros of the SPARSE blocks plus those of `H` plus the unknowns (an APPLY block's cost
+  multiply-adds of the stored blocks (`cost_of`) plus the values of `H` plus the unknowns (an APPLY block's cost
   is the cell's and is not counted).
 - **A block whose rows cannot be read (APPLY).** It has no row to sum, so its part of `R T`
   is made by applying it: once, to the columns of `X P` (one application of the APPLY
@@ -1090,7 +1106,7 @@ and nothing of what a cell is made of.
   spacing: counted, and bounded by the sampling noise of the entry's own shares. A KEPT
   block in the APPLY format has no columns: the cell's product `d_dir` gives its
   out-entries' `D_dir`, else they are held as not readable and `D_dir` is their mean
-  radiance (counted). A KEPT LOW_RANK or DENSE block throws "format not built yet". An
+  radiance (counted). A KEPT block of a stored format is read by its values. An
   in-entry takes both through `H`: it is made of the lights of the out-entries handed to
   it, each over the share `phi = H[i,o] nu_o / nu_i` of its measure with its own `D`, and
   of the rest of its measure (1 less the shares, at least 0: the sink's light and the lamp

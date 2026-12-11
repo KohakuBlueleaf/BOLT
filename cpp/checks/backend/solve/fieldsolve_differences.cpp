@@ -486,32 +486,49 @@ namespace {
             expect(report.unreadable == 0 &&
                        f.d_dir[static_cast<std::size_t>(num.out_global[0][3])].y == 0.5,
                    "a KEPT APPLY block with the cell's product: the product is D_dir");
-            // A KEPT block of the LOW_RANK format throws by name.
-            std::vector<UnifiedCell> low{box_cell({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0},
-                                                  [](const CellEntries&) {
-                                                      FieldPart part;
-                                                      Block blk;
-                                                      blk.from = {SetKind::IN, 0};
-                                                      blk.to = {SetKind::OUT, 0};
-                                                      blk.arrival = Arrival::KEPT;
-                                                      blk.payload = LowRankBlock{};
-                                                      part.blocks.push_back(blk);
-                                                      return part;
-                                                  })};
-            AssembledScene lscene = assemble(low, 4, 4, 4);
-            const Operators lops = prepare_operators(low, lscene, FieldBuildCounts{});
-            FieldSolution lf;
-            lf.u.assign(static_cast<std::size_t>(lscene.numbering.unknown_count), Colour{});
-            lf.xu = lf.u;
-            lf.in_field = lf.u;
-            std::string said;
-            try {
-                make_differences(lscene, lops, lf);
-            } catch (const std::logic_error& error) {
-                said = error.what();
+        }
+        // A KEPT block stored DENSE or LOW_RANK gives the D_dir of the SPARSE one (the
+        // values are read as triplets).
+        {
+            std::vector<Colour> reference;
+            for (const StorageMode mode :
+                 {StorageMode{BlockFormat::SPARSE, 0.0}, StorageMode{BlockFormat::DENSE, 0.0},
+                  StorageMode{BlockFormat::LOW_RANK, 0.0}}) {
+                std::vector<UnifiedCell> cells{box_cell({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0},
+                                                        [K](const CellEntries& e) {
+                                                            return kept_part(e, K, 0.7, {0.9, 0.8, 0.7}, false);
+                                                        })};
+                AssembledScene scene = assemble(cells, 4, 4, 4);
+                const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{}, mode);
+                const EntryNumbering& num = scene.numbering;
+                std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count));
+                for (std::size_t i = 0; i < num.in_global[0].size(); ++i) {
+                    x[static_cast<std::size_t>(num.in_global[0][i])] =
+                        scene.measure(num.in_global[0][i]) * Colour{1.0 + 0.3 * (i % 3), 1.0, 2.0};
+                }
+                FieldSolution f;
+                f.u = apply(ops, scene, x);
+                f.xu = x;
+                f.in_field = x;
+                make_differences(scene, ops, f);
+                const char* name = mode.format == BlockFormat::SPARSE ? "SPARSE"
+                                   : mode.format == BlockFormat::DENSE ? "DENSE" : "LOW_RANK";
+                if (mode.format == BlockFormat::SPARSE) {
+                    reference = f.d_dir;
+                    continue;
+                }
+                Real worst = 0.0, scale = 0.0;
+                for (std::size_t k = 0; k < reference.size(); ++k) {
+                    worst = std::max({worst, std::fabs(f.d_dir[k].x - reference[k].x),
+                                      std::fabs(f.d_dir[k].y - reference[k].y),
+                                      std::fabs(f.d_dir[k].z - reference[k].z)});
+                    scale = std::max({scale, reference[k].x, reference[k].y, reference[k].z});
+                }
+                std::printf("  KEPT block %s: D_dir against the SPARSE one, worst %.2e (largest %.4f)\n",
+                            name, worst, scale);
+                expect(scale > 0.0 && worst <= numerics().check_same_values * scale,
+                       std::string("a KEPT block stored ") + name + " gives the SPARSE block's D_dir");
             }
-            expect(said.find("format not built yet") != std::string::npos,
-                   "a KEPT LOW_RANK block throws by name: " + said);
         }
     }
 

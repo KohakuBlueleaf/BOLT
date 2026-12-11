@@ -95,10 +95,6 @@ namespace bolt {
                 }
                 if (blk.format() == BlockFormat::APPLY) {
                     kept_apply = true;
-                } else if (blk.format() != BlockFormat::SPARSE) {
-                    throw std::logic_error(
-                        "make_differences: a KEPT block in the LOW_RANK or DENSE format: "
-                        "format not built yet");
                 }
             }
             if (kept_apply) {
@@ -122,7 +118,7 @@ namespace bolt {
                     blk.to.kind != SetKind::OUT) {
                     continue;
                 }
-                const SparseBlock& s = std::get<SparseBlock>(blk.payload);
+                const SparseBlock s = triplets_of(blk);
                 for (std::size_t k = 0; k < s.vals.size(); ++k) {
                     const std::size_t j = static_cast<std::size_t>(s.cols[k]);
                     const std::size_t gj = static_cast<std::size_t>(in_global[j]);

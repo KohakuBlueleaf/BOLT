@@ -14,6 +14,7 @@
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/unified/build_field.hpp"
+#include "bolt/unified/storage.hpp"
 
 namespace bolt {
 
@@ -28,8 +29,12 @@ namespace bolt {
         // The framework's builder: cells it built, cells that took a built part from
         // the cache, lines it walked (misses only).
         long builds = 0, cache_hits = 0, lines = 0;
+        // The answers the builder's lines asked of the ray parts (misses only).
+        long answers = 0;
         // Cells whose part `express` made.
         long expressed = 0;
+        // The storage mode the cells' IN -> OUT blocks are held in.
+        StorageMode mode;
     };
 
     // For every cell with a region its field part on `scene`'s entries: the cell's
@@ -51,8 +56,16 @@ namespace bolt {
     // region and neither `express` nor a ray part, and for a block that does not go from
     // IN or PRIVATE to OUT or PRIVATE (a block with a PRODUCT set is a read's row: kept,
     // never applied here).
+    //
+    // `mode` is the storage of the cells' IN -> OUT blocks: SPARSE (the default) keeps
+    // them as the cell gave them; DENSE and LOW_RANK convert the cell's part after it was
+    // validated (convert_field_part; equal cells are converted once), and the operators
+    // hold the converted part while the cell keeps its own `field`. LOW_RANK's tolerance
+    // is the cost-against-quality knob (storage.hpp); APPLY blocks and private sets'
+    // blocks are as the cell gave them.
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
-                                const FieldBuildCounts& counts);
+                                const FieldBuildCounts& counts,
+                                const StorageMode& mode = StorageMode{});
 
     // The storage formats an `apply` takes, as bits of a mask (BlockFormat's order).
     constexpr unsigned FORMAT_SPARSE = 1u, FORMAT_LOW_RANK = 2u, FORMAT_DENSE = 4u,
@@ -60,9 +73,9 @@ namespace bolt {
 
     // y = F x by unknown: every block of every cell applied, from its source set (IN or
     // PRIVATE) of x to its destination set (OUT or PRIVATE) of y; the places of x on the
-    // out-entries are not read, y is zero on the in-entries. SPARSE and APPLY blocks are
-    // applied; a LOW_RANK or DENSE block throws std::logic_error ("... format not built
-    // yet"). `formats` selects the blocks whose format bit is set. Parallel over cells;
+    // out-entries are not read, y is zero on the in-entries. A block of any format is
+    // applied (SPARSE, LOW_RANK, DENSE by their stored values, APPLY by the cell).
+    // `formats` selects the blocks whose format bit is set. Parallel over cells;
     // an APPLY callback is called from one thread at a time for a cell and may be called
     // from several for different cells. x must have unknown_count places (else
     // std::invalid_argument).
@@ -70,8 +83,10 @@ namespace bolt {
                               const std::vector<Colour>& x,
                               unsigned formats = FORMAT_ALL);
 
-    // The number of values one application of F touches: the nonzeros of the SPARSE
-    // blocks (an APPLY block's cost is the cell's, not counted).
+    // The multiply-adds of one application of F (the sum of cost_of over the cells' parts:
+    // a value of a table, a matrix or a factor a channel; an APPLY block's cost is the
+    // cell's, not counted) and the values F stores.
     long apply_count(const Operators& ops);
+    long stored_count(const Operators& ops);
 
 }  // namespace bolt

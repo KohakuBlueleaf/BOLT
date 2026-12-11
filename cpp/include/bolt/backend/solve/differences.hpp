@@ -75,7 +75,9 @@ namespace bolt {
     // MIXED. A KEPT block in the APPLY format has no columns to read: the cell's product
     // DIFFERENCES_PRODUCT gives D_dir of all its out-entries when it has one, else they
     // are held as NOT readable and D_dir is their mean radiance (counted in the report).
-    // A KEPT LOW_RANK or DENSE block throws std::logic_error ("format not built yet").
+    // A KEPT block of a stored format (SPARSE, DENSE, LOW_RANK) is read by its values
+    // (triplets_of): a truncated LOW_RANK block may hold a slightly negative value, which
+    // is a negative share of the entry.
     //
     // IN-ENTRIES (through the hand-over and the empty space's table, H). The entry i is
     // made of the lights of the out-entries o handed to it, each of radiance L_o = u_o /
