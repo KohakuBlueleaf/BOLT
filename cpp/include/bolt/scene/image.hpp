@@ -30,6 +30,10 @@ namespace bolt {
     // The picture in the bytes of a PNG / of a baseline JPEG / of either (by its
     // signature). Throws std::invalid_argument naming what is not read (a bit depth, a
     // progressive scan, ...) or what is wrong.
+    // The bytes of a PNG of the picture (8 bits, the colour type of its channels, no filter,
+    // stored deflate blocks): what a program that writes a glTF file puts in its images.
+    std::string encode_png(const Image& image);
+
     Image decode_png(const std::string& bytes);
     Image decode_jpeg(const std::string& bytes);
     Image decode_image(const std::string& bytes);

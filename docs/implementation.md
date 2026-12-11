@@ -104,29 +104,44 @@ cutting is not part of the algorithm, so a file with no regions file is refused.
   metallic 1 with roughness 0 a mirror of rho the base colour; metallic 1 with base colour 0 a
   surface that reflects nothing; the emitted radiance is the emissive factor times
   `KHR_materials_emissive_strength`. A channel of rho outside [0, 1) is refused, never clamped.
-  Any other metallic or roughness, transmission, an alpha mode other than OPAQUE, a texture
-  slot (until textures are read), COLOR_0, morph targets, skins, sparse accessors and an
-  extension required that is not read are refused at load by name; what is read and not used
+  The opacity (13.5) is read from `alphaMode` (OPAQUE, MASK, BLEND; any other word refused),
+  `alphaCutoff` (default 0.5), the base colour factor's alpha (the law's `factor`) and, where the
+  material has a base colour texture, that texture's alpha channel (the law's `texture`: the scene
+  texture of the colour); the clear coat (13.6) from KHR_materials_clearcoat: `clearcoatFactor`
+  and `clearcoatRoughnessFactor` (default 0) and the two textures (`clearcoatTexture`,
+  `clearcoatRoughnessTexture`; texCoord 0, no transform), none of it where the file leaves it out;
+  the extension's own normal texture is refused by name. The scene's rules (`validate_materials`,
+  scene/material_rules.hpp) refuse an alpha factor, cutoff, coat factor or coat roughness outside
+  [0, 1], a normal scale that is not finite and a texture index the scene lacks; what a coat may lie
+  over is the stage's refusal (the triangle kind refuses a coat over a mirror or a dielectric), not
+  the scene's. A stage that does not read opacity, the coat or normal maps is refused by a sentence,
+  never allowed to drop them: `unread_materials(scene, reads_opacity, reads_coat, reads_normal)`
+  names the materials a triangle uses that carry what the asking stage does not read; the reference
+  end's ControlTracer reads none of the three today and must call it (and so must any other stage
+  that does not read them). Any other metallic or roughness,
+  transmission, a texture slot other than the base colour's, the coat's and the normal map's,
+  COLOR_0, morph targets, skins, sparse accessors and an extension required that is not read are
+  refused at load by name; what is read and not used
   (NORMAL, TEXCOORD_0, `ior` and volume factors of a surface that does not
   use them, animations) is named in the load report.
 - A normal map is kept as data, not applied by the reader: a material's `normalTexture` becomes
   `Material::normal` (the scene's texture, texCoord 0, no transform; its three channels `c / 255`
   taken as linear numbers and mapped by `2 c - 1`; the `scale` multiplies the mapped x and y before
-  the vector is normalised). Where a triangle's material has a normal texture the file's NORMAL and
-  TANGENT (xyz and the handedness `w = +1 or -1`) of its three corners are stored in
-  `Scene::frames[triangle]` (`VertexFrame`; nothing is stored for the other triangles, and nothing at
-  all in a scene with no normal map). Where such a triangle has NORMAL and no TANGENT, nothing is
-  stored and the frame is derived PER TRIANGLE by whoever applies the map, as follows: with the
+  the vector is normalised). The file's NORMAL is the triangle's corner normals (`Triangle::normal`,
+  the shading normals of 13.4) and its TANGENT (xyz and the handedness `w = +1 or -1`) the corner
+  tangents (`Triangle::tangent`, `tangent_w`, beside the normals; all 0 where the file gave none,
+  and `has_tangent()` says so). The reader refuses by name a tangent that is not a unit vector, a
+  `w` that is not +1 or -1 and a tangent parallel to its corner's normal. Where a triangle has a normal
+  texture and no tangent, the frame is derived PER TRIANGLE by whoever applies the map, as follows: with the
   corner positions `p0, p1, p2` and texture coordinates `(u, w) = (u, 1 - v)` (the image's up: glTF's
   `v` runs down), `e1 = p1 - p0`, `e2 = p2 - p0`, `(du1, dw1) = uv1 - uv0`, `(du2, dw2) = uv2 - uv0`, `r =
   1 / (du1 dw2 - du2 dw1)`, `T = (e1 dw2 - e2 dw1) r` (the direction of increasing `u`) and `B =
   (e2 du1 - e1 du2) r` (the direction of the image's up); the shading normal `N` is the interpolated
-  vertex normal where there is one, else the triangle's; the tangent is `T` made orthogonal to `N` and
-  normalised, `w = +1` if `cross(N, T) . B >= 0` and `-1` otherwise, and the bitangent is `w cross(N,
-  T)` (glTF's rule); a triangle whose `du1 dw2 - du2 dw1` is 0 has no frame and the map is not
-  applied there (the surface's own normal). Where a triangle has no NORMAL the shading normal is
-  its own and the map perturbs it. A stage that does not apply normal maps is refused by a sentence
-  (`unread_materials`, 1.2), never allowed to drop them.
+  corner normal where the triangle is smooth, else the triangle's; the tangent is `T` made orthogonal to
+  `N` and normalised, `w = +1` if `cross(N, T) . B >= 0` and `-1` otherwise, and the bitangent is
+  `w cross(N, T)` (glTF's rule); a triangle whose `du1 dw2 - du2 dw1` is 0 has no frame and the map is
+  not applied there (the surface's own normal). A stage that does not apply normal maps is refused by
+  a sentence (`unread_materials`, 1.2), never allowed to drop them.
 - The camera is the first perspective camera of the scene's nodes (forward its -Z, up its +Y);
   its vertical field of view is the file's and the horizontal one follows the picture's aspect.
 - An override line of the regions file changes a material's factor before the rules above are
@@ -2029,7 +2044,12 @@ mat_rough_row, cell_instances (and cell_instances_unique: the same surfaces; the
 how the host shares an operator), blog_phen_metal, blog_phen_mixed, blog_ladder; tex_base has
 the textures of 1.2's reader on its surfaces; light_rect an emitting rectangle in a cell of
 its own. A base colour channel of 1 in the kit's description is taken as 0.99 (a base colour is
-below 1). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
+below 1). The scenes of opacity, the clear coat and the normal map are written by the kit as glTF files and
+read by the reader (1.2), so that what the reader fills is what the scene holds: opacity_leaf (a card
+of alphaMode MASK in front of a ball, its texture an ellipse with a vein and alpha 0 outside),
+opacity_pane (a BLEND pane, alpha 0.4, in front of the trio), coat_ball (a red base under a
+coat of factor 1, a blue base under a coat whose factor is a checker texture), normal_plate (a
+plate with a normal map of tiles and a TANGENT attribute, and a second without tangents). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
 is refused as a base colour) and index 1.5: mat_glass_solid (a ball, a block and a ball tinted by an
 attenuation colour over a striped board), contact_plate (index 1, on the floor) and
 contact_plate_lifted (0.05 above it), the gs_ scenes of glass touching glass, a diffuse box or a

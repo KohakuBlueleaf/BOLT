@@ -29,15 +29,6 @@ namespace bolt {
         bool present() const { return texture >= 0; }
     };
 
-    // The vertex data of one triangle that a normal map needs, in the order of its corners:
-    // NORMAL, TANGENT's xyz and its handedness w (+1 or -1). Read where the triangle's
-    // material has a normal texture; `has_*` say which the file gave.
-    struct VertexFrame {
-        bool has_normal = false, has_tangent = false;
-        std::array<Vec3, 3> normal{}, tangent{};
-        std::array<Real, 3> tangent_w{};
-    };
-
     // A surface's material (docs/implementation.md 1 and 11): a Lambert reflector that
     // may emit (albedo rho in [0, 1) a channel, emitted radiance), or a mirror
     // (`mirror`: one branch, the reflected direction, with weight rho in [0, 1) a
@@ -85,6 +76,12 @@ namespace bolt {
         // flat triangle, whose geometric normal the lobes take.
         std::array<Vec3, 3> normal{};
         bool smooth() const { return dot(normal[0], normal[0]) > 0.0; }
+        // The file's TANGENT at the three corners (docs/implementation.md 1.2): unit vectors
+        // and the handedness w of each, +1 or -1; all 0 where the file gave none (the frame of
+        // a normal map is then derived per triangle by the sentence of 1.2).
+        std::array<Vec3, 3> tangent{};
+        std::array<Real, 3> tangent_w{};
+        bool has_tangent() const { return dot(tangent[0], tangent[0]) > 0.0; }
     };
 
     // A pinhole camera: pixel (i, j) of width x height looks along
@@ -115,9 +112,6 @@ namespace bolt {
         std::vector<Triangle> triangles;
         // The textures the materials name (Material::base_texture).
         std::vector<Texture> textures;
-        // Empty, or one VertexFrame for each triangle of `triangles` (zero for a triangle
-        // whose material has no normal texture): filled only where a normal map is present.
-        std::vector<VertexFrame> frames;
         std::vector<Region> regions;
         // The media, each filling a region of its own (docs/implementation.md 13).
         std::vector<Medium> media;

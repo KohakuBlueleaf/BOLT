@@ -11,9 +11,11 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/scene/image.hpp"
 #include "bolt/scene/lamp_rules.hpp"
+#include "bolt/scene/material_rules.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "gltf_document.hpp"
 
@@ -185,7 +187,21 @@ namespace bolt {
                 m.alpha_mode = j.string_or("alphaMode", "OPAQUE");
                 m.alpha_cutoff = j.number_or("alphaCutoff", 0.5);
                 if (j.has("emissiveTexture")) m.textures.push_back("emissiveTexture");
-                if (j.has("normalTexture")) m.textures.push_back("normalTexture");
+                if (const Json* nt = j.find("normalTexture")) {
+                    // texCoord 0, no transform; the scale multiplies x and y.
+                    m.normal_texture = static_cast<int>(nt->integer_or("index", -1));
+                    m.normal_scale = nt->number_or("scale", 1.0);
+                    if (nt->integer_or("texCoord", 0) != 0) {
+                        m.textures.push_back("normalTexture with texCoord " +
+                                             std::to_string(nt->integer_or("texCoord", 0)));
+                    }
+                    if (const Json* ex = nt->find("extensions")) {
+                        for (const auto& [name, e] : ex->members) {
+                            (void)e;
+                            m.textures.push_back("normalTexture with " + name);
+                        }
+                    }
+                }
                 if (j.has("occlusionTexture")) m.textures.push_back("occlusionTexture");
                 if (const Json* ex = j.find("extensions")) {
                     for (const auto& [name, e] : ex->members) {
@@ -204,6 +220,33 @@ namespace bolt {
                                    m.attenuation_colour);
                             if (e.has("thicknessTexture"))
                                 m.textures.push_back("thicknessTexture");
+                        } else if (name == "KHR_materials_clearcoat") {
+                            m.coat_factor = e.number_or("clearcoatFactor", 0.0);
+                            m.coat_roughness = e.number_or("clearcoatRoughnessFactor", 0.0);
+                            // The coat's textures: red the factor, green the roughness
+                            // (texCoord 0, no transform); its normal map is not read.
+                            auto slot = [&](const char* key, int& index) {
+                                const Json* t = e.find(key);
+                                if (t == nullptr) {
+                                    return;
+                                }
+                                index = static_cast<int>(t->integer_or("index", -1));
+                                if (t->integer_or("texCoord", 0) != 0) {
+                                    m.textures.push_back(std::string(key) + " with texCoord " +
+                                                         std::to_string(t->integer_or("texCoord", 0)));
+                                }
+                                if (const Json* tx = t->find("extensions")) {
+                                    for (const auto& [en, ev] : tx->members) {
+                                        (void)ev;
+                                        m.textures.push_back(std::string(key) + " with " + en);
+                                    }
+                                }
+                            };
+                            slot("clearcoatTexture", m.coat_texture);
+                            slot("clearcoatRoughnessTexture", m.coat_roughness_texture);
+                            if (e.has("clearcoatNormalTexture")) {
+                                m.textures.push_back("KHR_materials_clearcoat clearcoatNormalTexture");
+                            }
                         } else {
                             m.textures.push_back("extension:" + name);
                         }
@@ -269,9 +312,17 @@ namespace bolt {
                 Material made;
                 std::vector<std::string> why;
                 const Colour base{m.base_colour[0], m.base_colour[1], m.base_colour[2]};
-                if (m.alpha_mode != "OPAQUE") {
-                    why.push_back("alphaMode " + m.alpha_mode);
+                if (m.alpha_mode == "MASK") {
+                    made.opacity.mode = AlphaMode::MASK;
+                } else if (m.alpha_mode == "BLEND") {
+                    made.opacity.mode = AlphaMode::BLEND;
+                } else if (m.alpha_mode != "OPAQUE") {
+                    why.push_back("alphaMode " + m.alpha_mode + " is none of OPAQUE, MASK, BLEND");
                 }
+                made.opacity.cutoff = m.alpha_cutoff;
+                made.opacity.factor = m.base_colour[3];
+                made.coat.factor = m.coat_factor;
+                made.coat.roughness = m.coat_roughness;
                 if (m.transmission > 0.0) {
                     why.push_back("KHR_materials_transmission " +
                                   std::to_string(m.transmission));
@@ -311,6 +362,23 @@ namespace bolt {
                             }
                             largest[c] *= srgb_to_linear(top);
                         }
+                    }
+                }
+                // The alpha channel of the base colour texture is the opacity's texture (a
+                // texture with no alpha channel reads as 1 where it is used).
+                if (made.opacity.partial() && made.base_texture >= 0) {
+                    made.opacity.texture = made.base_texture;
+                }
+                made.normal.scale = m.normal_scale;
+                if (triangles_of_[k] > 0 && m.normal_texture >= 0) {
+                    made.normal.texture = scene_texture(m.normal_texture, why);
+                }
+                if (triangles_of_[k] > 0) {
+                    if (m.coat_texture >= 0) {
+                        made.coat.factor_texture = scene_texture(m.coat_texture, why);
+                    }
+                    if (m.coat_roughness_texture >= 0) {
+                        made.coat.roughness_texture = scene_texture(m.coat_roughness_texture, why);
                     }
                 }
                 for (int c = 0; c < 3; ++c) {
@@ -511,7 +579,8 @@ namespace bolt {
             const Json& attrs = prim.at("attributes");
             for (const auto& [name, v] : attrs.members) {
                 (void)v;
-                if (name == "POSITION" || name == "NORMAL" || name == "TEXCOORD_0") {
+                if (name == "POSITION" || name == "NORMAL" || name == "TEXCOORD_0" ||
+                    name == "TANGENT") {
                     continue;
                 }
                 if (name == "COLOR_0") {
@@ -542,6 +611,11 @@ namespace bolt {
             if (const Json* a = attrs.find("TEXCOORD_0")) {
                 uv = doc_.read(static_cast<int>(a->number));
             }
+            Accessed tan;
+            if (const Json* a = attrs.find("TANGENT")) {
+                tan = doc_.read(static_cast<int>(a->number));
+            }
+            const bool has_tan = tan.components == 4 && tan.values.size() == 4 * nv;
             const bool has_nor = nor.components == 3 && nor.values.size() == 3 * nv;
             const bool has_uv = uv.components == 2 && uv.values.size() == 2 * nv;
 
@@ -597,6 +671,7 @@ namespace bolt {
             // The triangles in the world, the winding kept as the file means it.
             std::vector<Triangle> made;
             std::vector<std::array<Vec3, 3>> made_nor;
+
             std::vector<std::array<std::uint32_t, 3>> kept;
             for (const auto& t : tris) {
                 std::array<std::uint32_t, 3> c = t;
@@ -641,6 +716,30 @@ namespace bolt {
                                 : flat;
                 }
                 tri.uv = u;
+                if (has_nor) {
+                    tri.normal = n;
+                }
+                if (has_tan) {
+                    const Real hand = determinant(world) < 0.0 ? -1.0 : 1.0;
+                    for (int k = 0; k < 3; ++k) {
+                        const std::size_t v = c[static_cast<std::size_t>(k)];
+                        const std::size_t kk = static_cast<std::size_t>(k);
+                        const Vec3 d = {tan.values[4 * v], tan.values[4 * v + 1], tan.values[4 * v + 2]};
+                        const Real w = tan.values[4 * v + 3];
+                        if (!(std::fabs(length(d) - 1.0) <= numerics().region_unit_length) ||
+                            !(w == 1.0 || w == -1.0) ||
+                            (has_nor && length(cross(d, n[kk])) == 0.0)) {
+                            refuse(where + ": a TANGENT that is not a unit vector, a w that is not "
+                                           "+1 or -1, or a tangent parallel to its normal");
+                            return;
+                        }
+                        // The tangent's xyz by the node's matrix as a direction, its w times
+                        // the sign of the matrix's determinant.
+                        tri.tangent[kk] = normalize(d.x * column(world, 0) + d.y * column(world, 1) +
+                                                    d.z * column(world, 2));
+                        tri.tangent_w[kk] = hand * w;
+                    }
+                }
                 made.push_back(tri);
                 made_nor.push_back(n);
             }
@@ -893,6 +992,11 @@ namespace bolt {
                 refuse("no camera in the file or in the regions file");
             }
 
+            try {
+                validate_materials(out_.scene);
+            } catch (const std::invalid_argument& e) {
+                refuse(e.what());
+            }
             try {
                 validate_lamps(out_.scene);
             } catch (const std::invalid_argument& e) {

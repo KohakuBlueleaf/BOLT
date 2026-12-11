@@ -9,11 +9,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <sstream>
 #include <stdexcept>
 
 #include "bolt/core/squares.hpp"
 #include "bolt/scene/gltf.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "kit_gltf.hpp"
 
 namespace bolt {
 
@@ -267,6 +269,41 @@ namespace bolt {
                 scene.media.push_back({static_cast<int>(scene.regions.size()) - 1,
                                        Real(thickness / ((e.x + e.y + e.z) / 3.0)), albedo, g,
                                        {}});
+            }
+            // Appends the scene `o` read from a glTF file written by the kit: its materials
+            // and textures (the texture indices shifted), triangles (material and mesh
+            // numbers shifted) and regions.
+            void append(const Scene& o) {
+                const int m0 = static_cast<int>(scene.materials.size());
+                const int t0 = static_cast<int>(scene.textures.size());
+                auto shift = [&](int& t) {
+                    if (t >= 0) {
+                        t += t0;
+                    }
+                };
+                for (Material m : o.materials) {
+                    shift(m.base_texture);
+                    shift(m.opacity.texture);
+                    shift(m.coat.factor_texture);
+                    shift(m.coat.roughness_texture);
+                    scene.materials.push_back(m);
+                }
+                for (const Texture& t : o.textures) {
+                    scene.textures.push_back(t);
+                }
+                int top = -1;
+                for (Triangle t : o.triangles) {
+                    t.material += m0;
+                    if (t.mesh >= 0) {
+                        top = std::max(top, t.mesh);
+                        t.mesh += meshes;
+                    }
+                    scene.triangles.push_back(t);
+                }
+                meshes += top + 1;
+                for (const Region& r : o.regions) {
+                    scene.regions.push_back(r);
+                }
             }
             std::size_t mark() const { return scene.triangles.size(); }
 
@@ -950,6 +987,188 @@ namespace bolt {
             return k.scene;
         }
 
+        // The code of a linear value in an sRGB 8-bit image.
+        std::uint8_t srgb_code(Real linear) {
+            const Real v = std::min<Real>(1.0, std::max<Real>(0.0, linear));
+            const Real e = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+            return static_cast<std::uint8_t>(std::lround(e * 255.0));
+        }
+
+        // A card of half width and height standing at `at`, two triangles looking along +z,
+        // with the texture coordinates (0, 1), (1, 1), (1, 0), (0, 0): the image's top at the
+        // top edge.
+        void card(KitGltf& g, Real half_width, Real height, int material, Vec3 at) {
+            const std::vector<Vec3> p = {vec(-half_width, 0.0, 0.0), vec(half_width, 0.0, 0.0),
+                                         vec(half_width, height, 0.0), vec(-half_width, height, 0.0)};
+            const std::vector<Vec2> uv = {{0.0, 1.0}, {1.0, 1.0}, {1.0, 0.0}, {0.0, 0.0}};
+            g.node(g.mesh(p, uv, {0, 1, 2, 0, 2, 3}, material), at);
+        }
+
+        // A closed ball (96 x 192 facets, the seam's positions equal) of radius r about the
+        // origin placed at `at`, texture coordinates (longitude, colatitude).
+        void ball_mesh(KitGltf& g, Real r, int material, Vec3 at) {
+            constexpr int n_lat = 96, n_lon = 192;
+            std::vector<Vec3> p;
+            std::vector<Vec2> uv;
+            std::vector<unsigned> index;
+            for (int i = 0; i <= n_lat; ++i) {
+                for (int j = 0; j <= n_lon; ++j) {
+                    const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
+                    // The poles exactly (sin pi is not 0): their triangles' corners coincide.
+                    const Real st = i == 0 || i == n_lat ? Real(0.0) : Real(std::sin(th));
+                    const Real ct = i == 0 ? Real(1.0) : i == n_lat ? Real(-1.0) : Real(std::cos(th));
+                    p.push_back(vec(r * st * std::cos(ph), r * ct, -r * st * std::sin(ph)));
+                    uv.push_back({Real(Real(j) / n_lon), Real(Real(i) / n_lat)});
+                }
+            }
+            for (int i = 0; i < n_lat; ++i) {
+                for (int j = 0; j < n_lon; ++j) {
+                    const unsigned a = static_cast<unsigned>(i * (n_lon + 1) + j), b = a + 1,
+                                   d = a + n_lon + 1, c = d + 1;
+                    index.insert(index.end(), {a, d, c, a, c, b});
+                }
+            }
+            g.node(g.mesh(p, uv, index, material), at);
+        }
+
+        // A leaf card of alphaMode MASK (cutoff .5; the base colour factor .99 as in tex_base): a 0.6 x 0.6 m card standing in front of
+        // a ball, its texture an ellipse of leaf green with a vein, alpha 255 inside and 0
+        // outside.
+        Scene opacity_leaf(int w, int h) {
+            Kit k("opacity_leaf");
+            stage(k, true, true);
+            const std::size_t first = k.mark();
+            k.ball({0.0, 0.33, -0.7}, 0.33, k.diffuse({0.8, 0.8, 0.8}));
+            k.object("ball", first, true);
+            Image leaf;
+            leaf.width = leaf.height = 64;
+            leaf.channels = 4;
+            for (int y = 0; y < 64; ++y) {
+                for (int x = 0; x < 64; ++x) {
+                    const Real u = (x + 0.5) / 64 - 0.5, v = (y + 0.5) / 64 - 0.5;
+                    const bool inside = (u / 0.42) * (u / 0.42) + (v / 0.46) * (v / 0.46) < 1.0;
+                    const bool vein = std::fabs(u) < 0.02;
+                    const Rgb c = vein ? Rgb{0.45, 0.7, 0.3} : Rgb{0.12, 0.45, 0.1};
+                    leaf.bytes.push_back(srgb_code(c.r));
+                    leaf.bytes.push_back(srgb_code(c.g));
+                    leaf.bytes.push_back(srgb_code(c.b));
+                    leaf.bytes.push_back(inside ? 255 : 0);
+                }
+            }
+            KitGltf g;
+            const int tex = g.texture(leaf, true);
+            const int mat = g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.99,0.99,0.99,1],"
+                                       "\"baseColorTexture\":{\"index\":" + std::to_string(tex) +
+                                       "},\"metallicFactor\":0,\"roughnessFactor\":1},"
+                                       "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.5,\"doubleSided\":true");
+            card(g, 0.3, 0.6, mat, vec(0.0, 0.05, 0.2));
+            g.region_line("box leaf_card -0.32 0.0 0.17 0.32 0.7 0.23");
+            g.region_line("camera 0 1.3 4.6 0 1 0 34");  // the loader needs one; the stage's is used
+            k.append(g.load("opacity_leaf", w, h).scene);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A blended pane (alphaMode BLEND, base colour .3 .5 .9, alpha .4) standing in front
+        // of the diffuse trio.
+        Scene opacity_pane(int w, int h) {
+            Kit k("opacity_pane");
+            stage(k, true, true);
+            trio(k);
+            KitGltf g;
+            const int mat = g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.3,0.5,0.9,0.4],"
+                                       "\"metallicFactor\":0,\"roughnessFactor\":1},"
+                                       "\"alphaMode\":\"BLEND\",\"doubleSided\":true");
+            card(g, 0.55, 0.8, mat, vec(0.0, 0.02, 0.6));
+            g.region_line("box pane -0.57 0.0 0.57 0.57 0.85 0.63");
+            g.region_line("camera 0 1.3 4.6 0 1 0 34");  // the loader needs one; the stage's is used
+            k.append(g.load("opacity_pane", w, h).scene);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // Two coated balls: a red Lambert base under a coat of factor 1 and roughness .1; a
+        // blue base under a coat whose factor is a checker texture (its red channel 0 or 255
+        // in 4 x 8 patches) of roughness .05.
+        Scene coat_ball(int w, int h) {
+            Kit k("coat_ball");
+            stage(k, true, true);
+            KitGltf g;
+            Image checker;
+            checker.width = 8;
+            checker.height = 4;
+            checker.channels = 3;
+            for (int y = 0; y < 4; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    const std::uint8_t on = (x + y) % 2 == 0 ? 255 : 0;
+                    checker.bytes.insert(checker.bytes.end(), {on, 0, 0});
+                }
+            }
+            const int tex = g.texture(checker, false);
+            const int red = g.material(
+                "\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.75,0.06,0.05,1],\"metallicFactor\":0,"
+                "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
+                "{\"clearcoatFactor\":1,\"clearcoatRoughnessFactor\":0.1}}");
+            const int blue = g.material(
+                "\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.15,0.25,0.65,1],\"metallicFactor\":0,"
+                "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
+                "{\"clearcoatFactor\":1,\"clearcoatTexture\":{\"index\":" + std::to_string(tex) +
+                "},\"clearcoatRoughnessFactor\":0.05}}");
+            ball_mesh(g, 0.33, red, vec(SLOT_X[0], 0.33, SLOT_Z));
+            ball_mesh(g, 0.33, blue, vec(SLOT_X[2], 0.33, SLOT_Z));
+            for (const Real x : {SLOT_X[0], SLOT_X[2]}) {
+                std::ostringstream line;
+                line.precision(17);
+                line << "box coated_" << (x < 0 ? "red" : "blue") << ' ' << x - 0.35 << " 0 "
+                     << SLOT_Z - 0.35 << ' ' << x + 0.35 << " 0.68 " << SLOT_Z + 0.35;
+                g.region_line(line.str());
+            }
+            g.region_line("camera 0 1.3 4.6 0 1 0 34");  // the loader needs one; the stage's is used
+            k.append(g.load("coat_ball", w, h).scene);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // Two plates of the same normal map (a texture of 4 x 4 tiles with bevelled edges,
+        // scale 1), the left with the file's TANGENT, the right without it (its frame derived
+        // from the texture coordinates by whoever applies the map).
+        Scene normal_plate(int w, int h) {
+            Kit k("normal_plate");
+            stage(k, true, true);
+            Image tiles;
+            tiles.width = tiles.height = 64;
+            tiles.channels = 3;
+            for (int y = 0; y < 64; ++y) {
+                for (int x = 0; x < 64; ++x) {
+                    const Real fu = (x % 16 + 0.5) / 16, fv = (y % 16 + 0.5) / 16;
+                    const Real sx = fu < 0.15 ? -1.0 : fu > 0.85 ? 1.0 : 0.0;
+                    const Real sy = fv < 0.15 ? 1.0 : fv > 0.85 ? -1.0 : 0.0;
+                    const Vec3 n = normalize(vec(0.7 * sx, 0.7 * sy, 1.0));
+                    for (const Real c : {n.x, n.y, n.z}) {
+                        tiles.bytes.push_back(static_cast<std::uint8_t>(std::lround((0.5 * c + 0.5) * 255.0)));
+                    }
+                }
+            }
+            KitGltf g;
+            const int tex = g.texture(tiles, false);
+            const int mat = g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.7,0.7,0.7,1],"
+                                       "\"metallicFactor\":0,\"roughnessFactor\":1},"
+                                       "\"normalTexture\":{\"index\":" + std::to_string(tex) +
+                                       ",\"scale\":1},\"doubleSided\":true");
+            const std::vector<Vec3> p = {vec(-0.4, 0.0, 0.0), vec(0.4, 0.0, 0.0), vec(0.4, 0.8, 0.0),
+                                         vec(-0.4, 0.8, 0.0)};
+            const std::vector<Vec2> uv = {{0.0, 1.0}, {1.0, 1.0}, {1.0, 0.0}, {0.0, 0.0}};
+            const std::vector<Vec3> nor(4, Z), tan(4, X);
+            g.node(g.mesh(p, uv, {0, 1, 2, 0, 2, 3}, mat, nor, tan), vec(-0.5, 0.02, 0.2));
+            g.node(g.mesh(p, uv, {0, 1, 2, 0, 2, 3}, mat, nor), vec(0.5, 0.02, 0.2));
+            g.region_line("box plate_tangent -0.92 0.0 0.17 -0.08 0.85 0.23");
+            g.region_line("box plate_derived 0.08 0.0 0.17 0.92 0.85 0.23");
+            g.region_line("camera 0 1.3 4.6 0 1 0 34");  // the loader needs one; the stage's is used
+            k.append(g.load("normal_plate", w, h).scene);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
         Scene contact_stage(int w, int h) {
             Kit k("contact_stage");
             stage(k, true, true);
@@ -1116,7 +1335,8 @@ namespace bolt {
                 "contact_plate", "contact_plate_lifted", "gs_block", "gs_plate", "gs_block_lifted",
                 "gs_block_lifted2", "gs_block_lifted3", "gs_glass_stack", "gs_glass_beside",
                 "gs_glass_by_box", "gs_mirror_cell", "gs_glass_wall", "gs_ball_near",
-                "blog_spheres", "blog_phen_spheres", "point_room", "spot_room", "sun_room", "sky_room",
+                "blog_spheres", "blog_phen_spheres", "point_room", "spot_room", "sun_room", "sky_room", "opacity_leaf",
+                "opacity_pane", "coat_ball", "normal_plate",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
                 "blog_swap_room", "blog_readout_room"};
     }
@@ -1156,6 +1376,10 @@ namespace bolt {
         if (name == "gs_ball_near") return gs_ball_near(width, height);
         if (name == "blog_spheres") return blog_spheres(width, height);
         if (name == "blog_phen_spheres") return blog_phen_spheres(width, height);
+        if (name == "opacity_leaf") return opacity_leaf(width, height);
+        if (name == "opacity_pane") return opacity_pane(width, height);
+        if (name == "coat_ball") return coat_ball(width, height);
+        if (name == "normal_plate") return normal_plate(width, height);
         if (name == "point_room") return point_room(width, height);
         if (name == "spot_room") return spot_room(width, height);
         if (name == "sun_room") return sun_room(width, height);

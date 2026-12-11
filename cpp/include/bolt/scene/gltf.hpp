@@ -25,6 +25,13 @@ namespace bolt {
         bool double_sided = false;
         std::string alpha_mode = "OPAQUE";
         Real alpha_cutoff = 0.5;
+        // KHR_materials_clearcoat: the factor and roughness, and the glTF textures that
+        // multiply them (-1: none); the base colour's alpha is base_colour[3].
+        Real coat_factor = 0.0, coat_roughness = 0.0;
+        int coat_texture = -1, coat_roughness_texture = -1;
+        // normalTexture (texCoord 0, no transform) and its scale.
+        int normal_texture = -1;
+        Real normal_scale = 1.0;
         // KHR_materials_transmission, _ior, _volume.
         Real transmission = 0.0, ior = 1.5, thickness = 0.0;
         Real attenuation_distance = 0.0;  // 0: infinite (the specification's default)
