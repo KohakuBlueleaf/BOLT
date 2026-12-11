@@ -1,7 +1,5 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 
-#include <algorithm>
-#include <cmath>
 #include <stdexcept>
 
 #include "bolt/backend/assembly/assemble.hpp"
@@ -93,38 +91,12 @@ namespace bolt {
                 place(glass_ball(0.5 * (hi - lo), counts.n, counts.K, radius, 1.5), lo,
                       hi);
             }
-            // MARKED, to go when the cell's own transmit clips the segment to its box
-            // (a crossed cell is given the whole segment): a transmit of a length
-            // inside the box is given the length of the segment inside it.
-            static void clipped(HandmadeCell* h, Vec3 half) {
-                const auto base = h->cell.rays.transmit;
-                h->cell.rays.transmit = [=](const LineSegment& s) {
-                    Real t0 = 0.0, t1 = s.length;
-                    for (int a = 0; a < 3; ++a) {
-                        if (s.direction[a] == 0.0) {
-                            if (std::fabs(s.origin[a]) >= half[a]) {
-                                return base({s.origin, s.direction, 0.0, s.face, s.st});
-                            }
-                            continue;
-                        }
-                        const Real a0 = (-half[a] - s.origin[a]) / s.direction[a];
-                        const Real a1 = (half[a] - s.origin[a]) / s.direction[a];
-                        t0 = std::max(t0, std::min(a0, a1));
-                        t1 = std::min(t1, std::max(a0, a1));
-                    }
-                    LineSegment in = s;
-                    in.origin = s.origin + t0 * s.direction;
-                    in.length = std::max<Real>(0.0, t1 - t0);
-                    return base(in);
-                };
-            }
             // The isotropic fog (extinction 1.2, albedo 0.8) in the box [lo, hi].
             void fog(Vec3 lo, Vec3 hi) const {
                 const Vec3 half = 0.5 * (hi - lo);
-                HandmadeCell h = scattering_box(half, counts.n, counts.K, 1.2,
-                                                Colour{0.8, 0.8, 0.8});
-                clipped(&h, half);
-                place(std::move(h), lo, hi);
+                place(scattering_box(half, counts.n, counts.K, 1.2,
+                                     Colour{0.8, 0.8, 0.8}),
+                      lo, hi);
             }
 
             // The shell: floor, ceiling (four boxes about the panel [1.5, 2.5] x [2, 3]

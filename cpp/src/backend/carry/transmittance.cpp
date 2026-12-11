@@ -28,10 +28,7 @@ namespace bolt {
         }
         const Vec3 exit_local =
             E.geometry.faces[static_cast<std::size_t>(leaving.face)].point(leaving.st);
-        // The event's own cell: the segment as far as the face it leaves by.
-        LineSegment inside = leaving;
-        inside.length = length(exit_local - leaving.origin);
-        T = T * transmit(E, inside);
+        T = T * transmit(E, leaving);
         Vec3 pos = E.placement.to_world(exit_local);
         const Vec3 start = E.placement.to_world(leaving.origin);
         const Vec3 dir = normalize(target - start);

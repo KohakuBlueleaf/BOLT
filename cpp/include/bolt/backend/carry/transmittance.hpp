@@ -16,14 +16,13 @@ namespace bolt {
     // scene).
     // The product of transmit(segment) of every cell the segment crosses, found by the
     // carrier, and 1 through the empty space; a cell that gives no transmit blocks.
-    // THE WHOLE SEGMENT RULE: every cell crossed after the event's own is given the
-    // whole segment (from the event to the target, in its own frame, with the face and
-    // the face coordinates where the segment leaves THAT cell), so that a surface in
-    // the face it enters by is crossed and not merely started on; the event's own cell
-    // is given the segment as far as the face it leaves by (or `leaving` as it is when
-    // `leaving.face` is -1). The segment ends on the target cell's boundary: that cell
-    // is not asked. `key` picks among the cells that hold a point on an edge
-    // (Carrier::across).
+    // THE WHOLE SEGMENT RULE: every cell, the event's own included, is given the whole
+    // segment (from the event to the target, in its own frame, with the face and the
+    // face coordinates where the segment leaves THAT cell; the event's own cell gets
+    // `leaving` as the kernel gave it) and uses the part inside it, so that a surface
+    // in the face it enters by is crossed and not merely started on. The segment ends
+    // on the target cell's boundary: that cell is not asked. `key` picks among the
+    // cells that hold a point on an edge (Carrier::across).
     Colour segment_transmittance(const Carrier& carrier, int e,
                                  const LineSegment& leaving, Vec3 target,
                                  int target_cell, std::uint64_t key);
