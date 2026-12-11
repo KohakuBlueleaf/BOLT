@@ -566,6 +566,40 @@ of an emitter start on its polygon's own triangles with exact weights, so an emi
 `Le x area x pi` is carried exactly, whether it lies in a face of its region (its lines leave
 the cell at once) or inside it.
 
+### 5.3 The kinds of the front end
+
+Each kind is a class in its own folder `frontend/<kind>/` with one method, `unified()`, that
+produces a unified cell; what is private to a kind stays in its folder.
+
+**The empty space and its sources** (`frontend/empty`, class `EmptySpace`). The cell has no
+region, the ability EMPTY, the identity placement and the scene's bounding sphere (centre,
+radius), which holds every region. Its operator is geometry alone (section 4). A source has the
+RAY form only (`emit`, `toward`, and the answer's EMIT for a line that has left every region);
+none has a field form and SOURCE_FIELD is never set: the light that has met no surface is carried
+by lines (section 6), no bin carries an environment's unreflected light (4.1), and a point or a
+direction lies on no entry of any cell. One cell holds any number of sources: `emit` gives the
+sources lines in proportion to their power (the source chosen by the place number `u.x` against
+the cumulative power, stratified with the lamp side's lattice, `u.x` rescaled inside the source's
+share; every line carries the total power over the count, the source's colour share) and `toward`
+draws one source with equal probability (`u.x` rescaled), its density divided by their number.
+
+| source | lamp side (`emit`) | read (`toward`) | `reachable` | the sink's answer |
+| --- | --- | --- | --- | --- |
+| point light, intensity `I` (power per sr) | lines from its place, directions uniform on the sphere; power `4 pi I` | its place, radiance `I / r^2` (the irradiance on a unit surface facing it; the event's kernel has the cosine), measure AREA, density 1 | false: a delta no line meets | none |
+| spot light, `I a(cos t)` | lines from its place drawn in the cone by the law's own density (the ramp `s^2` by the inversion of its cubic cumulative, the core uniform); power `I 2 pi ((1 - cos i) + (cos i - cos o) / 3)` | as the point light with `I a / r^2` | false | none |
+| directional light, irradiance `E` | parallel lines along its direction from the disc of the sphere's radius across it, at distance `R` from the centre, uniform in area; power `E pi R^2` | a point beyond the sphere toward the light, radiance `E`, measure SOLID_ANGLE, density 1 | false: a delta in direction | none |
+| constant environment `L` | lines from the disc across a uniform direction `-look`; power `4 pi^2 R^2 L` | a point beyond the sphere in a uniform direction, radiance `L`, SOLID_ANGLE, density `1 / 4 pi` | true | EMIT `L` times the line's weight |
+| environment map `L(d)` | direction `look` drawn by the map's luminance times solid angle, the disc across it; weight `L / (q S)`; power `pi R^2` times the integral of `L` | the drawn direction, `L(d)`, SOLID_ANGLE, density `q(d)` | true | EMIT `L(d)` |
+
+The spot's law is glTF's punctual spot: `a(c) = s^2`, `s = clamp((c - cos outer) / (cos inner -
+cos outer), 0, 1)`, 1 for `c` at least `cos inner`. The map is an image of linear values given as
+an array (equirectangular: row `j` the polar angles `pi j / H` to `pi (j + 1) / H` from +y,
+column `i` the azimuths `2 pi i / W` to `2 pi (i + 1) / W` of `atan2(z, x)`), held as it is given,
+one radiance a pixel; looking up a direction, the draw (rows by the marginal, the column by the
+conditional, the point uniform in the pixel's solid angle) and the density are one function of the
+same pixels. A line that is connected (its last event took the unreflected light by connection)
+does not count an environment at the sink, and a delta source is counted by connection only.
+
 ## 6. The solve (CARRY)
 
 (CARRY) has two carriers: `y0`, the light that has met no surface since it was emitted, and

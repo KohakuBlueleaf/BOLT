@@ -1,0 +1,51 @@
+// The sources of the empty space, one class each (private to frontend/empty): what a
+// line
+// of the lamp side carries, what a connection of the read draws, and what the sink
+// shows.
+#pragma once
+
+#include <memory>
+
+#include "bolt/frontend/empty/empty_space.hpp"
+
+namespace bolt {
+
+    namespace empty_detail {
+
+        // The scene's bounding sphere.
+        struct Sphere {
+            Vec3 centre;
+            Real radius = 0.0;
+        };
+
+        // A source of the empty space.
+        class Item {
+        public:
+            virtual ~Item() = default;
+            // The power it emits, a channel each.
+            virtual Colour power() const = 0;
+            // One line of the lamp side from the number pairs u (the place) and v (the
+            // direction). Its weight is a colour share: its expectation is power() over
+            // the sum of power()'s channels, so the cell sets the line's scale.
+            virtual Line emit(Vec2 u, Vec2 v) const = 0;
+            // The source toward x for the pair u; the density is the source's own.
+            virtual SourceToward toward(Vec3 x, Vec2 u) const = 0;
+            // The radiance a line that leaves the scene along d finds, and the density
+            // with which toward() would have drawn d (both 0 for a source no line
+            // meets).
+            virtual Colour seen(Vec3) const { return {}; }
+            virtual Real density(Vec3) const { return 0.0; }
+            virtual bool at_sink() const { return false; }
+        };
+
+        std::unique_ptr<Item> make_item(const PointSource& s, const Sphere& scene);
+        std::unique_ptr<Item> make_item(const SpotSource& s, const Sphere& scene);
+        std::unique_ptr<Item> make_item(const DirectionalSource& s,
+                const Sphere& scene);
+        std::unique_ptr<Item> make_item(const ConstantEnvironment& s,
+                                        const Sphere& scene);
+        std::unique_ptr<Item> make_item(const EnvironmentMap& s, const Sphere& scene);
+
+    }  // namespace empty_detail
+
+}  // namespace bolt

@@ -34,6 +34,7 @@ include(cmake/bolt.cmake)
 foreach(area
         core geometry io material scene unified   # the shared base
         frontend/handmade frontend/triangles      # the front end: a kind of cell each
+        frontend/empty
         backend/interface backend/empty backend/assembly backend/carry
         backend/solve backend/lamp backend/read   # the back end
         backend                                   # the checks of the whole back end

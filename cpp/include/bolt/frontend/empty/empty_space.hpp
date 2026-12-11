@@ -1,0 +1,79 @@
+// The empty space as a unified cell, with its sources (docs/implementation.md 4, 4.1,
+// 5.3).
+// The cell owns no region: its operator is geometry alone (the assembly's table), so it
+// has
+// the ability EMPTY, no face and no entries. It holds the sink and the sources that
+// have no
+// geometry of their own, each in its ray form (emit, toward, the sink's EMIT; no source
+// has
+// a field form). Everything is given in the cell's frame, the world's (identity
+// placement),
+// with the scene's bounding sphere (centre, radius) that holds every region. What each
+// source does for the lamp side and the read, and whether a line can reach it, is the
+// table of 5.3.
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "bolt/frontend/empty/environment_map.hpp"
+#include "bolt/unified/unified_cell.hpp"
+
+namespace bolt {
+
+    // Power per steradian, a channel each, radiated from a place in every direction.
+    struct PointSource {
+        Vec3 position;
+        Colour intensity;
+    };
+
+    // A point source with intensity I a(cos t), t the angle to `axis` (a unit vector,
+    // the
+    // way the light points). The law is that of glTF's punctual spot: a(c) = s(c)^2
+    // with
+    // s = clamp((c - cos outer) / (cos inner - cos outer), 0, 1) (s = 1 for c at least
+    // cos inner when the two are equal). 0 <= inner <= outer <= pi, radians.
+    struct SpotSource {
+        Vec3 position;
+        Vec3 axis;
+        Real inner_angle = 0.0, outer_angle = 0.0;
+        Colour intensity;
+    };
+
+    // The irradiance on a surface perpendicular to the light, light travelling along
+    // `direction` (a unit vector).
+    struct DirectionalSource {
+        Vec3 direction;
+        Colour irradiance;
+    };
+
+    // Radiance L reaching the scene from every direction.
+    struct ConstantEnvironment {
+        Colour radiance;
+    };
+
+    // The spot's angular law a(cosine).
+    Real spot_attenuation(const SpotSource& spot, Real cosine);
+
+    class EmptySpace {
+    public:
+        // The scene's bounding sphere: every region lies inside it.
+        EmptySpace(Vec3 centre, Real radius);
+
+        // Adds a source (throws std::invalid_argument for a negative power, a direction
+        // that is not a unit vector or angles out of order).
+        EmptySpace& add(const PointSource& source);
+        EmptySpace& add(const SpotSource& source);
+        EmptySpace& add(const DirectionalSource& source);
+        EmptySpace& add(const ConstantEnvironment& source);
+        EmptySpace& add(const EnvironmentMap& source);
+
+        // The unified cell: no region, ability EMPTY, the sources' ray form, the sink.
+        UnifiedCell unified() const;
+
+    private:
+        struct State;
+        std::shared_ptr<State> state_;
+    };
+
+}  // namespace bolt
