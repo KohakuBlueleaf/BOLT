@@ -12,8 +12,9 @@
 //     count; the density integrates to 1 less the share of draws below the side.
 // (4) The weights are bounded: no weight of any draw exceeds w_b / (1 - k / 2) + 2, w_b =
 //     f_b cos / p_b of the base at the direction drawn (1 for Lambert; the metallic-roughness
-//     law's own weight, which has a tail of its own at grazing, 13.1); the largest weight, the
-//     largest w_b and the largest ratio of the one to the bound are printed.
+//     law's own weight, bounded by rough_weight_bound, 13.1); the largest weight, the largest w_b
+//     and the largest ratio of the one to the bound, and to the bound with the base's stated
+//     bound in place of w_b, are printed.
 // (5) What the law conserves: no albedo above 1 (+ the tables' 2e-3, 13.1) for a base whose
 //     albedo is at most 1; and, beside it, the albedo of the extension's own layering (the
 //     base attenuated by 1 - k F_c(wo.h)), which creates light at grazing: its excess is the
@@ -143,6 +144,7 @@ int main(int argc, char** argv) {
     // (2) the albedo by angle; (3) the sampler's; (4) the weights.
     const Real cosines[] = {0.05, 0.1, 0.2, 0.4, 0.7, 1.0};
     Real largest_albedo = 0.0, least_white = 1e9, largest_weight_ratio = 0.0, albedo_above_one = 0.0;
+    Real largest_stated_ratio = 0.0;
     std::string where_largest, where_least;
     std::uint64_t stream = 100;
     for (const Case& c : cases) {
@@ -174,6 +176,15 @@ int main(int argc, char** argv) {
                     const Real bound = wb / (1.0 - 0.5 * c.coat.factor) + 2.0;
                     largest_weight_ratio = std::max(largest_weight_ratio, w / bound);
                     if (w > bound * (1.0 + 1e-9)) {
+                        bound_ok = false;
+                    }
+                    // The bound as the documents state it: the base's stated bound (1 for a
+                    // Lambert base, rough_weight_bound at the viewer's cosine otherwise).
+                    const Real stated =
+                        (c.base.gltf ? rough_weight_bound(c.base, mu) : Real(1.0)) /
+                            (1.0 - 0.5 * c.coat.factor) + 2.0;
+                    largest_stated_ratio = std::max(largest_stated_ratio, w / stated);
+                    if (w > stated * (1.0 + 1e-9)) {
                         bound_ok = false;
                     }
                 }
@@ -257,7 +268,9 @@ int main(int argc, char** argv) {
     std::printf("white base under a coat of factor 1, this law: the albedo is at most %.4f (%s) and at "
                 "least %.4f (%s)\n",
                 largest_albedo, where_largest.c_str(), least_white, where_least.c_str());
-    std::printf("the largest ratio of a weight to its bound: %.4f\n", largest_weight_ratio);
+    std::printf("the largest ratio of a weight to its bound: %.4f; to the stated bound (the base's own "
+                "stated bound / (1 - k / 2) + 2): %.4f\n",
+                largest_weight_ratio, largest_stated_ratio);
     expect(albedo_above_one == 0.0, "no white base's albedo above 1 + the tables' 2e-3 (the quadrature)");
     // The extension's own layering: the base (white Lambert) attenuated by 1 - k F_c(wo.h).
     {

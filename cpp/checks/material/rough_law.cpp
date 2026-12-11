@@ -18,7 +18,13 @@
 //     cells, the draws that fall below the surface as one more) against the density's
 //     mass in each cell within 4.5 standard errors of a count, and the density's
 //     integral against 1 less the share of draws that fall below the surface.
+// (5) The weights of the draw (13.1, "Drawing a direction"): over a grid of roughness (0.05
+//     to 1), base and cos_o (0.05 to 1), 2^21 draws a case, the largest weight over the mean
+//     weight, and the largest weight over the bound the document states (below 1 in every
+//     case).
+// (6) The scatter density's normaliser against the mean the response reads: printed.
 // Arguments: none.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -334,6 +340,89 @@ int main(int argc, char** argv) {
                 1.0 - outside, zp, zh, good ? "ok" : "FAIL");
             ok = good && ok;
         }
+    }
+    // (5) The weights of the draw: the largest over the mean, by case.
+    {
+        struct Row {
+            const char* name;
+            Colour base;
+            Real metallic;
+        };
+        const Row rows[] = {{"metal", {0.9, 0.9, 0.9}, 1.0},
+                            {"gold", {0.9, 0.65, 0.3}, 1.0},
+                            {"plastic", {0.8, 0.12, 0.08}, 0.0},
+                            {"half", {0.7, 0.3, 0.2}, 0.5}};
+        const Real rough[] = {0.05, 0.10, 0.15, 0.20, 0.25, 0.50, 1.00};
+        const Real cs[] = {0.05, 0.2, 0.5, 1.0};
+        const long n = 1L << 18;
+        std::printf("weights of the draw (%ld draws a case): per cos_o, the largest weight over the "
+                    "mean, then over the stated bound (13.1)\n",
+                    n);
+        std::printf("  %-8s %-9s", "material", "roughness");
+        for (Real co : cs) {
+            std::printf("  cos_o %.2f       ", co);
+        }
+        std::printf("\n");
+        Real worst_ratio = 0.0;
+        long wid = 5000;
+        for (const Row& row : rows) {
+            for (Real r : rough) {
+                Material m;
+                m.rho = row.base;
+                m.gltf = true;
+                m.metallic = row.metallic;
+                m.roughness = r;
+                std::printf("  %-8s %-9.2f", row.name, r);
+                for (Real co : cs) {
+                    const Vec3 wo = wo_of(co);
+                    Real largest = 0.0, sum[3] = {0, 0, 0};
+                    ++wid;
+#pragma omp parallel for reduction(max : largest) reduction(+ : sum[:3]) schedule(static)
+                    for (long s = 0; s < n; ++s) {
+                        auto key = [&](Purpose p) {
+                            return keyed_uniform(static_cast<std::uint64_t>(wid),
+                                                 static_cast<std::uint64_t>(s), 0, p);
+                        };
+                        const LawSample d = rough_sample(
+                            m, side, wo, key(PURPOSE_LOBE),
+                            {key(PURPOSE_DIRECTION_U), key(PURPOSE_DIRECTION_V)});
+                        for (int ch = 0; ch < 3; ++ch) {
+                            sum[ch] += d.weight[ch];
+                            largest = std::max(largest, d.weight[ch]);
+                        }
+                    }
+                    const Real mean_max = std::max({sum[0], sum[1], sum[2]}) / n;
+                    const Real ratio = largest / rough_weight_bound(m, co);
+                    worst_ratio = std::max(worst_ratio, ratio);
+                    std::printf("  %8.2f %6.3f", mean_max > 0.0 ? largest / mean_max : 0.0,
+                                ratio);
+                }
+                std::printf("\n");
+            }
+        }
+        const bool bounded = worst_ratio < 1.0;
+        std::printf("the largest weight over its bound, every case: %.4f  %s\n", worst_ratio,
+                    bounded ? "ok" : "FAIL");
+        ok = bounded && ok;
+    }
+
+    // (6) The scatter density's normaliser against the mean the response reads (13.1): the
+    // integral of 2 (1 - A1) mu d mu through the table's own interpolation (linear in sqrt
+    // mu), by a midpoint rule, over 1 - A1_avg.
+    {
+        Real worst = 0.0;
+        const int steps = 1 << 16;
+        for (Real r : {0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1.0}) {
+            Real total = 0.0;
+            for (int k = 0; k < steps; ++k) {
+                const Real x = (k + 0.5) / steps;
+                total += 4.0 * (1.0 - layer_albedo(x * x, r).a1) * x * x * x / steps;
+            }
+            worst = std::max(worst, std::abs(total / (1.0 - layer_mean(r).a1) - 1.0));
+        }
+        std::printf("the scatter density's normaliser over 1 - A1_avg: within %.2e of 1 "
+                    "(roughness 0.05 to 1)\n",
+                    worst);
     }
     return ok ? 0 : 1;
 }

@@ -37,6 +37,11 @@ namespace bolt {
         struct Tables {
             std::array<Real, NODES * NODES> a1, a5;
             std::array<Real, NODES> mean1, mean5;
+            // The multiple-scattering density's cumulative at each node (13.1, "Drawing a
+            // direction"): the integral of (1 - A1) 4 s^3 ds from 0 to the node's s = i / 47
+            // (mu = s^2), A1 linear in s as it is read; `total` its last node.
+            std::array<Real, NODES * NODES> cumulative;
+            std::array<Real, NODES> total;
         };
 
         // The cosine-weighted mean 2 integral of A mu dmu of the piecewise linear A
@@ -92,6 +97,19 @@ namespace bolt {
             for (int j = 0; j < NODES; ++j) {
                 t.mean1[static_cast<std::size_t>(j)] = mean_over_cos(t.a1, j);
                 t.mean5[static_cast<std::size_t>(j)] = mean_over_cos(t.a5, j);
+                Real sum = 0.0;
+                t.cumulative[static_cast<std::size_t>(j * NODES)] = 0.0;
+                for (int i = 0; i + 1 < NODES; ++i) {
+                    const Real s0 = static_cast<Real>(i) / (NODES - 1),
+                               s1 = static_cast<Real>(i + 1) / (NODES - 1);
+                    const Real g0 = 1.0 - t.a1[static_cast<std::size_t>(j * NODES + i)],
+                               g1 = 1.0 - t.a1[static_cast<std::size_t>(j * NODES + i + 1)];
+                    const Real q = (g1 - g0) / (s1 - s0), p = g0 - q * s0;
+                    const Real s04 = s0 * s0 * s0 * s0, s14 = s1 * s1 * s1 * s1;
+                    sum += p * (s14 - s04) + 0.8 * q * (s14 * s1 - s04 * s0);
+                    t.cumulative[static_cast<std::size_t>(j * NODES + i + 1)] = sum;
+                }
+                t.total[static_cast<std::size_t>(j)] = sum;
             }
             return t;
         }
@@ -167,27 +185,112 @@ namespace bolt {
                    (1.0 - a.a1) * l.fms_dielectric;
         }
 
-        // The sampler's shares at cos_o: the single-scattering reflections' albedo,
-        // and the albedo of what the cosine technique carries (multiple scattering and
-        // the diffuse base).
-        void technique_albedos(const Layers& l, LayerAlbedo a, Colour* specular,
-                               Colour* cosine) {
+        // The albedo of each of the law's three terms at cos_o, as a colour: the single-
+        // scattering reflections, their multiple scattering and the diffuse base.
+        struct TermAlbedos {
+            Colour specular, scatter, diffuse;
+        };
+
+        TermAlbedos term_albedos(const Layers& l, LayerAlbedo a) {
             const Colour e = layer_e(l, a);
             const Colour metal_ss = (a.a1 - a.a5) * l.base + Colour{a.a5, a.a5, a.a5};
             const Colour dielectric_ss =
                 (a.a1 - a.a5) * l.f0_dielectric + Colour{a.a5, a.a5, a.a5};
-            *specular = l.metallic * metal_ss + (1.0 - l.metallic) * dielectric_ss;
             const Colour one{1.0, 1.0, 1.0};
-            *cosine = (1.0 - a.a1) * (l.metallic * l.fms_metal +
-                                      (1.0 - l.metallic) * l.fms_dielectric) +
-                      (1.0 - l.metallic) * (l.base * (one - e));
+            TermAlbedos t;
+            t.specular = l.metallic * metal_ss + (1.0 - l.metallic) * dielectric_ss;
+            t.scatter = (1.0 - a.a1) * (l.metallic * l.fms_metal +
+                                        (1.0 - l.metallic) * l.fms_dielectric);
+            t.diffuse = (1.0 - l.metallic) * (l.base * (one - e));
+            return t;
         }
 
-        Real specular_share(const Layers& l, Real co) {
-            Colour s, c;
-            technique_albedos(l, layer_albedo(co, l.roughness), &s, &c);
-            const Real ms = mean(s), mc = mean(c);
-            return ms + mc > 0.0 ? ms / (ms + mc) : 1.0;
+        // The scatter density's normaliser at the roughness: the integral of its shape
+        // (1 - A1) mu_i / pi over the hemisphere, the table's own (the mean of 13.1 reads
+        // the same interpolation as linear in mu, a little differently: the response keeps
+        // that, the draw its own).
+        Real scatter_total(Real roughness) {
+            return linear(tables().total, axis(roughness));
+        }
+
+        // The sampler's shares of its three techniques at cos_o (the terms' albedos over
+        // their sum, the mean over the channels), as drawn: specular normals visible from
+        // wo, the scatter density, the cosine. All 0 but the first when nothing is carried.
+        struct Shares {
+            Real specular = 1.0, scatter = 0.0, diffuse = 0.0;
+        };
+
+        Shares shares_of(const Layers& l, Real co) {
+            const TermAlbedos t = term_albedos(l, layer_albedo(co, l.roughness));
+            const bool scatters = l.mean.a1 < 1.0 && scatter_total(l.roughness) > 0.0;
+            const Real s = mean(t.specular), m = scatters ? mean(t.scatter) : Real(0.0),
+                       d = mean(t.diffuse);
+            Shares out;
+            if (s + m + d > 0.0) {
+                out.specular = s / (s + m + d);
+                out.scatter = m / (s + m + d);
+                out.diffuse = d / (s + m + d);
+            }
+            return out;
+        }
+
+        // The density of the scatter technique at the cosine mu_i: (1 - A1(mu_i)) mu_i /
+        // (pi N), N the normaliser above.
+        Real scatter_density(Real roughness, Real ci) {
+            const Real total = scatter_total(roughness);
+            if (!(total > 0.0)) {
+                return 0.0;
+            }
+            const LayerAlbedo a = layer_albedo(ci, roughness);
+            return std::max<Real>(0.0, 1.0 - a.a1) * ci / (PI * total);
+        }
+
+        // The cosine mu_i of the scatter technique drawn by inversion: the density in
+        // mu is 2 (1 - A1) mu / N; in s = sqrt(mu) its cumulative is, over each interval
+        // between the nodes (A1 linear in s there), a quintic: the interval is found by
+        // bisection over the node cumulatives (blended in roughness as A1 is), the
+        // position inside it by Newton steps held in the interval's bracket.
+        Real scatter_cosine(Real roughness, Real u) {
+            const Tables& t = tables();
+            const Real y = axis(roughness);
+            const int j = std::min(NODES - 2, static_cast<int>(y));
+            const Real fy = y - j;
+            auto blend = [&](const std::array<Real, NODES * NODES>& a, int i) {
+                return (1.0 - fy) * a[static_cast<std::size_t>(j * NODES + i)] +
+                       fy * a[static_cast<std::size_t>((j + 1) * NODES + i)];
+            };
+            const Real target = u * blend(t.cumulative, NODES - 1);
+            int lo = 0, hi = NODES - 1;
+            while (hi - lo > 1) {
+                const int mid = (lo + hi) / 2;
+                (blend(t.cumulative, mid) <= target ? lo : hi) = mid;
+            }
+            const Real s0 = static_cast<Real>(lo) / (NODES - 1),
+                       s1 = static_cast<Real>(lo + 1) / (NODES - 1);
+            const Real g0 = 1.0 - blend(t.a1, lo), g1 = 1.0 - blend(t.a1, lo + 1);
+            const Real q = (g1 - g0) / (s1 - s0), p = g0 - q * s0;
+            const Real rest = target - blend(t.cumulative, lo);
+            const Real s04 = s0 * s0 * s0 * s0, s05 = s04 * s0;
+            auto cumulative = [&](Real s) {
+                const Real s2 = s * s, s4 = s2 * s2;
+                return p * (s4 - s04) + 0.8 * q * (s4 * s - s05) - rest;
+            };
+            Real a = s0, b = s1, s = 0.5 * (s0 + s1);
+            for (int it = 0; it < 64; ++it) {
+                const Real f = cumulative(s);
+                (f > 0.0 ? b : a) = s;
+                const Real df = 4.0 * std::max<Real>(0.0, p + q * s) * s * s * s;
+                Real next = df > 0.0 ? s - f / df : 0.5 * (a + b);
+                if (!(next > a && next < b)) {
+                    next = 0.5 * (a + b);
+                }
+                if (next == s || next == a || next == b) {
+                    s = next;
+                    break;
+                }
+                s = next;
+            }
+            return s * s;
         }
 
     }  // namespace
@@ -238,8 +341,10 @@ namespace bolt {
                              base_of(l.base.y, eo.y, ei.y, e_mean.y),
                              base_of(l.base.z, eo.z, ei.z, e_mean.z)};
         r.f = (D * V) * fresnel + ms + diffuse;
-        const Real ps = specular_share(l, co);
-        r.pdf = ps * smith_g1(co, l.a2) * D / (4.0 * co) + (1.0 - ps) * ci / PI;
+        const Shares share = shares_of(l, co);
+        r.pdf = share.specular * smith_g1(co, l.a2) * D / (4.0 * co) +
+                share.scatter * scatter_density(l.roughness, ci) +
+                share.diffuse * ci / PI;
         return r;
     }
 
@@ -251,14 +356,20 @@ namespace bolt {
             return out;
         }
         const Layers l = layers_of(m);
+        const Shares share = shares_of(l, co);
         Vec3 wi;
-        if (u_lobe < specular_share(l, co)) {
+        if (u_lobe < share.specular) {
             const Vec3 h = to_world(
                 side, visible_normal(alpha_of(m.roughness), to_local(side, wo), u));
             wi = (2.0 * dot(wo, h)) * h - wo;
         } else {
-            const Real r = std::sqrt(u.x), phi = 2.0 * PI * u.y;
-            const Real z = std::sqrt(std::max<Real>(0.0, 1.0 - u.x));
+            // The scatter technique's cosine by inversion, the cosine technique's by the
+            // square; the azimuth uniform in both.
+            const bool scatter = u_lobe < share.specular + share.scatter;
+            const Real z = scatter ? scatter_cosine(l.roughness, u.x)
+                                   : std::sqrt(std::max<Real>(0.0, 1.0 - u.x));
+            const Real r = std::sqrt(std::max<Real>(0.0, 1.0 - z * z)),
+                       phi = 2.0 * PI * u.y;
             wi = to_world(side, Vec3{r * std::cos(phi), r * std::sin(phi), z});
         }
         out.direction = wi;
@@ -272,9 +383,41 @@ namespace bolt {
 
     Colour rough_albedo(const Material& m, Real cos_o) {
         const Layers l = layers_of(m);
-        Colour specular, cosine;
-        technique_albedos(l, layer_albedo(cos_o, l.roughness), &specular, &cosine);
-        return specular + cosine;
+        const TermAlbedos t = term_albedos(l, layer_albedo(cos_o, l.roughness));
+        return t.specular + t.scatter + t.diffuse;
+    }
+
+    Real rough_weight_bound(const Material& m, Real cos_o) {
+        const Layers l = layers_of(m);
+        const TermAlbedos t = term_albedos(l, layer_albedo(cos_o, l.roughness));
+        const Shares share = shares_of(l, cos_o);
+        auto largest = [](Colour c) { return std::max({c.x, c.y, c.z}); };
+        // Each technique alone draws its own term with a weight at most B_t; the
+        // mixture's weight is then at most the largest B_t over the share of its technique.
+        // The reflections: F <= 1 and G2 / G1 <= 1, B = 1.
+        Real bound = share.specular > 0.0 ? 1.0 / share.specular : Real(0.0);
+        if (share.scatter > 0.0) {
+            // f cos / p of the scatter technique is the term's albedo at mu_o times N / (1
+            // - A1_avg) (the response reads the mean as linear in mu, the density its table).
+            const Real ratio = scatter_total(l.roughness) / (1.0 - l.mean.a1);
+            bound = std::max(bound, ratio * largest(t.scatter) / share.scatter);
+        }
+        if (share.diffuse > 0.0) {
+            // f cos / p of the cosine technique is c (1 - E_o)(1 - E_i) / (1 - E_avg), at
+            // most the term's albedo over (1 - E_avg) in a channel; a channel with E_avg >= 1
+            // has no diffuse term.
+            const Colour e_mean = layer_e(l, l.mean);
+            Real b = 0.0;
+            const Real d[3] = {t.diffuse.x, t.diffuse.y, t.diffuse.z},
+                       e[3] = {e_mean.x, e_mean.y, e_mean.z};
+            for (int ch = 0; ch < 3; ++ch) {
+                if (e[ch] < 1.0) {
+                    b = std::max<Real>(b, d[ch] / (1.0 - e[ch]));
+                }
+            }
+            bound = std::max(bound, b / share.diffuse);
+        }
+        return bound;
     }
 
     Real albedo_bound(const Material& m) {

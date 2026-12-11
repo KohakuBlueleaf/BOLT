@@ -37,6 +37,14 @@ namespace bolt {
     LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe,
                            Vec2 u);
 
+    // The bound of the draw's weight at cos_o (13.1, "Drawing a direction"): no weight
+    // of rough_sample from a viewer at cos_o exceeds it, in any channel. Each term of the
+    // law is drawn by a density proportional to it (the reflections by the visible
+    // normals, the multiple scattering by its own, the diffuse base by the cosine), mixed
+    // by the terms' albedos; the bound is the largest ratio of a term's own weight to its
+    // share.
+    Real rough_weight_bound(const Material& m, Real cos_o);
+
     // The directional albedo (the integral of f cos over wi) at cos_o of the law as the
     // tables of 13.1 give it, closed form.
     Colour rough_albedo(const Material& m, Real cos_o);

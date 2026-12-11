@@ -2367,15 +2367,58 @@ quadrature by one named threshold (`check_rough_tables`, 2e-3 absolute), and mea
 (no albedo of the grid is above 1: the largest is 0.996; the closed form is within 1.5e-3 of
 the quadrature).
 
-**Drawing a direction.** Two techniques: the GGX normals visible from `wo`, reflected (its
-density `p_s = G1(mu_o) D(h) / (4 mu_o)`), and the cosine lobe (`mu_i / pi`: the diffuse
-base and the multiple scattering, whose shape in `mu_i` is near the cosine's). The share
-of the first, `P_s`, is the mean over the channels of the single-scattering albedo
-`m (c (A1 - A5) + A5) + (1 - m)(0.04 (A1 - A5) + A5)` at `mu_o` over that plus the albedo of
-what the cosine technique carries, `(1 - A1)(m F_ms,m + (1 - m) F_ms,d) + (1 - m) c (1 - E)`
-(`P_s = 1` when both are 0). The density is the mixture's, `p = P_s p_s + (1 - P_s)
-mu_i / pi`, the weight `f mu_i / p`, 0 where the draw falls below the side. One keyed
-number decides the technique (purpose `LOBE`); the two of a Lambert surface are unchanged.
+**Drawing a direction.** Three techniques, one for each term of the law, each drawing by a density
+proportional to its term:
+
+- the reflections: the GGX normals visible from `wo`, reflected (density `p_s = G1(mu_o) D(h) /
+  (4 mu_o)`); the term over `p_s` is `F G2 / G1`, at most 1 in a channel;
+- the multiple scattering: its shape in `wi` is `(1 - A1(mu_i)) mu_i` (the rest of `K` and `F_ms`
+  are constants of `wo`), so its density is `p_m = (1 - A1(mu_i)) mu_i / (pi N)`, `N = 2 integral (1
+  - A1) mu d mu` through the table's own interpolation; the term over `p_m` is the constant
+  `(1 - A1(mu_o)) F_ms N / (1 - A1_avg)`. It is drawn by inversion, exactly, not by a fit: in `s =
+  sqrt(mu)` the tables are linear (read bilinearly in `47 sqrt(mu)`), the density in `s` is `4 (1 -
+  A1) s^3` and its cumulative over an interval between two nodes is a quintic polynomial; the
+  tables carry the cumulative at every node (a 48 x 48 array made with them, blended in roughness as
+  `A1` is), the interval is found by bisection over the 48 nodes and the position in it by Newton
+  steps held in the interval's bracket, then `mu = s^2`; the azimuth is uniform. `N` over `1 -
+  A1_avg` is within 6e-3 of 1 over roughness 0.05 to 1 (the mean of `K` is the integral of the
+  interpolation as linear in `mu`, a little different from the one the tables are read by: the
+  response keeps it, the draw uses its own `N`, and the draw's weight carries the ratio);
+- the diffuse base: the cosine (`mu_i / pi`); the term over it is `c (1 - E(mu_o))(1 - E(mu_i)) /
+  (1 - E_avg)`, at most `c (1 - E(mu_o)) / (1 - E_avg)` in a channel.
+
+The shares `P_s, P_m, P_d` are the albedos of the three terms at `mu_o` (the channel means:
+`m (c (A1 - A5) + A5) + (1 - m)(0.04 (A1 - A5) + A5)`; `(1 - A1)(m F_ms,m + (1 - m) F_ms,d)`; `(1 -
+m) c (1 - E)`) over their sum (`P_s = 1` when all are 0; `P_m = 0` where `A1_avg = 1`, which has no
+multiple-scattering term). The density is the mixture's, `p = P_s p_s + P_m p_m + P_d mu_i / pi`,
+the weight `f mu_i / p`, 0 where the draw falls below the side. One keyed number decides the
+technique (purpose `LOBE`), the two of the direction are the technique's (the inversion takes the
+first), the two of a Lambert surface are unchanged.
+
+*The weight is bounded.* Each term is at most `B_t p_t` (the three bounds above: `B_s = 1`, `B_m =
+(1 - A1(mu_o)) F_ms N / (1 - A1_avg)`, `B_d = c (1 - E(mu_o)) / (1 - E_avg)`, the largest channel),
+so `f mu_i / p <= sum B_t p_t / sum P_t p_t <= max_t B_t / P_t` (a mediant), a number of `mu_o` and
+the material, `rough_weight_bound`. A term with share 0 has no `f` (its albedo is the share). The
+bound is tight where one technique carries nearly all (a metal: about 1 / albedo-share, near 1);
+it is large where a technique carries little and its term is not constant (a plastic at normal
+incidence: `1 / P_s`, 25 and more, the reflections' Fresnel factor reaching 1 only at `wo . h`
+near 0, which a draw seldom meets: measured 1.1). Measured (check `rough_law`, 2^18 draws a case after, 2^21 before,
+largest weight over the mean weight, before this draw: the multiple scattering drawn by the cosine;
+after: its own density), grey metal 0.9, metallic 1:
+
+| roughness | cos_o 0.05 | cos_o 0.2 | cos_o 0.5 | cos_o 1 |
+| --- | --- | --- | --- | --- |
+| 0.05 | 189 / 1.00 | 36 / 1.02 | 2.7 / 1.01 | 1.00 / 1.00 |
+| 0.10 | 120 / 1.02 | 22 / 1.01 | 6.7 / 1.01 | 1.00 / 1.00 |
+| 0.15 | 35 / 1.07 | 19 / 1.01 | 4.1 / 1.01 | 1.00 / 1.00 |
+| 0.20 | 12 / 1.10 | 9.9 / 1.02 | 5.0 / 1.01 | 1.00 / 1.00 |
+| 0.25 | 4.3 / 1.10 | 5.0 / 1.04 | 3.3 / 1.01 | 1.13 / 1.00 |
+| 0.50 | 1.1 / 1.06 | 1.2 / 1.15 | 1.2 / 1.15 | 1.08 / 1.09 |
+
+and the largest weight over its bound is below 1 in every case of the check (4 materials, 7
+roughnesses 0.05 to 1, 4 cosines; largest 0.998). What does not move: `f` (the response is the same
+code: reciprocity 5.5e-15, the albedo grid's closed form against the quadrature 1.46e-3, as before)
+and the density's integral (the check of the sampler against its density, below).
 
 **The direct light at such an event: both forms, combined.** Next-event estimation draws
 a point uniform in the solid angle its emitter subtends (section 7), density `p_l = P(emitter)
@@ -2724,10 +2767,12 @@ the check, every roughness; the tables' own error, 2e-3, is the bound of the che
 reflected with probability `k / 2`, the base's own draw otherwise; weight `f cos / p`, `p` the
 mixture's density `(k / 2) p_c + (1 - k / 2) p_b`. Its weight is bounded by `w_b / (1 - k / 2) + 2`,
 `w_b = f_b cos / p_b` at the direction drawn (1 for a Lambert base at most; the metallic-roughness
-law's own weight otherwise, which has a tail of its own at grazing, 2.7 measured at the cosines of
-the check): the base's part is at most `w_b / (1 - k / 2)` because the attenuation is at most 1,
-the coat's part is `k F_c G2 / G1 / (k / 2) <= 2`. Measured: the largest weight over its bound
-0.57 in every case (a half million draws at six cosines).
+law's own weight otherwise, bounded by `rough_weight_bound` of 13.1, the base's stated bound
+`B_b(mu_o)`): the base's part is at most `w_b / (1 - k / 2)` because the attenuation is at most 1, the
+coat's part is `k F_c G2 / G1 / (k / 2) <= 2`; with the base's draw bounded the coat's draw is bounded
+by `B_b(mu_o) / (1 - k / 2) + 2` (`B_b = 1` for a Lambert base). Measured: the largest weight over
+the pointwise bound 0.57 and over this stated bound in every case (a half million draws at six
+cosines).
 
 **Its kind of event.** The two forms of the law (docs 5.4, the rule of the rough metal's lobe):
 the coat's lobe is a RAY line: the coat's visible normal reflected, weight `k F_c(x) G2 / G1`
