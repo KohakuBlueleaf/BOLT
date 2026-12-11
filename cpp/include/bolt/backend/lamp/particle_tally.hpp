@@ -33,6 +33,9 @@ namespace bolt {
         int max_events = 0;
         int max_steps = 0;
         std::uint64_t stream = 0;
+        // The cells whose unmixed light goes by lines (a vector by cell; empty: none): the
+        // state of a particle, FIELD or RAY, below.
+        std::vector<char> by_lines;
     };
 
     // The mean over the batches of a flux by global entry and the standard error of that
@@ -44,10 +47,16 @@ namespace bolt {
     struct ParticleTally {
         int batches = 0;
         TallyFlux before, after, first_exit;
+        // The flux by the STATE of the particles (the cells chosen by TallyCounts::by_lines):
+        // a particle starts RAY; when it leaves a cell it is FIELD if it took a field-law
+        // line there during this visit; else, if the cell is chosen (its unmixed light is
+        // rays) it is RAY, if not (it is in bins: the empty space always) its state is as it
+        // was. With no cell chosen FIELD is `after` and RAY is `before`, to the bit.
+        TallyFlux field, ray;
         // By block (the `blocks` given): each flux summed over the block's entries, each
         // batch summed first, so the standard error is that of the sum (entries of one
         // block are not independent).
-        TallyFlux block_before, block_after, block_first_exit;
+        TallyFlux block_before, block_after, block_first_exit, block_field, block_ray;
         // The ledger summed over the batches: the weight of every particle ends in the
         // sink, absorbed, cut, lost, or `laid_in` (held by a cell with no ray part, at
         // the in-entry it is counted in); the S members are zero.

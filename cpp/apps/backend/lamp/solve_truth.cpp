@@ -30,6 +30,11 @@
 // top (faces listed), cells=1 (the table by cell for rows b and c), field_sources=1 (the
 // lamp end carries the sources that have both forms by their field form: no line is made
 // for them, the tally still draws their particles from the ray form; default 0: rays).
+// bylines=none|all|c1,c2,..
+// (the cells whose unmixed light goes by lines: the tally's classes FIELD and RAY follow the
+// choice; row (b) then holds G of kept_relation in place of those cells' KEPT blocks; the
+// solve itself runs in the bins until the loop's half of the relation is on main: row (d) is
+// printed for bylines=none only).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -44,9 +49,11 @@
 
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/frame/frame.hpp"
+#include "bolt/backend/lamp/kept_relation.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/lamp/particle_tally.hpp"
 #include "bolt/backend/solve/differences.hpp"
+#include "bolt/backend/solve/relation.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
@@ -463,6 +470,41 @@ int main(int argc, char** argv) {
     const LampSide side2 = lamp_side(carrier, scene, lamp2);
     const FieldSolution sol2 = solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve);
 
+    // The cells whose unmixed light goes by lines (the tally's state classes and row (b)).
+    std::vector<char> chosen(bound.size(), 0);
+    bool any_chosen = false;
+    {
+        const auto it = keys.find("bylines");
+        const std::string what = it == keys.end() ? "none" : it->second;
+        if (what == "all") {
+            for (std::size_t c = 0; c < bound.size(); ++c) {
+                chosen[c] = bound[c].geometry.has_region() && bound[c].rays.present() ? 1 : 0;
+            }
+        } else if (what != "none") {
+            std::size_t pos = 0;
+            while (pos < what.size()) {
+                const std::size_t comma = what.find(',', pos);
+                const std::size_t c = static_cast<std::size_t>(
+                    std::atol(what.substr(pos, comma == std::string::npos ? std::string::npos
+                                                                          : comma - pos).c_str()));
+                if (c < chosen.size()) {
+                    chosen[c] = 1;
+                }
+                pos = comma == std::string::npos ? what.size() : comma + 1;
+            }
+        }
+        for (const char c : chosen) {
+            any_chosen = any_chosen || c;
+        }
+        std::printf("cells whose unmixed light goes by lines (bylines=%s):", what.c_str());
+        for (std::size_t c = 0; c < chosen.size(); ++c) {
+            if (chosen[c]) {
+                std::printf(" %zu", c);
+            }
+        }
+        std::printf("%s\n", any_chosen ? "" : " none");
+    }
+
     // The tally, with the blocks.
     t0 = Clock::now();
     const std::vector<EntryBlock> blocks = make_blocks(scene, bound);
@@ -476,6 +518,9 @@ int main(int argc, char** argv) {
     tc.max_events = events;
     tc.max_steps = steps;
     tc.stream = stream + 1000;
+    if (any_chosen) {
+        tc.by_lines = chosen;
+    }
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
     std::printf("tally: %d batches x %ld particles, %.1f s\n", batches, particles,
                 seconds_since(t0));
@@ -487,8 +532,8 @@ int main(int argc, char** argv) {
     std::vector<Real> after(entries), after_err(entries), first(entries), first_err(entries),
         u(entries), xu(entries), s_vec(entries), u2(entries), xu2(entries), s2_vec(entries);
     for (std::size_t e = 0; e < entries; ++e) {
-        after[e] = mean3(tally.after.mean[e]);
-        after_err[e] = mean3(tally.after.error[e]);
+        after[e] = mean3(tally.field.mean[e]);
+        after_err[e] = mean3(tally.field.error[e]);
         first[e] = mean3(tally.first_exit.mean[e]);
         first_err[e] = mean3(tally.first_exit.error[e]);
         u[e] = mean3(sol.u[e]);
@@ -501,8 +546,8 @@ int main(int argc, char** argv) {
     std::vector<Real> b_after(blocks.size()), b_after_err(blocks.size()), b_first(blocks.size()),
         b_first_err(blocks.size());
     for (std::size_t j = 0; j < blocks.size(); ++j) {
-        b_after[j] = mean3(tally.block_after.mean[j]);
-        b_after_err[j] = mean3(tally.block_after.error[j]);
+        b_after[j] = mean3(tally.block_field.mean[j]);
+        b_after_err[j] = mean3(tally.block_field.error[j]);
         b_first[j] = mean3(tally.block_first_exit.mean[j]);
         b_first_err[j] = mean3(tally.block_first_exit.error[j]);
     }
@@ -511,14 +556,46 @@ int main(int argc, char** argv) {
     std::vector<Colour> x_in(static_cast<std::size_t>(num.unknown_count), Colour{});
     for (std::size_t e = 0; e < entries; ++e) {
         if (num.side_of[e] == SIDE_IN) {
-            x_in[e] = tally.after.mean[e];
+            x_in[e] = tally.field.mean[e];
         }
     }
-    const std::vector<Colour> f_of_in = apply(ops, scene, x_in);
-    std::vector<Real> cell_pred(entries, 0.0);
+    std::vector<Colour> f_of_in = apply(ops, scene, x_in), f_of_in2;
+    EntryRelation G;
+    KeptLedger g_ledger;
+    if (any_chosen) {
+        // The chosen cells' unmixed light by lines: F without their KEPT blocks, and G.
+        const EntryRelation K = relation_from_kept_blocks(ops, scene, chosen);
+        std::vector<Colour> kx(static_cast<std::size_t>(num.unknown_count), Colour{});
+        apply_relation(K, x_in, kx);
+        t0 = Clock::now();
+        KeptCounts kc;
+        kc.l_p = lp;
+        kc.l_d = ld;
+        kc.max_events = events;
+        kc.max_steps = steps;
+        kc.stream = stream + 2000;
+        G = kept_relation(carrier, scene, chosen, kc, &g_ledger);
+        std::printf("relation G: %ld lines, %ld answers, %zu values, %.1f s\n", g_ledger.lines,
+                    g_ledger.answers, G.row_out.size(), seconds_since(t0));
+        std::vector<Colour> gx(static_cast<std::size_t>(num.unknown_count), Colour{});
+        apply_relation(G, x_in, gx);
+        // The same with another stream of the lines: the relation's own scatter.
+        KeptCounts kc2 = kc;
+        kc2.stream = stream + 3000;
+        const EntryRelation G2 = kept_relation(carrier, scene, chosen, kc2, nullptr);
+        std::vector<Colour> gx2(static_cast<std::size_t>(num.unknown_count), Colour{});
+        apply_relation(G2, x_in, gx2);
+        f_of_in2 = f_of_in;
+        for (std::size_t e = 0; e < f_of_in.size(); ++e) {
+            f_of_in2[e] = f_of_in[e] - kx[e] + gx2[e];
+            f_of_in[e] = f_of_in[e] - kx[e] + gx[e];
+        }
+    }
+    std::vector<Real> cell_pred(entries, 0.0), cell_pred2(entries, 0.0);
     for (std::size_t e = 0; e < entries; ++e) {
         if (num.side_of[e] == SIDE_OUT) {
             cell_pred[e] = mean3(f_of_in[e]) + first[e];
+            cell_pred2[e] = (f_of_in2.empty() ? mean3(f_of_in[e]) : mean3(f_of_in2[e])) + first[e];
         }
     }
     // (c) the transport alone: the hand-over and the table on the tally's out-flux.
@@ -544,14 +621,16 @@ int main(int argc, char** argv) {
     rd_in.name = "(d) solve: xu, in-flux";
     accumulate(&ra, {&s_vec, &first, &first_err, &s_vec, &s2_vec, &b_first, &b_first_err, true}, scene,
                blocks, min_hits, hit_scale);
-    accumulate(&rb, {&cell_pred, &after, &after_err, &u, nullptr, &b_after, &b_after_err, true}, scene,
+    accumulate(&rb, {&cell_pred, &after, &after_err, &u, any_chosen ? &cell_pred2 : nullptr, &b_after, &b_after_err, true}, scene,
                blocks, min_hits, hit_scale);
     accumulate(&rc, {&transport, &after, &after_err, &xu, nullptr, &b_after, &b_after_err, false}, scene,
                blocks, min_hits, hit_scale);
-    accumulate(&rd_out, {&u, &after, &after_err, &u, &u2, &b_after, &b_after_err, true}, scene, blocks,
-               min_hits, hit_scale);
-    accumulate(&rd_in, {&xu, &after, &after_err, &xu, &xu2, &b_after, &b_after_err, false}, scene,
-               blocks, min_hits, hit_scale);
+    if (!any_chosen) {
+        accumulate(&rd_out, {&u, &after, &after_err, &u, &u2, &b_after, &b_after_err, true}, scene,
+                   blocks, min_hits, hit_scale);
+        accumulate(&rd_in, {&xu, &after, &after_err, &xu, &xu2, &b_after, &b_after_err, false}, scene,
+                   blocks, min_hits, hit_scale);
+    }
     // (b) and (c) need the model of the blocks as the sums of the entries' models: the
     // accumulate above sums `model` over the block; the (b) model is by out-entry, the (c)
     // model by in-entry.
@@ -559,7 +638,25 @@ int main(int argc, char** argv) {
                 "tally's mean error err, rms z, items beyond 3, model total over tally total; "
                 "items held: the model's value reaches at least %.0f particles)\n", min_hits);
     for (const Row* r : {&ra, &rb, &rc, &rd_out, &rd_in}) {
+        if (any_chosen && (r == &rd_out || r == &rd_in)) {
+            continue;
+        }
         print_row(*r, top);
+    }
+    if (any_chosen) {
+        std::printf("  (d) solve: not run with the relation: the loop's half is not on main (the solve above is "
+                    "in bins; (b) holds F without the chosen cells' KEPT blocks, plus G)\n");
+    } else {
+        // With no cell chosen FIELD is the tally's `after` and RAY its `before`.
+        Real worst = 0.0;
+        for (std::size_t e = 0; e < entries; ++e) {
+            for (int ch = 0; ch < 3; ++ch) {
+                worst = std::max({worst, std::fabs(tally.field.mean[e][ch] - tally.after.mean[e][ch]),
+                                  std::fabs(tally.ray.mean[e][ch] - tally.before.mean[e][ch])});
+            }
+        }
+        std::printf("  classes: with no cell chosen FIELD is `after` and RAY is `before`: the largest difference %.3e\n",
+                    worst);
     }
 
     // The cells: row (b) and (d) by cell (the tally's out-flux, the model's, the share).
@@ -612,6 +709,21 @@ int main(int argc, char** argv) {
     p("+ cut", tl.cut);
     p("+ lost", tl.lost);
     p("+ held at in-entries of cells with no ray part", tl.laid_in);
+    if (any_chosen) {
+        Real kept = 0.0, landed = 0.0, lost = 0.0, dropped = 0.0, n_in = 0.0;
+        for (std::size_t e = 0; e < entries; ++e) {
+            if (g_ledger.emitted[e].x > 0.0) {
+                n_in += 1.0;
+                kept += mean3(g_ledger.kept[e]);
+                landed += mean3(g_ledger.landed[e]);
+                dropped += mean3(g_ledger.dropped[e]);
+                lost += mean3(G.lost[e]);
+            }
+        }
+        std::printf("\n  relation G: per unit flux of an in-entry of a chosen cell (mean over %.0f): kept %.5f = landed "
+                    "%.5f + lost %.5f; dropped (field-law lines, taken in the cell) %.5f",
+                    n_in, kept / n_in, landed / n_in, lost / n_in, dropped / n_in);
+    }
     std::printf("\n  the sources' power %.6g (lamp end emitted), the tally's per batch %.6g\n", power,
                 mean3(tl.emitted) / batches);
     return 0;

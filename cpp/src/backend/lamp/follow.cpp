@@ -236,6 +236,7 @@ namespace bolt {
                                     scene_.numbering.out_global[static_cast<std::size_t>(c)]
                                                                [static_cast<std::size_t>(out)]);
                                 tally_->before[g] = tally_->before[g] + l.weight;
+                                tally_->ray[g] = tally_->ray[g] + l.weight;
                             }
                         }
                         const Across x = carrier_.across(c, l.face, p.point, key);
@@ -377,8 +378,10 @@ namespace bolt {
                                                                [static_cast<std::size_t>(in)];
                         if (tally_ && in >= 0) {
                             std::vector<Colour>& flux = p.mixed ? tally_->after : tally_->before;
+                            std::vector<Colour>& state = p.field ? tally_->field : tally_->ray;
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
                             flux[g] = flux[g] + p.weight;
+                            state[g] = state[g] + p.weight;
                         }
                     }
                     // A cell that gives the field part only has the framework's table as its
@@ -467,6 +470,14 @@ namespace bolt {
                                     break;
                                 }
                             }
+                            // The state the particle leaves the cell in (the tally): FIELD if it
+                            // took a field-law line in this visit, else RAY where the cell's unmixed
+                            // light is rays, else as it was.
+                            const bool new_field =
+                                p.visit_mixed ||
+                                (!(chosen_ && static_cast<std::size_t>(p.cell) < chosen_->size() &&
+                                   (*chosen_)[static_cast<std::size_t>(p.cell)]) &&
+                                 p.field);
                             if (tally_) {
                                 // The rays-only walk: count the crossing; the first exit
                                 // from the cell of the first field-law line, once a line.
@@ -482,8 +493,12 @@ namespace bolt {
                                     if (p.held) {
                                         tally_->first[g] = tally_->first[g] + a.weight;
                                     }
+                                    std::vector<Colour>& state = new_field ? tally_->field : tally_->ray;
+                                    state[g] = state[g] + a.weight;
                                 }
                                 p.held = false;
+                                p.field = new_field;
+                                p.visit_mixed = false;
                             } else if (exits_held) {
                                 // A mixed line leaves the cell of its field-law event: its
                                 // weight is S at the out-entry it leaves by.
@@ -566,6 +581,7 @@ namespace bolt {
                                             land(p, child.weight);
                                         }
                                         child.mixed = true;
+                                        child.visit_mixed = true;
                                         child.held = tally_ ? (!p.mixed || p.held) : true;
                                     } else {
                                         if (!p.mixed && !tally_) {

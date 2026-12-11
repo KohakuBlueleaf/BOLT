@@ -66,6 +66,9 @@ namespace bolt {
             // mixed line stays in the cell of that event until it leaves it; the tally
             // follows it on, `held` saying it has not left that cell yet.
             bool mixed = false, held = false;
+            // The tally's state of a particle: FIELD (else RAY), and whether it took a
+            // field-law line in the visit of the cell it is in.
+            bool field = false, visit_mixed = false;
             // The channels (lamp side): the source's cell, the cells whose ray lines or
             // turning passes the line took, in order, and whether there were more than
             // channel_length of them; the global in-entry by which the line entered the
@@ -93,6 +96,8 @@ namespace bolt {
         // first field-law line.
         struct TallyArrays {
             std::vector<Colour> before, after, first;
+            // By the particle's state: FIELD and RAY (see ParticleTally).
+            std::vector<Colour> field, ray;
         };
 
         // Carries lines and books them: the rows to S, the lines on cells with no ray
@@ -114,6 +119,8 @@ namespace bolt {
             // KEPT mode (the entry relation, 6.6): the follower carries the lines of an in-entry
             // of a chosen cell. `cut_at_exit`: the line stops at its first exit from that cell
             // and is binned there (the cell's own KEPT block; for the identity check).
+            // The tally's cells chosen (their unmixed light is rays); null: none.
+            void set_chosen(const std::vector<char>* chosen) { chosen_ = chosen; }
             void enable_kept(bool cut_at_exit) {
                 kept_ = true;
                 cut_at_exit_ = cut_at_exit;
@@ -173,6 +180,7 @@ namespace bolt {
             std::vector<Colour> buffer_;
             std::vector<char> marked_;
             std::vector<std::size_t> touched_;
+            const std::vector<char>* chosen_ = nullptr;
             bool kept_ = false, cut_at_exit_ = false;
             Colour kept_exit_{}, dropped_{};
             LampLedger ledger_;
