@@ -114,7 +114,7 @@ namespace bolt {
             {"check_rows_position", &Numerics::check_rows_position, 1.5e-3},
             {"strata_count_tie", &Numerics::strata_count_tie, 1e-9},
             {"strata_plane_reach", &Numerics::strata_plane_reach, 1e-12},
-            {"solve_stop", &Numerics::solve_stop, 1e-12},
+            {"solve_stop", &Numerics::solve_stop, 1e-7},
             {"check_field_columns", &Numerics::check_field_columns, 1e-12},
             {"check_field_moved", &Numerics::check_field_moved, 1e-12},
             {"check_two_level", &Numerics::check_two_level, 1e-10},

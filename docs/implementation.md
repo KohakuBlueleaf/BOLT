@@ -1035,7 +1035,7 @@ the same light, each in the one that can hold it:
 
       u = F H u + S,        F = F0 + F1,   H the hand-over of sections 3.2 and 4
 
-  solved by the two-level iteration of 6.1 until the change of a plain round is below 1e-12
+  solved by the two-level iteration of 6.1 until the change of a plain round is below 1e-7 (`solve_stop`: the rest of the solve stands at about a percent)
   of the solution's sum. `xu = H u` is the in-field. `F0` here carries reflected light through the free
   part of a cell: smooth light, which the bins hold to their own resolution.
 
