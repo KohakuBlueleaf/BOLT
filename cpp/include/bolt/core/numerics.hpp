@@ -319,6 +319,9 @@ namespace bolt {
         // builder's losses leave of them (a weighted sum over a cell's in-entries,
         // relative to the weighted input).
         Real check_operator_columns;
+        // make_differences counts an out-entry whose KEPT lights fill more than its
+        // measure by more than this (relative to the measure, a channel).
+        Real kept_overfill;
         // Rounding: check lamp_side: the lamp side's ledger of the emitted power closes
         // (relative to the emitted power).
         Real check_lamp_ledger;

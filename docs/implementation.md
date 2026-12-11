@@ -783,24 +783,35 @@ and nothing of what a cell is made of.
   together (`builder_gap` is the latter alone: a builder cell's input less output less its
   booked losses). With 6.5 the whole ledger of section 6 closes: emitted = the lamp side's
   sink, absorbed, cut, lost + the field's absorbed, taken, sunk, lost.
-- **The differences of 6.2 on blocks** (`make_differences`, once after the solve; `d_pos` and
-  `d_dir` by global entry, radiances). It reads the solution, the assembly's neighbours and
-  the transport and no block of an operator, so it is the same for every format. An
-  out-entry's `D_pos` is 6.2's first difference over its piece's neighbours (the interface's
-  edge-sharing pieces, those in one leaf left out, the factor `2 w_e / (w_e + w_n)` between
-  leaves of two widths). An out-entry's `D_dir` is 0: it is ONE light, because the rows of a
-  block do not say which of their columns pass light unchanged and which scatter it, and
-  without that the sources of a row are not lights of the entry (a diffuse surface's row
-  would show the directions of the light it receives); an APPLY block has no rows, so for
-  it nothing is lost either. A cell that knows its passing lights may make their distance a
-  named product (not built). An in-entry takes both through `H`: it is made of the lights
-  of the out-entries handed to it, each over the share `phi = H[i,o] nu_o / nu_i` of its
-  measure with its own `D`, and of the rest of its measure (1 less the shares, at least 0:
-  the sink's light and the lamp side's laid light, radiance `laid / (rest nu_i)`, 0 where
-  nothing is laid), so `D_pos(i) = sum phi D_pos(o)` and `D_dir(i) = sum phi (D_dir(o) +
-  |L_o - Lbar_i|) + rest |L_rest - Lbar_i|`, `Lbar_i` the in-field `in_field_i / nu_i`.
-  Laid light on an entry with no rest of measure is in `Lbar_i` and in no light (counted).
-  `D_scatter` is not made here: it needs the lamp side's half-difference right-hand side.
+- **The differences of 6.2 on blocks** (`make_differences(scene, operators, solution)`, once
+  after the solve; `d_pos` and `d_dir` by global entry, radiances). An out-entry's `D_pos` is
+  6.2's first difference over its piece's neighbours (the interface's edge-sharing pieces,
+  those in one leaf left out, the factor `2 w_e / (w_e + w_n)` between leaves of two
+  widths). An out-entry's `D_dir` is made of the lights of its KEPT columns (the block
+  attribute of 5.1: each column's light keeps its radiance on its own share of the
+  entry) and one light of the rest: a KEPT column `j` sends `F[e,j] in_field_j` to `e`,
+  which is the in-entry's radiance `L_j = in_field_j / nu_j` over the measure `sigma =
+  F[e,j] nu_j`; the rest is the flux `u_e` less the KEPT fluxes over the measure
+  `max(0, nu_e - sum sigma)` (MIXED blocks, the lamp side's `S`, private unknowns);
+  `D_dir(e) = (sum sigma_k |L_k - Lbar_e| + sigma_rest |L_rest - Lbar_e|) / nu_e`, so an
+  entry no KEPT column reaches is one light, 0 exactly. Where the specification is silent
+  the rule is: a column's values are the weight of the lines that land in `e` and cannot
+  be split into their number and their weight, so the whole value is the measure and a
+  column's loss is a dark share of `e` (a mirror of weight `k` adds about `2 k (1 - k)` of
+  its radiance to `D_dir` of an entry of one uniform light; a lossless column nothing);
+  the radiance of a lossy column would need the KEPT block to carry the geometric share
+  beside the flux. The builder's few lines can overfill an entry smaller than their
+  spacing: counted, and bounded by the sampling noise of the entry's own shares. A KEPT
+  block in the APPLY format has no columns: the cell's product `d_dir` gives its
+  out-entries' `D_dir`, else they are held as not readable and `D_dir` is their mean
+  radiance (counted). A KEPT LOW_RANK or DENSE block throws "format not built yet". An
+  in-entry takes both through `H`: it is made of the lights of the out-entries handed to
+  it, each over the share `phi = H[i,o] nu_o / nu_i` of its measure with its own `D`, and
+  of the rest of its measure (1 less the shares, at least 0: the sink's light and the lamp
+  side's laid light, radiance `laid / (rest nu_i)`, 0 where nothing is laid), so `D_pos(i)
+  = sum phi D_pos(o)` and `D_dir(i) = sum phi (D_dir(o) + |L_o - Lbar_i|) + rest |L_rest -
+  Lbar_i|`, `Lbar_i` the in-field `in_field_i / nu_i`. Laid light on an entry with no rest
+  of measure is in `Lbar_i` and in no light (counted). `D_scatter` is not made.
 - **Where the specification was silent.** Callbacks are serial; `in_field` includes
   `laid_in` and `xu` does not; the coarse level skips the private unknowns; a cell with a
   region and neither `express` nor a ray part is refused (a cell with no operator is a

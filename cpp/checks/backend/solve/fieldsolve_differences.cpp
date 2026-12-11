@@ -17,7 +17,9 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -85,6 +87,7 @@ namespace {
         const std::vector<LeafSplit> splits = {{0, 3, 1, 1, {0, 0, 0}}, {0, 3, 1, 1, {1, 0, 0}},
                                                {0, 3, 2, 2, {0, 0, 0}}};
         AssembledScene scene = assemble(cells, 4, 4, 4, splits);
+        const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
         const CellEntries& e = scene.cell_entries[0];
         const FaceGeometry& face = cells[0].geometry.faces[3];
         const Colour g{0.7, -1.3, 0.4};
@@ -107,7 +110,7 @@ namespace {
             }
         }
         FieldSolution f = solution_of(scene, u, {});
-        make_differences(scene, f);
+        make_differences(scene, ops, f);
         const Real bar = numerics().check_dpos_linear;
         long tested = 0, mixed = 0;
         Real worst = 0.0;
@@ -162,6 +165,7 @@ namespace {
         std::vector<UnifiedCell> cells{box_with_toy({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0}),
                                        box_with_toy({1.0, 0.5, 1.0}, n, K, {0.0, 1.5, 0.0})};
         AssembledScene scene = assemble(cells, 4, 4, 4);
+        const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
         const EntryNumbering& num = scene.numbering;
         const std::size_t nE = static_cast<std::size_t>(num.entry_count);
         std::vector<Colour> u(static_cast<std::size_t>(num.unknown_count)), laid = u;
@@ -174,8 +178,9 @@ namespace {
             }
         }
         FieldSolution f = solution_of(scene, u, laid);
-        long unplaced = 0;
-        make_differences(scene, f, &unplaced);
+        DifferenceReport report;
+        make_differences(scene, ops, f, &report);
+        const long unplaced = report.laid_unplaced;
         // The recomputation from the triplets.
         std::vector<Colour> pos(nE), dir(nE);
         {
@@ -264,64 +269,371 @@ namespace {
                "an in-entry handed in full by one out-entry has its D_pos and its D_dir");
     }
 
-    // (c)
-    void check_room() {
-        std::printf("(c) the room solved with the lamp side's right-hand side\n");
+    // The KEPT and MIXED triplets that reach each out-entry of a cell (counts), from the
+    // operator's blocks.
+    struct Reach {
+        std::vector<int> kept, mixed;
+    };
+    Reach reach_of(const Operators& ops, std::size_t cell, int out_count) {
+        Reach r;
+        r.kept.assign(static_cast<std::size_t>(out_count), 0);
+        r.mixed = r.kept;
+        for (const Block& b : ops.parts[cell]->blocks) {
+            if (b.format() != BlockFormat::SPARSE || b.to.kind != SetKind::OUT) {
+                continue;
+            }
+            for (const int row : std::get<SparseBlock>(b.payload).rows) {
+                (b.arrival == Arrival::KEPT ? r.kept : r.mixed)[static_cast<std::size_t>(row)] += 1;
+            }
+        }
+        return r;
+    }
+
+    Real mean3(Colour c) {
+        return (c.x + c.y + c.z) / 3.0;
+    }
+
+    // (c) an arrangement solved with the lamp side's right-hand side, and what D_dir is on
+    // its cells' out-entries.
+    void check_solved(const std::string& name, int n, int K, bool print_cells) {
         ArrangementCounts counts;
-        counts.n = 6;
-        counts.K = 2;
-        counts.passage = {2, 2, 64, 1};
-        const Arrangement a = make_arrangement("room", 8, 8, counts);
-        std::vector<UnifiedCell> cells;
-        for (const HandmadeCell& h : a.cells) {
-            cells.push_back(h.cell);
-        }
-        AssembledScene scene = assemble(cells, 4, 4, 4);
-        FieldBuildCounts build;
-        build.l_p = 3;
-        build.l_d = 3;
-        build.max_events = 64;
-        build.stream = 1;
-        const Operators ops = prepare_operators(cells, scene, build);
-        std::vector<const UnifiedCell*> pointers;
-        for (const UnifiedCell& c : cells) {
-            pointers.push_back(&c);
-        }
-        const Carrier carrier(pointers);
+        counts.n = n;
+        counts.K = K;
+        counts.passage = {3, 3, 64, 1};
+        counts.handover_m = 4;
+        counts.table_q = 4;
+        counts.table_s = 4;
+        BoundArrangement b = bind(make_arrangement(name, 8, 8, counts), counts);
+        const Carrier carrier(b.pointers());
         LampCounts lc;
         lc.lines = 400000;
         lc.direction_side = 8;
         lc.max_events = 64;
         lc.max_steps = 4096;
         lc.stream = 1;
-        const LampSide lamp = lamp_side(carrier, scene, lc);
+        const LampSide lamp = lamp_side(carrier, b.scene, lc);
         SolveOptions options;
         options.max_rounds = 400;
-        FieldSolution f = solve(cells, ops, scene, lamp.S, lamp.laid_in, options);
-        long unplaced = 0;
-        make_differences(scene, f, &unplaced);
-        Real mean_ratio = 0.0, worst_ratio = 0.0, dir_ratio = 0.0;
-        long counted = 0, finite = 0;
-        for (std::size_t e = 0; e < static_cast<std::size_t>(scene.numbering.entry_count); ++e) {
-            const Real m = scene.measure(static_cast<int>(e));
-            const Colour field = scene.faces.entry_side(static_cast<int>(e)) == SIDE_OUT
-                                     ? f.u[e] : f.in_field[e];
-            const Real L = (field.x + field.y + field.z) / (3.0 * m);
-            const Real dp = (f.d_pos[e].x + f.d_pos[e].y + f.d_pos[e].z) / 3.0;
-            const Real dd = (f.d_dir[e].x + f.d_dir[e].y + f.d_dir[e].z) / 3.0;
-            finite += std::isfinite(dp) && std::isfinite(dd) && dp >= 0.0 && dd >= 0.0 ? 1 : 0;
-            if (L > 0.0) {
-                ++counted;
-                mean_ratio += dp / L;
-                worst_ratio = std::max(worst_ratio, dp / L);
-                dir_ratio += dd / L;
+        FieldSolution f = solve(b.cells, b.operators, b.scene, lamp.S, lamp.laid_in, options);
+        DifferenceReport report;
+        make_differences(b.scene, b.operators, f, &report);
+        const EntryNumbering& num = b.scene.numbering;
+        std::printf("%s (n %d, K %d): %zu cells, %d entries; out-entries whose KEPT lights fill more "
+                    "than the measure: %ld (worst excess %.2e of the measure; beyond %.0f times "
+                    "the root of their own shares' squares: %ld); unreadable %ld; laid light "
+                    "unplaced %ld\n",
+                    name.c_str(), n, K, b.cells.size(), num.entry_count, report.overfilled,
+                    report.worst_overfill, OVERFILL_STANDARD_ERRORS, report.beyond_noise,
+                    report.unreadable, report.laid_unplaced);
+        expect(report.beyond_noise == 0, name + ": no out-entry's KEPT lights overfill it beyond the "
+                                                "builder's sampling noise");
+        long one_light = 0, one_light_nonzero = 0, many = 0;
+        Real total_ratio = 0.0;
+        long counted = 0;
+        for (std::size_t c = 0; c < b.cells.size(); ++c) {
+            if (!b.operators.parts[c]) {
+                continue;
+            }
+            const int out = static_cast<int>(num.out_global[c].size());
+            const Reach r = reach_of(b.operators, c, out);
+            long kept = 0, mixed = 0, lit_entries = 0;
+            Real mean = 0.0, largest = 0.0;
+            for (int o = 0; o < out; ++o) {
+                const std::size_t g = static_cast<std::size_t>(num.out_global[c][static_cast<std::size_t>(o)]);
+                const Real L = mean3(f.u[g]) / b.scene.measure(static_cast<int>(g));
+                const Real d = mean3(f.d_dir[g]);
+                kept += r.kept[static_cast<std::size_t>(o)] > 0 ? 1 : 0;
+                mixed += r.mixed[static_cast<std::size_t>(o)] > 0 ? 1 : 0;
+                if (r.kept[static_cast<std::size_t>(o)] == 0) {
+                    ++one_light;
+                    one_light_nonzero += (f.d_dir[g].x != 0.0 || f.d_dir[g].y != 0.0 || f.d_dir[g].z != 0.0) ? 1 : 0;
+                } else {
+                    ++many;
+                }
+                if (L > 0.0 && r.kept[static_cast<std::size_t>(o)] > 0) {
+                    ++lit_entries;
+                    mean += d / L;
+                    largest = std::max(largest, d / L);
+                    total_ratio += d / L;
+                    ++counted;
+                }
+            }
+            if (print_cells) {
+                std::printf("    cell %2zu: %4d out-entries, %4ld reached by a KEPT column, %4ld by a "
+                            "MIXED one; D_dir / radiance over the lit KEPT-reached ones: mean %.4f, "
+                            "largest %.4f (%ld)\n",
+                            c, out, kept, mixed, lit_entries > 0 ? mean / static_cast<Real>(lit_entries) : 0.0,
+                            largest, lit_entries);
             }
         }
-        std::printf("  %ld entries with light: D_pos / radiance mean %.3f, largest %.3f; D_dir / "
-                    "radiance mean %.3f; laid light unplaced: %ld\n", counted,
-                    mean_ratio / static_cast<Real>(counted), worst_ratio,
-                    dir_ratio / static_cast<Real>(counted), unplaced);
-        expect(finite == scene.numbering.entry_count, "every difference is finite and not negative");
+        std::printf("    out-entries no KEPT column reaches (one light): %ld, of them with D_dir not "
+                    "0: %ld; reached by KEPT columns: %ld (mean D_dir / radiance there %.4f)\n",
+                    one_light, one_light_nonzero, many,
+                    counted > 0 ? total_ratio / static_cast<Real>(counted) : 0.0);
+        expect(one_light > 0 && one_light_nonzero == 0,
+               name + ": an out-entry no KEPT column reaches is one light: D_dir 0 exactly");
+    }
+
+    // (d) KEPT blocks by hand: the lights of an out-entry by the formula, against the
+    // analytic value; a uniform in-field through a lossless KEPT permutation; a KEPT APPLY
+    // block.
+    void check_kept_by_hand() {
+        std::printf("(d) a KEPT block by hand\n");
+        const int n = 2, K = 2;
+        for (const auto& [a, w] : std::vector<std::pair<Real, Colour>>{
+                 {1.0, {1.0, 1.0, 1.0}}, {0.7, {1.0, 1.0, 1.0}}, {0.7, {0.9, 0.8, 0.7}}}) {
+            std::vector<UnifiedCell> cells{box_cell({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0},
+                                                    [K, a, w](const CellEntries& e) {
+                                                        return kept_part(e, K, a, w, false);
+                                                    })};
+            AssembledScene scene = assemble(cells, 4, 4, 4);
+            const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
+            const EntryNumbering& num = scene.numbering;
+            const CellEntries& e = scene.cell_entries[0];
+            // Uniform radiance in every in-entry (a different radiance a channel), then
+            // two radiances alternating by square.
+            for (const bool uniform : {true, false}) {
+                std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count));
+                std::vector<Colour> radiance_in(static_cast<std::size_t>(e.in_count()));
+                for (int i = 0; i < e.in_count(); ++i) {
+                    const Colour L = uniform ? Colour{1.0, 2.0, 3.0}
+                                             : (e.in_ref[static_cast<std::size_t>(i)].square % 2 == 0
+                                                    ? Colour{1.0, 2.0, 3.0} : Colour{4.0, 1.0, 0.5});
+                    radiance_in[static_cast<std::size_t>(i)] = L;
+                    const int g = num.in_global[0][static_cast<std::size_t>(i)];
+                    x[static_cast<std::size_t>(g)] = e.in_measure[static_cast<std::size_t>(i)] * L;
+                }
+                FieldSolution f;
+                f.u = apply(ops, scene, x);
+                f.xu = x;
+                f.in_field = x;
+                DifferenceReport report;
+                make_differences(scene, ops, f, &report);
+                // The analytic value: out-entry k of a piece holds the light of in-entry k
+                // (the share a w of its measure, radiance L_k) and of in-entry k - 1 (the
+                // share (1 - a) w, radiance L_(k-1)), and a dark rest of the share 1 - w
+                // (a column's loss is a share that no light covers: the type gives no
+                // other place); Lbar = w (a L_k + (1 - a) L_(k-1)).
+                Real worst = 0.0, largest = 0.0;
+                const int KK = K * K;
+                for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                    for (int k = 0; k < KK; ++k) {
+                        const Colour Lk = radiance_in[static_cast<std::size_t>(e.in_group[p].first + k)];
+                        const Colour Lp = radiance_in[static_cast<std::size_t>(
+                            e.in_group[p].first + (k + KK - 1) % KK)];
+                        const std::size_t g = static_cast<std::size_t>(
+                            num.out_global[0][static_cast<std::size_t>(e.out_group[p].first + k)]);
+                        for (int ch = 0; ch < 3; ++ch) {
+                            const Real mean = w[ch] * (a * Lk[ch] + (1.0 - a) * Lp[ch]);
+                            const Real want = a * w[ch] * std::fabs(Lk[ch] - mean) +
+                                              (1.0 - a) * w[ch] * std::fabs(Lp[ch] - mean) +
+                                              (1.0 - w[ch]) * std::fabs(mean);
+                            worst = std::max(worst, std::fabs(f.d_dir[g][ch] - want));
+                            largest = std::max(largest, want);
+                        }
+                    }
+                }
+                std::printf("  share %.1f, weight %.1f, %s in-field: largest D_dir %.4f, worst |service - "
+                            "analytic| %.2e; overfilled %ld (excess %.1e)\n", a, w.x,
+                            uniform ? "uniform" : "two-radiance", largest, worst, report.overfilled,
+                            report.worst_overfill);
+                const Real bar = numerics().check_same_values * (1.0 + largest);
+                const bool lossless = w.x == 1.0;
+                const bool two_lights = !uniform && a != 1.0;
+                if (lossless) {
+                    expect(worst <= bar && (two_lights ? largest > 0.0 : largest <= bar),
+                           two_lights ? "two lights in an out-entry: D_dir equals the analytic two-light value"
+                                      : "one light in an out-entry (one radiance, or one column): D_dir 0 to rounding");
+                } else {
+                    expect(worst <= bar && largest > 0.0,
+                           "a lossy column: D_dir equals the analytic value (the loss a dark share)");
+                }
+                expect(report.overfilled == 0, "the KEPT lights fill no more than the measure");
+            }
+        }
+        // A KEPT block in the APPLY format: not readable; the cell's product gives it.
+        {
+            std::vector<UnifiedCell> cells{box_cell({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0},
+                                                    [K](const CellEntries& e) {
+                                                        return kept_part(e, K, 0.6, {1.0, 1.0, 1.0}, true);
+                                                    })};
+            AssembledScene scene = assemble(cells, 4, 4, 4);
+            const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
+            const EntryNumbering& num = scene.numbering;
+            std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count));
+            for (std::size_t i = 0; i < num.in_global[0].size(); ++i) {
+                x[static_cast<std::size_t>(num.in_global[0][i])] =
+                    scene.measure(num.in_global[0][i]) * Colour{1.0 + 0.1 * (i % 5), 1.0, 2.0};
+            }
+            FieldSolution f;
+            f.u = apply(ops, scene, x);
+            f.xu = x;
+            f.in_field = x;
+            DifferenceReport report;
+            make_differences(scene, ops, f, &report);
+            Real worst = 0.0;
+            for (const int g : num.out_global[0]) {
+                const Colour L = (1.0 / scene.measure(g)) * f.u[static_cast<std::size_t>(g)];
+                worst = std::max(worst, std::fabs(f.d_dir[static_cast<std::size_t>(g)].x - L.x));
+            }
+            std::printf("  KEPT APPLY block, no product: %ld out-entries unreadable, D_dir = mean "
+                        "radiance (worst difference %.1e)\n", report.unreadable, worst);
+            expect(report.unreadable == static_cast<long>(num.out_global[0].size()) && worst == 0.0,
+                   "a KEPT APPLY block: its out-entries are held as not readable, D_dir their mean radiance");
+            f.products.assign(1, {});
+            f.products[0][DIFFERENCES_PRODUCT] = std::vector<Colour>(num.out_global[0].size(), Colour{0.25, 0.5, 0.75});
+            make_differences(scene, ops, f, &report);
+            expect(report.unreadable == 0 &&
+                       f.d_dir[static_cast<std::size_t>(num.out_global[0][3])].y == 0.5,
+                   "a KEPT APPLY block with the cell's product: the product is D_dir");
+            // A KEPT block of the LOW_RANK format throws by name.
+            std::vector<UnifiedCell> low{box_cell({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0},
+                                                  [](const CellEntries&) {
+                                                      FieldPart part;
+                                                      Block blk;
+                                                      blk.from = {SetKind::IN, 0};
+                                                      blk.to = {SetKind::OUT, 0};
+                                                      blk.arrival = Arrival::KEPT;
+                                                      blk.payload = LowRankBlock{};
+                                                      part.blocks.push_back(blk);
+                                                      return part;
+                                                  })};
+            AssembledScene lscene = assemble(low, 4, 4, 4);
+            const Operators lops = prepare_operators(low, lscene, FieldBuildCounts{});
+            FieldSolution lf;
+            lf.u.assign(static_cast<std::size_t>(lscene.numbering.unknown_count), Colour{});
+            lf.xu = lf.u;
+            lf.in_field = lf.u;
+            std::string said;
+            try {
+                make_differences(lscene, lops, lf);
+            } catch (const std::logic_error& error) {
+                said = error.what();
+            }
+            expect(said.find("format not built yet") != std::string::npos,
+                   "a KEPT LOW_RANK block throws by name: " + said);
+        }
+    }
+
+    // (e) the mirror slab's operator, an in-field of two radiances on two in-entries
+    // that reach one out-entry, against the two-light formula computed apart.
+    void check_mirror_by_hand() {
+        std::printf("(e) the mirror slab's passage columns, two radiances by hand\n");
+        std::vector<UnifiedCell> cells{mirror_slab({1.0, 0.5, 1.0}, 4, 2, 3, {0.9, 0.85, 0.8}).cell};
+        AssembledScene scene = assemble(cells, 4, 4, 4);
+        FieldBuildCounts build;
+        build.l_p = 4;
+        build.l_d = 4;
+        build.max_events = 64;
+        build.stream = 3;
+        const Operators ops = prepare_operators(cells, scene, build);
+        const EntryNumbering& num = scene.numbering;
+        // The KEPT triplets by out-entry, and the columns' sums.
+        std::map<int, std::vector<std::pair<int, Colour>>> reaching;
+        for (const Block& b : ops.parts[0]->blocks) {
+            if (b.arrival != Arrival::KEPT) {
+                continue;
+            }
+            const SparseBlock& sp = std::get<SparseBlock>(b.payload);
+            for (std::size_t k = 0; k < sp.vals.size(); ++k) {
+                reaching[sp.rows[k]].push_back({sp.cols[k], sp.vals[k]});
+            }
+        }
+        int target = -1;
+        for (const auto& [o, list] : reaching) {
+            if (list.size() >= 2 && (target < 0 || list.size() > reaching[target].size())) {
+                target = o;
+            }
+        }
+        expect(target >= 0, "an out-entry is reached by two KEPT columns of the mirror slab");
+        if (target < 0) {
+            return;
+        }
+        const auto& list = reaching[target];
+        std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count));
+        const Colour LA{3.0, 2.0, 1.0}, LB{0.5, 1.0, 4.0};
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const int g = num.in_global[0][static_cast<std::size_t>(list[i].first)];
+            x[static_cast<std::size_t>(g)] = scene.measure(g) * (i == 0 ? LA : LB);
+        }
+        FieldSolution f;
+        f.u = apply(ops, scene, x);
+        f.xu = x;
+        f.in_field = x;
+        DifferenceReport report;
+        make_differences(scene, ops, f, &report);
+        const int go = num.out_global[0][static_cast<std::size_t>(target)];
+        const Real me = scene.measure(go);
+        // By the formula, apart: every KEPT column that reaches the entry is a light of
+        // the in-entry's radiance over the share F[e,j] measure_j; the rest of the
+        // measure carries the rest of the flux.
+        Colour want{};
+        for (int ch = 0; ch < 3; ++ch) {
+            Real flux = 0.0, share_sum = 0.0;
+            std::vector<std::pair<Real, Real>> lights;  // (share, radiance)
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                const int g = num.in_global[0][static_cast<std::size_t>(list[i].first)];
+                const Real mj = scene.measure(g);
+                const Real Lj = x[static_cast<std::size_t>(g)][ch] / mj;
+                lights.push_back({list[i].second[ch] * mj, Lj});
+                flux += list[i].second[ch] * x[static_cast<std::size_t>(g)][ch];
+                share_sum += list[i].second[ch] * mj;
+            }
+            const Real rest = std::max<Real>(0.0, me - share_sum);
+            const Real mean = f.u[static_cast<std::size_t>(go)][ch] / me;
+            Real d = rest > 0.0 ? rest * std::fabs((f.u[static_cast<std::size_t>(go)][ch] - flux) / rest - mean) : 0.0;
+            for (const auto& [share, R] : lights) {
+                d += share * std::fabs(R - mean);
+            }
+            (ch == 0 ? want.x : ch == 1 ? want.y : want.z) = d / me;
+        }
+        Real worst = 0.0, size = 0.0;
+        for (int ch = 0; ch < 3; ++ch) {
+            worst = std::max(worst, std::fabs(f.d_dir[static_cast<std::size_t>(go)][ch] - want[ch]));
+            size = std::max(size, want[ch]);
+        }
+        std::printf("  out-entry %d reached by %zu KEPT columns, radiances in: %.1f and %.1f (first "
+                    "channel); D_dir by the service %.6g, by the formula apart %.6g (mean radiance "
+                    "%.4g)\n", target, list.size(), LA.x, LB.x, f.d_dir[static_cast<std::size_t>(go)].x,
+                    want.x, f.u[static_cast<std::size_t>(go)].x / me);
+        expect(size > 0.0 && worst <= numerics().check_same_values * size,
+               "the mirror slab's out-entry of two lights: D_dir equals the two-light formula");
+    }
+
+    // (f) The builder's overfill is its sampling noise: it falls as its lines rise.
+    void check_overfill_falls() {
+        std::printf("(f) the overfill of the entries against the builder's lines\n");
+        Real worst[2] = {0.0, 0.0};
+        int at = 0;
+        for (const int l : {3, 6}) {
+            ArrangementCounts counts;
+            counts.n = 4;
+            counts.K = 2;
+            counts.passage = {l, l, 64, 1};
+            counts.handover_m = 4;
+            counts.table_q = 4;
+            counts.table_s = 4;
+            BoundArrangement b = bind(make_arrangement("mirror_wall", 8, 8, counts), counts);
+            const Carrier carrier(b.pointers());
+            LampCounts lc;
+            lc.lines = 200000;
+            lc.direction_side = 8;
+            lc.max_events = 64;
+            lc.max_steps = 4096;
+            lc.stream = 1;
+            const LampSide lamp = lamp_side(carrier, b.scene, lc);
+            SolveOptions options;
+            options.max_rounds = 400;
+            FieldSolution f = solve(b.cells, b.operators, b.scene, lamp.S, lamp.laid_in, options);
+            DifferenceReport report;
+            make_differences(b.scene, b.operators, f, &report);
+            worst[at] = report.worst_overfill;
+            std::printf("  mirror_wall, builder lines %d x %d a position and direction: %ld "
+                        "out-entries overfilled, worst excess %.3f of the measure\n", l, l,
+                        report.overfilled, report.worst_overfill);
+            ++at;
+        }
+        expect(worst[1] < worst[0], "the worst overfill falls as the builder's lines rise");
     }
 
 }  // namespace
@@ -331,7 +643,15 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     check_linear();
     check_hand_over();
-    check_room();
+    check_kept_by_hand();
+    check_mirror_by_hand();
+    std::printf("(c) solved with the lamp side's right-hand side, out-entries' D_dir by kind\n");
+    check_solved("room", 6, 2, false);
+    check_solved("mirror_wall", 6, 2, true);
+    check_solved("room_fog", 4, 2, true);
+    check_solved("room_glass", 4, 2, false);
+    check_solved("room_glossy", 4, 2, false);
+    check_overfill_falls();
     std::printf("fieldsolve_differences: %s\n", bad == 0 ? "ok" : "FAILED");
     return bad == 0 ? 0 : 1;
 }

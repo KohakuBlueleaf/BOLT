@@ -22,10 +22,11 @@ namespace bolt::fieldsolve_cells {
     // One block of triplets between two sets, as a SPARSE block (by group of column, one
     // group a piece for an IN column) or as an APPLY block that adds the same triplets.
     inline Block make_block(SetId from, SetId to, const std::vector<Triplet>& t, int columns,
-                            bool as_apply) {
+                            bool as_apply, Arrival arrival = Arrival::MIXED) {
         Block b;
         b.from = from;
         b.to = to;
+        b.arrival = arrival;
         if (as_apply) {
             ApplyBlock a;
             a.apply = [t](const std::vector<Colour>& x, std::vector<Colour>& y) {
@@ -153,6 +154,29 @@ namespace bolt::fieldsolve_cells {
             }
         }
         return y;
+    }
+
+}  // namespace bolt::fieldsolve_cells
+
+namespace bolt::fieldsolve_cells {
+
+    // A KEPT block: in-entry k of a piece sends the share `a` of its light to out-entry k
+    // of the piece and the rest to out-entry (k + 1) mod K^2, both with the weight w (a
+    // lossless passage for w = 1): an out-entry holds the lights of two in-entries.
+    inline FieldPart kept_part(const CellEntries& e, int K, Real a, Colour w, bool as_apply) {
+        FieldPart part;
+        std::vector<Triplet> t;
+        const int KK = K * K;
+        for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+            for (int k = 0; k < KK; ++k) {
+                t.push_back({e.out_group[p].first + k, e.in_group[p].first + k, a * w});
+                t.push_back({e.out_group[p].first + (k + 1) % KK, e.in_group[p].first + k,
+                             (1.0 - a) * w});
+            }
+        }
+        part.blocks.push_back(make_block({SetKind::IN, 0}, {SetKind::OUT, 0}, t, e.in_count(),
+                                         as_apply, Arrival::KEPT));
+        return part;
     }
 
 }  // namespace bolt::fieldsolve_cells
