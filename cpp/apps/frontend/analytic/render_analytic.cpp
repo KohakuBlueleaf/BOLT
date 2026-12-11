@@ -37,11 +37,11 @@ int main(int argc, char** argv) {
                 b.cells.size(),
                 b.scene.numbering.entry_count, b.operators.builds,
                         b.operators.expressed);
-    const Carrier carrier(b.pointers());
     const BoundArrangement original =
         bind(analytic_check::original_room(room, width, height, counts), counts);
     const CarryPicture truth = chain_run::truth_of(original, o);
-    const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);
-    chain_run::read_chain(b, carrier, solved, truth, "analytic_" + room, o);
+    const CarryCamera camera = b.camera;
+    const FrameResult frame = chain_run::solve_chain(b, o);
+    chain_run::read_chain(frame, camera, truth, "analytic_" + room, o);
     return 0;
 }

@@ -47,11 +47,11 @@ int main(int argc, char** argv) {
                 b.cells.size(),
                 b.scene.numbering.entry_count, b.operators.builds,
                         b.operators.expressed);
-    const Carrier carrier(b.pointers());
     const CarryPicture truth = chain_run::truth_of(b, o);
-    const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);
+    const CarryCamera camera = b.camera;
+    const FrameResult frame = chain_run::solve_chain(b, o);
     const std::string name = "emitter_" + layout + "_" + kind;
-    chain_run::read_chain(b, carrier, solved, truth,
+    chain_run::read_chain(frame, camera, truth,
                           name + (lines ? "_lines" : "_field"), o);
     return 0;
 }

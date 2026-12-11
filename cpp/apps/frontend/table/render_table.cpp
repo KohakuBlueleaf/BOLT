@@ -34,37 +34,36 @@ int main(int argc, char** argv) {
     const int height = std::atoi(o.positional[1].c_str());
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
-    BoundArrangement original = bind(make_arrangement("room", width, height, counts),
-                                     counts);
-    const Carrier original_carrier(original.pointers());
+    BoundArrangement original =
+        bind(make_arrangement("room", width, height, counts), counts);
     const CarryPicture truth = chain_run::truth_of(original, o);
+    const CarryCamera camera = original.camera;
 
-    std::printf("-- the handmade room\n");
-    const chain_run::Solved plain = chain_run::solve_chain(original, original_carrier,
-                                                           o);
-    chain_run::read_chain(original, original_carrier, plain, truth,
-                          "table_room_original", o);
+    if (!table_only) {
+        std::printf("-- the handmade room\n");
+        const FrameResult plain = chain_run::solve_chain(original, o);
+        chain_run::read_chain(plain, camera, truth, "table_room_original", o);
+    }
 
     std::printf("-- the room with its floor a table\n");
     BoundArrangement b = table_check::bind_tabulated(
         make_arrangement("room", width, height, counts), counts);
-    const Carrier carrier(b.pointers());
-    const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);
+    const FrameResult frame = chain_run::solve_chain(b, o);
     {
         // Where the solved light goes to the sink, by cell and face of the out-entry.
-        const EntryNumbering& num = b.scene.numbering;
+        const AssembledScene& scene = frame.scene();
+        const EntryNumbering& num = scene.numbering;
         std::map<std::pair<int, int>, Real> by;
         Real total = 0.0;
         for (int e = 0; e < num.entry_count; ++e) {
             if (num.side_of[static_cast<std::size_t>(e)] != SIDE_OUT) {
                 continue;
             }
-            const Real x = solved.solution.u[static_cast<std::size_t>(e)].x *
-                           b.scene.table.sink[static_cast<std::size_t>(e)];
+            const Real x = frame.solution().u[static_cast<std::size_t>(e)].x *
+                           scene.table.sink[static_cast<std::size_t>(e)];
             const int cell = num.cell_of[static_cast<std::size_t>(e)];
             const int local = num.local_of[static_cast<std::size_t>(e)];
-            const CellEntries& ce =
-                b.scene.cell_entries[static_cast<std::size_t>(cell)];
+            const CellEntries& ce = scene.cell_entries[static_cast<std::size_t>(cell)];
             const int piece = ce.out_ref[static_cast<std::size_t>(local)].piece;
             const int face = ce.pieces[static_cast<std::size_t>(piece)].face;
             by[{cell, face}] += x;
@@ -73,11 +72,11 @@ int main(int argc, char** argv) {
         for (const auto& [k, v] : by) {
             if (v > 0.01 * total) {
                 std::printf("sink by cell %d face %d: %.1f %% of the sink (red "
-                            "channel)\n", k.first,
-                            k.second, 100.0 * v / total);
+                            "channel)\n",
+                            k.first, k.second, 100.0 * v / total);
             }
         }
     }
-    chain_run::read_chain(b, carrier, solved, truth, "table_room_table", o);
+    chain_run::read_chain(frame, camera, truth, "table_room_table", o);
     return 0;
 }

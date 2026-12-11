@@ -61,11 +61,11 @@ int main(int argc, char** argv) {
         const ArrangementCounts counts = chain_run::counts_of(o);
         BoundArrangement b = table_check::bind_tabulated(
             make_arrangement("room", width, height, counts), counts);
-        const Carrier carrier(b.pointers());
-        const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);
-        const FieldLedger& F = solved.solution.ledger;
+        const CarryCamera camera = b.camera;
+        const FrameResult frame = chain_run::solve_chain(b, o);
+        const FieldLedger& F = frame.solution().ledger;
         sink[i] = chain_run::sum3(F.sink) / chain_run::sum3(F.S + F.laid_in);
-        const ReadPicture picture = chain_run::read_at(b, carrier, solved, 0.02, o);
+        const ReadPicture picture = chain_run::read_at(frame, camera, 0.02, o);
         deviation[i] = (mean_of(picture.mean) - truth_mean) / truth_mean;
         std::printf("    n %2d: the picture's mean is %+.2f %% of the truth's; %.2f %% "
                     "of "

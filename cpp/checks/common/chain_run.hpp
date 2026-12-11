@@ -17,6 +17,8 @@
 
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/walk.hpp"
+#include "bolt/backend/frame/cost.hpp"
+#include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
@@ -170,56 +172,52 @@ namespace chain_run {
                 std::sqrt(sum_s2 / blocks) / mean_b};
     }
 
-    // The lamp side, the solve and the differences on the bound arrangement.
-    struct Solved {
-        LampSide lamp;
-        FieldSolution solution;
-    };
-
-    inline Solved solve_chain(BoundArrangement& b, const Carrier& carrier,
-                              const Options& o) {
-        Solved s;
+    // The frame (backend/frame) on the bound arrangement: the lamp end, the loop and
+    // the differences. The cells, the assembly and the operators are moved into the
+    // result; the arrangement's camera stays with the arrangement.
+    inline FrameResult solve_chain(BoundArrangement& b, const Options& o) {
+        FrameCounts counts;
+        counts.handover_m = o.hm;
+        counts.table_q = o.q;
+        counts.table_s = o.s;
+        counts.builder = counts_of(o).passage;
+        counts.solve.max_rounds = 400;
         LampCounts lc;
         lc.lines = o.lines;
         lc.direction_side = o.d;
         lc.max_events = o.events;
         lc.max_steps = o.steps;
         lc.stream = 1;
-        auto t0 = std::chrono::steady_clock::now();
-        s.lamp = lamp_side(carrier, b.scene, lc);
-        const LampLedger& L = s.lamp.ledger;
+        FrameResult frame =
+            run_frame_bound(std::move(b.cells), std::move(b.scene),
+                            std::move(b.operators), counts, standard_stages(lc));
+        const LampLedger& L = frame.products.get<LampLedger>(product::LAMP_LEDGER);
         const Real em = sum3(L.emitted);
         std::printf("lamp side: %ld lines, emitted %.4e: sink %.3f absorbed %.3f cut "
-                    "%.3f lost %.3f S %.3f laid %.3f (closes to %+.1e), %.1f s\n",
+                    "%.3f lost %.3f S %.3f laid %.3f (closes to %+.1e)\n",
                     L.lines, em, sum3(L.sink) / em, sum3(L.absorbed) / em,
                     sum3(L.cut) / em, sum3(L.lost) / em, sum3(L.s_power()) / em,
-                    sum3(L.laid_in) / em, sum3(L.out() - L.emitted) / em,
-                    seconds_since(t0));
-        t0 = std::chrono::steady_clock::now();
-        SolveOptions so;
-        so.max_rounds = 400;
-        s.solution = solve(b.cells, b.operators, b.scene, s.lamp.S, s.lamp.laid_in, so);
-        DifferenceReport report;
-        make_differences(b.scene, b.operators, s.solution, &report);
-        const FieldLedger& F = s.solution.ledger;
+                    sum3(L.laid_in) / em, sum3(L.out() - L.emitted) / em);
+        const FieldSolution& solution = frame.solution();
+        const FieldLedger& F = solution.ledger;
         const Real in = sum3(F.S + F.laid_in);
+        const DifferenceReport& report =
+            frame.products.get<DifferenceReport>(product::DIFFERENCES);
         std::printf("solve: %d rounds, coarse block %d, residual %+.2e of the put in "
                     "%.4e; sink %.3f absorbed or taken %.3f; differences: %ld entries "
-                    "overfilled (%ld beyond noise), %ld unreadable, %.1f s\n",
-                    s.solution.rounds, s.solution.coarse_block, sum3(F.residual) / in,
-                            in,
+                    "overfilled (%ld beyond noise), %ld unreadable\n",
+                    solution.rounds, solution.coarse_block, sum3(F.residual) / in, in,
                     sum3(F.sink) / in, sum3(F.absorbed + F.taken) / in,
-                            report.overfilled,
-                    report.beyond_noise, report.unreadable, seconds_since(t0));
-        return s;
+                    report.overfilled, report.beyond_noise, report.unreadable);
+        return frame;
     }
 
     // One read of the solved field at e.
-    inline ReadPicture read_at(const BoundArrangement& b, const Carrier& carrier,
-                               const Solved& solved, Real e, const Options& o) {
+    inline ReadPicture read_at(const FrameResult& frame, const CarryCamera& camera,
+                               Real e, const Options& o) {
         ReadInputs inputs;
-        inputs.scene = &b.scene;
-        inputs.solution = &solved.solution;
+        inputs.scene = &frame.scene();
+        inputs.solution = &frame.solution();
         ReadOptions options;
         options.e = e;
         options.g = o.g;
@@ -227,19 +225,17 @@ namespace chain_run {
         options.max_events = o.events;
         options.max_steps = o.steps;
         options.stream = 11;
-        const Reader reader(carrier, inputs, options);
-        return read_render(reader, b.camera, o.samples);
+        const Reader reader(frame.carrier(), inputs, options);
+        return read_render(reader, camera, o.samples);
     }
 
     // The read at e = 0, the default e and infinity against `truth`; the pictures go to
-    // out/NAME_{truth,e0,edefault,einf}.
-    inline void read_chain(const BoundArrangement& b, const Carrier& carrier,
-                           const Solved& solved, const CarryPicture& truth,
-                           const std::string& name, const Options& o) {
-        const int width = b.camera.width, height = b.camera.height;
-        ReadInputs inputs;
-        inputs.scene = &b.scene;
-        inputs.solution = &solved.solution;
+    // out/NAME_{truth,e0,edefault,einf}. The cost table of the frame is printed after
+    // them with the read of the default e as its read row.
+    inline void read_chain(const FrameResult& frame, const CarryCamera& camera,
+                           const CarryPicture& truth, const std::string& name,
+                           const Options& o) {
+        const int width = camera.width, height = camera.height;
         const std::vector<std::size_t> shape{static_cast<std::size_t>(height),
                                              static_cast<std::size_t>(width), 3};
         const std::string out = std::string(BOLT_OUT_DIR) + "/" + name;
@@ -251,18 +247,16 @@ namespace chain_run {
         const Real inf = std::numeric_limits<Real>::infinity();
         const std::pair<std::string, Real> reads[] = {
             {"e0", 0.0}, {"edefault", o.e}, {"einf", inf}};
+        ReadCost cost;
         for (const auto& [tag, e] : reads) {
-            ReadOptions options;
-            options.e = e;
-            options.g = o.g;
-            options.g_direct = o.gd;
-            options.max_events = o.events;
-            options.max_steps = o.steps;
-            options.stream = 11;
             const auto t0 = std::chrono::steady_clock::now();
-            const Reader reader(carrier, inputs, options);
-            const ReadPicture picture = read_render(reader, b.camera, o.samples);
+            const ReadPicture picture = read_at(frame, camera, e, o);
             const Real t = seconds_since(t0);
+            if (tag == "edefault") {
+                cost.stats = picture.stats;
+                cost.primary_lines = static_cast<long>(width) * height * o.samples;
+                cost.seconds = t;
+            }
             const PictureData a{width, height, picture.mean, picture.error};
             const PictureData ref{width, height, truth.mean, truth.error};
             const PictureComparison c = compare_pictures(a, ref, 8);
@@ -281,7 +275,9 @@ namespace chain_run {
             write_picture(out + "_" + tag, width, height, picture.mean);
             write_npy(out + "_" + tag + "_error.npy", picture.error, shape);
         }
-        std::printf("pictures under %s_*\n", out.c_str());
+        std::printf("pictures under %s_*\n\ncost by stage (the read row: e = %g)\n",
+                    out.c_str(), static_cast<double>(o.e));
+        print_cost_table(stdout, frame, &cost);
     }
 
 }  // namespace chain_run

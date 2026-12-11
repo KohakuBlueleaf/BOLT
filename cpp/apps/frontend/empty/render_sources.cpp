@@ -39,9 +39,9 @@ int main(int argc, char** argv) {
                 b.cells.size(),
                 b.scene.numbering.entry_count, b.operators.builds,
                         b.operators.expressed);
-    const Carrier carrier(b.pointers());
     const CarryPicture truth = chain_run::truth_of(b, o);
-    const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);
-    chain_run::read_chain(b, carrier, solved, truth, layout + "_" + sources, o);
+    const CarryCamera camera = b.camera;
+    const FrameResult frame = chain_run::solve_chain(b, o);
+    chain_run::read_chain(frame, camera, truth, layout + "_" + sources, o);
     return 0;
 }
