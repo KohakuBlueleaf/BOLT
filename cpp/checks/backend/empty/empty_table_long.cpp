@@ -21,26 +21,13 @@ int main(int argc, char** argv) {
             return c;
         };
         auto moved_same = [](const Scene& s, int n, int K, const std::vector<CellCounts>& c,
-                             int q) -> Real {
+                             int q) -> TableDiff {
             const Interface a = build_interface(s, n, K, c);
             const Interface b = build_interface(
                 configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}),
                 n, K, c);
-            const EmptyTable ta = empty_table(a, q), tb = empty_table(b, q);
-            const long ne = a.entry_count();
-            if (ne != b.entry_count() || ta.G.vals.size() != tb.G.vals.size()) {
-                return INFINITY;
-            }
-            const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
-            Real worst = 0.0;
-            for (const auto& [k, v] : ma) {
-                const auto it = mb.find(k);
-                worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
-            }
-            for (int e = 0; e < ne; ++e) {
-                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
-            }
-            return worst;
+            return compare_tables(empty_table(a, q), a.entry_count(), empty_table(b, q),
+                                  b.entry_count());
         };
         const Scene g = gap();
         const std::vector<CellCounts> cg = counts_for(g, "block", {0, 4}, {0, 2});
@@ -55,14 +42,14 @@ int main(int argc, char** argv) {
             }
             prev = r;
         }
-        const Real mg = moved_same(g, 3, 2, cg, 4);
-        std::printf("  gap mixed, scaled by 10, turned by 37 degrees, moved, q 4: worst |G - G'|, "
-                    "|sink - sink'| %.2e\n", mg);
-        failures += mg <= numerics().check_same_values ? 0 : 1;
-        const Real pg = placed_same(g, 3, 2, cg, 4);
-        std::printf("  gap mixed, every cell in its own frame and placed, q 4: worst |G - G'|, "
-                    "|sink - sink'| %.2e\n", pg);
-        failures += pg <= numerics().check_same_values ? 0 : 1;
+        const TableDiff mg = moved_same(g, 3, 2, cg, 4);
+        std::printf("  gap mixed, scaled by 10, turned by 37 degrees, moved, q 4: %s\n",
+                    mg.text().c_str());
+        failures += mg.worst() <= numerics().check_same_values ? 0 : 1;
+        const TableDiff pg = placed_same(g, 3, 2, cg, 4);
+        std::printf("  gap mixed, every cell in its own frame and placed, q 4: %s\n",
+                    pg.text().c_str());
+        failures += pg.worst() <= numerics().check_same_values ? 0 : 1;
         struct Mixed {
             const char* scene;
             const char* special;
@@ -79,14 +66,14 @@ int main(int argc, char** argv) {
             std::snprintf(name, sizeof(name), "%s, %s n %d K %d, the rest n %d K %d,", run.scene,
                           run.special, run.own.n, run.own.K, run.rest.n, run.rest.K);
             sums(it, empty_table(it, 2), name);
-            const Real m = moved_same(s, 8, 4, c, 2);
-            std::printf("  %s scaled by 10, turned by 37 degrees, moved, q 2: worst |G - G'|, "
-                        "|sink - sink'| %.2e\n", name, m);
-            failures += m <= numerics().check_same_values ? 0 : 1;
-            const Real pm = placed_same(s, 8, 4, c, 2);
-            std::printf("  %s every cell in its own frame and placed, q 2: worst |G - G'|, "
-                        "|sink - sink'| %.2e\n", name, pm);
-            failures += pm <= numerics().check_same_values ? 0 : 1;
+            const TableDiff m = moved_same(s, 8, 4, c, 2);
+            std::printf("  %s scaled by 10, turned by 37 degrees, moved, q 2: %s\n",
+                        name, m.text().c_str());
+            failures += m.worst() <= numerics().check_same_values ? 0 : 1;
+            const TableDiff pm = placed_same(s, 8, 4, c, 2);
+            std::printf("  %s every cell in its own frame and placed, q 2: %s\n", name,
+                        pm.text().c_str());
+            failures += pm.worst() <= numerics().check_same_values ? 0 : 1;
         }
     }
     section_done("2b");
@@ -106,27 +93,16 @@ int main(int argc, char** argv) {
             configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}), 8,
             4);
         const EmptyTable ta = empty_table(a, 4), tb = empty_table(b, 4);
-        const long ne = a.entry_count();
-        Real worst = INFINITY;
-        if (ne == b.entry_count() && ta.G.vals.size() == tb.G.vals.size()) {
-            worst = 0.0;
-            const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
-            for (const auto& [k, v] : ma) {
-                const auto it = mb.find(k);
-                worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
-            }
-            for (int e = 0; e < ne; ++e) {
-                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
-            }
-        }
+        const TableDiff diff =
+            compare_tables(ta, a.entry_count(), tb, b.entry_count());
         std::printf("  %s n 8 q 4, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
-                    "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
-                    tb.G.vals.size(), worst);
-        failures += worst <= numerics().check_same_values ? 0 : 1;
-        const Real pw = placed_same(s, 8, 4, {}, 4);
-        std::printf("  %s n 8 q 4, every cell in its own frame and placed: worst |G - G'|, "
-                    "|sink - sink'| %.2e\n", name, pw);
-        failures += pw <= numerics().check_same_values ? 0 : 1;
+                    "%s\n", name, ta.G.vals.size(), tb.G.vals.size(),
+                    diff.text().c_str());
+        failures += diff.worst() <= numerics().check_same_values ? 0 : 1;
+        const TableDiff pw = placed_same(s, 8, 4, {}, 4);
+        std::printf("  %s n 8 q 4, every cell in its own frame and placed: %s\n", name,
+                    pw.text().c_str());
+        failures += pw.worst() <= numerics().check_same_values ? 0 : 1;
     }
     section_done("2c");
     // 2d. Refined grids: the interface check's hand-made refinement (the floor's top face
@@ -173,23 +149,12 @@ int main(int argc, char** argv) {
             configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}), 8,
             4, {}, splits);
         const EmptyTable ta = empty_table(it, 4), tb = empty_table(b, 4);
-        const long ne = it.entry_count();
-        Real worst = INFINITY;
-        if (ne == b.entry_count() && ta.G.vals.size() == tb.G.vals.size()) {
-            worst = 0.0;
-            const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
-            for (const auto& [k, v] : ma) {
-                const auto f = mb.find(k);
-                worst = std::max<Real>(worst, std::fabs(v - (f == mb.end() ? 0.0 : f->second)));
-            }
-            for (int e = 0; e < ne; ++e) {
-                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
-            }
-        }
+        const TableDiff diff =
+            compare_tables(ta, it.entry_count(), tb, b.entry_count());
         std::printf("  %s refined, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
-                    "worst |G - G'|, |sink - sink'| %.2e\n", name, ta.G.vals.size(),
-                    tb.G.vals.size(), worst);
-        failures += worst <= numerics().check_same_values ? 0 : 1;
+                    "%s\n", name, ta.G.vals.size(), tb.G.vals.size(),
+                    diff.text().c_str());
+        failures += diff.worst() <= numerics().check_same_values ? 0 : 1;
     }
     section_done("2d");
     // 4b. The rows for uniform radiance (section 4): on room and box, n 8. At K 4, q 16 the
@@ -219,18 +184,13 @@ int main(int argc, char** argv) {
         // K 2: s 1 and s 8 the same table.
         const Interface i2 = build_interface(scene_by_name(name, 4, 4), 8, 2);
         const EmptyTable a = empty_table(i2, 16, 1), b = empty_table(i2, 16, 8);
-        const long n2 = i2.entry_count();
-        const auto ma = as_map(a, n2), mb = as_map(b, n2);
-        Real k2 = ma.size() == mb.size() ? 0.0 : INFINITY;
-        for (const auto& [key, v] : ma) {
-            const auto f = mb.find(key);
-            k2 = std::max<Real>(k2, std::fabs(v - (f == mb.end() ? 0.0 : f->second)));
-        }
+        const TableDiff k2 = compare_tables(a, i2.entry_count(), b, i2.entry_count());
         // The mean |R - 1| at s 8 falling with q.
         Real prev = INFINITY;
         bool falls = true;
-        std::printf("  %-4s n 8 K 2 q 16: s 1 against s 8 values %zu / %zu, worst |G - G'| %.2e; "
-                    "K 4 s 8 mean |R - 1| by q:", name, a.G.vals.size(), b.G.vals.size(), k2);
+        std::printf("  %-4s n 8 K 2 q 16: s 1 against s 8 values %zu / %zu, %s; "
+                    "K 4 s 8 mean |R - 1| by q:", name, a.G.vals.size(), b.G.vals.size(),
+                    k2.text().c_str());
         for (const int q : {4, 8, 16}) {
             const Real m = rows(itf, empty_table(itf, q, 8)).mean_abs;
             std::printf(" q %d %.3e", q, m);
@@ -238,7 +198,7 @@ int main(int argc, char** argv) {
             prev = m;
         }
         std::printf(" %s\n", falls ? "falling" : "NOT FALLING");
-        failures += k2 <= numerics().check_rows_same_rule ? 0 : 1;
+        failures += k2.worst() <= numerics().check_rows_same_rule ? 0 : 1;
         failures += falls ? 0 : 1;
     }
     section_done("4b");

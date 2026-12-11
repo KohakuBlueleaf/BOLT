@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <string>
 #include <unordered_map>
 
 #include "bolt/frontend/triangles/scene_cells.hpp"
@@ -57,29 +58,79 @@ namespace empty_check {
         return m;
     }
 
+    // Two tables of the same configuration compared entry by entry. A value stored in
+    // one table and not in the other is compared with 0 (its difference is its own
+    // magnitude: a sliver of rounding size may be stored in one and not in the other):
+    // `matched` is the worst |G - G'| over the values stored in both and
+    // |sink - sink'|, `unmatched` the count of the others and `largest` the largest of
+    // them, at (`row`, `col`). A different count of entries is a different structure
+    // (INFINITY).
+    struct TableDiff {
+        Real matched = 0.0, largest = 0.0;
+        long unmatched = 0, row = -1, col = -1;
+        bool same_entries = true;
+
+        Real worst() const {
+            return same_entries ? std::max<Real>(matched, largest) : Real(INFINITY);
+        }
+
+        // "worst |G - G'|, |sink - sink'|" and its numbers, for a printed row.
+        std::string text() const {
+            char b[200];
+            std::snprintf(b, sizeof(b),
+                          "worst |G - G'|, |sink - sink'| %.2e (values in both); "
+                          "unmatched %ld, largest %.2e",
+                          static_cast<double>(same_entries ? matched : Real(INFINITY)),
+                          unmatched, static_cast<double>(largest));
+            return b;
+        }
+    };
+
+    inline TableDiff compare_tables(const EmptyTable& ta, long ne_a,
+                                    const EmptyTable& tb, long ne_b) {
+        TableDiff d;
+        if (ne_a != ne_b) {
+            d.same_entries = false;
+            return d;
+        }
+        const auto ma = as_map(ta, ne_a), mb = as_map(tb, ne_b);
+        auto lone = [&](long key, Real v) {
+            d.unmatched += 1;
+            if (std::fabs(v) > d.largest) {
+                d.largest = std::fabs(v);
+                d.row = key / ne_a;
+                d.col = key % ne_a;
+            }
+        };
+        for (const auto& [k, v] : ma) {
+            const auto it = mb.find(k);
+            if (it == mb.end()) {
+                lone(k, v);
+            } else {
+                d.matched = std::max<Real>(d.matched, std::fabs(v - it->second));
+            }
+        }
+        for (const auto& [k, v] : mb) {
+            if (!ma.count(k)) {
+                lone(k, v);
+            }
+        }
+        for (long e = 0; e < ne_a; ++e) {
+            d.matched = std::max<Real>(d.matched, std::fabs(ta.sink[e] - tb.sink[e]));
+        }
+        return d;
+    }
+
     // The scene's table with every cell in its own frame and its own rigid placement
-    // (configs::placed_cells) against the scene's: the assembly from the placements and the
-    // geometry alone gives the same table. Worst |G - G'|, |sink - sink'| (INFINITY: the
-    // structure differs).
-    inline Real placed_same(const Scene& s, int n, int K, const std::vector<CellCounts>& c, int q) {
+    // (configs::placed_cells) against the scene's: the assembly from the placements and
+    // the geometry alone gives the same table.
+    inline TableDiff placed_same(const Scene& s, int n, int K,
+                                 const std::vector<CellCounts>& c, int q) {
         const std::vector<AssemblyCell> world = assembly_cells(s, n, K, c);
         const Interface a = build_interface(world);
         const Interface b = build_interface(configs::placed_cells(world));
-        const EmptyTable ta = empty_table(a, q), tb = empty_table(b, q);
-        const long ne = a.entry_count();
-        if (ne != b.entry_count() || ta.G.vals.size() != tb.G.vals.size()) {
-            return INFINITY;
-        }
-        const auto ma = as_map(ta, ne), mb = as_map(tb, ne);
-        Real worst = 0.0;
-        for (const auto& [k, v] : ma) {
-            const auto it = mb.find(k);
-            worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
-        }
-        for (int e = 0; e < ne; ++e) {
-            worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
-        }
-        return worst;
+        return compare_tables(empty_table(a, q), a.entry_count(), empty_table(b, q),
+                              b.entry_count());
     }
 
     inline bool exposed_out(const Interface& itf, int e) {

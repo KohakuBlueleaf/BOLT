@@ -115,35 +115,18 @@ int main(int argc, char** argv) {
         const Scene s = gap();
         const Interface a = build_interface(s, 3, 2);
         const EmptyTable ta = empty_table(a, 4);
-        const long ne = a.entry_count();
-        const auto ma = as_map(ta, ne);
         for (const Real angle : {0.0, 37.0}) {
             const Interface b = build_interface(
                 configs::moved(s, 10.0, normalize({1, 2, -0.7}), angle * PI / 180.0, {3, -7, 11}),
                 3, 2);
             const EmptyTable tb = empty_table(b, 4);
-            const auto mb = as_map(tb, ne);
-            Real worst = 0.0;
-            for (const auto& [k, v] : ma) {
-                const auto it = mb.find(k);
-                worst = std::max<Real>(worst, std::fabs(v - (it == mb.end() ? 0.0 : it->second)));
-            }
-            for (const auto& [k, v] : mb) {
-                if (!ma.count(k)) {
-                    worst = std::max<Real>(worst, v);
-                }
-            }
-            for (int e = 0; e < std::min<long>(ne, b.entry_count()); ++e) {
-                worst = std::max<Real>(worst, std::fabs(ta.sink[e] - tb.sink[e]));
-            }
+            const TableDiff diff =
+                compare_tables(ta, a.entry_count(), tb, b.entry_count());
             std::printf("  scaled by 10, turned by %.0f degrees, moved: entries %d / %d, values "
-                        "%zu / %zu, worst |G - G'| and |sink - sink'| %.2e\n",
+                        "%zu / %zu, %s\n",
                         angle, a.entry_count(), b.entry_count(), ta.G.vals.size(),
-                        tb.G.vals.size(), worst);
-            if (!(worst <= numerics().check_same_values) || a.entry_count() != b.entry_count() ||
-                ta.G.vals.size() != tb.G.vals.size()) {
-                failures += 1;
-            }
+                        tb.G.vals.size(), diff.text().c_str());
+            failures += diff.worst() <= numerics().check_same_values ? 0 : 1;
         }
     }
     section_done("4");
