@@ -81,19 +81,16 @@ namespace bolt::interface_build {
             return {{(1.0 / len) * n, p1}, image(l.a), image(l.b)};
         }
 
-        // One leaf of the other cell's face on a shared part, in this face's (s, t).
-        struct OtherLeaf {
+        // One grid cell of the other cell's face on a shared part, in this face's (s, t).
+        struct OtherCell {
             Polygon square;
             Vec2 lo, hi;
             Real world_area = 0.0;
         };
 
-        Polygon leaf_square(int nu, int nv, int iu, int iv, const Leaf& leaf) {
-            const int k = 1 << leaf.level;
-            const Real x0 = static_cast<Real>(iu * k + leaf.x) / (nu * k);
-            const Real x1 = static_cast<Real>(iu * k + leaf.x + 1) / (nu * k);
-            const Real y0 = static_cast<Real>(iv * k + leaf.y) / (nv * k);
-            const Real y1 = static_cast<Real>(iv * k + leaf.y + 1) / (nv * k);
+        Polygon grid_square(int nu, int nv, int iu, int iv) {
+            const Real x0 = static_cast<Real>(iu) / nu, x1 = static_cast<Real>(iu + 1) / nu;
+            const Real y0 = static_cast<Real>(iv) / nv, y1 = static_cast<Real>(iv + 1) / nv;
             return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
         }
 
@@ -117,7 +114,7 @@ namespace bolt::interface_build {
                     set_bounds(open, lo, hi);
                     // Common pieces: the other cell's leaves over the part, and its lines,
                     // in this face's (s, t).
-                    std::vector<OtherLeaf> others;
+                    std::vector<OtherCell> others;
                     std::vector<FaceCut> other_cuts;
                     if (p.shared) {
                         const bool is_a = p.cell_a == c && p.face_a == f;
@@ -130,14 +127,12 @@ namespace bolt::interface_build {
                         set_bounds(open_o, olo, ohi);
                         for (int ov = interval_of(olo.y, onv); ov <= interval_of(ohi.y, onv); ++ov) {
                             for (int ou = interval_of(olo.x, onu); ou <= interval_of(ohi.x, onu); ++ou) {
-                                for (const Leaf& ol : itf.leaves[ofi][ou + onu * ov]) {
-                                    OtherLeaf o;
-                                    const Polygon sq = leaf_square(onu, onv, ou, ov, ol);
-                                    o.square = carry(ConvexSet{sq}, po, pc)[0];
-                                    bounds(o.square, o.lo, o.hi);
-                                    o.world_area = area(sq) * face_scale(po);
-                                    others.push_back(std::move(o));
-                                }
+                                OtherCell o;
+                                const Polygon sq = grid_square(onu, onv, ou, ov);
+                                o.square = carry(ConvexSet{sq}, po, pc)[0];
+                                bounds(o.square, o.lo, o.hi);
+                                o.world_area = area(sq) * face_scale(po);
+                                others.push_back(std::move(o));
                             }
                         }
                         for (const FaceCut& l : cuts[ofi]) {
@@ -148,23 +143,19 @@ namespace bolt::interface_build {
                     const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
                     for (int iv = v0; iv <= v1; ++iv) {
                         for (int iu = u0; iu <= u1; ++iu) {
-                          // Each leaf of the base cell (the base cell itself when unsplit).
-                          for (const Leaf& leaf : itf.leaves[fi][iu + nu * iv]) {
-                            const int k = 1 << leaf.level;
-                            const Real x0 = static_cast<Real>(iu * k + leaf.x) / (nu * k);
-                            const Real x1 = static_cast<Real>(iu * k + leaf.x + 1) / (nu * k);
-                            const Real y0 = static_cast<Real>(iv * k + leaf.y) / (nv * k);
-                            const Real y1 = static_cast<Real>(iv * k + leaf.y + 1) / (nv * k);
-                            const Real cell_st = 1.0 / static_cast<Real>(nu * k * nv * k);
+                          {
+                            const Real x0 = static_cast<Real>(iu) / nu, x1 = static_cast<Real>(iu + 1) / nu;
+                            const Real y0 = static_cast<Real>(iv) / nv, y1 = static_cast<Real>(iv + 1) / nv;
+                            const Real cell_st = 1.0 / static_cast<Real>(nu * nv);
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
                             itf.counts.grid_cells += 1;
                             const ConvexSet in = intersect(open, ConvexSet{cell});
-                            // The share and the other cell's leaf it lies in (common pieces):
-                            // the whole share when one leaf of the other cell covers it, else
-                            // its part in each leaf that meets it.
+                            // The share and the other cell's grid cell it lies in (M3): the
+                            // whole share when one grid cell of the other cell covers it, else
+                            // its part in each grid cell that meets it.
                             struct Sub {
                                 ConvexSet set;
-                                const OtherLeaf* other = nullptr;
+                                const OtherCell* other = nullptr;
                                 bool covered = false;
                             };
                             std::vector<Sub> subs;
@@ -174,7 +165,7 @@ namespace bolt::interface_build {
                                 const Real whole = area(in);
                                 std::vector<Sub> parts;
                                 std::vector<Real> part_area;
-                                for (const OtherLeaf& o : others) {
+                                for (const OtherCell& o : others) {
                                     if (!boxes_overlap({x0, y0}, {x1, y1}, o.lo, o.hi)) {
                                         continue;
                                     }
@@ -198,7 +189,7 @@ namespace bolt::interface_build {
                             for (const Sub& sub : subs) {
                             // The share divided by the whole of every cut line whose stretch
                             // meets this grid cell (and, with common pieces, the other cell's
-                            // lines whose stretch meets the other cell's leaf): groups by
+                            // lines whose stretch meets the other cell's grid cell): groups by
                             // side; components in each group.
                             std::vector<ConvexSet> groups{sub.set};
                             const auto cut_by = [&](const FaceCut& l) {
@@ -247,14 +238,14 @@ namespace bolt::interface_build {
                             }
                             // A piece is one connected component of the share; the
                             // components of one grid cell ordered by their canonical key.
-                            // With common pieces a share cut by the other cell's leaf is
+                            // With M3 a share cut by the other cell's grid cell is
                             // dropped below 1e-12 of the smaller of the two leaves.
-                            const Real leaf_world = cell_st * face_scale(pc);
+                            const Real cell_world = cell_st * face_scale(pc);
                             const Real floor_world =
                                 (sub.other != nullptr && !sub.covered)
                                     ? numerics().piece_sliver *
-                                          std::min(leaf_world, sub.other->world_area)
-                                    : numerics().piece_sliver * leaf_world;
+                                          std::min(cell_world, sub.other->world_area)
+                                    : numerics().piece_sliver * cell_world;
                             for (const ConvexSet& part : comps) {
                                 const Real a = area(part);
                                 if (a <= 0.0) {
@@ -272,7 +263,7 @@ namespace bolt::interface_build {
                                     continue;
                                 }
                                 found.push_back({c, f, pid, iu, iv, std::move(poly),
-                                                 a * face_scale(pc), leaf});
+                                                 a * face_scale(pc)});
                             }
                             }
                             std::sort(found.begin(), found.end(),

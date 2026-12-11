@@ -8,7 +8,6 @@ namespace bolt {
         Interface itf;
         interface_build::place_cells(itf, cells);
         interface_build::grids(itf, cells);
-        interface_build::leaves(itf, cells);
         interface_build::shared_parts(itf, cells);
         interface_build::exposed_parts(itf, cells);
         interface_build::open_supports(itf, cells);

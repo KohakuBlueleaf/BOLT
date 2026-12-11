@@ -29,15 +29,7 @@ namespace bolt {
         Real area = 0.0, open_area = 0.0;
     };
 
-    // One grid cell of a cell's face intersected with one part's open support.
-    // A leaf of a base grid cell (section 3, "A face's grid may be refined"): at `level` the
-    // base cell is cut into 2^level x 2^level equal cells in the face's own axes; (x, y) is
-    // the leaf's place among them. The base cell unsplit is the leaf (0, 0, 0).
-    struct Leaf {
-        int level = 0, x = 0, y = 0;
-        bool operator==(const Leaf&) const = default;
-    };
-
+    // One connected component of one grid cell of a cell's face with one part's open support.
     struct PositionPiece {
         int cell = 0, face = 0, part = 0, iu = 0, iv = 0;
         // In the cell's own face coordinates (s, t), in the canonical form (geometry's
@@ -45,8 +37,6 @@ namespace bolt {
         // `area`, so `area` exceeds the polygons' sum by under 1e-12 of itself.
         ConvexSet polygons;
         Real area = 0.0;
-        // The leaf of base cell (iu, iv) it lies in.
-        Leaf leaf;
     };
 
     // A grid cell's share of a part's open support too small to exist (under 1e-12 of the
@@ -98,9 +88,6 @@ namespace bolt {
                  cut_lines = 0;
         } counts;
         std::vector<std::vector<std::vector<int>>> grid;
-        // For face index and base cell (iu + n_u * iv): its leaves, in depth-first order
-        // (children (0, 0), (1, 0), (0, 1), (1, 1)); one leaf (0, 0, 0) where nothing was split.
-        std::vector<std::vector<std::vector<Leaf>>> leaves;
 
         // By cell: the index of its first face (its faces follow; one more at the end, the
         // number of faces): cell * 6 + face while every region is a box.
@@ -134,8 +121,8 @@ namespace bolt {
         // The entries' offsets from the pieces and the cells' K (build_interface and the
         // reader call it).
         void number_entries();
-        // The area of the leaf a piece lies in (its base cell's when unsplit).
-        Real leaf_area(int piece) const;
+        // The area of the grid cell a piece lies in.
+        Real cell_area(int piece) const;
         // (BIN) nu = area x pi / K^2, K the entry's cell's own.
         Real measure(int e) const;
         // The coordinates of a cell's face as a plane, (s, t) in [0, 1]^2.
@@ -181,9 +168,6 @@ namespace bolt {
         // By face: where the face lies inside the cell's own opaque content, as convex
         // polygons in the face's (s, t), within the face's polygon; empty for none.
         std::vector<ConvexSet> blocked;
-        // By face, by base cell (iu + n_u * iv): its leaves in depth-first order (children
-        // (0, 0), (1, 0), (0, 1), (1, 1)); empty (or an empty face) for the uniform grid.
-        std::vector<std::vector<std::vector<Leaf>>> leaves;
     };
 
     // Faces, parts, open supports, pieces and entries of the cells (section 3): from the

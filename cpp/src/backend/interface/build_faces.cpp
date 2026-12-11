@@ -128,25 +128,4 @@ namespace bolt::interface_build {
         }
     }
 
-    void leaves(Interface& itf, const std::vector<AssemblyCell>& cells) {
-        const int R = static_cast<int>(cells.size());
-        // The leaves: every base cell one leaf, or the cell's own.
-        itf.leaves.assign(itf.face_total(), {});
-        for (int fi = 0; fi < itf.face_total(); ++fi) {
-            itf.leaves[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], std::vector<Leaf>{Leaf{}});
-        }
-        for (int c = 0; c < R; ++c) {
-            for (int f = 0; f < static_cast<int>(cells[c].leaves.size()); ++f) {
-                const std::vector<std::vector<Leaf>>& given = cells[c].leaves[f];
-                const int fi = itf.face_index(c, f);
-                if (!given.empty() && given.size() != itf.leaves[fi].size()) {
-                    throw std::invalid_argument("assembly: leaves for every base cell of a face");
-                }
-                if (!given.empty()) {
-                    itf.leaves[fi] = given;
-                }
-            }
-        }
-    }
-
 }  // namespace bolt::interface_build

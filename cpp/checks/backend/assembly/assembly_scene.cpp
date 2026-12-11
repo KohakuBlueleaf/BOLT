@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
                 exposed_out += 1;
                 worst = std::max<Real>(
                     worst, std::fabs(col[e] + scene.table.sink[e] - 1.0) *
-                               std::min<Real>(1.0, p.area / itf.leaf_area(itf.entry_piece(e))));
+                               std::min<Real>(1.0, p.area / itf.cell_area(itf.entry_piece(e))));
             }
         }
         std::printf("  table: %ld exposed out-entries, worst |sum G + sink - 1| %.2e\n",

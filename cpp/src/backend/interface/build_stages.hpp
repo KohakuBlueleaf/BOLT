@@ -15,26 +15,24 @@ namespace bolt::interface_build {
     // 2. Each face's grid: n_u x n_v cells (the cell's own counts, or the rule of section 3
     // from the cell's n), and the face-indexed tables of parts and pieces made empty.
     void grids(Interface& itf, const std::vector<AssemblyCell>& cells);
-    // 3. The leaves of every grid cell: the cells' own (a grid cell one leaf where a cell gives
-    // none).
-    void leaves(Interface& itf, const std::vector<AssemblyCell>& cells);
+
     // A face's polygon in its (s, t): the cell's own, or the region's.
     Polygon face_polygon(const Interface& itf, const std::vector<AssemblyCell>& cells,
                          int cell, int face);
-    // 4. Shared parts: coplanar faces of opposite normals, their polygons intersected.
+    // 3. Shared parts: coplanar faces of opposite normals, their polygons intersected.
     void shared_parts(Interface& itf, const std::vector<AssemblyCell>& cells);
-    // 5. Exposed parts: each face minus its shared parts.
+    // 4. Exposed parts: each face minus its shared parts.
     void exposed_parts(Interface& itf, const std::vector<AssemblyCell>& cells);
-    // 6. Open supports: each part minus the blocked set of side a's face; the parts' areas.
+    // 5. Open supports: each part minus the blocked set of side a's face; the parts' areas.
     void open_supports(Interface& itf, const std::vector<AssemblyCell>& cells);
-    // 7. The lines that cut each face, by face index: the planes of the touching cells'
+    // 6. The lines that cut each face, by face index: the planes of the touching cells'
     // faces along their contacts, from the first contact to the last.
     std::vector<std::vector<FaceCut>> cut_lines(const Interface& itf);
-    // 8. Pieces: each leaf of each face intersected with each part's open support, cut by
+    // 7. Pieces: each grid cell of each face intersected with each part's open support, cut by
     // the lines, in connected components.
-    // A piece of a shared part is also cut by the other side's leaves and lines.
+    // A piece of a shared part is also cut by the other side's grid cells and lines.
     void pieces(Interface& itf, const std::vector<std::vector<FaceCut>>& cuts);
-    // 9. Each piece of a shared part is paired with the piece of the
+    // 8. Each piece of a shared part is paired with the piece of the
     // other side that is the same piece (itf.twin), and the two have one area. Throws
     // std::logic_error for a piece with no twin or with two.
     void twins(Interface& itf);

@@ -113,7 +113,7 @@ namespace bolt {
         const PositionPiece& pc = itf.pieces[static_cast<std::size_t>(piece)];
         const PlaneCoords plane = itf.plane(pc.cell, pc.face);
         const Real scale = length(cross(plane.eu, plane.ev));
-        const Real leaf_area = itf.leaf_area(piece);
+        const Real leaf_area = itf.cell_area(piece);
         std::vector<WeightedPoint> out;
         std::uint64_t ray = 0;
         for (const Polygon& poly : pc.polygons) {

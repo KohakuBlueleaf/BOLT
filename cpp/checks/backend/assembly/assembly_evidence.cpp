@@ -124,7 +124,7 @@ namespace {
         for (std::size_t i = 0; pieces && i < b.pieces.size(); ++i) {
             const PositionPiece &p = f.pieces[i], &r = b.pieces[i];
             const bool same = p.cell == r.cell && p.face == r.face && p.part == r.part &&
-                              p.iu == r.iu && p.iv == r.iv && p.leaf == r.leaf &&
+                              p.iu == r.iu && p.iv == r.iv &&
                               p.area == r.area && same_bits(p.polygons, r.polygons);
             equal += same ? 1 : 0;
         }
@@ -251,7 +251,7 @@ namespace {
                 if (f.entry_side(e) == SIDE_OUT && !f.parts[p.part].shared) {
                     worst = std::max<Real>(
                         worst, std::fabs(col[e] + a.table.sink[e] - 1.0) *
-                                   std::min<Real>(1.0, p.area / f.leaf_area(f.entry_piece(e))));
+                                   std::min<Real>(1.0, p.area / f.cell_area(f.entry_piece(e))));
                 }
             }
             const Real r = reciprocity(f, a.table);

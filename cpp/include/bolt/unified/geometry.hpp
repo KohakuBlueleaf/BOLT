@@ -35,22 +35,11 @@ namespace bolt {
         Vec3 to_local(Vec3 p) const { return to_local_direction(p - origin); }
     };
 
-    // One leaf of a refined grid cell (section 3): at `level` the grid cell is cut into
-    // 2^level x 2^level equal cells in the face's axes, (x, y) the leaf's place among
-    // them.
-    struct GridLeaf {
-        int level = 0, x = 0, y = 0;
-        bool operator==(const GridLeaf&) const = default;
-    };
-
     // The cell's own position grid on one face.
     struct PositionGrid {
         // Grid cells along the face's first and second axis, over the bounding
         // rectangle of the face's polygon (counts, not lengths).
         int nu = 1, nv = 1;
-        // By grid cell (iu + nu * iv): its leaves in depth-first order; empty when no
-        // grid cell is split (every grid cell is its own one leaf).
-        std::vector<std::vector<GridLeaf>> leaves;
     };
 
     // One face of the region, with the cell's own bins on it. Its face coordinates are

@@ -161,24 +161,22 @@ namespace bolt {
             Real weight = 0.0;
         };
 
-        // The area of the leaf a piece lies in, in the cell's frame.
-        Real leaf_area(const FaceGeometry& g, const EntryPiece& pc) {
+        // The area of the grid cell a piece lies in, in the cell's frame.
+        Real grid_cell_area(const FaceGeometry& g) {
             Vec2 lo, hi;
             bounds(g.polygon, lo, hi);
-            const Real cell =
-                (hi.x - lo.x) / g.grid.nu * ((hi.y - lo.y) / g.grid.nv) * g.scale();
-            return cell / std::pow(4.0, pc.leaf.level);
+            return (hi.x - lo.x) / g.grid.nu * ((hi.y - lo.y) / g.grid.nv) * g.scale();
         }
 
         // The strata of a piece's positions: each convex polygon cut into a fan of
         // triangles; triangle t gets k_t x k_t sub-cells, k_t = max(1, round(l_p
-        // sqrt(A_t / A_leaf))), each a stratum of weight A_t / k_t^2 (the weights sum
+        // sqrt(A_t / A_cell))), each a stratum of weight A_t / k_t^2 (the weights sum
         // to the piece's area). A line takes its position by jittering inside its
         // stratum (stratum_point) with numbers of its own: no two lines share a
         // position.
         std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc,
                                           int l_p) {
-            const Real leaf = leaf_area(g, pc);
+            const Real cell = grid_cell_area(g);
             std::vector<Stratum> out;
             for (const Polygon& poly : pc.polygons) {
                 for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
@@ -188,7 +186,7 @@ namespace bolt {
                         continue;
                     }
                     const int k = std::max(1, static_cast<int>(std::lround(
-                                                  l_p * std::sqrt(area_t / leaf))));
+                                                  l_p * std::sqrt(area_t / cell))));
                     const Real w = area_t / (static_cast<Real>(k) * k);
                     for (int y = 0; y < k; ++y) {
                         for (int x = 0; x < k; ++x) {
@@ -486,15 +484,6 @@ namespace bolt {
             w.coordinates(one);
             w.exact(f.grid.nu);
             w.exact(f.grid.nv);
-            w.exact(static_cast<int>(f.grid.leaves.size()));
-            for (const auto& cellLeaves : f.grid.leaves) {
-                w.exact(static_cast<int>(cellLeaves.size()));
-                for (const GridLeaf& l : cellLeaves) {
-                    w.exact(l.level);
-                    w.exact(l.x);
-                    w.exact(l.y);
-                }
-            }
             w.coordinates(f.blocked);
         }
         w.exact(static_cast<int>(entries.pieces.size()));
@@ -502,9 +491,6 @@ namespace bolt {
             w.exact(pc.face);
             w.exact(pc.iu);
             w.exact(pc.iv);
-            w.exact(pc.leaf.level);
-            w.exact(pc.leaf.x);
-            w.exact(pc.leaf.y);
             w.face_scale = extent[static_cast<std::size_t>(pc.face)];
             w.coordinates(pc.polygons);
             w.number(pc.area, w.cell_scale * w.cell_scale);

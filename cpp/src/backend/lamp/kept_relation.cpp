@@ -24,7 +24,7 @@ namespace bolt {
         // The builder's own measure of an entry's lines (unified/build_field.cpp: its pieces
         // are private there, this is the same rule): a piece's position is cut into strata
         // (each convex polygon a fan of triangles, triangle t of k_t x k_t sub-cells, k_t =
-        // max(1, round(l_p sqrt(A_t / A_leaf)))), each a share of the piece's area; each
+        // max(1, round(l_p sqrt(A_t / A_cell)))), each a share of the piece's area; each
         // stratum has l_d x l_d lines, one in each sub-square of the entry's square, each
         // with its own position in its stratum and direction in its sub-square.
         struct Stratum {
@@ -38,16 +38,14 @@ namespace bolt {
             return (1.0 - su) * a + (su * (1.0 - v)) * b + (su * v) * c;
         }
 
-        Real leaf_area(const FaceGeometry& g, const EntryPiece& pc) {
+        Real grid_cell_area(const FaceGeometry& g) {
             Vec2 lo, hi;
             bounds(g.polygon, lo, hi);
-            const Real cell =
-                (hi.x - lo.x) / g.grid.nu * ((hi.y - lo.y) / g.grid.nv) * g.scale();
-            return cell / std::pow(4.0, pc.leaf.level);
+            return (hi.x - lo.x) / g.grid.nu * ((hi.y - lo.y) / g.grid.nv) * g.scale();
         }
 
         std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc, int l_p) {
-            const Real leaf = leaf_area(g, pc);
+            const Real cell = grid_cell_area(g);
             std::vector<Stratum> out;
             for (const Polygon& poly : pc.polygons) {
                 for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
@@ -57,7 +55,7 @@ namespace bolt {
                         continue;
                     }
                     const int k = std::max(
-                        1, static_cast<int>(std::lround(l_p * std::sqrt(area_t / leaf))));
+                        1, static_cast<int>(std::lround(l_p * std::sqrt(area_t / cell))));
                     const Real w = area_t / (static_cast<Real>(k) * k);
                     for (int y = 0; y < k; ++y) {
                         for (int x = 0; x < k; ++x) {

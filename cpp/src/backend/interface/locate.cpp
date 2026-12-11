@@ -22,35 +22,13 @@ namespace bolt {
         const int fi = itf.face_index(cell, face);
         const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
         const int iu = interval_of(st.x, nu), iv = interval_of(st.y, nv);
-        const std::vector<int>& all = itf.grid[fi][iu + nu * iv];
-        // The leaf of the base cell that holds the point, by the same half-open intervals at
-        // its level; the pieces of that leaf only (all of the base cell's when unsplit).
-        const std::vector<Leaf>& leaves = itf.leaves[fi][iu + nu * iv];
-        std::vector<int> in_leaf;
-        const std::vector<int>* here = &all;
-        if (leaves.size() > 1) {
-            Leaf holder;
-            for (const Leaf& l : leaves) {
-                const int k = 1 << l.level;
-                if (interval_of(st.x, nu * k) - iu * k == l.x &&
-                    interval_of(st.y, nv * k) - iv * k == l.y) {
-                    holder = l;
-                    break;
-                }
-            }
-            for (const int pid : all) {
-                if (itf.pieces[pid].leaf == holder) {
-                    in_leaf.push_back(pid);
-                }
-            }
-            here = &in_leaf;
-        }
+        const std::vector<int>& here = itf.grid[fi][iu + nu * iv];
         // The tiles that hold the point closed; of several, the one the half-open rule names;
         // of none (a rounding gap), the nearest within 1e-12 of the grid cell's shorter side.
         int found = -1, closed = 0, open = 0, open_piece = -1;
         Real best = -INFINITY;
         int best_piece = -1;
-        for (const int pid : *here) {
+        for (const int pid : here) {
             Real margin = -INFINITY;
             bool half = false;
             for (const Polygon& poly : itf.pieces[pid].polygons) {

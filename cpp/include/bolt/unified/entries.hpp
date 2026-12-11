@@ -21,9 +21,6 @@ namespace bolt {
         // dropped as slivers).
         ConvexSet polygons;
         Real area = 0.0;
-        // The leaf of the grid cell (iu, iv) it lies in (the grid cell itself where
-        // nothing is split).
-        GridLeaf leaf;
     };
 
     // A group: the entries first, ..., first + count - 1 of one piece's direction

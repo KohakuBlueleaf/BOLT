@@ -38,15 +38,14 @@ namespace {
         for (size_t i = 0; i < a.pieces.size(); ++i) {
             const PositionPiece& p = a.pieces[i];
             const PositionPiece& q = b.pieces[i];
-            if (p.cell != q.cell || p.face != q.face || p.iu != q.iu || p.iv != q.iv ||
-                !(p.leaf == q.leaf)) {
+            if (p.cell != q.cell || p.face != q.face || p.iu != q.iu || p.iv != q.iv) {
                 return INFINITY;
             }
             // Rounding scales with the grid cell's coordinates, not with a piece that is a small
-            // share of its leaf (a thin piece where two cells' grids meet): so the area's
-            // difference is held against the leaf's area.
+            // share of its grid cell (a thin piece where two cells' grids meet): so the area's
+            // difference is held against the grid cell's area.
             worst = std::max<Real>(worst, std::fabs(q.area / (scale * scale) - p.area) /
-                                              a.leaf_area(static_cast<int>(i)));
+                                              a.cell_area(static_cast<int>(i)));
             // The canonical form: the same polygons, vertex by vertex (face coordinates).
             if (p.polygons.size() != q.polygons.size()) {
                 std::printf("    piece %zu: %zu polygons against %zu\n", i, p.polygons.size(),
@@ -126,14 +125,14 @@ int main(int argc, char** argv) {
     Real moved = 0.0;
     for (const Scene& s : configs::all()) {
         const Real m = compare_moved(s, 4, 3);
-        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst piece area (against its leaf's) "
+        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst piece area (against its grid cell's) "
                     "and |hand-over value| difference %.2e\n", s.name.c_str(), m);
         moved = std::max<Real>(moved, m);
     }
     for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box"}) {
         const Scene s = scene_by_name(name, 4, 4);
         const Real m = compare_moved(s, 8, 4);
-        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst piece area (against its leaf's) "
+        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst piece area (against its grid cell's) "
                     "and |hand-over value| difference %.2e\n", name, m);
         moved = std::max<Real>(moved, m);
     }
@@ -196,7 +195,7 @@ int main(int argc, char** argv) {
     for (const char* name : {"sphere_tight", "prism", "ramp"}) {
         const Scene s = scene_by_name(name, 4, 4);
         const Real m = compare_moved(s, 8, 4);
-        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst piece area (against its leaf's) "
+        std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst piece area (against its grid cell's) "
                     "and |hand-over value| difference %.2e\n", name, m);
         moved = std::max<Real>(moved, m);
     }

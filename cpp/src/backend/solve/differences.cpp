@@ -28,11 +28,6 @@ namespace bolt {
             (channel == 0 ? c.x : channel == 1 ? c.y : c.z) = v;
         }
 
-        // The width of a leaf, relative to its grid cell.
-        Real leaf_width(const GridLeaf& leaf) {
-            return std::ldexp(Real(1), -leaf.level);
-        }
-
     }  // namespace
 
     void make_differences(const AssembledScene& scene, const Operators& ops, FieldSolution& f,
@@ -63,19 +58,16 @@ namespace bolt {
                 const EntryPiece& pe = e.pieces[p];
                 for (const EntryNeighbour& nb : e.neighbours[p]) {
                     const EntryPiece& pn = e.pieces[static_cast<std::size_t>(nb.piece)];
-                    if (pn.face == pe.face && pn.iu == pe.iu && pn.iv == pe.iv &&
-                        pn.leaf == pe.leaf) {
+                    if (pn.face == pe.face && pn.iu == pe.iu && pn.iv == pe.iv) {
                         continue;
                     }
-                    const Real we = leaf_width(pe.leaf), wn = leaf_width(pn.leaf);
-                    const Real factor = Real(2) * we / (we + wn);
                     for (int k = 0; k < K2; ++k) {
                         const std::size_t ge = static_cast<std::size_t>(
                             num.out_global[c][static_cast<std::size_t>(e.out_group[p].first + k)]);
                         const std::size_t gn = static_cast<std::size_t>(num.out_global[c][
                             static_cast<std::size_t>(e.out_group[static_cast<std::size_t>(nb.piece)].first + k)]);
                         f.d_pos[ge] = larger(f.d_pos[ge],
-                                             factor * absolute(radiance[gn] - radiance[ge]));
+                                             absolute(radiance[gn] - radiance[ge]));
                     }
                 }
             }

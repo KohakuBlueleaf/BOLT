@@ -155,7 +155,7 @@ namespace empty_check {
             }
             count += 1;
             const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
-            const Real cell = itf.leaf_area(itf.entry_piece(e));
+            const Real cell = itf.cell_area(itf.entry_piece(e));
             const Real d = std::fabs(col[e] + t.sink[e] - 1.0);
             worst = std::max<Real>(worst, d);
             worst_cell = std::max<Real>(worst_cell, d * std::min<Real>(1.0, p.area / cell));

@@ -41,9 +41,7 @@ namespace bolt {
     // OUT-ENTRIES, D_pos. Lbar_e = u_e / measure. D_pos(e) is the largest |Lbar_n -
     // Lbar_e| over the entries n of the same direction square in the pieces that share an
     // edge with e's piece (the assembly's neighbours of the cell) except the pieces in
-    // one leaf (a cut line inside a leaf is not an edge of the light), times 2 w_e / (w_e
-    // + w_n) for leaves of widths w (powers of two of the leaf's level; 1 between equal
-    // leaves).
+    // one grid cell (a cut line inside a grid cell is not an edge of the light).
     //
     // OUT-ENTRIES, D_dir. An out-entry is made of one light for each KEPT column j that
     // reaches it and of ONE light for everything else. A KEPT block (arrival KEPT) from

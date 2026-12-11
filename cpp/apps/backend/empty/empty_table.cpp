@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
         worst = std::max<Real>(worst, d);
         // Held in units of the out-entry's leaf (section 4).
         worst_leaf = std::max(worst_leaf,
-                              d * std::min<Real>(1.0, p.area / itf.leaf_area(itf.entry_piece(e))));
+                              d * std::min<Real>(1.0, p.area / itf.cell_area(itf.entry_piece(e))));
         lost = std::max<Real>(lost, t.lost[e]);
         sink += t.sink[e];
     }

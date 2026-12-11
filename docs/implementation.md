@@ -1101,16 +1101,10 @@ operators' own rows, and stored an entry and a channel, as radiances; the read l
 - **In position, `D_pos`.** The first difference of the solved light: the largest
   `|Lbar_n - Lbar_E|` over the entries `n` of the same direction square in the
   pieces of the same part that share an edge with `E`'s piece. An edge that is a cut line
-  inside one leaf (section 3: the planes of the cells that touch the face) is not an edge
+  inside one grid cell (section 3, M2: the planes of the cells that touch the face) is not an edge
   here: across it the light is different light by construction and no piece holds both
   sides, so the jump there says nothing of what `E`'s own mean hides. So the neighbours are
-  the interface's list of edge-sharing pieces without the pairs that lie in one leaf.
-  Between two pieces whose leaves differ in size the difference is taken over `E`'s own
-  width: `|Lbar_n - Lbar_E| x 2 w_E / (w_E + w_n)`, `w` the leaves' widths (a ratio of
-  powers of two; 1 between equal leaves, so a uniform grid is unchanged). The two means
-  stand `(w_E + w_n) / 2` apart, not `w_E`: without the factor a leaf beside an unsplit
-  neighbour shows 3/4 of its parent's difference where the light is perfectly linear, and a
-  split would look as if it had met an edge of the light.
+  the interface's list of edge-sharing pieces without the pairs that lie in one grid cell.
 - **An in-entry** takes both through the hand-over (across a shared part, or the empty
   space's table): the shares of the out-entries it is handed, each with its own value, and
   for `D_dir` their distance to the in-entry's mean as further lights; the share of its
@@ -1203,8 +1197,7 @@ and nothing of what a cell is made of.
 - **The differences of 6.2 on blocks** (`make_differences(scene, operators, solution)`, once
   after the solve; `d_pos` and `d_dir` by global entry, radiances). An out-entry's `D_pos` is
   6.2's first difference over its piece's neighbours (the interface's edge-sharing pieces,
-  those in one leaf left out, the factor `2 w_e / (w_e + w_n)` between leaves of two
-  widths). An out-entry's `D_dir` is made of the lights of its KEPT columns (the block
+  those in one grid cell left out). An out-entry's `D_dir` is made of the lights of its KEPT columns (the block
   attribute of 5.1: each column's light keeps its radiance on its own share of the
   entry) and one light of the rest: a KEPT column `j` sends `F[e,j] in_field_j` to `e`,
   which is the in-entry's radiance `L_j = in_field_j / nu_j` over the measure `sigma =

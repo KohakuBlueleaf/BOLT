@@ -9,7 +9,7 @@ namespace bolt {
     namespace {
 
         // The cell's entries (CellEntries) from the interface's pieces of interface cell
-        // `c`: its pieces by face, then grid cell (iu + n_u iv), then leaf (the order of
+        // `c`: its pieces by face, then grid cell (iu + n_u iv), then (the order of
         // the grid cell's leaves), then the interface's order (the piece's rank); in- and
         // out-entries numbered apart from 0 in the order of the groups. `ids` is filled
         // with the interface's piece of each of the cell's pieces; `local_of_piece` (by
@@ -26,10 +26,7 @@ namespace bolt {
             auto key = [&](int p) {
                 const PositionPiece& q = itf.pieces[p];
                 const int fi = itf.face_index(c, q.face);
-                const std::vector<Leaf>& leaves = itf.leaves[fi][q.iu + itf.face_nu[fi] * q.iv];
-                const int at = static_cast<int>(
-                    std::find(leaves.begin(), leaves.end(), q.leaf) - leaves.begin());
-                return std::array<int, 5>{q.face, q.iu + itf.face_nu[fi] * q.iv, at, p, 0};
+                return std::array<int, 4>{q.face, q.iu + itf.face_nu[fi] * q.iv, p, 0};
             };
             std::sort(ids.begin(), ids.end(), [&](int a, int b) { return key(a) < key(b); });
             CellEntries e;
@@ -45,7 +42,6 @@ namespace bolt {
                 p.iv = q.iv;
                 p.polygons = q.polygons;
                 p.area = q.area;
-                p.leaf = {q.leaf.level, q.leaf.x, q.leaf.y};
                 e.pieces.push_back(std::move(p));
                 e.in_group.push_back({e.in_count(), KK});
                 e.out_group.push_back({e.out_count(), KK});
@@ -142,15 +138,6 @@ namespace bolt {
             c.face_polygons.push_back(f.polygon);
             c.blocked.push_back(f.blocked);
             c.grid_counts.push_back({f.grid.nu, f.grid.nv});
-            std::vector<std::vector<Leaf>> leaves;
-            for (const std::vector<GridLeaf>& cell : f.grid.leaves) {
-                std::vector<Leaf> list;
-                for (const GridLeaf& l : cell) {
-                    list.push_back({l.level, l.x, l.y});
-                }
-                leaves.push_back(std::move(list));
-            }
-            c.leaves.push_back(std::move(leaves));
         }
         c.K = g.K;
         c.pose.axes = u.placement.axis;

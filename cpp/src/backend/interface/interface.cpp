@@ -19,13 +19,11 @@ namespace bolt {
         }
     }
 
-    Real Interface::leaf_area(int piece) const {
+    Real Interface::cell_area(int piece) const {
         const PositionPiece& p = pieces[piece];
         const int fi = face_index(p.cell, p.face);
         const PlaneCoords pc = plane(p.cell, p.face);
-        const Real k = static_cast<Real>(1 << p.leaf.level);
-        return length(pc.eu) * length(pc.ev) /
-               (static_cast<Real>(face_nu[fi]) * face_nv[fi] * k * k);
+        return length(pc.eu) * length(pc.ev) / (static_cast<Real>(face_nu[fi]) * face_nv[fi]);
     }
 
     PlaneCoords Interface::plane(int cell, int face) const {
