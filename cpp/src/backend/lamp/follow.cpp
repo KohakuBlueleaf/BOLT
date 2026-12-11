@@ -33,9 +33,13 @@ namespace bolt {
 
         std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
                                              int direction_side,
-                                             const std::vector<SourceCarrier>* carriers) {
+                                             const std::vector<SourceCarrier>* carriers,
+                                             const std::vector<char>* skip) {
             std::vector<int> cells;
             std::vector<Real> power;
+            // The shares are of the power of every source whose lines are lines, a source a
+            // pencil draws included: the lines of the others do not depend on how the
+            // pencil's are taken.
             Real total = 0.0;
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
@@ -46,9 +50,11 @@ namespace bolt {
                 const Colour p = cell.source.bounds.power;
                 const Real w = p.x + p.y + p.z;
                 if (w > 0.0) {
-                    cells.push_back(c);
-                    power.push_back(w);
                     total += w;
+                    if (!(skip && (*skip)[static_cast<std::size_t>(c)])) {
+                        cells.push_back(c);
+                        power.push_back(w);
+                    }
                 }
             }
             std::vector<SourcePlan> plans;
@@ -293,6 +299,53 @@ namespace bolt {
             slot = slot + power;
         }
 
+        namespace {
+
+            // Where the line from o along d enters the region of `cell`: the carrier's own
+            // arithmetic (the same planes in the world, the same slab rule); a line that
+            // starts inside the region enters it at its start through the face of the
+            // slab rule, as the carrier takes it (Carrier::first_region). False: the line
+            // does not enter it.
+            struct Entry {
+                Real t = 0.0;
+                int face = -1;
+            };
+            bool region_entry(const UnifiedCell& cell, Vec3 o, Vec3 d, Entry* out) {
+                constexpr Real INF = std::numeric_limits<Real>::infinity();
+                Real t_in = -INF, t_out = INF;
+                int f_in = -1;
+                for (std::size_t f = 0; f < cell.geometry.faces.size(); ++f) {
+                    const FaceGeometry& g = cell.geometry.faces[f];
+                    const Vec3 point = cell.placement.to_world(g.origin);
+                    const Vec3 normal = cell.placement.to_world_direction(g.normal());
+                    const Real dn = dot(d, normal);
+                    const Real ahead = dot(point - o, normal);
+                    if (dn == 0.0) {
+                        if (ahead < 0.0) {
+                            return false;
+                        }
+                        continue;
+                    }
+                    const Real s = ahead / dn;
+                    if (dn < 0.0) {
+                        if (s > t_in) {
+                            t_in = s;
+                            f_in = static_cast<int>(f);
+                        }
+                    } else {
+                        t_out = std::min(t_out, s);
+                    }
+                }
+                if (f_in < 0 || !(t_out > std::max<Real>(t_in, 0.0))) {
+                    return false;
+                }
+                out->t = std::max<Real>(t_in, 0.0);
+                out->face = f_in;
+                return true;
+            }
+
+        }  // namespace
+
         void Follower::follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight,
                                     std::uint64_t key) {
             const UnifiedCell& c = carrier_.cell(cell);
@@ -323,6 +376,45 @@ namespace bolt {
                 marked_[t] = 0;
             }
             touched_.clear();
+        }
+
+        void Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
+                                  int hit_cell, std::uint64_t key) {
+            ledger_.lines += 1;
+            ledger_.pencil_points += 1;
+            ledger_.emitted = ledger_.emitted + weight;
+            if (!(largest(weight) > 0.0)) {
+                return;
+            }
+            Packet p;
+            p.weight = weight;
+            p.key = key;
+            p.cut_at = numerics().walk_cut_weight * largest(weight);
+            p.point = origin;
+            p.direction = direction;
+            p.source = source;
+            Entry e;
+            if (hit_cell < 0) {
+                ledger_.sink = ledger_.sink + weight;
+                return;
+            }
+            const UnifiedCell& cell = carrier_.cell(hit_cell);
+            if (!cell.geometry.has_region() || !region_entry(cell, origin, direction, &e)) {
+                // The map named a cell the line does not enter (or one with no region):
+                // the line is walked from its origin, as without the map.
+                ledger_.pencil_fallbacks += 1;
+                p.at = Packet::At::EMPTY;
+                p.cell = -1;
+                run(p);
+                return;
+            }
+            p.cell = hit_cell;
+            p.at = Packet::At::ENTER;
+            p.face = e.face;
+            p.point = origin + e.t * direction;
+            p.st = cell.geometry.faces[static_cast<std::size_t>(e.face)].coords(
+                cell.placement.to_local(p.point));
+            run(p);
         }
 
         void Follower::run(Packet first) {
@@ -361,7 +453,11 @@ namespace bolt {
                         break;
                     }
                     p.steps += 1;
-                    p.key = mix64(p.key ^ KEY_STEP);
+                    // The key of this answer is the line's and the cell's: it does not depend
+                    // on how many cells the line passed on the way (so the first segment may be
+                    // taken from a map and the line resumed at its first cell).
+                    const std::uint64_t answer_key =
+                        mix64(p.key ^ KEY_STEP ^ mix64(static_cast<std::uint64_t>(p.cell) + 1));
                     ledger_.steps += 1;
                     const UnifiedCell& c = carrier_.cell(p.cell);
                     const Vec3 local_direction = c.placement.to_local_direction(p.direction);
@@ -423,7 +519,7 @@ namespace bolt {
                     Line line;
                     line.carries = Line::Carries::LIGHT;
                     line.weight = p.weight;
-                    line.key = p.key;
+                    line.key = answer_key;
                     line.direction = local_direction;
                     switch (p.at) {
                         case Packet::At::ENTER:
@@ -567,8 +663,8 @@ namespace bolt {
                                 for (int i = 0; i <= last; ++i) {
                                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                                     const Vec2 u{
-                                        keyed_uniform(counts_.stream, 0, p.key, purpose),
-                                        keyed_uniform(counts_.stream, 0, p.key,
+                                        keyed_uniform(counts_.stream, 0, answer_key, purpose),
+                                        keyed_uniform(counts_.stream, 0, answer_key,
                                                       purpose + 1)};
                                     const LineDraw d = c.rays.line(a.handle, i, u);
                                     if (!(largest(p.weight * d.weight) > 0.0)) {
@@ -583,7 +679,7 @@ namespace bolt {
                                     child.handle = a.handle;
                                     child.weight = p.weight * d.weight;
                                     child.events = p.events + 1;
-                                    child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                                    child.key = mix64(answer_key ^ (KEY_LINE * (i + 1)));
                                     if (field_law) {
                                         // The light enters the field here: the line is
                                         // mixed and stays in this cell.

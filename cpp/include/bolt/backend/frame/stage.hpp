@@ -61,6 +61,9 @@ namespace bolt {
         // By cell, the carrier of its source's light (RAYS, FIELD or NONE): the read is
         // given it and never derives it.
         constexpr const char* SOURCE_CARRIERS = "source_carriers";  // std::vector<SourceCarrier>
+        // The light's visibility maps by source cell (7.2), when the lamp end took the first
+        // segment of a pencil from a map: for the read's connections.
+        constexpr const char* LIGHT_MAPS = "light_maps";  // std::vector<LampSide::LightMap>
         constexpr const char* DIFFERENCES = "differences";  // DifferenceReport
         constexpr const char* PARTICLE_TALLY = "particle_tally";  // ParticleTally
     }  // namespace product
@@ -93,6 +96,10 @@ namespace bolt {
     // 6.6). Makes product::S, product::LAID_IN (the vectors by unknown the solve takes),
     // product::LAMP_LEDGER, product::LAMP_CHANNELS and product::SOURCE_CARRIERS.
     Stage lamp_end_stage(const LampCounts& counts);
+    // The same with pencils (lamp_pencil.hpp): with counts.pencil_first not OFF the first
+    // segment of their lines is the map's, and the stage also makes product::LIGHT_MAPS; its
+    // row of the cost table counts the map's lines and raster.
+    Stage lamp_end_stage(const LampCounts& counts, std::vector<LampPencil> pencils);
 
     // How the relation G is made (the same stage, three realisations, chosen by name):
     //   BLOCKS     holds exactly the chosen cells' own KEPT blocks (relation_from_kept_blocks:

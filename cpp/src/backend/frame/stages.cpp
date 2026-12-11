@@ -18,19 +18,46 @@ namespace bolt {
     }  // namespace
 
     Stage lamp_end_stage(const LampCounts& counts) {
+        return lamp_end_stage(counts, {});
+    }
+
+    Stage lamp_end_stage(const LampCounts& counts, std::vector<LampPencil> pencils) {
         Stage stage;
         stage.name = "lamp end";
         stage.when = When::BEFORE_LOOP;
         stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_CHANNELS,
                        product::SOURCE_CARRIERS};
-        stage.run = [counts, name = stage.name](StageContext& ctx, StageCost& cost) {
-            LampSide side = lamp_side(ctx.carrier, ctx.scene, counts);
+        const bool maps = counts.pencil_first != PencilFirst::OFF && !pencils.empty();
+        if (maps) {
+            stage.makes.push_back(product::LIGHT_MAPS);
+        }
+        stage.run = [counts, pencils = std::move(pencils), maps, name = stage.name](
+                        StageContext& ctx, StageCost& cost) {
+            LampSide side = lamp_side(ctx.carrier, ctx.scene, counts, pencils);
             cost.lines = side.ledger.lines;
-            cost.segments = side.ledger.steps;
+            cost.segments = side.ledger.steps + side.map_counts.answers +
+                            side.map_counts.empty_stretches;
             cost.note = text("events %ld, passes %ld", side.ledger.events, side.ledger.passes);
+            if (maps) {
+                const PencilCounts& m = side.map_counts;
+                cost.note += text("; pencil %ld points", side.ledger.pencil_points,
+                                  side.ledger.pencil_fallbacks) +
+                             text(", %ld walked from the origin", side.ledger.pencil_fallbacks);
+                cost.note += counts.pencil_first == PencilFirst::RASTER
+                                 ? text("; map by raster: triangles %ld, points tested %ld, "
+                                        "covered %ld",
+                                        m.triangles_submitted, m.points_tested, m.points_covered) +
+                                       text(", lines merged %ld", m.merged_lines)
+                                 : text("; map by lines: answers %ld, empty stretches %ld, cells "
+                                        "crossed %ld",
+                                        m.answers, m.empty_stretches, m.cells_crossed);
+            }
             ctx.products.make(product::LAMP_LEDGER, side.ledger, name);
             ctx.products.make(product::LAMP_CHANNELS, side.channels, name);
             ctx.products.make(product::SOURCE_CARRIERS, side.carriers, name);
+            if (maps) {
+                ctx.products.make(product::LIGHT_MAPS, std::move(side.light_maps), name);
+            }
             ctx.products.make(product::S, std::move(side.S), name);
             ctx.products.make(product::LAID_IN, std::move(side.laid_in), name);
         };

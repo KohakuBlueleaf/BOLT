@@ -27,6 +27,8 @@ namespace bolt {
         passes += o.passes;
         cut_by_weight += o.cut_by_weight;
         cut_by_count += o.cut_by_count;
+        pencil_points += o.pencil_points;
+        pencil_fallbacks += o.pencil_fallbacks;
     }
 
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, bool field_for_both) {
@@ -86,7 +88,7 @@ namespace bolt {
     }  // namespace
 
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
-                       const LampCounts& counts) {
+                       const LampCounts& counts, const std::vector<LampPencil>& pencils) {
         if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 ||
             counts.max_steps < 1 || counts.channel_length < 0) {
             throw std::invalid_argument(
@@ -138,11 +140,59 @@ namespace bolt {
             }
         }
 
-        const std::vector<lamp_detail::SourcePlan> plans =
-            lamp_detail::plan_sources(carrier, counts.lines, counts.direction_side, &carriers);
+        // The pencils whose lattice replaces the lines of their cells, and their maps (one
+        // made once, here: its own parallelism is the map's).
+        const bool use_pencils = counts.pencil_first != PencilFirst::OFF && !pencils.empty();
+        std::vector<char> covered(static_cast<std::size_t>(carrier.count()), 0);
+        struct Lattice {
+            int cell = 0;
+            const PencilDescription* description = nullptr;
+            const PencilMap* map = nullptr;
+            // The first line index among all the lines, and the lines (lattice points) of
+            // each view.
+            long first = 0;
+            std::vector<long> view_first;
+            long points = 0;
+        };
+        std::vector<Lattice> lattices;
+        if (use_pencils) {
+            for (std::size_t q = 0; q < pencils.size(); ++q) {
+                const LampPencil& lp = pencils[q];
+                if (lp.cell < 0 || lp.cell >= carrier.count() ||
+                    carriers[static_cast<std::size_t>(lp.cell)] != SourceCarrier::RAYS) {
+                    throw std::invalid_argument(
+                        "lamp side: a pencil names a cell whose source is not in the RAYS "
+                        "carrier");
+                }
+                covered[static_cast<std::size_t>(lp.cell)] = 1;
+                out.light_maps.push_back({lp.cell, q,
+                                          make_map(carrier, make_pencil(lp.pencil),
+                                                   counts.pencil_first == PencilFirst::RASTER
+                                                       ? PencilMode::RASTER
+                                                       : PencilMode::LINES,
+                                                   &out.map_counts)});
+            }
+        }
+        const std::vector<lamp_detail::SourcePlan> plans = lamp_detail::plan_sources(
+            carrier, counts.lines, counts.direction_side, &carriers,
+            use_pencils ? &covered : nullptr);
         long total = 0;
         for (const lamp_detail::SourcePlan& p : plans) {
             total += p.of;
+        }
+        const long ordinary = total;
+        for (std::size_t q = 0; q < out.light_maps.size(); ++q) {
+            Lattice l;
+            l.cell = out.light_maps[q].cell;
+            l.description = &pencils[out.light_maps[q].pencil].pencil;
+            l.map = &out.light_maps[q].map;
+            l.first = total;
+            for (const PencilView& v : l.map->pencil.views) {
+                l.view_first.push_back(l.points);
+                l.points += static_cast<long>(v.width) * v.height;
+            }
+            total += l.points;
+            lattices.push_back(std::move(l));
         }
         const long blocks = (total + lamp_detail::BLOCK_LINES - 1) / lamp_detail::BLOCK_LINES;
 
@@ -156,8 +206,36 @@ namespace bolt {
             for (long block = 0; block < blocks; ++block) {
                 try {
                     const long end = std::min(total, (block + 1) * lamp_detail::BLOCK_LINES);
-                    std::size_t s = 0;
+                    std::size_t s = 0, q = 0;
                     for (long g = block * lamp_detail::BLOCK_LINES; g < end; ++g) {
+                        if (g >= ordinary) {
+                            // A lattice point of a pencil: its first segment is the map's.
+                            while (g >= lattices[q].first + lattices[q].points) {
+                                ++q;
+                            }
+                            const Lattice& l = lattices[q];
+                            const long k = g - l.first;
+                            std::size_t view = l.view_first.size() - 1;
+                            while (l.view_first[view] > k) {
+                                --view;
+                            }
+                            const PencilView& v = l.map->pencil.views[view];
+                            const long local = k - l.view_first[view];
+                            const int i = static_cast<int>(local % v.width),
+                                      j = static_cast<int>(local / v.width);
+                            const PencilHit& hit = l.map->at(view, i, j);
+                            int hit_cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
+                            if (hit_cell >= 0 &&
+                                !carrier.cell(hit_cell).geometry.has_region()) {
+                                hit_cell = -1;
+                            }
+                            follower.follow_hit(
+                                l.cell, pencil_point_power(*l.description, v, i, j),
+                                v.start(i, j), v.direction(i, j), hit_cell,
+                                mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
+                                      static_cast<std::uint64_t>(k)));
+                            continue;
+                        }
                         while (g >= plans[s].first + plans[s].of) {
                             ++s;
                         }

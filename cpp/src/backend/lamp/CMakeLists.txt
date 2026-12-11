@@ -1,5 +1,6 @@
 # backend/lamp: the lamp side, the right-hand side of the field equation by lines.
 bolt_module(backend/lamp bolt_backend_carry bolt_backend_assembly bolt_backend_solve
+            bolt_backend_pencil
             bolt_unified)
 
 bolt_check(backend/lamp lamp_side bolt_backend_lamp bolt_backend_solve
@@ -18,3 +19,8 @@ foreach(T ${BOLT_TYPES})
         target_include_directories(solve_truth_${T} PRIVATE ${BOLT_ROOT}/checks)
     endif()
 endforeach()
+
+bolt_check(backend/lamp lamp_pencil bolt_backend_frame bolt_backend_lamp bolt_backend_solve
+           bolt_backend_read bolt_backend_pencil
+           bolt_frontend_handmade bolt_frontend_empty bolt_frontend_triangles bolt_scene bolt_io)
+target_include_directories(check_lamp_pencil PRIVATE ${BOLT_ROOT}/checks)

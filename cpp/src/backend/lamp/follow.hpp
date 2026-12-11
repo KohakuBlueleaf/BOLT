@@ -32,12 +32,13 @@ namespace bolt {
 
         // The sources that draw lines (a cell with `source.emit` and power, and, when
         // `carriers` is given, in the RAYS carrier), their lines in proportion to their
-        // power. With
+        // power; the cells marked in `skip` (a pencil draws their lines) are left out. With
         // direction_side >= 1 a lattice (positions x positions by direction_side x
         // direction_side lines, `of` the product); with 0 a count of random lines.
         std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
                                              int direction_side,
-                                             const std::vector<SourceCarrier>* carriers);
+                                             const std::vector<SourceCarrier>* carriers,
+                                             const std::vector<char>* skip = nullptr);
 
         // Whether the cell has a field form of its source.
         bool field_form(const UnifiedCell& cell);
@@ -143,6 +144,12 @@ namespace bolt {
                 dropped_ = Colour{};
                 return c;
             }
+
+            // Follows a line whose first segment a map gave: from `origin` along `direction`
+            // (world), its first meeting is in the cell `hit_cell` (-1: it meets nothing: the
+            // sink); the line is resumed where it enters that cell (or starts in it).
+            void follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
+                            int hit_cell, std::uint64_t key);
 
             // Adds what this follower holds to `out` (its S, laid_in and ledger) and to
             // `channels` (and the power landed to `landed`) and empties it.

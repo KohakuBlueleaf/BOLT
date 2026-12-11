@@ -1248,6 +1248,36 @@ cell is made of.
   A line the source starts on a face of its cell and sends outward (`Line::face >= 0`)
   leaves the cell at once; any other start is asked of the cell itself (start INSIDE); a
   source of the empty space is a world line.
+- **A pencil's first segment** (option `LampCounts::pencil_first`: OFF, LINES, RASTER; the
+  pencils given as `LampPencil`). A source whose lines are a PENCIL (7.2: one origin, a point
+  or a spot, or one direction, a directional light, its lines on a regular lattice) need not
+  have its first segment walked line by line. With the option on, the cell's own lines are
+  replaced by the pencil's lattice (one line a lattice point; its power the lattice point's
+  solid angle, or area, times the strength and the angular law; a parallel lattice point
+  outside the disc of the scene's sphere carries none), the map of the pencil is made once (by
+  lines: the carrier's walk of each lattice line; by raster: the lent triangles rasterised, the
+  cells that do not lend answered by lines and merged), and each line is resumed at the cell its
+  map names, entered through the face the carrier's own slab rule gives (a line that starts
+  inside that cell enters it at its start, as `Carrier::first_region` takes it); from there on
+  everything is as without the map (the cell's answer, its row or its lines, the ray lines
+  across cells, the channels, the ledger). A line whose map names nothing, or a cell with no
+  region, goes to the sink; a line that does not enter the cell its map names (a lattice point
+  where the raster and the lines differ) is walked from its origin and counted. The map is
+  kept (`LampSide::light_maps`, the frame's product `light_maps`) for the read's connections.
+  What the map does not know is the weight a straight pass takes off a line on the way to its
+  first meeting (an absorbing pane): the option is for scenes whose cells pass what they do
+  not meet. The key of an answer is the line's and the cell's (not the number of cells the
+  line passed), so a line resumed at its first cell draws the numbers the walk would draw
+  there. The lines of the other sources keep their number: the shares of `lines` are by the
+  power of every source whose lines are lines, a pencil's cell included.
+  *What the unified type lacks*: a source does not say that its lines are a pencil. It needs
+  a declaration (a declared short cut with its ability flag): for each pencil of the source its
+  shape (origin or direction), the cone, the angular law, the strength, the scene's sphere for
+  a parallel one, and which of the cell's lines it replaces (the empty space's `emit` draws
+  its sources' lines by the power's cumulative share, and the lamp end cannot tell which are
+  which). Until the type has it the description is given to the lamp end (`PencilDescription`
+  of `lamp_pencil.hpp`, in the back end's own words: no kind in it), and a pencil must cover
+  the cell's whole source.
 - **A line is never mixed until it takes a field-law line.** The carrier takes it from cell
   to cell by the cells' answers: a PASS (free or turning: a mirror, a pane) goes on into the
   next cell with the answer's weight, a weight lost on the way booked absorbed; an EVENT's ray

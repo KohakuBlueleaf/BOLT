@@ -25,10 +25,13 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/lamp/lamp_pencil.hpp"
+#include "bolt/backend/pencil/visibility_map.hpp"
 
 namespace bolt {
 
@@ -51,6 +54,15 @@ namespace bolt {
         // drawn. The default (false) is the RAYS carrier for every source that has a ray
         // form (see source_carriers).
         bool field_sources = false;
+        // The first segment of the lines of a source whose lines are a pencil (given to the
+        // lamp side as LampPencil: see lamp_pencil.hpp): from the cell's own lines (OFF), or
+        // from the pencil's visibility map made by lines or by raster. The pencil's lattice
+        // replaces the cell's lines: one line a lattice point, its power the lattice point's
+        // solid angle (or area) times the strength; from its first meeting on everything is
+        // as without the map. A source's weight lost by a pass on the way to the first
+        // meeting (a straight pass that absorbs) is not known to the map: the option is for
+        // cells that pass what they do not meet.
+        PencilFirst pencil_first = PencilFirst::OFF;
         std::uint64_t stream = 0;
     };
 
@@ -78,6 +90,10 @@ namespace bolt {
         Colour laid_in{};
         long lines = 0, events = 0, steps = 0, passes = 0;
         long cut_by_weight = 0, cut_by_count = 0;
+        // The lattice points of a pencil whose first segment a map gave (counted in
+        // `lines` too), and those whose cell the line was not found to enter (walked from
+        // the origin instead).
+        long pencil_points = 0, pencil_fallbacks = 0;
 
         Colour s_power() const { return s_field + s_rows + s_exits; }
         Colour out() const { return sink + absorbed + cut + lost + s_power() + laid_in; }
@@ -147,6 +163,17 @@ namespace bolt {
         // By cell: the carrier of its source's light (source_carriers with the counts'
         // `field_sources`): the read is given it, and never derives it.
         std::vector<SourceCarrier> carriers;
+        // The light's visibility map, by source cell, of every pencil whose first segment
+        // the map gave (the read's connections look it up), and what making them counted.
+        struct LightMap {
+            // The source cell, the pencil's number in the list given (of that cell), and
+            // the map.
+            int cell = -1;
+            std::size_t pencil = 0;
+            PencilMap map;
+        };
+        std::vector<LightMap> light_maps;
+        PencilCounts map_counts;
     };
 
     // The lamp side of `scene` (assembled from the cells the carrier holds, in the same
@@ -166,7 +193,11 @@ namespace bolt {
     // are added in their order. Throws std::invalid_argument for a count below 1, for a
     // row of light on in-entries or products, and for a private unknown the scene has
     // not numbered.
+    //
+    // With counts.pencil_first not OFF, the pencils given replace the lines of their cells
+    // (the cell's source must be what the pencils describe: its whole power).
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
-                       const LampCounts& counts);
+                       const LampCounts& counts,
+                       const std::vector<LampPencil>& pencils = {});
 
 }  // namespace bolt
