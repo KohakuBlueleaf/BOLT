@@ -476,6 +476,8 @@ which follows every line.
 A cell without a ray part is legal: it has no edges, and a line that reaches it lands in its
 bins.
 
+> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
+
 **How the two sides use the ray part (the meaning of the solved field).** The lamp side
 walks a source's line through free passage (a pass that keeps the direction) to its first
 meeting of a surface, an event or a pass that turns the line, in a cell `c`; from there the
@@ -661,6 +663,8 @@ by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-secti
   a source, a mirror emitter seen by a connected line, a rough surface that emits.
 
 ## 6. The solve (CARRY)
+
+> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
 
 (CARRY) has two carriers: `y0`, the light that has met no surface since it was emitted, and
 `u`, the light that has been reflected at least once. They are carried in the two forms of
@@ -913,6 +917,8 @@ and nothing of what a cell is made of.
 
 ### 6.5 The lamp side on unified cells
 
+> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
+
 The lamp end of section 6 on the unified cell (module `backend/lamp`, after `prepare_operators`).
 The mathematics is section 6's: light that has met no surface is carried by lines, and `S` is
 made by lines to the first meeting of a surface. The form is the cell's: the stage reads a
@@ -1114,6 +1120,8 @@ Three pictures are made of every scene, by one program:
 3. **field**: `e` in {0.01, 0.02, 0.05}, and `e = inf` as the diagnostic.
 
 ### 7.1 The read on unified cells
+
+> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
 
 Section 7 gives the mathematics of the read; this is its form on unified cells (5.1). The
 read (`backend/read/`) sees a cell only as a unified cell: it never reads a triangle, a material or
