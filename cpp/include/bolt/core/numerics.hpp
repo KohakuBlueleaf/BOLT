@@ -319,6 +319,10 @@ namespace bolt {
         // Rounding: check lamp_side: the lamp side's ledger of the emitted power closes
         // (relative to the emitted power).
         Real check_lamp_ledger;
+        // Check readout and the program render_unified: a pixel of the exact room (a
+        // closed room of diffuse slabs with a constant in-field) against rho L0, and a
+        // block with no noise (a channel, relative to the quantity compared).
+        Real check_read_exact;
     };
 
     // The defaults for Real.

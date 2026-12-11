@@ -137,6 +137,7 @@ namespace {
         {"check_carry_ledger", "1e-9"},
         {"check_operator_columns", "1e-12"},
         {"check_lamp_ledger", "1e-9"},
+        {"check_read_exact", "1e-9"},
     };
 
     // The folders and files of this line's modules, programs and checks.
@@ -144,6 +145,7 @@ namespace {
         "src/core",      "include/bolt/core",      "src/io",    "include/bolt/io",
         "src/scene",     "include/bolt/scene",     "src/cells", "include/bolt/cells",
         "src/interface", "include/bolt/interface", "src/empty", "include/bolt/empty",
+        "src/readout",   "include/bolt/readout",
         "src/field",     "include/bolt/field",
     };
     const char* FILES[] = {
@@ -211,6 +213,8 @@ namespace {
         "checks/field_solve.cpp",
         "checks/field_read.cpp",
         "checks/lamp_end.cpp",
+        "apps/render_unified.cpp",
+        "checks/readout.cpp",
     };
 
     // The text of a source file with its comments, strings and characters blanked.

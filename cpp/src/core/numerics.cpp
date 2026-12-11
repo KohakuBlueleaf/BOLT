@@ -121,6 +121,7 @@ namespace bolt {
             {"check_carry_ledger", &Numerics::check_carry_ledger, 1e-9},
             {"check_operator_columns", &Numerics::check_operator_columns, 1e-12},
             {"check_lamp_ledger", &Numerics::check_lamp_ledger, 1e-9},
+            {"check_read_exact", &Numerics::check_read_exact, 1e-9},
         };
 
         Numerics& in_force() {

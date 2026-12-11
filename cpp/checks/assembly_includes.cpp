@@ -1,7 +1,7 @@
 // Check (docs/implementation.md 5, the back end's first stages): the faces' assembly, the
 // empty space's table, the solve and the lamp side on unified cells read no scene and no
-// cell of the front end. No source file of interface/, empty/, assembly/, fieldsolve/ or
-// lampside/ (include/ and src/) includes a header of scene/ or cells/, directly or
+// cell of the front end. No source file of interface/, empty/, assembly/, fieldsolve/,
+// lampside/ or readout/ (include/ and src/) includes a header of scene/ or cells/, directly or
 // through the headers it includes.
 #include <cstdio>
 #include <filesystem>
@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
     const fs::path root = BOLT_SOURCE_DIR;
     const std::regex quoted("^\\s*#\\s*include\\s*\"(bolt/[^\"]+)\"");
     long files = 0, reached = 0, faults = 0;
-    for (const char* folder : {"interface", "empty", "assembly", "fieldsolve", "lampside"}) {
+    for (const char* folder : {"interface", "empty", "assembly", "fieldsolve", "lampside", "readout"}) {
         std::vector<fs::path> todo;
         for (const char* top : {"include/bolt", "src"}) {
             for (const auto& entry : fs::directory_iterator(root / top / folder)) {
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
         }
     }
     const bool ok = files > 0 && faults == 0;
-    std::printf("files of interface/, empty/, assembly/, fieldsolve/ and lampside/: %ld, includes "
+    std::printf("files of interface/, empty/, assembly/, fieldsolve/, lampside/ and readout/: %ld, includes "
                 "followed: %ld, reaching scene/, cells/, solve/, field/ or read/: %ld  %s\n",
                 files, reached, faults, ok ? "ok" : "FAIL");
     return ok ? 0 : 1;

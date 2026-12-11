@@ -908,6 +908,75 @@ Three pictures are made of every scene, by one program:
    (`e = 0`); with the same random numbers it must equal 1 path by path;
 3. **field**: `e` in {0.01, 0.02, 0.05}, and `e = inf` as the diagnostic.
 
+### 7.1 The read on unified cells
+
+Section 7 gives the mathematics of the read; this is its form on unified cells (5.1). The
+read (`readout/`) sees a cell only as a unified cell: it never reads a triangle, a material or
+an albedo, never asks what kind a cell is and never refuses a legal operator. It is given
+the assembly (the global numbering, each cell's entries) and the solve's solution (`u`,
+`xu`, `d_pos`, `d_dir` by entry, the cells' products), after `prepare_operators` has bound
+every cell to the assembly's entries. `xu` holds all light after its first meeting of a
+surface, never unreflected light; its radiance at an in-entry is its flux over the measure.
+
+A pixel is one sample of the following, the mean of its samples (each with its own keyed
+shift of every lattice) and the standard error of that mean.
+
+- **The camera line** carries radiance and is carried from cell to cell (a pass keeps or
+  turns it; the empty space is crossed to the next region; a line that has left every region
+  is the empty space's, whose answer is the environment's emission). It never reads.
+- **An event** of handle `h` met by a camera line takes (i) its emission, by the classical
+  rule (counted unless the line is connected and the cell's source has `toward`); (ii) the
+  direct light by connection: every cell with a source and `toward`, a lattice of
+  `gd x gd` points a source shifted by a keyed offset, the event's kernel, the transmittance
+  of the straight segment through every cell it crosses (the product of their `transmit`),
+  over the density in the source's measure; (iii) each of its `n` ray lines goes on as a
+  camera line (the sharp chain: weight by the draw, not connected, a new event of its own
+  later); (iv) its field part: the lattice of `g x g` draws of the field-law line
+  `line(h, n, u)`, `u` shifted by a keyed offset, each a **reader line**: connected where the
+  event has a kernel, weight by the draw, standing for `1/g^2` of the event.
+- **A reader line** may read only while it is connected (its unreflected light was taken by
+  connection at its last event and nothing has turned it since; a pass that changes the
+  direction turns it; the read also needs every source of the scene to have `toward`, else no
+  line reads). Where it leaves a cell by a face it asks the rule of section 7 for the in-entry
+  of that cell that holds (the point, the reverse direction): `w (b_pos(t) D_pos + D_dir) <=
+  e L(p)`, channel by channel, `w` the line's weight relative to its event's, `t` the path
+  length since the last event over the root of the entry's piece area, `L(p)` the reader's
+  own light per unit weight. If it allows, the line adds weight times the radiance of `xu`
+  and ends: the one way its light is completed, with no emitter counted beyond. Otherwise it
+  goes on as a ray: through the next cells to its next event or emitter. At an event of a
+  reader line the direct light is taken by ONE connection, its ray lines go on as camera
+  lines, and the line continues by ONE draw `line(h, n, u)` (a new last event: `t` restarts;
+  `w` and `L(p)` stay those of the reader's first event). At `e = 0` it never reads: path
+  tracing through the cells, which equals the rays-only walk in expectation. At `e = inf` it
+  reads at the first face (the bare field).
+- **`L(p)`**, the reader's own light, is the event's direct light by connection per unit
+  weight plus the mean of the same lattice's lines read at `e = inf` (each line's value, its
+  later events' direct light included, per unit weight): made for `0 < e < inf` only, by a
+  pass of the same lines that has its own count (`bare_steps`).
+- **The row**, the optional realisation: a cell whose event's row points at private unknowns
+  or products (the cell made what the read needs: no bin is read) is read by `row . solution`
+  instead of the lattice (iv): the receiver adds weight times the solution of each unknown
+  (an in-entry: the flux of `xu`; an out-entry or private unknown: `u`; a product: the
+  cell's named vector). A row on in-entries is the bare field at the surface itself (t = 0)
+  and is taken only where `bare_rows` is set (a diagnostic). An event with an empty row
+  (a rays-only cell) has no row mode: it draws its lattice. The mode is a cell's choice
+  (`ReadOptions::mode`); both modes of a cell that offers both give the same picture within
+  noise.
+- **A camera line that reaches a cell with no ray part** (it has no edges) reads that cell's
+  out-field: the radiance of `u` at the out-entry that holds (the point, the direction back
+  toward the camera), and ends. Its picture is the bins' mean: constant over an out-entry's
+  piece and direction square, so a bin's outline shows in it wherever the light is not
+  uniform there; that is the cell's declaration (a cell that wants no outline gives rays).
+- **Cuts.** A line is cut when the largest channel of its weight is at most
+  `walk_cut_weight`, or after `max_events` events or `max_steps` answers.
+- **Determinism.** Every random number is keyed by (pixel, sample, line's key, purpose).
+
+The checks (`check_readout`): `e = 0` against the rays-only walk on the room, the mirror wall,
+the room under an environment and under a point light, by blocks; a closed room of diffuse
+slabs with a constant in-field `L0` and no source, where every pixel is `rho L0` to rounding at
+`e = inf` and at `e = 0.02` and the rule refuses what it should; the row on a product against
+the lines' read; a cell with no ray part; the rule's own numbers.
+
 ## 8. The truth for the stages
 
 - **Particles.** Light particles from the emitters, followed by the control's own walk, are
