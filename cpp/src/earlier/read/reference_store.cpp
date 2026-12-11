@@ -41,7 +41,8 @@ namespace bolt {
         }
 
         Colour get(const StoredWide* in) {
-            return Colour{in[0], in[1], in[2]};
+            return Colour{static_cast<Real>(in[0]), static_cast<Real>(in[1]),
+                          static_cast<Real>(in[2])};
         }
 
         class Hash {
