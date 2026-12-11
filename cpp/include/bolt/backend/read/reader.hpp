@@ -45,6 +45,10 @@ namespace bolt {
         // A row on in-entries is the bare field at the surface itself (t = 0): taken
         // only when this is set (the diagnostic).
         bool bare_rows = false;
+        // The short cut (off by default): a line that has read the field is not carried
+        // on as a ray-only line where `ReadInputs::never_mixed_landed` says no never-mixed
+        // light lands on the entry it read (it equals the general path within noise).
+        bool skip_ray_only = false;
     };
 
     class Reader {

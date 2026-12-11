@@ -3,6 +3,8 @@
 // solution; the read looks at no other result of the solve.
 #pragma once
 
+#include <vector>
+
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/solve/solution.hpp"
 
@@ -17,6 +19,10 @@ namespace bolt {
         // measure is its mean radiance), d_pos and d_dir by global entry (empty means
         // zero), the cells' named products. It must outlive the read.
         const FieldSolution* solution = nullptr;
+        // By global in-entry: the power of never-mixed light that took at least one ray
+        // line and landed on it (the lamp side's channels, 6.6); empty: not given. Used
+        // only by the short cut (ReadOptions::skip_ray_only).
+        std::vector<Real> never_mixed_landed;
     };
 
 }  // namespace bolt

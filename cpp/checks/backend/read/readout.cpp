@@ -17,12 +17,19 @@
 // (d) A cell with no ray part: a camera line that reaches it reads its out-field
 //     (exactly u / measure at the out-entry that holds the point and the direction).
 // (e) The rule: b_pos at its stated values; the rule's boundaries.
+// (f) The ray-only line (7.1: a line that has read the field goes on as a ray to find the
+//     never-mixed light along it) and its short cut, on mirror_wall and room_glass at e =
+//     0.02: where the light the ray-only lines found lands is measured by a first run (a
+//     stand-in for the lamp side's channels, which are not on this branch), and a run with
+//     the short cut on (the ray-only line left out where nothing landed) equals the general
+//     path within noise; the ray-only answers saved are printed.
 // Usage: check_readout [WIDTH HEIGHT SAMPLES] (the sizes of (a)).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -31,7 +38,10 @@
 #include "bolt/backend/carry/walk.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/backend/solve/differences.hpp"
 #include "bolt/backend/solve/operators.hpp"
+#include "bolt/backend/solve/solve.hpp"
+#include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
@@ -371,6 +381,80 @@ namespace {
                "does not");
     }
 
+    // ---- (f) ----
+    struct Chain {
+        BoundArrangement bound;
+        LampSide side;
+        FieldSolution solution;
+    };
+
+    // The arrangement through the whole chain up to the read (the counts of this check).
+    std::unique_ptr<Chain> run_chain(const std::string& name, int width, int height) {
+        ArrangementCounts k = counts();
+        k.handover_m = 8;
+        k.table_q = 4;
+        k.table_s = 8;
+        auto c = std::make_unique<Chain>();
+        c->bound = bind(make_arrangement(name, width, height, k), k);
+        const Carrier carrier(c->bound.pointers());
+        LampCounts lc;
+        lc.lines = 200000;
+        lc.direction_side = 16;
+        lc.max_events = 64;
+        lc.max_steps = 4096;
+        lc.stream = 5;
+        c->side = lamp_side(carrier, c->bound.scene, lc);
+        SolveOptions so;
+        so.max_rounds = 400;
+        c->solution = solve(c->bound.cells, c->bound.operators, c->bound.scene,
+                            c->side.S, c->side.laid_in, so);
+        make_differences(c->bound.scene, c->bound.operators, c->solution);
+        return c;
+    }
+
+    void check_short_cut(const char* name) {
+        const int width = 64, height = 36;
+        const Real e = 0.02;
+        const std::unique_ptr<Chain> chain = run_chain(name, width, height);
+        const Carrier carrier(chain->bound.pointers());
+        ReadInputs in;
+        in.scene = &chain->bound.scene;
+        in.solution = &chain->solution;
+        // Where the ray-only lines found light: a first run (its own keys).
+        ReadOptions mask_options = read_options(e, 4);
+        mask_options.stream = 21;
+        const ReadPicture mask =
+            read_render(Reader(carrier, in, mask_options), chain->bound.camera, 32);
+        in.never_mixed_landed = mask.stats.tail_light;
+        in.never_mixed_landed.resize(
+            static_cast<std::size_t>(chain->bound.scene.numbering.entry_count), 0.0);
+        long landed = 0;
+        for (const Real v : in.never_mixed_landed) {
+            landed += v > 0.0 ? 1 : 0;
+        }
+        ReadOptions general = read_options(e, 4), cut = general;
+        general.stream = 11;
+        cut.stream = 12;
+        cut.skip_ray_only = true;
+        const ReadPicture a = read_render(Reader(carrier, in, general),
+                                          chain->bound.camera, 16);
+        const ReadPicture b = read_render(Reader(carrier, in, cut), chain->bound.camera, 16);
+        std::printf("    %s: the ray-only lines found light at %ld in-entries; reads %ld, "
+                    "ray-only answers %ld (%.1f %% of the answers) in the general path, %ld "
+                    "with the short cut (%ld reads left out: %.1f %% of the ray-only answers "
+                    "saved)\n",
+                    name, landed, a.stats.reads, a.stats.tail_steps,
+                    100.0 * a.stats.tail_steps / std::max<long>(1, a.stats.steps),
+                    b.stats.tail_steps, b.stats.tail_skipped,
+                    100.0 * (a.stats.tail_steps - b.stats.tail_steps) /
+                        std::max<long>(1, a.stats.tail_steps));
+        report(std::string(name) + ": the short cut against the general path",
+               compare_pictures({width, height, b.mean, b.error},
+                                {width, height, a.mean, a.error}, BLOCK));
+        expect(b.stats.tail_steps < a.stats.tail_steps && b.stats.tail_skipped > 0,
+               std::string(name) + ": the short cut leaves ray-only lines out");
+    }
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -383,6 +467,9 @@ int main(int argc, char** argv) {
     check_row_mode();
     check_table_read();
     check_rule();
+    std::printf("(f) the ray-only line and its short cut\n");
+    check_short_cut("mirror_wall");
+    check_short_cut("room_glass");
     std::printf("%s\n", bad == 0 ? "readout: all hold" : "readout: FAILED");
     return bad == 0 ? 0 : 1;
 }

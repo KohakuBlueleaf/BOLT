@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "bolt/core/real.hpp"
+
 namespace bolt {
 
     struct ReadStats {
@@ -28,10 +30,17 @@ namespace bolt {
         // the direction term alone refuses (w D_dir > e L(p) in a channel) and the rest
         // (the position term).
         std::vector<long> refused_dir, refused_pos;
+        // The answers of ray-only lines (a line that has read the field goes on as a ray
+        // to find the never-mixed light along it), the reads whose ray-only line the short
+        // cut left out, and by global entry the light those lines found (a channel sum, as
+        // a share of the pixel): where never-mixed light lands.
+        long tail_steps = 0, tail_skipped = 0;
+        std::vector<Real> tail_light;
         // Paths cut by weight and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
 
-        static void add_to(std::vector<long>& a, const std::vector<long>& b) {
+        template <class T>
+        static void add_to(std::vector<T>& a, const std::vector<T>& b) {
             a.resize(std::max(a.size(), b.size()), 0);
             for (std::size_t k = 0; k < b.size(); ++k) {
                 a[k] += b[k];
@@ -39,6 +48,9 @@ namespace bolt {
         }
 
         void add(const ReadStats& o) {
+            tail_steps += o.tail_steps;
+            tail_skipped += o.tail_skipped;
+            add_to(tail_light, o.tail_light);
             add_to(refused_dir, o.refused_dir);
             add_to(refused_pos, o.refused_pos);
             camera_events += o.camera_events;

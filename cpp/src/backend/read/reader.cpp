@@ -74,6 +74,12 @@ namespace bolt {
         Colour lref{};
         // The path length since the last event (the last segment of the rule).
         Real since = 0.0;
+        // The line has read the field and goes on as a ray-only line (7.1): through passes
+        // and the ray lines of its events, counting the emission of a source it meets by
+        // the classical rule, taking nothing from a field law. `tail_entry` is the global
+        // in-entry it read (for the statistics of what the ray-only line found).
+        bool ray_only = false;
+        int tail_entry = -1;
     };
 
     // The state of the sample in hand.
@@ -192,6 +198,15 @@ namespace bolt {
         const auto uniform = [&](const Packet& q, std::uint64_t purpose) {
             return keyed_uniform(r.stream, r.sample, q.key, purpose);
         };
+        // What a ray-only line found, by the entry it read (a statistic for the short cut).
+        const auto note = [&](const Packet& q, Colour found) {
+            if (q.ray_only && q.tail_entry >= 0 && !bare) {
+                st.tail_light.resize(static_cast<std::size_t>(in_.scene->numbering.entry_count),
+                                     0.0);
+                st.tail_light[static_cast<std::size_t>(q.tail_entry)] +=
+                    q.share * (found.x + found.y + found.z);
+            }
+        };
         for (;;) {
             if (p.at == Packet::At::EMPTY) {
                 CarrierHit h;
@@ -211,6 +226,7 @@ namespace bolt {
                         const Answer a = em.rays.answer(out, row);
                         if (a.kind == Answer::Kind::EMIT && counted(p, empty_)) {
                             L = L + p.share * a.radiance;
+                            note(p, a.radiance);
                         }
                     }
                     return L;
@@ -236,6 +252,7 @@ namespace bolt {
             p.steps += 1;
             p.key = mix64(p.key ^ KEY_STEP);
             st.steps += 1;
+            st.tail_steps += p.ray_only ? 1 : 0;
             const int cell = p.cell;
             const UnifiedCell& c = carrier_.cell(cell);
             Line line;
@@ -262,6 +279,11 @@ namespace bolt {
                     break;
             }
             if (!c.rays.present()) {
+                if (p.ray_only) {
+                    // A ray-only line ends at a cell with no ray part: what it would take
+                    // there is in the field it has read.
+                    return L;
+                }
                 // A cell with no ray part has no edges: a line that entered it reads its
                 // out-field, the radiance leaving by the out-entry that holds the point
                 // and the direction back along the line, and ends. Its picture is the
@@ -289,6 +311,7 @@ namespace bolt {
                 case Answer::Kind::EMIT:
                     if (counted(p, cell)) {
                         L = L + p.share * a.radiance;
+                        note(p, a.radiance);
                     }
                     return L;
                 case Answer::Kind::PASS: {
@@ -301,7 +324,7 @@ namespace bolt {
                     p.weight = a.weight;
                     // A line reads the field only while it is connected: its unreflected
                     // light was taken by connection and nothing has turned it since.
-                    if (p.reader && p.connected && connectable_ && e > 0.0) {
+                    if (p.reader && !p.ray_only && p.connected && connectable_ && e > 0.0) {
                         const int local = locators_[static_cast<std::size_t>(cell)]->find(
                             a.face, a.st, -1.0 * a.direction);
                         if (local < 0) {
@@ -325,14 +348,27 @@ namespace bolt {
                                 L = L + p.share * (p.weight * radiance(in_.solution->xu, cell, true,
                                                                        local));
                                 st.reads += 1;
-                                return L;
+                                // The field holds mixed light only: the never-mixed light
+                                // that arrives along this line is carried on by the line as
+                                // a ray-only line (unless the lamp side's channels say no
+                                // such light lands on this entry: the short cut).
+                                if (options_.skip_ray_only &&
+                                    !in_.never_mixed_landed.empty() &&
+                                    !(in_.never_mixed_landed[g] > 0.0)) {
+                                    st.tail_skipped += 1;
+                                    return L;
+                                }
+                                p.ray_only = true;
+                                p.tail_entry = global;
+                            } else {
+                                st.refused += 1;
+                                std::vector<long>& by_cell =
+                                    dir_alone_refuses(e, w, dd, p.lref)
+                                        ? st.refused_dir
+                                        : st.refused_pos;
+                                by_cell.resize(static_cast<std::size_t>(carrier_.count()), 0);
+                                by_cell[static_cast<std::size_t>(cell)] += 1;
                             }
-                            st.refused += 1;
-                            std::vector<long>& by_cell =
-                                dir_alone_refuses(e, w, dd, p.lref) ? st.refused_dir
-                                                                    : st.refused_pos;
-                            by_cell.resize(static_cast<std::size_t>(carrier_.count()), 0);
-                            by_cell[static_cast<std::size_t>(cell)] += 1;
                         }
                     }
                     p.point = pw;
@@ -350,6 +386,33 @@ namespace bolt {
                 }
                 case Answer::Kind::EVENT:
                     break;
+            }
+            // An event of a ray-only line: it takes the emission the event gives by the
+            // classical rule and goes on along the event's ray lines; it takes nothing from
+            // a field law (no connection, no lattice, no read: that light is mixed and has
+            // been read) and ends where the event has no ray line.
+            if (p.ray_only) {
+                p.events += 1;
+                if (a.value && counted(p, cell)) {
+                    L = L + p.share * *a.value;
+                    note(p, *a.value);
+                }
+                for (int i = 0; i < a.lines && c.rays.line; ++i) {
+                    const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
+                    const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
+                    const LineDraw d = c.rays.line(a.handle, i, u);
+                    Packet child = p;
+                    child.at = Packet::At::LEAVE;
+                    child.point = c.placement.to_world(d.origin);
+                    child.direction = c.placement.to_world_direction(d.direction);
+                    child.handle = a.handle;
+                    child.weight = p.weight * d.weight;
+                    child.connected = false;
+                    child.since = 0.0;
+                    child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    L = L + run(child, r, bare);
+                }
+                return L;
             }
             // An event.
             p.events += 1;

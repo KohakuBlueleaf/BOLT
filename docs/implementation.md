@@ -1411,15 +1411,14 @@ Three pictures are made of every scene, by one program:
 
 ### 7.1 The read on unified cells
 
-> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
-
 Section 7 gives the mathematics of the read; this is its form on unified cells (5.1). The
 read (`backend/read/`) sees a cell only as a unified cell: it never reads a triangle, a material or
 an albedo, never asks what kind a cell is and never refuses a legal operator. It is given
 the assembly (the global numbering, each cell's entries) and the solve's solution (`u`,
 `xu`, `d_pos`, `d_dir` by entry, the cells' products), after `prepare_operators` has bound
-every cell to the assembly's entries. `xu` holds all light after its first meeting of a
-surface, never unreflected light; its radiance at an in-entry is its flux over the measure.
+every cell to the assembly's entries. `xu` holds MIXED light only (6.6: light that has taken a
+field-law line), never light that has stayed a ray; its radiance at an in-entry is its flux
+over the measure.
 
 A pixel is one sample of the following, the mean of its samples (each with its own keyed
 shift of every lattice) and the standard error of that mean.
@@ -1457,14 +1456,34 @@ shift of every lattice) and the standard error of that mean.
   e L(p)`, channel by channel, `w` the line's weight relative to its event's, `t` the path
   length since the last event over the root of the entry's piece area, `L(p)` the reader's
   own light per unit weight. If it allows, the line adds weight times the radiance of `xu`
-  and ends: the one way its light is completed, with no emitter counted beyond. Otherwise it
-  goes on as a ray: through the next cells to its next event or emitter. At an event of a
-  reader line the direct light is taken by ONE connection, its ray lines go on in the same
-  reader's tree (one draw an event: a lattice at each would multiply at every sharp event), and
-  the line continues by ONE draw `line(h, n, u)` (a new last event: `t` restarts;
-  `w` and `L(p)` stay those of the reader's first event). At `e = 0` it never reads: path
-  tracing through the cells, which equals the rays-only walk in expectation. At `e = inf` it
-  reads at the first face (the bare field).
+  (the mixed light that arrives along it) and goes on as a **ray-only line** (below): the
+  never-mixed light that arrives along it is not in the field. Otherwise it goes on as a ray:
+  through the next cells to its next event or emitter. At an event of a reader line the direct
+  light is taken by ONE connection, its ray lines go on in the same reader's tree (one draw
+  an event: a lattice at each would multiply at every sharp event), and the line continues by
+  ONE draw `line(h, n, u)` (a new last event: `t` restarts; `w` and `L(p)` stay those of the
+  reader's first event). At `e = 0` it never reads: path tracing through the cells, which
+  equals the rays-only walk in expectation. At `e = inf` it reads at the first face (the bare
+  field).
+- **A ray-only line** is a reader's line after a read. It goes on from the face it read
+  through the cells: through passes (a pass that turns it makes it not connected) and the ray
+  lines of the events it meets (each a ray-only line of its weight by the draw, not
+  connected). It takes nothing from a field law: no connection, no lattice, no field read at an
+  event (that light is mixed and has been read). It counts the emission of a source it meets
+  by the classical rule: after a turning pass or a ray line the line is not connected and the
+  emission counts; a source met with no ray line before it (the line still connected) stays the
+  connection's, taken at the reader's event, so the two are exclusive. An environment's
+  emission at the sink counts by the same rule. It ends at an event with no ray line, at a
+  cell with no ray part (what it would take there is in the field it has read), at the cut the
+  walk has (weight, events, answers), at an answer that ends. The counters: the answers of
+  ray-only lines and their share of all answers (`tail_steps`), and by global in-entry the
+  light they found (`tail_light`: where never-mixed light lands).
+- **The short cut** (off by default, `ReadOptions::skip_ray_only`): where the lamp side's
+  channels (6.6) say that no never-mixed light that took a ray line lands on the in-entry the
+  line read (`ReadInputs::never_mixed_landed`, by global in-entry, empty when not given), the
+  ray-only line is left out (`tail_skipped`). The picture equals the general path within noise
+  (`check_readout` (f), with the entries where the ray-only lines found light measured by a
+  first run in place of the channels until they are on this branch).
 - **`L(p)`**, the reader's own light, is the event's direct light by connection per unit
   weight plus the mean of the same lattice's lines read at `e = inf` (each line's value, its
   later events' direct light included, per unit weight): made for `0 < e < inf` only, by a

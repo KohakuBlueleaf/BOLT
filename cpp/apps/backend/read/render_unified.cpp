@@ -202,12 +202,14 @@ int main(int argc, char** argv) {
         }
         std::printf("read e = %s, %dx%d, %d spp: %.1f s; camera events %ld, lattice lines "
                     "%ld, line events %ld, answers %ld (+ %ld for the reader's own light), "
-                    "reads %ld (refused %ld = %.1f %% of the candidates, no entry %ld), table reads %ld, connections "
+                    "reads %ld (refused %ld = %.1f %% of the candidates, no entry %ld), ray-only answers "
+                    "%ld (%.1f %% of the answers), table reads %ld, connections "
                     "%ld (blocked %ld)\n",
                     number(e).c_str(), width, height, samples, seconds_since(t0),
                     r.camera_events, r.lattice_lines, r.reader_events, r.steps,
                     r.bare_steps, r.reads, r.refused,
-                    100.0 * r.refused / std::max<long>(1, r.reads + r.refused), r.unreadable, r.table_reads,
+                    100.0 * r.refused / std::max<long>(1, r.reads + r.refused), r.unreadable,
+                    r.tail_steps, 100.0 * r.tail_steps / std::max<long>(1, r.steps), r.table_reads,
                     r.connections, r.blocked);
         const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_unified" +
                                  tag + "_e" + number(e) + "_g" + std::to_string(g) + "_" +
