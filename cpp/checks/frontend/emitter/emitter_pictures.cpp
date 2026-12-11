@@ -229,11 +229,17 @@ namespace {
                             (L.sink.x + L.sink.y + L.sink.z) / sum_e,
                             (L.absorbed.x + L.absorbed.y + L.absorbed.z) / sum_e,
                             (L.s_power().x + L.s_power().y + L.s_power().z) / sum_e);
+                // The surface emitter's field form is exact; the volume emitter's is an
+                // integral by a lattice (form_side 6: 0.7 %, falling with the lattice,
+                // in the cell's own check), and the lamp side takes the field form.
+                const Real allowed =
+                    kind == "volume" ? Real(1e-2) : numerics().check_lamp_ledger;
                 expect(std::abs(closes) <= numerics().check_lamp_ledger &&
-                           std::abs(rel) <= numerics().check_lamp_ledger,
-                       layout + " with the " + kind
-                               + " emitter: ledger closes, emitted = power to "
-                                 "rounding");
+                           std::abs(rel) <= allowed,
+                       layout + " with the " + kind +
+                           " emitter: ledger closes, emitted = power" +
+                           (kind == "volume" ? " to the field form's lattice (1 %)"
+                                             : " to rounding"));
             }
         }
     }
