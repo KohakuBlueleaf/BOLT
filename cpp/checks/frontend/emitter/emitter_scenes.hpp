@@ -55,7 +55,7 @@ namespace emitter_check {
     // "volume". The room has two walls and a back wall about the floor.
     inline Arrangement make_scene(const std::string& layout, const std::string& kind,
                                   int width, int height,
-                                  const ArrangementCounts& counts) {
+                                  const ArrangementCounts& counts, int form_side) {
         Arrangement a;
         a.name = layout + "_" + kind;
         const bool room = layout == "room";
@@ -74,7 +74,8 @@ namespace emitter_check {
         if (kind == "volume") {
             a.cells.push_back(wrap(
                 EmitterCell::volume(region, counts.n, counts.K, EMISSION,
-                                    6).unified()));
+                                    form_side)
+                    .unified()));
         } else {
             a.cells.push_back(wrap(EmitterCell::face(region, counts.n, counts.K,
                                                      MINUS_Y,

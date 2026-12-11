@@ -14,49 +14,12 @@
 #include <map>
 #include <string>
 
-#include "bolt/backend/assembly/assemble.hpp"
-#include "bolt/backend/solve/operators.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/table/table_cell.hpp"
 #include "common/chain_run.hpp"
+#include "frontend/table/table_room.hpp"
 
 using namespace bolt;
-
-namespace {
-
-    // The room's floor: the box [-0.2, 4.2] x [-0.2, 0] x [-0.2, 5.2] (the
-    // arrangement's own numbers), a diffuse slab whose top face carries the surface.
-    Region floor_region() {
-        Region r;
-        r.centre = {2.0, -0.1, 2.5};
-        r.axis = {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, Vec3{0.0, 0.0, 1.0}};
-        r.half = {2.2, 0.1, 2.7};
-        return r;
-    }
-
-    // The room with its floor tabulated, bound with no ray part for the table (bind()
-    // would give a cell that gives the field only the framework's table ray part).
-    BoundArrangement bind_tabulated(Arrangement a, const ArrangementCounts& counts) {
-        const SparseBlock s = summed_table(a.cells[0].cell.field);
-        std::vector<TableCell::Triplet> triplets;
-        for (std::size_t k = 0; k < s.vals.size(); ++k) {
-            triplets.push_back({s.rows[k], s.cols[k], s.vals[k]});
-        }
-        const TableCell table =
-            TableCell::from_triplets(floor_region(), counts.n, counts.K, triplets);
-        a.cells[0].cell = table.unified();
-        BoundArrangement b;
-        b.name = "table_room";
-        b.camera = a.camera;
-        for (HandmadeCell& h : a.cells) {
-            b.cells.push_back(std::move(h.cell));
-        }
-        b.scene = assemble(b.cells, counts.handover_m, counts.table_q, counts.table_s);
-        b.operators = prepare_operators(b.cells, b.scene, counts.passage);
-        return b;
-    }
-
-}  // namespace
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
@@ -83,8 +46,8 @@ int main(int argc, char** argv) {
                           "table_room_original", o);
 
     std::printf("-- the room with its floor a table\n");
-    BoundArrangement b = bind_tabulated(make_arrangement("room", width, height, counts),
-                                        counts);
+    BoundArrangement b = table_check::bind_tabulated(
+        make_arrangement("room", width, height, counts), counts);
     const Carrier carrier(b.pointers());
     const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);
     {

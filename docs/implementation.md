@@ -686,6 +686,16 @@ not how much) and the table stays reciprocal (`T'[o', i'] nu(i') = T[o, i] nu(o'
 and the same for the pair's partner). A line that reaches the cell lands in its bins: the framework's
 ray part of a table (`rays_from_field`) is given to it by the binder where a rays-only truth is
 wanted; with none, the lamp side lays the line on the in-entry and the read reads the out-field.
+THE PREMISE of the area rule: a cell that gives only a table on its own bins has declared that its
+bins are the resolution of its light; where a contact cuts a bin (a wall standing on a floor of
+the table), the re-expression puts light on the part of the bin that the contact covers, and that
+light passes into the touching cell. No flag of the type tells the open part from the shared one.
+Measured (the room whose floor, a diffuse slab, is tabulated on its own bins; read at e = 0.02
+against the rays-only truth of the handmade room; K = 4; K = 2 and 4 give the same at n = 3): the picture's
+mean is 10.3 %, 6.8 % and 3.9 % darker than the truth at n = 3, 6 and 12, and 3.6 %, 2.7 % and 1.8 % of
+the solved light goes to the sink at n = 3, 6 and 12 (almost all of it through the outer faces of the
+walls the covered light entered); the error falls with n (`check_table_room`). A kernel (`from_kernel`) is
+evaluated on the entries the cell is bound to, so it follows every cut: it is the exact way.
 
 **The emitter** (`frontend/emitter`, class `EmitterCell`). A black body that is a source and nothing
 else (ability SOURCE_ONLY, a zero operator, every line that enters is ended or meets the emission).
@@ -709,8 +719,11 @@ by `callbacks.express_source` on the entries the cell is bound to, with the abil
 integral over the piece and the square of `j l(y, w) cos(t) dw dA` (`l` the chord of the line from
 `y` against `w` inside the region), by a lattice of `m^2` points of the piece by `m^2` directions
 of the square (`m`, `form_side`, an argument of the kind), which sums to `4 pi j V` up to the lattice
-(error 0.0090, 0.0068, 0.0025 at m = 3, 6, 12 on a box). `legal()` holds it to the lines' tally
-(`source_forms`). Until the back end's wiring is on main the lamp side uses the lines.
+(error 0.0090, 0.0068, 0.0025 at m = 3, 6, 12 on a box: the premise of the lattice, measured by
+`check_emitter_cells`). `legal()` holds the form to the lines' tally (`source_forms`). The lamp
+side's ledger by the lines: emitted = the power to rounding; by the field form: emitted = the
+form's own sum to rounding (`check_emitter_pictures`). A source's light is in one carrier (rays or
+field; 6.6): a field-carried source is not connected to by the read.
 
 **The analytic kind** (`frontend/analytic`, class `AnalyticCell`). A plane or a sphere in a region,
 traced exactly; RAYS_ONLY (the framework builds the field part). A material of the scene gives the

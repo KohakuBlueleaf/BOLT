@@ -152,7 +152,8 @@ namespace {
         const ArrangementCounts counts = make_counts();
         const int width = 96, height = 72;
         for (const std::string kind : {"face", "half", "volume"}) {
-            BoundArrangement b = bind(make_scene("floor", kind, width, height, counts),
+            BoundArrangement b = bind(make_scene("floor", kind, width, height, counts,
+                                                 6),
                                       counts);
             const Carrier carrier(b.pointers());
             WalkOptions walk;
@@ -199,47 +200,73 @@ namespace {
         }
     }
 
+    Real sum3(Colour c) {
+        return c.x + c.y + c.z;
+    }
+
+    // The lamp side's ledger with the source carried by its lines and by its field
+    // form.
+    // lines: emitted = the source's power (every line carries the same weight) and the
+    //   ledger closes, to rounding.
+    // field: the ledger's emitted is the field form's own sum, to rounding (it is exact
+    //   about what was put in), and the ledger closes; the form's sum against the power
+    //   is a premise, which is 0 for the surface emitter and the volume lattice's error
+    //   for the volume (it falls with the lattice: emitter_cells, 3, 6, 12 a side).
     void ledger() {
-        std::printf("(2) the lamp side: the ledger closes, emitted = the emitter's "
-                    "power\n");
+        std::printf("(2) the lamp side: the ledger closes; emitted = the power by the "
+                    "lines, = the field form's sum by the field form\n");
         const ArrangementCounts counts = make_counts();
+        const Real tol = numerics().check_lamp_ledger;
         for (const std::string layout : {"floor", "room"}) {
             for (const std::string kind : {"face", "half", "volume"}) {
-                BoundArrangement b = bind(make_scene(layout, kind, 8, 8, counts),
-                                          counts);
-                const Carrier carrier(b.pointers());
-                LampCounts lc;
-                lc.lines = 200000;
-                lc.direction_side = 8;
-                lc.max_events = 64;
-                lc.max_steps = 4096;
-                lc.stream = 3;
-                const LampSide lamp = lamp_side(carrier, b.scene, lc);
-                const Colour power = b.cells.back().source.bounds.power;
-                const LampLedger& L = lamp.ledger;
-                const Real sum_e = L.emitted.x + L.emitted.y + L.emitted.z;
-                const Real closes = (L.out().x + L.out().y + L.out().z - sum_e) / sum_e;
-                const Real sum_p = power.x + power.y + power.z;
-                const Real rel = (sum_e - sum_p) / sum_p;
-                std::printf("    %-6s %-7s emitted %.5e (%+.1e of the power), closes "
-                            "to "
-                            "%+.1e: sink %.3f "
-                            "absorbed %.3f S %.3f\n",
-                            layout.c_str(), kind.c_str(), sum_e, rel, closes,
-                            (L.sink.x + L.sink.y + L.sink.z) / sum_e,
-                            (L.absorbed.x + L.absorbed.y + L.absorbed.z) / sum_e,
-                            (L.s_power().x + L.s_power().y + L.s_power().z) / sum_e);
-                // The surface emitter's field form is exact; the volume emitter's is an
-                // integral by a lattice (form_side 6: 0.7 %, falling with the lattice,
-                // in the cell's own check), and the lamp side takes the field form.
-                const Real allowed =
-                    kind == "volume" ? Real(1e-2) : numerics().check_lamp_ledger;
-                expect(std::abs(closes) <= numerics().check_lamp_ledger &&
-                           std::abs(rel) <= allowed,
-                       layout + " with the " + kind +
-                           " emitter: ledger closes, emitted = power" +
-                           (kind == "volume" ? " to the field form's lattice (1 %)"
-                                             : " to rounding"));
+                for (const bool field : {false, true}) {
+                    Arrangement scene = make_scene(layout, kind, 8, 8, counts, 6);
+                    if (!field) {
+                        scene.cells.back().cell.abilities.flags &=
+                            ~(1u << static_cast<unsigned>(Ability::SOURCE_FIELD));
+                    }
+                    BoundArrangement b = bind(std::move(scene), counts);
+                    const Carrier carrier(b.pointers());
+                    LampCounts lc;
+                    lc.lines = 200000;
+                    lc.direction_side = 8;
+                    lc.max_events = 64;
+                    lc.max_steps = 4096;
+                    lc.stream = 3;
+                    const LampSide lamp = lamp_side(carrier, b.scene, lc);
+                    const UnifiedCell& source = b.cells.back();
+                    const Real power = sum3(source.source.bounds.power);
+                    Real form = 0.0;
+                    for (const SourceVector& v : source.source.field) {
+                        for (const Colour& c : v.values) {
+                            form += sum3(c);
+                        }
+                    }
+                    const LampLedger& L = lamp.ledger;
+                    const Real emitted = sum3(L.emitted);
+                    const Real closes = (sum3(L.out()) - emitted) / emitted;
+                    const Real against = field ? form : power;
+                    const Real rel = (emitted - against) / against;
+                    std::printf("    %-6s %-7s %-5s emitted %.5e: %+.1e of the %s, "
+                                "closes to %+.1e; the form's sum is %+.1e of the "
+                                "power; "
+                                "%ld lines\n",
+                                layout.c_str(), kind.c_str(), field ? "field" : "lines",
+                                emitted, rel, field ? "form's sum" : "power", closes,
+                                form / power - 1.0, L.lines);
+                    expect(std::abs(closes) <= tol && std::abs(rel) <= tol &&
+                               (field ? L.lines == 0 && form > 0.0 : L.lines > 0),
+                           layout + " with the " + kind + " emitter by its " +
+                               (field ? "field form" : "lines")
+                                       + ": ledger closes, emitted = " +
+                               (field ? "the form's sum" : "the power")
+                                       + " to rounding");
+                    if (field && kind != "volume") {
+                        expect(std::abs(form / power - 1.0) <= tol,
+                               layout + " with the " + kind +
+                                   " emitter: the form's sum is the power (exact)");
+                    }
+                }
             }
         }
     }

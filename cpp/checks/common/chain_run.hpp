@@ -214,6 +214,23 @@ namespace chain_run {
         return s;
     }
 
+    // One read of the solved field at e.
+    inline ReadPicture read_at(const BoundArrangement& b, const Carrier& carrier,
+                               const Solved& solved, Real e, const Options& o) {
+        ReadInputs inputs;
+        inputs.scene = &b.scene;
+        inputs.solution = &solved.solution;
+        ReadOptions options;
+        options.e = e;
+        options.g = o.g;
+        options.g_direct = o.gd;
+        options.max_events = o.events;
+        options.max_steps = o.steps;
+        options.stream = 11;
+        const Reader reader(carrier, inputs, options);
+        return read_render(reader, b.camera, o.samples);
+    }
+
     // The read at e = 0, the default e and infinity against `truth`; the pictures go to
     // out/NAME_{truth,e0,edefault,einf}.
     inline void read_chain(const BoundArrangement& b, const Carrier& carrier,

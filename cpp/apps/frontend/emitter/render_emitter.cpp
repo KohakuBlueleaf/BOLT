@@ -36,7 +36,8 @@ int main(int argc, char** argv) {
     const int height = std::atoi(o.positional[3].c_str());
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
-    Arrangement scene = emitter_check::make_scene(layout, kind, width, height, counts);
+    Arrangement scene =
+        emitter_check::make_scene(layout, kind, width, height, counts, 6);
     if (lines) {
         scene.cells.back().cell.abilities.flags &=
             ~(1u << static_cast<unsigned>(Ability::SOURCE_FIELD));
@@ -50,7 +51,7 @@ int main(int argc, char** argv) {
     const CarryPicture truth = chain_run::truth_of(b, o);
     const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);
     const std::string name = "emitter_" + layout + "_" + kind;
-    chain_run::read_chain(b, carrier, solved, truth, name + (lines ? "_lines" : "_field"),
-                          o);
+    chain_run::read_chain(b, carrier, solved, truth,
+                          name + (lines ? "_lines" : "_field"), o);
     return 0;
 }
