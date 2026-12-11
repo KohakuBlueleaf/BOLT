@@ -233,44 +233,44 @@ namespace bolt {
         // Check geometry_polygons: intersection and difference areas add up
         // (relative to the polygon's size).
         Real check_polygon_area;
-        // Check interface_parts: the parts of a face sum to its area
+        // Check interface_bookkeeping: the parts of a face sum to its area
         // (relative).
         Real check_parts_area;
-        // Check interface_parts: the pieces of a part sum to its open support
+        // Check interface_bookkeeping: the pieces of a part sum to its open support
         // (relative to the part's area).
         Real check_pieces_area;
-        // Check interface_parts: a piece's polygons' area against the piece's
+        // Check interface_rigid_motion: a piece's polygons' area against the piece's
         // area (relative).
         Real check_piece_area;
-        // Check interface_parts: hand-over and direction columns sum to 1
+        // Check interface_bookkeeping: hand-over and direction columns sum to 1
         // (absolute).
         Real check_handover_columns;
-        // Check interface_parts: the hand-over of two faces cut alike is 1
+        // Check interface_bookkeeping: the hand-over of two faces cut alike is 1
         // (absolute).
         Real check_handover_identity;
-        // Checks interface_parts, empty_table: two builds of one thing
+        // Checks interface_rigid_motion, interface_box_by_planes, interface_leaves, empty_table: two builds of one thing
         // (moved, a box by planes, twice the count) agree (relative or absolute as
         // printed).
         Real check_same_values;
-        // Check interface_parts: a point within this of a face's edge is on
+        // Check interface_bookkeeping: a point within this of a face's edge is on
         // the part's boundary (in (s, t)) and not compared.
         Real check_face_edge_skip;
-        // Check interface_parts: a floor point is beside the partition, not
+        // Check interface_cut_lines: a floor point is beside the partition, not
         // under it (its distance, in the scene's units).
         Real check_partition_side;
-        // Check interface_parts: a piece has area on both sides of a cut line
+        // Check interface_cut_lines: a piece has area on both sides of a cut line
         // (relative to the polygon's area).
         Real check_cut_side_area;
-        // Check interface_parts: two builds' pieces are one (their centres'
+        // Check interface_box_by_planes: two builds' pieces are one (their centres'
         // distance, relative to the piece's side).
         Real check_piece_match;
-        // Check interface_parts: A lists B with the length B lists A with
+        // Check interface_leaves: A lists B with the length B lists A with
         // (relative).
         Real check_neighbour_symmetric;
-        // Check interface_parts: shared lengths sum to the inner perimeter
+        // Check interface_leaves: shared lengths sum to the inner perimeter
         // (relative to the perimeter).
         Real check_neighbour_perimeter;
-        // Check interface_parts: two canonical start keys tie (their gap,
+        // Check interface_rigid_motion: two canonical start keys tie (their gap,
         // relative to the base cell's side).
         Real check_start_key_tie;
         // Check empty_table: at K 4, q 16, s 8 the mean of R - 1 over the

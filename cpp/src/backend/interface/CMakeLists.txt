@@ -1,7 +1,19 @@
 # backend/interface: faces, parts, open supports, position pieces, entries, the hand-over.
 bolt_module(backend/interface bolt_geometry bolt_io)
 
-bolt_check(backend/interface interface_parts bolt_backend_interface bolt_scene
+# One identity (or one family on one set-up) a program; they replace the one program
+# interface_parts: bookkeeping (parts, pieces, entries, hand-over columns), rigid_motion (a
+# moved scene and cells each in its own frame), cut_lines (the cut by the touching cells'
+# planes, connected pieces), box_by_planes (a box given by planes), leaves (refined grids).
+bolt_check(backend/interface interface_bookkeeping bolt_backend_interface bolt_scene
+           bolt_backend_empty bolt_frontend_triangles)
+bolt_check(backend/interface interface_rigid_motion bolt_backend_interface bolt_scene
+           bolt_backend_empty bolt_frontend_triangles)
+bolt_check(backend/interface interface_cut_lines bolt_backend_interface bolt_scene
+           bolt_backend_empty bolt_frontend_triangles)
+bolt_check(backend/interface interface_box_by_planes bolt_backend_interface bolt_scene
+           bolt_backend_empty bolt_frontend_triangles)
+bolt_check(backend/interface interface_leaves bolt_backend_interface bolt_scene
            bolt_backend_empty bolt_frontend_triangles)
 bolt_check(backend/interface polyhedra bolt_earlier_read bolt_backend_interface)
 
