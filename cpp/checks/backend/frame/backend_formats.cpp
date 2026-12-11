@@ -4,10 +4,9 @@
 // right-hand side: the lamp end does not read the operators' tables).
 //  - DENSE against SPARSE: u equal to rounding, the same rounds.
 //  - LOW_RANK: the summed difference of u against SPARSE falls with the tolerance; the
-//    rounds; what the truncation does to the columns (the sum of their sums against the
-//    SPARSE one's, and the largest sum above 1) and to the ledger (the light the cells take
-//    in all, against the SPARSE one's; the ledger itself closes by construction: the cell's
-//    input less its output, up to the convergence).
+//    rounds; every column's sum equal to the SPARSE one's, per channel, to rounding (the
+//    truncation creates and loses no light), and the ledger closes to the convergence in
+//    every mode, as for SPARSE and DENSE.
 //  - The cost of the loop in each mode side by side, as cost_of counts it: stored values and
 //    multiply-adds of F, and of a round of T.
 #include <algorithm>
@@ -128,15 +127,18 @@ namespace {
         };
         std::printf("  %-14s %7s %7s %12s %12s %12s %12s %9s %10s %9s %10s\n", "mode", "rounds",
                     "stored F", "mult-adds F", "mult-adds T", "stored loop", "|u - sparse|",
-                    "col sums", "max col", "taken", "ledger res.");
+                    "col sums", "max dcol", "taken", "ledger res.");
         std::vector<Real> diffs;
         for (std::size_t i = 0; i < runs.size(); ++i) {
             const FrameResult& r = runs[i];
             const std::vector<Colour> sums = column_sums(r);
             Real total = 0.0, over = 0.0;
-            for (const Colour& c : sums) {
-                total += mean3(c);
-                over = std::max({over, c.x - 1.0, c.y - 1.0, c.z - 1.0});
+            for (std::size_t k = 0; k < sums.size(); ++k) {
+                total += mean3(sums[k]);
+                // The largest difference of a column's sum from the SPARSE one's.
+                over = std::max({over, std::fabs(sums[k].x - sparse_sums[k].x),
+                                 std::fabs(sums[k].y - sparse_sums[k].y),
+                                 std::fabs(sums[k].z - sparse_sums[k].z)});
             }
             const FieldSolution& s = r.solution();
             const Real diff = relative_difference(sparse.solution().u, s.u);
@@ -153,21 +155,11 @@ namespace {
                         modes[i].name.c_str(), s.rounds, stored_count(r.operators()),
                         apply_count(r.operators()), s.t_count, loop->stored_values, diff,
                         (total - sparse_total) / sparse_total, over, taken_in_all(r), residual);
-            const Real gap = mean3(l.builder_gap) / mean3(l.S + l.laid_in);
-            if (modes[i].storage.format != BlockFormat::LOW_RANK) {
-                expect(std::fabs(residual) <= numerics().check_field_ledger,
-                       modes[i].name + ": the ledger of the field closes to the convergence");
-            } else {
-                // A truncated block gains or loses a little: the builder's columns no longer
-                // book what they take, and the residual of the ledger is that gap, within the
-                // tolerance.
-                std::printf("      ledger residual %+.2e, the builders' columns' gap %+.2e (of the input)\n",
-                            residual, gap);
-                expect(std::fabs(residual - gap) <= numerics().check_field_ledger &&
-                           std::fabs(residual) <= modes[i].storage.tolerance,
-                       modes[i].name + ": the ledger closes once the truncated columns' gap is booked, "
-                           "and the gap is within the tolerance");
-            }
+            expect(std::fabs(residual) <= numerics().check_field_ledger,
+                   modes[i].name + ": the ledger of the field closes to the convergence");
+            expect(over <= numerics().check_operator_columns,
+                   modes[i].name + ": every column's sum is the SPARSE one's to rounding (largest difference " +
+                       std::to_string(over) + ")");
             expect(loop->multiply_adds_per_round == s.t_count &&
                        s.t_count >= static_cast<Real>(apply_count(r.operators())),
                    modes[i].name + ": the loop row's multiply-adds a round are the operators' count by cost_of");

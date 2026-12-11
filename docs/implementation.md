@@ -1093,10 +1093,11 @@ and nothing of what a cell is made of.
   block of any stored format by its triplets, and `make_differences` reads a KEPT block so.
   What a mode does: DENSE is the same operator (u equal to rounding; the coarse level's
   block size follows the count of one application of `T`, which a mode changes, so the
-  rounds compare at the same block size); LOW_RANK is the operator to its tolerance, and a
-  truncated column may gain or lose a little (its sum above or below 1 by up to about the
-  tolerance), so the builders' columns no longer book what they take: the ledger's residual
-  is that gap (`builder_gap`) and is within the tolerance.
+  rounds compare at the same block size); LOW_RANK is the operator to its tolerance, and
+  every column keeps the sum it had (the conversion scales the right factor, and keeps a pair
+  dense where a column is not represented to the tolerance), so a truncated block creates and
+  loses no light: the builders' columns book what they take and the ledger closes to the
+  convergence in every mode.
 - **The iteration.** The plain round `u' = T u + b`, the stop on the plain round's own
   change (the worst channel's `sum |u' - u| / sum |u'|` at most `solve_stop`), then the
   correction. A solve that has not stopped after `max_rounds` (an argument, no default)
