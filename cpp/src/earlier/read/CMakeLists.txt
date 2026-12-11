@@ -28,3 +28,5 @@ bolt_check(earlier/read frosted_control bolt_earlier_read)
 bolt_check(earlier/read particles_laws bolt_earlier_read bolt_scene)
 bolt_check(earlier/read particles_ledger_rough bolt_earlier_read bolt_scene)
 bolt_check(earlier/read particles_ledger_glass bolt_earlier_read bolt_scene)
+bolt_app(earlier/read rough_entry_truth bolt_earlier_read bolt_scene bolt_backend_assembly
+         bolt_frontend_triangles)
