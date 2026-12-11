@@ -27,7 +27,10 @@ namespace bolt {
     // The source toward a point x: where it is drawn, its radiance, the density of the
     // draw and its measure.
     struct SourceToward {
-        // False when no line can reach x (a point light); the rest is then unused.
+        // True when a line can reach the source's point (a source with extent: a lamp,
+        // even where it radiates nothing, a point behind its face, which gets radiance
+        // 0); false only for a source with no extent that no line can meet (a point
+        // light, later a directional one); the rest is then the connection's.
         bool reachable = false;
         Vec3 point{}, normal{};
         Colour radiance{};

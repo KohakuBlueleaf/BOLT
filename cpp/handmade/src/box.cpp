@@ -89,4 +89,59 @@ namespace bolt {
         return e;
     }
 
+    CellEntries split_pieces(const CellGeometry& geometry, const CellEntries& entries,
+                             int face) {
+        CellEntries out;
+        const int KK = geometry.K * geometry.K;
+        // Where each old piece's new pieces start.
+        std::vector<int> first(entries.pieces.size() + 1, 0);
+        const auto add = [&](const EntryPiece& p) {
+            const int piece = static_cast<int>(out.pieces.size());
+            out.pieces.push_back(p);
+            out.in_group.push_back({out.in_count(), KK});
+            out.out_group.push_back({out.out_count(), KK});
+            for (int k = 0; k < KK; ++k) {
+                out.in_ref.push_back({piece, k});
+                out.out_ref.push_back({piece, k});
+                out.in_measure.push_back(p.area * PI / KK);
+                out.out_measure.push_back(p.area * PI / KK);
+            }
+        };
+        for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+            first[p] = static_cast<int>(out.pieces.size());
+            const EntryPiece& pc = entries.pieces[p];
+            if (pc.face != face) {
+                add(pc);
+                continue;
+            }
+            // The box's pieces are one rectangle each: cut it at the middle of its
+            // first axis.
+            const Polygon& r = pc.polygons[0];
+            const Real mid = 0.5 * (r[0].x + r[1].x);
+            EntryPiece left = pc, right = pc;
+            left.polygons = {{r[0], {mid, r[0].y}, {mid, r[2].y}, r[3]}};
+            right.polygons = {{{mid, r[0].y}, r[1], r[2], {mid, r[2].y}}};
+            left.area = right.area = 0.5 * pc.area;
+            add(left);
+            add(right);
+        }
+        first[entries.pieces.size()] = static_cast<int>(out.pieces.size());
+        // Neighbours: the two halves of a grid cell share the cut (its length is the
+        // face's second axis over the grid's count along it); a stand-in gives no
+        // others.
+        out.neighbours.assign(out.pieces.size(), {});
+        for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+            if (entries.pieces[p].face != face) {
+                continue;
+            }
+            const FaceGeometry& g = geometry.faces[static_cast<std::size_t>(face)];
+            const Real cut = length(g.ev) / g.grid.nv;
+            out.neighbours[static_cast<std::size_t>(first[p])].push_back(
+                {first[p] + 1, cut});
+            out.neighbours[static_cast<std::size_t>(first[p]) + 1].push_back(
+                {first[p], cut});
+        }
+        return out;
+    }
+
 }  // namespace bolt

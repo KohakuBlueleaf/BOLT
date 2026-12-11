@@ -20,4 +20,12 @@ namespace bolt {
     // measures and neighbours.
     CellEntries box_entries(const CellGeometry& geometry);
 
+    // The entries with every piece of the face `face` cut in two halves along the
+    // face's first axis (each half a convex polygon of its own, half the area, in the
+    // same grid cell, so a grid cell has two pieces; groups and measures renumbered;
+    // the only neighbours given are the two halves of a grid cell). A stand-in for an
+    // assembly that cut pieces where cells touch.
+    CellEntries split_pieces(const CellGeometry& geometry, const CellEntries& entries,
+                             int face);
+
 }  // namespace bolt

@@ -22,8 +22,12 @@ namespace bolt {
         // The box a hand-written cell stands on, shared by its closures.
         struct Box {
             CellGeometry geometry;
-            CellEntries entries;
-            EntryLocator locator;
+            // The entries the cell's rows refer to: the box's own until the assembly's
+            // are given (express(entries) binds them); mutable because the cell's
+            // closures hold the box as a const and are bound once, before any line is
+            // asked.
+            mutable CellEntries entries;
+            mutable EntryLocator locator;
             int face;
             Frame frame;
             Vec3 normal;
@@ -35,6 +39,11 @@ namespace bolt {
                                   .frame()
                             : Frame{}),
                   normal(frame.m) {}
+            // Takes the assembly's entries: rows and the locator follow them.
+            void rebind(const CellEntries& e) const {
+                entries = e;
+                locator = EntryLocator(geometry, entries);
+            }
             const FaceGeometry& surface() const {
                 return geometry.faces[static_cast<std::size_t>(face)];
             }

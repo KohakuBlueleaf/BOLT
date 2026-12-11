@@ -358,6 +358,7 @@ namespace bolt {
         // columns in closed form.
         const auto express = [box, r, rho_d, passage](const CellEntries& en,
                                                       std::vector<int>* field_rays) {
+            box->rebind(en);
             UnifiedCell twin;
             twin.geometry = box->geometry;
             twin.rays = r;
