@@ -1,16 +1,21 @@
 // Check (docs/implementation.md 6, the unmixed light of the cells by lines): the entry
-// relation G in the loop, from the cells' own KEPT blocks (relation_from_kept_blocks: the
-// exact identity of this half; the lines that make G are the lamp side's).
-//  (a) With no relation the frame is today's: the right-hand side, u, xu, d_pos, d_dir are
-//      the chain of calls' bit for bit.
-//  (b) The exact identity: solving with G in the place of the chosen cells' KEPT blocks
-//      gives u, xu and the ledger of today's solve to rounding, for every content cell, for
-//      a subset (every second cell), on room, mirror_wall, room_glass, room_gallery and a
-//      triangle scene (steps): the largest differences, the rounds, the counts.
-//  (c) The plain and the two-level iteration of the loop with G solve one equation; the
+// relation G in the loop. The frame's solve is the definition's (every cell with a ray part has
+// its unmixed light by lines); the identities are tested on the same frame's cells, operators
+// and right-hand side by solving again with the relation of the cells' own KEPT blocks
+// (relation_from_kept_blocks: the exact identity of this half; the lines that make G are the
+// lamp side's) against the solve with no relation (the KEPT blocks in the bins' own table).
+//  (a) The exact identity: solving with G from the blocks in the place of the chosen cells'
+//      KEPT blocks gives u, xu and the ledger of the solve with no relation to rounding, for
+//      every content cell, for a subset (every second cell), on room, mirror_wall,
+//      room_glass, room_gallery and a triangle scene (steps): the largest differences, the
+//      rounds, the counts.
+//  (b) The plain and the two-level iteration of the loop with G solve one equation; the
 //      rounds do not grow; the storage modes go on working on the other blocks.
-//  (d) The differences with G: the chosen cells' out-entries are one light (D_dir 0), D_pos
+//  (c) The differences with G: the chosen cells' out-entries are one light (D_dir 0), D_pos
 //      is the solution's own, the mirror cell's D_dir without G is not 0.
+//  (d) G by the lines against the cells' own blocks: the ledgers close, the cut mode is the
+//      identity within noise, the light moves only between the cells' absorption and the
+//      lines'.
 //  (e) A cell with private unknowns and callbacks is unaffected.
 #include <algorithm>
 #include <chrono>
@@ -24,6 +29,7 @@
 #include "bolt/backend/carry/rays_from_field.hpp"
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/frame/frame.hpp"
+#include "bolt/backend/lamp/kept_relation.hpp"
 #include "bolt/backend/solve/differences.hpp"
 #include "bolt/backend/solve/relation.hpp"
 #include "bolt/core/numerics.hpp"
@@ -46,18 +52,6 @@ namespace {
 
     Real mean3(Colour c) {
         return (c.x + c.y + c.z) / 3.0;
-    }
-
-    bool same(const std::vector<Colour>& a, const std::vector<Colour>& b) {
-        if (a.size() != b.size()) {
-            return false;
-        }
-        for (std::size_t k = 0; k < a.size(); ++k) {
-            if (a[k].x != b[k].x || a[k].y != b[k].y || a[k].z != b[k].z) {
-                return false;
-            }
-        }
-        return true;
     }
 
     // The largest difference of two vectors, over the largest value of the first.
@@ -114,7 +108,7 @@ namespace {
         return c;
     }
 
-    FrameCounts frame_counts(const ArrangementCounts& a, KeptChoice kept, int coarse) {
+    FrameCounts frame_counts(const ArrangementCounts& a, int coarse) {
         FrameCounts f;
         f.handover_m = a.handover_m;
         f.table_q = a.table_q;
@@ -122,7 +116,6 @@ namespace {
         f.builder = a.passage;
         f.solve.max_rounds = 800;
         f.solve.coarse_block = coarse;
-        f.kept = kept;
         return f;
     }
 
@@ -131,58 +124,48 @@ namespace {
         return mean3(l.absorbed + l.cut + l.lost_in_cell + l.taken);
     }
 
-    // (a), (b), (c), (d) on one scene.
+    // The frame's solve again on the same cells, operators and right-hand side, with another
+    // relation (none: the chosen cells' KEPT blocks in the bins' own table) and another coarse
+    // level; the differences made.
+    FieldSolution again(const FrameResult& f, const FrameCounts& counts, const EntryRelation* relation,
+                        int coarse) {
+        SolveOptions options = counts.solve;
+        options.coarse_block = coarse;
+        FieldSolution sol = solve(f.cells(), f.operators(), f.scene(),
+                                  f.products.get<std::vector<Colour>>(product::S),
+                                  f.products.get<std::vector<Colour>>(product::LAID_IN), options, relation);
+        make_differences(f.scene(), f.operators(), sol, nullptr, relation);
+        return sol;
+    }
+
+    // (a), (b), (c) on one scene.
     void check_scene(const Setup& s) {
         const ArrangementCounts counts = arrangement_counts(s);
         std::printf("%s (n %d, K %d)\n", s.name.c_str(), s.n, s.K);
-        const auto run = [&](KeptChoice kept, int coarse, const std::vector<char>& list = {}) {
-            FrameCounts f = frame_counts(counts, kept, coarse);
-            f.kept_cells = list;
-            return run_frame(make_cells(s, counts), f, standard_stages(lamp_counts()));
-        };
-        FrameResult none = run(KeptChoice::NONE, COARSE_BY_COUNTS);
-        // (a) the chain of calls, no relation.
-        {
-            std::vector<UnifiedCell> cells = make_cells(s, counts);
-            AssembledScene scene = assemble(cells, counts.handover_m, counts.table_q, counts.table_s);
-            Operators ops = prepare_operators(cells, scene, counts.passage);
-            for (std::size_t c = 0; c < cells.size(); ++c) {
-                if (cells[c].geometry.has_region() &&
-                    (!cells[c].rays.present() || cells[c].declaration.gives == Gives::FIELD_ONLY)) {
-                    cells[c].rays = rays_from_field(cells[c], scene.cell_entries[c]);
-                }
-            }
-            std::vector<const UnifiedCell*> pointers;
-            for (const UnifiedCell& c : cells) {
-                pointers.push_back(&c);
-            }
-            const Carrier carrier(pointers);
-            const LampSide side = lamp_side(carrier, scene, lamp_counts());
-            FieldSolution chain = solve(cells, ops, scene, side.S, side.laid_in,
-                                        frame_counts(counts, KeptChoice::NONE, COARSE_BY_COUNTS).solve);
-            make_differences(scene, ops, chain);
-            expect(same(none.solution().u, chain.u) && same(none.solution().xu, chain.xu) &&
-                       same(none.solution().d_pos, chain.d_pos) && same(none.solution().d_dir, chain.d_dir),
-                   "no relation: u, xu, d_pos, d_dir are the chain of calls', bit for bit");
-        }
-        std::vector<char> every_second(none.cells().size(), 0);
+        const FrameCounts fcounts = frame_counts(counts, COARSE_BY_COUNTS);
+        const FrameResult frame = run_frame(make_cells(s, counts), fcounts, standard_stages(lamp_counts()));
+        const std::vector<char>& chosen = frame.products.get<std::vector<char>>(product::KEPT_CELLS);
+        const FieldSolution base = again(frame, fcounts, nullptr, COARSE_BY_COUNTS);
+        std::vector<char> every_second(chosen.size(), 0);
         for (std::size_t c = 0; c < every_second.size(); c += 2) {
-            every_second[c] = 1;
+            every_second[c] = chosen[c];
         }
-        FrameResult all = run(KeptChoice::CONTENT, COARSE_BY_COUNTS);
-        FrameResult subset = run(KeptChoice::LIST, COARSE_BY_COUNTS, every_second);
+        const EntryRelation from_all = relation_from_kept_blocks(frame.operators(), frame.scene(), chosen);
+        const EntryRelation from_second =
+            relation_from_kept_blocks(frame.operators(), frame.scene(), every_second);
+        const FieldSolution all = again(frame, fcounts, &from_all, COARSE_BY_COUNTS);
+        const FieldSolution subset = again(frame, fcounts, &from_second, COARSE_BY_COUNTS);
         const struct {
             const char* what;
-            const FrameResult* r;
+            const FieldSolution* r;
         } cases[] = {{"every content cell", &all}, {"every second cell", &subset}};
-        const FieldSolution& base = none.solution();
-        std::printf("  %-20s %7s %10s %10s %11s %11s %11s %12s %12s\n", "choice", "rounds", "|du|", "|dxu|",
+        std::printf("  %-20s %7s %10s %10s %11s %11s %11s %12s %12s\n", "G from the blocks", "rounds", "|du|", "|dxu|",
                     "ledger res", "taken", "lost G", "T mult-adds", "G mult-adds");
         std::printf("  %-20s %7d %10s %10s %11.2e %11.5f %11s %12.4g %12s\n", "none (bins)", base.rounds,
                     "-", "-", mean3(base.ledger.residual) / mean3(base.ledger.S + base.ledger.laid_in),
                     taken_in_all(base.ledger), "-", base.t_count, "-");
         for (const auto& c : cases) {
-            const FieldSolution& f = c.r->solution();
+            const FieldSolution& f = *c.r;
             const Real du = largest_difference(base.u, f.u), dxu = largest_difference(base.xu, f.xu);
             const Real input = mean3(f.ledger.S + f.ledger.laid_in);
             std::printf("  %-20s %7d %10.2e %10.2e %11.2e %11.5f %11.2e %12.4g %12.4g\n", c.what, f.rounds,
@@ -190,43 +173,41 @@ namespace {
                         mean3(f.ledger.lost_by_lines), f.t_count, f.relation_count);
             const Real tol = numerics().check_two_level;
             expect(du <= tol && dxu <= tol,
-                   std::string(c.what) + ": u and xu are today's, to rounding");
+                   std::string(c.what) + ": u and xu are the solve with no relation's, to rounding");
             expect(std::fabs(mean3(f.ledger.residual)) <= numerics().check_field_ledger * input &&
                        std::fabs(taken_in_all(f.ledger) - taken_in_all(base.ledger)) <=
                            numerics().check_field_ledger * input &&
                        mean3(f.ledger.lost_by_lines) == 0.0,
-                   std::string(c.what) + ": the ledger closes and is today's (nothing lost by lines)");
+                   std::string(c.what) + ": the ledger closes and is the same (nothing lost by lines)");
             expect(f.rounds <= base.rounds + 1,
                    std::string(c.what) + ": the rounds do not grow (" + std::to_string(f.rounds) +
                        " against " + std::to_string(base.rounds) + ")");
         }
-        // (c) the plain iteration with G: one equation with the two-level one.
+        // (b) the plain iteration with G: one equation with the two-level one.
         {
-            FrameResult plain = run(KeptChoice::CONTENT, COARSE_NONE);
-            const Real d = largest_difference(plain.solution().u, all.solution().u);
+            const FieldSolution plain = again(frame, fcounts, &from_all, COARSE_NONE);
+            const Real d = largest_difference(plain.u, all.u);
             std::printf("  plain iteration with G: %d rounds (%ld applications of T), two-level %d rounds "
-                        "(%ld); |u_plain - u_two-level| %.2e\n", plain.solution().rounds,
-                        plain.solution().t_applications, all.solution().rounds,
-                        all.solution().t_applications, d);
-            expect(d <= numerics().check_two_level && all.solution().rounds <= plain.solution().rounds,
+                        "(%ld); |u_plain - u_two-level| %.2e\n", plain.rounds, plain.t_applications,
+                        all.rounds, all.t_applications, d);
+            expect(d <= numerics().check_two_level && all.rounds <= plain.rounds,
                    "G in the loop: the plain and the two-level iteration agree to the stop; the two-level takes no more rounds");
         }
-        // (d) the differences.
+        // (c) the differences, with G from the blocks (the solution's own D_pos).
         {
-            const EntryRelation& g = all.products.get<EntryRelation>(product::KEPT_RELATION);
-            const EntryNumbering& num = all.scene().numbering;
+            const EntryRelation& g = from_all;
+            const EntryNumbering& num = frame.scene().numbering;
             Real with_g = 0.0, without = 0.0, pos_gap = 0.0;
-            for (std::size_t c = 0; c < all.cells().size(); ++c) {
+            for (std::size_t c = 0; c < frame.cells().size(); ++c) {
                 if (!g.chosen(c)) {
                     continue;
                 }
                 for (const int e : num.out_global[c]) {
                     const std::size_t i = static_cast<std::size_t>(e);
-                    with_g = std::max({with_g, all.solution().d_dir[i].x, all.solution().d_dir[i].y,
-                                       all.solution().d_dir[i].z});
+                    with_g = std::max({with_g, all.d_dir[i].x, all.d_dir[i].y, all.d_dir[i].z});
                     without = std::max({without, base.d_dir[i].x, base.d_dir[i].y, base.d_dir[i].z});
-                    pos_gap = std::max({pos_gap, std::fabs(all.solution().d_pos[i].x - base.d_pos[i].x),
-                                        std::fabs(all.solution().d_pos[i].y - base.d_pos[i].y)});
+                    pos_gap = std::max({pos_gap, std::fabs(all.d_pos[i].x - base.d_pos[i].x),
+                                        std::fabs(all.d_pos[i].y - base.d_pos[i].y)});
                 }
             }
             std::printf("  out-entries' D_dir: largest %.4f without G, %.4f with G; D_pos differs by at most %.2e "
@@ -234,11 +215,11 @@ namespace {
             expect(with_g == 0.0 && without >= with_g,
                    "with G a chosen cell's out-entries are one light: D_dir 0 exactly");
         }
-        print_cost_table(stdout, all);
+        print_cost_table(stdout, frame);
     }
 
     // The flux u sends on by the faces of the cells: a (cell, face) key, a channel mean.
-    std::map<std::pair<int, int>, Real> face_fluxes(const FrameResult& r) {
+    std::map<std::pair<int, int>, Real> face_fluxes(const FrameResult& r, const FieldSolution& sol) {
         std::map<std::pair<int, int>, Real> m;
         const EntryNumbering& num = r.scene().numbering;
         for (std::size_t c = 0; c < r.cells().size(); ++c) {
@@ -246,7 +227,7 @@ namespace {
             for (std::size_t p = 0; p < e.pieces.size(); ++p) {
                 Real& flux = m[{static_cast<int>(c), e.pieces[p].face}];
                 for (int k = 0; k < e.out_group[p].count; ++k) {
-                    flux += mean3(r.solution().u[static_cast<std::size_t>(
+                    flux += mean3(sol.u[static_cast<std::size_t>(
                         num.out_global[c][static_cast<std::size_t>(e.out_group[p].first + k)])]);
                 }
             }
@@ -254,45 +235,52 @@ namespace {
         return m;
     }
 
-    Real total_out_flux(const FrameResult& r) {
+    Real total_out_flux(const FrameResult& r, const FieldSolution& sol) {
         Real total = 0.0;
-        for (const auto& [key, flux] : face_fluxes(r)) {
+        for (const auto& [key, flux] : face_fluxes(r, sol)) {
             total += flux;
         }
         return total;
     }
 
-    // (f) G made by the lines (the lamp side's kept_relation) through the frame, against the
-    // cells' own KEPT blocks: the first numbers of the two modes, by the frame alone.
+    // (d) G made by the lines (the frame's own) against the cells' own KEPT blocks and the lines
+    // cut at the exit, solved on the same cells: the first numbers of the modes.
     void check_modes(const Setup& s) {
         const ArrangementCounts counts = arrangement_counts(s);
         std::printf("%s (n %d, K %d): G from the blocks, by lines cut at the exit (two streams), by lines\n",
                     s.name.c_str(), s.n, s.K);
-        const auto run = [&](KeptMaking making, std::uint64_t stream) {
-            FrameCounts f = frame_counts(counts, KeptChoice::CONTENT, COARSE_BY_COUNTS);
-            f.kept_making = making;
-            f.kept_max_events = 64;
-            f.kept_max_steps = 4096;
-            f.kept_stream = stream;
-            return run_frame(make_cells(s, counts), f, standard_stages(lamp_counts()));
+        const FrameCounts fcounts = frame_counts(counts, COARSE_BY_COUNTS);
+        const FrameResult frame = run_frame(make_cells(s, counts), fcounts, standard_stages(lamp_counts()));
+        const std::vector<char>& chosen = frame.products.get<std::vector<char>>(product::KEPT_CELLS);
+        const auto cut = [&](std::uint64_t stream) {
+            KeptCounts k;
+            k.l_p = counts.passage.l_p;
+            k.l_d = counts.passage.l_d;
+            k.max_events = 64;
+            k.max_steps = 4096;
+            k.stream = stream;
+            k.cut_at_exit = true;
+            return kept_relation(frame.carrier(), frame.scene(), chosen, k, nullptr);
         };
-        FrameResult blocks = run(KeptMaking::BLOCKS, 1);
-        FrameResult cut_a = run(KeptMaking::LINES_CUT, 1);
-        FrameResult cut_b = run(KeptMaking::LINES_CUT, 2);
-        FrameResult lines = run(KeptMaking::LINES, 1);
+        const EntryRelation g_blocks = relation_from_kept_blocks(frame.operators(), frame.scene(), chosen);
+        const EntryRelation g_cut_a = cut(1), g_cut_b = cut(2);
+        const FieldSolution blocks = again(frame, fcounts, &g_blocks, COARSE_BY_COUNTS);
+        const FieldSolution cut_a = again(frame, fcounts, &g_cut_a, COARSE_BY_COUNTS);
+        const FieldSolution cut_b = again(frame, fcounts, &g_cut_b, COARSE_BY_COUNTS);
+        const FieldSolution& lines = frame.solution();
         const struct {
             const char* name;
-            const FrameResult* r;
+            const FieldSolution* r;
         } modes[] = {{"blocks", &blocks}, {"cut, stream 1", &cut_a}, {"cut, stream 2", &cut_b},
                      {"lines", &lines}};
         std::printf("  %-14s %6s %10s %10s %10s %10s %10s %12s\n", "mode", "rounds", "put in", "taken",
                     "lost lines", "sink", "residual", "out flux");
         for (const auto& m : modes) {
-            const FieldLedger& l = m.r->solution().ledger;
+            const FieldLedger& l = m.r->ledger;
             std::printf("  %-14s %6d %10.5f %10.5f %10.5f %10.2e %10.2e %12.5f  (builder gap %+.1e)\n",
-                        m.name, m.r->solution().rounds, mean3(l.S + l.laid_in), taken_in_all(l),
+                        m.name, m.r->rounds, mean3(l.S + l.laid_in), taken_in_all(l),
                         mean3(l.lost_by_lines), mean3(l.sink), mean3(l.residual),
-                        total_out_flux(*m.r), mean3(l.builder_gap));
+                        total_out_flux(frame, *m.r), mean3(l.builder_gap));
             const Real input = mean3(l.S + l.laid_in);
             const Real closes = mean3(l.S + l.laid_in - l.absorbed - l.cut - l.lost_in_cell - l.taken -
                                       l.lost_by_lines - l.sink - l.lost_in_transport);
@@ -300,8 +288,8 @@ namespace {
                        std::fabs(mean3(l.residual)) <= numerics().check_field_ledger * input,
                    std::string(m.name) + ": put in = absorbed in cells + lost by lines + sink + lost, to rounding");
         }
-        const FieldLedger& lb = blocks.solution().ledger;
-        const FieldLedger& ll = lines.solution().ledger;
+        const FieldLedger& lb = blocks.ledger;
+        const FieldLedger& ll = lines.ledger;
         std::printf("  from blocks to lines: taken in cells %+.5f, lost by lines %+.5f, sink %+.2e (these three sum to "
                     "%.1e: the light is only moved between the cells' absorption and the lines'); total out-flux "
                     "%+.5f (%+.3f%%)\n",
@@ -309,14 +297,14 @@ namespace {
                     mean3(ll.lost_by_lines) - mean3(lb.lost_by_lines), mean3(ll.sink) - mean3(lb.sink),
                     (taken_in_all(ll) - taken_in_all(lb)) + (mean3(ll.lost_by_lines) - mean3(lb.lost_by_lines)) +
                         (mean3(ll.sink) - mean3(lb.sink)),
-                    total_out_flux(lines) - total_out_flux(blocks),
-                    100.0 * (total_out_flux(lines) - total_out_flux(blocks)) / total_out_flux(blocks));
+                    total_out_flux(frame, lines) - total_out_flux(frame, blocks),
+                    100.0 * (total_out_flux(frame, lines) - total_out_flux(frame, blocks)) / total_out_flux(frame, blocks));
         // What the chosen cells' KEPT blocks send on as field in the blocks' solution (their own
         // table applied to its in-field): the flux that goes by lines in the other mode.
         {
-            const EntryRelation& g = blocks.products.get<EntryRelation>(product::KEPT_RELATION);
-            std::vector<Colour> y(blocks.solution().in_field.size());
-            apply_relation(g, blocks.solution().in_field, y);
+            const EntryRelation& g = g_blocks;
+            std::vector<Colour> y(blocks.in_field.size());
+            apply_relation(g, blocks.in_field, y);
             Real kept_out = 0.0;
             for (const Colour& c : y) {
                 kept_out += mean3(c);
@@ -325,13 +313,13 @@ namespace {
                         "%+.5f, so the total out-flux of the lines' solution is the blocks' less that flux, and "
                         "%+.2e more (the light that the lines' absorption and the bins' differ by, and the "
                         "re-entry's bins)\n", kept_out,
-                        total_out_flux(lines) - total_out_flux(blocks),
-                        total_out_flux(lines) - total_out_flux(blocks) + kept_out);
+                        total_out_flux(frame, lines) - total_out_flux(frame, blocks),
+                        total_out_flux(frame, lines) - total_out_flux(frame, blocks) + kept_out);
         }
         // By cell and by face: where the unmixed light went.
-        const auto fb = face_fluxes(blocks), fa = face_fluxes(cut_a), fc = face_fluxes(cut_b),
-                   fl = face_fluxes(lines);
-        const Real total = total_out_flux(blocks);
+        const auto fb = face_fluxes(frame, blocks), fa = face_fluxes(frame, cut_a), fc = face_fluxes(frame, cut_b),
+                   fl = face_fluxes(frame, lines);
+        const Real total = total_out_flux(frame, blocks);
         struct Mover {
             std::pair<int, int> face;
             Real blocks, cut_change, lines_change;
@@ -374,7 +362,7 @@ namespace {
         show("gains", gainers);
         if (s.name == "room_glass") {
             std::printf("  the frame's cost table with G by lines:\n");
-            print_cost_table(stdout, lines);
+            print_cost_table(stdout, frame);
         }
         // The cut mode is the identity within noise through the whole solve.
         expect(worst_cut <= 0.02, "cut at the exit: every face within 2% of the total out-flux of the blocks'");

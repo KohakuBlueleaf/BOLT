@@ -299,8 +299,8 @@ namespace bolt {
           << "    \"sets\": \"<name>_set_start[i]..[i+1] are polygons; polygon p's vertices "
              "are <name>_polygon_start[p]..[p+1] of <name>_vertices_st (face s, t)\",\n"
           << "    \"part_region, part_open\": \"in the coordinates of side a's face\",\n"
-          << "    \"handover\": \"rows in-entries, cols out-entries, vals area(i and j) / "
-             "area(i) times the direction part's share (m x m lattice)\"\n"
+          << "    \"handover\": \"rows in-entries, cols out-entries, vals the direction "
+             "part's share (m x m lattice), between a piece and its twin\"\n"
           << "  }\n"
           << "}\n";
     }

@@ -4,9 +4,9 @@
 // The room's floor (a diffuse slab) is tabulated on its own bins at n = 3, 6, 12 (K =
 // 2)
 // and the room is solved and read at e = 0.02 against the rays-only truth of the
-// handmade room: the picture's mean deviation and the share of the solved light that
-// goes to the sink (through the walls the covered part leads into) are the premise's
-// error; both must fall as n grows.
+// handmade room: the picture's mean deviation is the premise's error and must fall as n
+// grows; with one set of pieces on a shared part the position hand-over is the identity, so
+// no light goes to the sink through a bin the contact covers in part: the share is 0.
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -77,8 +77,9 @@ int main(int argc, char** argv) {
                std::abs(deviation[2]) < 0.5 * std::abs(deviation[0]),
            "the picture's mean deviation falls with n (3, 6, 12): the premise of the "
            "by-area re-expression");
-    expect(sink[0] > sink[1] && sink[1] > sink[2],
-           "the share of the solved light that goes to the sink falls with n");
+    expect(sink[0] <= numerics().check_field_ledger && sink[1] <= numerics().check_field_ledger &&
+               sink[2] <= numerics().check_field_ledger,
+           "no solved light goes to the sink (the position hand-over is the identity on a shared part)");
     std::printf("%s\n", bad == 0 ? "table_room: ok" : "table_room: FAILED");
     return bad == 0 ? 0 : 1;
 }

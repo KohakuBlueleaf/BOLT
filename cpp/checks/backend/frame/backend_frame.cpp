@@ -25,6 +25,7 @@
 
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/frame/frame.hpp"
+#include "bolt/backend/lamp/kept_relation.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/backend/solve/differences.hpp"
 #include "bolt/core/numerics.hpp"
@@ -101,9 +102,21 @@ namespace {
         BoundArrangement b = bind(make_arrangement(name, 8, 8, counts), counts);
         const Carrier carrier(b.pointers());
         const LampSide side = lamp_side(carrier, b.scene, lamp);
+        // The unmixed light of every cell with a ray part goes by lines (the entry relation).
+        std::vector<char> chosen(b.cells.size(), 0);
+        for (std::size_t c = 0; c < b.cells.size(); ++c) {
+            chosen[c] = b.cells[c].geometry.has_region() && b.cells[c].rays.present() ? 1 : 0;
+        }
+        KeptCounts kept;
+        kept.l_p = counts.passage.l_p;
+        kept.l_d = counts.passage.l_d;
+        kept.max_events = counts.passage.max_events;
+        kept.max_steps = 64 * counts.passage.max_events;
+        kept.stream = counts.passage.stream + 2000;
+        const EntryRelation relation = kept_relation(carrier, b.scene, chosen, kept, nullptr);
         FieldSolution chain = solve(b.cells, b.operators, b.scene, side.S, side.laid_in,
-                                    frame_counts(counts).solve);
-        make_differences(b.scene, b.operators, chain);
+                                    frame_counts(counts).solve, &relation);
+        make_differences(b.scene, b.operators, chain, nullptr, &relation);
         // The frame, from the unified cells.
         FrameResult frame = run_frame(cells_of(make_arrangement(name, 8, 8, counts)),
                                       frame_counts(counts), standard_stages(lamp));
@@ -331,8 +344,9 @@ namespace {
         read.primary_lines = 24L * 24 * 2;
         read.seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         print_cost_table(stdout, r, &read);
-        expect(r.costs.size() == 5 && r.costs[0].name == "assembly" && r.costs[2].name == "lamp end" &&
-                   r.costs[3].name == "loop" && r.costs[4].name == "differences",
+        expect(r.costs.size() == 6 && r.costs[0].name == "assembly" && r.costs[2].name == "lamp end" &&
+                   r.costs[3].name == "kept relation" && r.costs[4].name == "loop" &&
+                   r.costs[5].name == "differences",
                name + ": the cost rows are the stages in the order they ran");
     }
 

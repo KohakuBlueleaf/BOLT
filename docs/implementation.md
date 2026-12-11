@@ -281,66 +281,32 @@ meets in a share under `1e-12` of the smaller leaf's area gives no piece, on eit
   as polygons with areas, as before; the two sides of a common piece have one area. Where the
   leaves of the two cells do not align the common pieces may be thin: they are pieces like any
   other. A cell given by a host with its own bins and no leaves to add is the limit: its
-  neighbour's pieces are cut to its own, and the hand-over stays the area proportion of 3.2 on
-  that part only.
-- The rule is a key of the frame (`common_pieces`); the hand-over across a common piece is the
-  identity in position, exactly (the value 1, and the direction proportion `Q`).
+  neighbour's pieces are cut to its own, and the hand-over across the part is the identity as
+  everywhere.
+- The rule is the interface's: a shared part always has one set of pieces; the hand-over across a
+  common piece is the identity in position, exactly (the value 1, and the direction proportion `Q`).
 
-**Common pieces, measured** (`solve_truth` with `common=1` and without, K 4, 4 M lamp lines, the
-tally 32 batches of 262144 particles: a face's error near 0.002; `common_pieces_report` for the
-counts). w is the flux-weighted systematic deviation of the model from the tally, the tally's
-error taken off; row (c) is the transport alone on the tally's own out-flux, row (d) the solve,
-u at the out-entries; "face" and "piece" the level of the comparison; named faces are (cell,
-face) with the deviation of the solve's out-flux from the tally's.
-
-    scene (n 8)   pieces entries   (c) piece w     (d) face w    (d) piece w    the named face
-    room_glass    1650 -> 1995   0.1648 -> 0.0173  0.0209 -> 0.0079 0.0391 -> 0.0178  (5,2) -17.2 -> -7.35 %
-      n 16        5866 -> 7120   0.1909 -> 0.0120  0.0179 -> 0.0062 0.0308 -> 0.0151  (5,2) -14.2 -> -5.4 %
-      the ball by lines (bylines=10): (c) piece 0.1708 -> 0.0132, (d) face 0.0161 -> 0.0041,
-      piece 0.0228 -> 0.0112, (5,2) -17.1 -> -4.19 % (the cell operators alone, row (b): -3.4 %)
-    sphere        1192 -> 1403   0.0486 -> 0.0144  0.0091 -> 0.0023 0.0258 -> 0.0118  (6,2) +15.1 -> +3.3 %
-    rough_row     4714 -> 5536   0.1392 -> 0.0166  0.0190 -> 0.0051 0.0537 -> 0.0152  (11,2) +12.0 -> +4.1 %
-    mat_diffuse   2033 -> 2558   0.2172 -> 0.0175  0.0326 -> 0.0226 0.1234 -> 0.0334  (6,2) +104.8 -> +77.9 %
-    room_moved    1648 -> 1996   0.1473 -> 0.0181  0.0127 -> 0.0088 0.0327 -> 0.0171  (5,2) -13.2 -> -9.5 %
-    room_gallery  2304 -> 2803   0.1135 -> 0.0159  0.0112 -> 0.0074 0.0287 -> 0.0151
-    steps         1207 -> 1502   0.0080 -> 0.0080  0.0033 -> 0.0029 0.0094 -> 0.0094  (6,4) +2.85 -> +1.60 %
-      n 16        4177 -> 5639   0.0049 -> 0.0049  0.0020 -> 0.0020 0.0055 -> 0.0055  (6,0) +2.14 -> +2.16 %
-    room          1250 -> 1488   0.0116 -> 0.0116  0.0014 -> 0.0014 0.0097 -> 0.0097  rows identical
-    room_twice    1250 -> 1502   0.0115 -> 0.0115  0.0017 -> 0.0014 0.0099 -> 0.0098
-    mirror_wall   1570 -> 1870   0.0121 -> 0.0121  0.0021 -> 0.0021 0.0100 -> 0.0100  rows identical
-    three_rooms   1132 -> 1290   0.0175 -> 0.0175  0.0035 -> 0.0034 0.0143 -> 0.0136
-
-At equal cost (the rule on at n 7, entries within 10 % of the rule off at n 8): room_glass 48.2k
-entries against 52.8k: (5,2) -8.8 % against -17.2 %, (d) piece w 0.0185 against 0.0391;
-sphere 35.7k against 38.1k: 0.0117 against 0.0258, (6,2) +1.65 % against +15.1 %; rough_row
-138.9k against 150.8k: 0.0153 against 0.0537; mat_diffuse 64.1k against 65.1k: 0.0353 against
-0.1234; room_moved 48.9k against 52.7k: 0.0172 against 0.0327; steps 40.1k against 38.6k:
-0.0103 against 0.0094.
-
-What the numbers say. The transport row by pieces falls to the noise of the tally (0.012 to
-0.018) wherever it was above it; the row by faces cannot move, because the hand-over conserves
-each part's flux (the proportions of an out-entry sum to 1, the identity included), so a
-face's sum over the shared parts is the same with any partition: the rule moves flux among the
-pieces of a face, not out of it. What remains of a named face after the rule is not the
+**What the rule leaves** (`solve_truth` against the particles, K 4, 4 M lamp lines, the tally 32
+batches of 262144 particles: a face's error near 0.002; w is the flux-weighted systematic
+deviation of the model from the tally, the tally's error taken off; row (c) is the transport
+alone on the tally's own out-flux, row (d) the solve). The transport row by pieces is at the
+noise of the tally (0.012 to 0.018). The row by faces cannot depend on the partition, because the
+hand-over conserves each part's flux (the proportions of an out-entry sum to 1, the identity
+included), so a face's sum over the shared parts is the same with any partition: the rule moves
+flux among the pieces of a face, not out of it. What remains of a named face is not the
 hand-over: the decomposition puts it on the cells' own operators (room_glass's panel, row (b))
 and on the empty space's table (a face that has no shared part: steps' (6,4) and (6,1)). Where
-no part is shared between cells of different grids, or where the light has no structure in
-the sender's piece (room, mirror_wall, three_rooms: the slabs' contacts), the rows do not move
-although the pieces grow by 15 to 25 %: the added pieces are the contacts' strips cut by the
-neighbour's grid; they carry the same flux as before, and it is smooth over them. A piece count
-is paid on every shared part: pieces and entries +15 to +25 %, the builder's lines 0 to +6 %, the
-table's values and the hand-over's values unchanged (the pairs of overlapping pieces and the
-common pieces are the same set), the frame's seconds up to +27 % (rough_row 41 to 52 s, the
-assembly's own).
-Consequences, measured on 15 scenes at n 8 and K 4: a field part is shared by cells of equal
-content in three scenes (room_twice, mirror_wall, room_gallery: one pair each); with the rule
-two of them (mirror_wall, room_gallery) lose their share (14 distinct parts for 14 cells, 16
-for 16) and room_twice keeps it (9 for 10 cells); the pieces under 1e-3 of their leaf's area
-are none, except two in room_gallery, and nothing after the interface changed (every solve
-converged in 17 to 23 rounds, the ledgers close to 1e-13). On none of the 15 scenes are the
-shared parts cut alike at the default counts (a cell's grid is its n over its own largest
-face, so cells of different size do not align); the aligned case is the check's twin boxes,
-which are the same pieces with and without the rule, bit for bit.
+no part is shared between cells of different grids, or where the light has no structure in the
+sender's piece (room, mirror_wall, three_rooms: the slabs' contacts), the added pieces are the
+contacts' strips cut by the neighbour's grid; they carry a smooth flux. A piece count is paid on
+every shared part (the pieces of both cells' cuts together); the table's values and the
+hand-over's values are the pairs of overlapping pieces, which are the common pieces.
+On 15 scenes at n 8 and K 4 a field part is shared by cells of equal content only in room_twice
+(9 distinct parts for 10 cells); mirror_wall and room_gallery have 14 for 14 cells and 16 for 16;
+the pieces under 1e-3 of their leaf's area are none, except two in room_gallery, every solve
+converges in 17 to 23 rounds and the ledgers close to 1e-13. The shared parts are not cut alike
+at the default counts (a cell's grid is its n over its own largest face, so cells of different
+size do not align); the aligned case is the check's twin boxes.
 
 **Direction squares.** The directions through a face are cut into `K x K` squares by the
 concentric map of the unit square onto the unit disc: a direction `w` has the disc point
@@ -400,10 +366,9 @@ normal `n`. Nothing in the frame refers to the world's axes.
 
 The out-light of cell `c` through a shared part is the in-light of the other cell `c'`: the
 same rays. Each cell names them by its own position pieces and its own squares, so the
-hand-over is the product of two partitions:
-- **position**: flux of piece `i` of `c` goes to the pieces `j` of `c'` in the proportions
-  `area(i and j) / area(i)`, the intersections exact; across a part with common pieces
-  (section 3) `i` and `j` are one piece and the proportion is 1;
+hand-over is the product of a position part and a direction part:
+- **position**: flux of piece `i` of `c` goes to the piece `j` of `c'` that is the same piece (section 3,
+  common pieces: the twin), the proportion is 1;
 - **direction** (the `Q` of the formulation): the two faces' axes differ by an isometry `S` of
   the plane (`disc' = S disc`); flux of square `k` of `c` goes to the squares `k'` of `c'` in
   the proportions `mu(k and S^-1 k') / mu`. It is computed by a lattice of `m x m` midpoints
@@ -629,8 +594,9 @@ asks that cell for a row; one cell object is bound to one set of entries. The fi
 an in-entry holds everything the cell sends on of the light that entered there, whatever the
 surface was (a diffuse part, a lobe, a mirror image, refracted light), averaged over the
 bins. What happens to the part of it that leaves the cell unmixed (its KEPT block) is the
-solve's choice by cell (6.7): in the cell's own bins, as the block says (the default), or by
-lines across the cells until it first takes a field-law line (the entry relation G). A field
+solve's choice by cell (6.7): by lines across the cells until it first takes a field-law line (the
+entry relation G; the default, the definition's), or in the cell's own bins, as the block says (the
+comparison). A field
 part a cell gives beside its ray part must equal the one the framework builds from that ray
 part, which follows every line.
 
@@ -1497,9 +1463,10 @@ blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blo
 
     u_out = (MIXED blocks and private blocks) x + G x_in + S ,        x = H u .
 
-- **Which cells**: a vector by cell. The empty space never (its passage is its table: the field
-  crossing the empty space stays field). The frame's choice is NONE (every KEPT block in bins;
-  today), CONTENT (every cell with a region) or a list.
+- **Which cells**: a vector by cell: every cell with a region and a ray part (the definition's
+  solve: the light the bins cannot hold goes by lines). The empty space never (its passage is
+  its table: the field crossing the empty space stays field); a cell with no ray part has no
+  lines to carry, its blocks stay in the bins.
 - **The loop and the coarse level**: the round is `u' = T u + b` with `T = F X`, `F` holding the
   cells' other blocks and `G`; the coarse level is made from the same `T`: the rows of the skipped
   blocks are left out of `R F`, and the rows of `G` are summed into the blocks of their out-entries
@@ -1512,24 +1479,22 @@ blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blo
   lands on an out-entry has taken a field-law line in that entry's cell, so it is mixed light, one
   light over the rest of the entry's measure, already in `u_e`. An out-entry of a cell all of whose
   KEPT blocks are replaced is one light, `D_dir` 0; the in-entries follow.
-- **Three realisations of the one stage** (`KeptMaking`, chosen by name in the frame): BLOCKS holds
-  exactly the chosen cells' own KEPT blocks (`lost` 0): today's solve to rounding; LINES is the
-  lamp side's `kept_relation` (the definition's term: lines of the builder's measure through every
-  cell to the first field-law line, the light re-entering at that cell's first exit); LINES_CUT is
-  the same with the line stopped and binned at its first exit from the cell it entered, the cells' own
-  KEPT columns to noise (the identity through the whole solve). The lines take the builder's own
-  counts (`builder.l_p`, `builder.l_d`) and the frame's `kept_max_events`, `kept_max_steps`,
-  `kept_stream`. With LINES the light that leaves a chosen cell unmixed is no longer field at that
-  cell's out-entries: `u` there loses it and the cells where it re-enters carry it as their own
-  response (the same `u` they had in bins, to the bins' error), so the total out-flux falls by the
-  KEPT blocks' out-flux of the bins' solution (to the lines' and the bins' difference of absorption,
-  well under 1% of it), and the cells' absorption (`taken`) falls by what the lines book as
-  `lost_by_lines`: the ledger moves light between the two lines and closes. A chosen builder cell is
-  booked by its own sum in `taken`; the difference from the builder's own losses is `builder_gap`
-  (the noise between two estimates).
-- **The exact identity of the realisation**: with `G` made from the cells' own KEPT blocks, solving
-  with `G` in the place of the chosen cells' blocks is today's solve to rounding (`u`, `xu`, the
-  ledger), for no cell, every content cell and a subset.
+- **The realisation**: `G` is the lamp side's `kept_relation` (the definition's term: lines of the
+  builder's measure through every cell to the first field-law line, the light re-entering at that
+  cell's first exit). The lines take the builder's own counts (`builder.l_p`, `builder.l_d`) and
+  the frame makes it from the builder's `max_events`, 64 times that for the segments of a walk and
+  the builder's stream plus 2000. The light that leaves a chosen cell unmixed is not field at that
+  cell's out-entries: `u` there does not hold it, and the cells where it re-enters carry it as
+  their own response; the cells' absorption (`taken`) is less by what the lines book as
+  `lost_by_lines`: the ledger moves light between the two lines and closes. A chosen builder cell
+  is booked by its own sum in `taken`; the difference from the builder's own losses is
+  `builder_gap` (the noise between two estimates).
+- **The rulers of the realisation** (checks, not paths of the solve): `relation_from_kept_blocks`
+  holds exactly the chosen cells' own KEPT blocks (`lost` 0), and `kept_relation` with the line
+  stopped and binned at its first exit from the cell it entered (`cut_at_exit`) holds them to
+  noise. With `G` from the blocks in the place of the chosen cells' blocks the loop gives the
+  solve with the blocks applied, to rounding (`u`, `xu`, the ledger), for every content cell and
+  for a subset.
 
 ## 7. The read
 

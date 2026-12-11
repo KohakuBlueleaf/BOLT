@@ -89,7 +89,6 @@ namespace bolt {
             {"piece_polygon_sliver", &Numerics::piece_polygon_sliver, 1e-12},
             {"entry_settle", &Numerics::entry_settle, 1e-12},
             {"square_boundary", &Numerics::square_boundary, 1e-12},
-            {"handover_touch_overlap", &Numerics::handover_touch_overlap, 1e-12},
             {"neighbour_edge", &Numerics::neighbour_edge, 1e-12},
             {"receiver_tree_pad", &Numerics::receiver_tree_pad, 1e-9},
             {"landing_fragment_sliver", &Numerics::landing_fragment_sliver, 1e-12},

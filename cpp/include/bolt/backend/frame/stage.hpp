@@ -47,11 +47,11 @@ namespace bolt {
         constexpr const char* OPERATORS = "operators";    // Operators
         constexpr const char* CARRIER = "carrier";        // Carrier
         constexpr const char* SOLUTION = "solution";      // FieldSolution (after the loop)
-        // The cells whose unmixed light goes by lines, std::vector<char> by cell (the
-        // frame's choice, FrameCounts::kept; the empty space never).
+        // The cells whose unmixed light goes by lines, std::vector<char> by cell (every cell with
+        // a region and a ray part; the empty space never).
         constexpr const char* KEPT_CELLS = "kept_cells";
-        // The relation G (EntryRelation): made once before the loop when a stage makes it;
-        // the loop uses it when it is there. Absent: every cell's KEPT blocks in bins.
+        // The relation G (EntryRelation): made once before the loop; the loop applies it in the
+        // place of the chosen cells' KEPT blocks.
         constexpr const char* KEPT_RELATION = "kept_relation";
         // What the standard stages make.
         constexpr const char* S = "S";                    // std::vector<Colour> (lamp end)
@@ -101,22 +101,11 @@ namespace bolt {
     // row of the cost table counts the map's lines and raster.
     Stage lamp_end_stage(const LampCounts& counts, std::vector<LampPencil> pencils);
 
-    // How the relation G is made (the same stage, three realisations, chosen by name):
-    //   BLOCKS     holds exactly the chosen cells' own KEPT blocks (relation_from_kept_blocks:
-    //              lost 0): the exact identity with today's solve, the check's;
-    //   LINES      the lamp side's kept_relation: the lines of the builder's measure through
-    //              every cell to the first field-law line, where the light re-enters the field
-    //              (the definition's second term of A);
-    //   LINES_CUT  the same with the line stopped at its first exit from the cell it entered
-    //              and binned there (cut_at_exit): the cells' own KEPT columns to noise, the
-    //              identity through the whole solve.
-    enum class KeptMaking { BLOCKS, LINES, LINES_CUT };
-
-    // The relation G of the cells chosen (before the loop; product::KEPT_RELATION), made as
-    // asked (`counts` are the lines' counts of BY_LINES, ignored by FROM_BLOCKS); the frame
-    // adds this stage when a choice is made and no stage makes the relation.
-    Stage kept_relation_stage(KeptMaking making = KeptMaking::BLOCKS,
-                              const KeptCounts& counts = KeptCounts{});
+    // The relation G of the cells chosen (before the loop; product::KEPT_RELATION): the lamp
+    // side's kept_relation, the lines of the builder's measure through every cell to the first
+    // field-law line, where the light re-enters the field (the definition's second term of A).
+    // The frame adds this stage when no stage makes the relation. `counts` are the lines'.
+    Stage kept_relation_stage(const KeptCounts& counts);
 
     // The differences of 6.2 (after the loop): d_pos and d_dir of the solution by entry
     // (in place in product::SOLUTION), and their report as product::DIFFERENCES.

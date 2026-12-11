@@ -91,9 +91,7 @@ namespace bolt {
         std::vector<DroppedPiece> dropped;
         // Common pieces (section 3): a shared part has the same pieces on both sides, and
         // `twin` is by piece the piece of the other side that is the same piece (-1: a piece
-        // of an exposed part). Empty and false when the pieces of the two sides are each
-        // cell's own.
-        bool common_pieces = false;
+        // of an exposed part).
         std::vector<int> twin;
         // For face index cell * 6 + face: the parts on it, and for each grid cell
         // (iu + n_u * iv) the pieces in it.
@@ -202,14 +200,12 @@ namespace bolt {
     // that is not current throws std::invalid_argument); with none, the grids the cells
     // give. `n` and `K` of the result (the run's defaults) are left 0 for the caller.
     //
-    // With `common_pieces` a shared part has the same pieces on both sides: each piece is one
-    // connected component of a leaf of one cell's face, a leaf of the other's and the part's
-    // open support, cut by the lines of both faces (section 3, common pieces); the two sides
-    // of a piece have one area and are each other's `twin`. Without it each cell cuts the
-    // part by its own leaves and lines.
+    // A shared part has the same pieces on both sides: each piece is one connected component
+    // of a leaf of one cell's face, a leaf of the other's and the part's open support, cut by
+    // the lines of both faces (section 3, common pieces); the two sides of a piece have one
+    // area and are each other's `twin`.
     Interface build_interface(const std::vector<AssemblyCell>& cells,
-                              const std::vector<LeafSplit>& splits = {},
-                              bool common_pieces = false);
+                              const std::vector<LeafSplit>& splits = {});
 
     // A piece's neighbours (for the first difference of 6.2): the pieces of the same part on
     // the same cell's face that share an edge of positive length with it (two edges on one
@@ -255,12 +251,10 @@ namespace bolt {
     std::vector<Real> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
                                             int m, long* on_boundary = nullptr);
 
-    // (HAND) in entries: out-entry (piece i of c, square k) to in-entry (piece j of the other
-    // cell, square k'), value area(i and j) / area(i) times the direction part's share of k
-    // to k' (m x m lattice); rows are in-entries, columns out-entries; shared parts only. An
-    // overlap under 1e-12 of the smaller piece's area is none (pieces touching at an edge).
-    // With common pieces the position part is the identity: the value of a piece and its
-    // twin is 1 (exactly) times the direction part's share.
+    // (HAND) in entries: out-entry (piece i of c, square k) to in-entry (the twin j of the piece
+    // on the other cell, square k'); the position part is the identity: the value is 1
+    // (exactly) times the direction part's share of k to k' (m x m lattice); rows are
+    // in-entries, columns out-entries; shared parts only.
     Triplets hand_over(const Interface& itf, int m, long* on_boundary = nullptr);
 
 }  // namespace bolt

@@ -22,34 +22,20 @@
 
 namespace bolt {
 
-    // The counts of the run: none has a default. The assembly's lattices (the hand-over's
-    // m, the empty space's table q and s), the framework's builder's counts, the solve's
-    // options and the refinements of the faces' grids (as for assemble).
-    // Which cells' unmixed light (their KEPT blocks) goes by lines, and lands as field at its
-    // first exit from a cell that mixes it (the entry relation G, relation.hpp). NONE: every
-    // cell's KEPT blocks in bins (today); CONTENT: every cell with a region (not the empty
-    // space, never); LIST: the cells of `kept_cells` (a vector by cell; a cell with no
-    // region is never chosen).
-    enum class KeptChoice { NONE, CONTENT, LIST };
-
+    // The counts of the run, none with a default: the assembly's lattices (the hand-over's m,
+    // the empty space's table q and s), the framework's builder's counts, the solve's options
+    // and the refinements of the faces' grids (as for assemble). The solve is the definition's:
+    // a shared part has one set of pieces, and the light of every cell with a region and a
+    // ray part that leaves the cell unmixed goes by lines to the first field-law line (the
+    // entry relation G, relation.hpp), made with the builder's l_p and l_d, its max_events (the
+    // walks' events), 64 times that for the segments and its stream plus 2000.
     struct FrameCounts {
         int handover_m = 0, table_q = 0, table_s = 0;
-        KeptChoice kept = KeptChoice::NONE;
-        std::vector<char> kept_cells;
-        // How the relation of the chosen cells is made (the stage the frame adds). LINES and
-        // LINES_CUT take the builder's own counts (builder.l_p, builder.l_d) and these (no
-        // default: 0 is refused by the relation).
-        KeptMaking kept_making = KeptMaking::BLOCKS;
-        int kept_max_events = 0, kept_max_steps = 0;
-        std::uint64_t kept_stream = 0;
         FieldBuildCounts builder;
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;
         SolveOptions solve;
         std::vector<LeafSplit> splits;
-        // A shared part has the same pieces on both sides and the position hand-over across
-        // it is the identity (section 3, common pieces). Off: each cell cuts its own.
-        bool common_pieces = false;
     };
 
     // What the frame returns: the registry (cells, scene, operators, carrier, solution and

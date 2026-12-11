@@ -7,8 +7,6 @@
 //   - the hand-over's columns sum to 1; a position value is the identity: each value is
 //     between a piece and its twin and equals the direction part's share, bit for bit;
 //   - the pieces of a part, a side each, sum to its open support (the dropped slivers booked);
-//   - where the grids align (twin boxes) the interface is the same piece by piece, bit for bit,
-//     with and without common pieces;
 //   - a configuration turned and moved as a whole (each cell in its own frame) gives the same
 //     pieces and the same hand-over, to rounding.
 #include <algorithm>
@@ -38,31 +36,6 @@ namespace {
     }
 
     constexpr int M = 4;
-
-    bool same_pieces(const Interface& a, const Interface& b) {
-        if (a.pieces.size() != b.pieces.size()) {
-            return false;
-        }
-        for (std::size_t i = 0; i < a.pieces.size(); ++i) {
-            const PositionPiece &p = a.pieces[i], &q = b.pieces[i];
-            if (p.cell != q.cell || p.face != q.face || p.part != q.part || p.iu != q.iu ||
-                p.iv != q.iv || !(p.leaf == q.leaf) || p.polygons.size() != q.polygons.size()) {
-                return false;
-            }
-            for (std::size_t k = 0; k < p.polygons.size(); ++k) {
-                if (p.polygons[k].size() != q.polygons[k].size()) {
-                    return false;
-                }
-                for (std::size_t v = 0; v < p.polygons[k].size(); ++v) {
-                    if (p.polygons[k][v].x != q.polygons[k][v].x ||
-                        p.polygons[k][v].y != q.polygons[k][v].y) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    }
 
     // The identities of one interface with common pieces.
     void identities(const std::string& name, const Interface& itf) {
@@ -167,8 +140,8 @@ namespace {
 
     // The same configuration turned and moved: the same pieces and hand-over.
     void rigid(const std::string& name, const std::vector<AssemblyCell>& cells) {
-        const Interface a = build_interface(cells, {}, true);
-        const Interface b = build_interface(configs::placed_cells(cells), {}, true);
+        const Interface a = build_interface(cells);
+        const Interface b = build_interface(configs::placed_cells(cells));
         std::vector<Real> aa, bb;
         for (const PositionPiece& p : a.pieces) {
             aa.push_back(p.area);
@@ -197,7 +170,7 @@ int main() {
     for (const Scene& s : configs::all()) {
         for (const int n : {4, 8}) {
             const std::vector<AssemblyCell> cells = assembly_cells(s, n, 4);
-            const Interface c = build_interface(cells, {}, true);
+            const Interface c = build_interface(cells);
             identities(s.name + " n " + std::to_string(n), c);
         }
         rigid(s.name, assembly_cells(s, 6, 4));
@@ -206,24 +179,8 @@ int main() {
     for (const char* name : {"room", "box"}) {
         const Scene s = scene_by_name(name, 4, 4);
         const std::vector<LeafSplit> splits = hand_refinement(s, 8, 4);
-        const Interface c = build_interface(assembly_cells(s, 8, 4), splits, true);
+        const Interface c = build_interface(assembly_cells(s, 8, 4), splits);
         identities(std::string(name) + " refined", c);
-    }
-    // Where the grids align the interface is the same with and without.
-    {
-        const Scene s = configs::twin_boxes();
-        const std::vector<AssemblyCell> cells = assembly_cells(s, 8, 4);
-        const Interface off = build_interface(cells), on = build_interface(cells, {}, true);
-        std::printf("  twin boxes (equal grids): %zu / %zu pieces\n", off.pieces.size(),
-                    on.pieces.size());
-        expect(same_pieces(off, on), "twin boxes: the same pieces with and without common pieces");
-        const Scene u = configs::two_boxes();
-        const Interface uoff = build_interface(assembly_cells(u, 8, 4)),
-                        uon = build_interface(assembly_cells(u, 8, 4), {}, true);
-        std::printf("  two boxes (unaligned grids): %zu pieces without, %zu with\n",
-                    uoff.pieces.size(), uon.pieces.size());
-        expect(uon.pieces.size() > uoff.pieces.size(),
-               "two boxes: unaligned grids give more pieces (the common refinement)");
     }
     std::printf("%s\n", failures == 0 ? "all ok" : "FAILED");
     return failures == 0 ? 0 : 1;

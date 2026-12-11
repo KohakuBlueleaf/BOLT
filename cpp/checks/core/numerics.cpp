@@ -105,7 +105,6 @@ namespace {
         {"piece_polygon_sliver", "1e-12"},
         {"entry_settle", "1e-12"},
         {"square_boundary", "1e-12"},
-        {"handover_touch_overlap", "1e-12"},
         {"neighbour_edge", "1e-12"},
         {"receiver_tree_pad", "1e-9"},
         {"landing_fragment_sliver", "1e-12"},

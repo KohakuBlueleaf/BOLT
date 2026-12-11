@@ -67,7 +67,6 @@ piece_sliver = 0.000345266983
 piece_polygon_sliver = 0.000345266983
 entry_settle = 0.000345266983
 square_boundary = 0.000345266983
-handover_touch_overlap = 0.000345266983
 neighbour_edge = 0.000345266983
 receiver_tree_pad = 0.000345266983
 landing_fragment_sliver = 0.000345266983

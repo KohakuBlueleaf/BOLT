@@ -217,9 +217,6 @@ namespace bolt {
         // A direction lies on a square's interior boundary (its square
         // coordinate, relative to the square's side).
         Real square_boundary;
-        // Two pieces across a shared part only touch (their overlap, relative
-        // to the smaller's area).
-        Real handover_touch_overlap;
         // Two pieces share an edge (on one line and overlapping by more than
         // this, relative to the pair's extent).
         Real neighbour_edge;

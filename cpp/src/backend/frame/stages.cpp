@@ -64,56 +64,47 @@ namespace bolt {
         return stage;
     }
 
-    Stage kept_relation_stage(KeptMaking making, const KeptCounts& counts) {
+    Stage kept_relation_stage(const KeptCounts& counts) {
         Stage stage;
         stage.name = "kept relation";
         stage.when = When::BEFORE_LOOP;
         stage.needs = {product::SCENE, product::OPERATORS, product::CARRIER,
                        product::KEPT_CELLS};
         stage.makes = {product::KEPT_RELATION};
-        stage.run = [name = stage.name, making, counts](StageContext& ctx, StageCost& cost) {
+        stage.run = [name = stage.name, counts](StageContext& ctx, StageCost& cost) {
             const std::vector<char>& chosen =
                 ctx.products.get<std::vector<char>>(product::KEPT_CELLS);
-            EntryRelation relation;
-            if (making == KeptMaking::BLOCKS) {
-                relation = relation_from_kept_blocks(ctx.ops, ctx.scene, chosen);
-                cost.note = text("from the blocks: values %ld", relation.multiply_adds());
-            } else {
-                KeptCounts used = counts;
-                used.cut_at_exit = making == KeptMaking::LINES_CUT;
-                KeptLedger ledger;
-                relation = kept_relation(ctx.carrier, ctx.scene, chosen, used, &ledger);
-                // The ledger per unit flux of every in-entry, summed with the in-entries'
-                // measures: what a field of one radiance in every in-entry of the chosen
-                // cells does (shares of the emitted flux).
-                Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, laid{};
-                for (std::size_t e = 0; e < ledger.emitted.size(); ++e) {
-                    const Real m = ctx.scene.measure(static_cast<int>(e));
-                    emitted = emitted + m * ledger.emitted[e];
-                    dropped = dropped + m * ledger.dropped[e];
-                    kept = kept + m * ledger.kept[e];
-                    landed = landed + m * ledger.landed[e];
-                    absorbed = absorbed + m * ledger.absorbed[e];
-                    sink = sink + m * ledger.sink[e];
-                    cut = cut + m * ledger.cut[e];
-                    laid = laid + m * ledger.laid_in[e];
-                }
-                const Real total = emitted.x + emitted.y + emitted.z;
-                const auto share = [total](Colour c) {
-                    return total > 0.0 ? 100.0 * (c.x + c.y + c.z) / total : Real(0);
-                };
-                char buffer[320];
-                std::snprintf(buffer, sizeof buffer,
-                              "%s: values %ld, answers %ld; of a uniform field's flux: mixed in the "
-                              "cell it enters %.2f%%, absorbed (inside or on the way) %.2f%%, sink "
-                              "%.2f%%, cut %.2f%%, laid on a cell with no ray part %.2f%%, landed "
-                              "%.2f%% (what left its cell unmixed: %.2f%%)",
-                              making == KeptMaking::LINES ? "by lines" : "by lines cut at the exit",
-                              relation.multiply_adds(), relation.made.answers, share(dropped),
-                              share(absorbed), share(sink), share(cut), share(laid), share(landed),
-                              share(kept));
-                cost.note = buffer;
+            KeptLedger ledger;
+            EntryRelation relation = kept_relation(ctx.carrier, ctx.scene, chosen, counts, &ledger);
+            // The ledger per unit flux of every in-entry, summed with the in-entries'
+            // measures: what a field of one radiance in every in-entry of the chosen
+            // cells does (shares of the emitted flux).
+            Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, laid{};
+            for (std::size_t e = 0; e < ledger.emitted.size(); ++e) {
+                const Real m = ctx.scene.measure(static_cast<int>(e));
+                emitted = emitted + m * ledger.emitted[e];
+                dropped = dropped + m * ledger.dropped[e];
+                kept = kept + m * ledger.kept[e];
+                landed = landed + m * ledger.landed[e];
+                absorbed = absorbed + m * ledger.absorbed[e];
+                sink = sink + m * ledger.sink[e];
+                cut = cut + m * ledger.cut[e];
+                laid = laid + m * ledger.laid_in[e];
             }
+            const Real total = emitted.x + emitted.y + emitted.z;
+            const auto share = [total](Colour c) {
+                return total > 0.0 ? 100.0 * (c.x + c.y + c.z) / total : Real(0);
+            };
+            char buffer[320];
+            std::snprintf(buffer, sizeof buffer,
+                          "values %ld, answers %ld; of a uniform field's flux: mixed in the "
+                          "cell it enters %.2f%%, absorbed (inside or on the way) %.2f%%, sink "
+                          "%.2f%%, cut %.2f%%, laid on a cell with no ray part %.2f%%, landed "
+                          "%.2f%% (what left its cell unmixed: %.2f%%)",
+                          relation.multiply_adds(), relation.made.answers, share(dropped),
+                          share(absorbed), share(sink), share(cut), share(laid), share(landed),
+                          share(kept));
+            cost.note = buffer;
             cost.lines = relation.made.lines;
             cost.segments = relation.made.segments;
             cost.stored_values = static_cast<Real>(relation.stored());

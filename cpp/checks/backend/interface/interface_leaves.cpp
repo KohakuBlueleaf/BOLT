@@ -222,9 +222,30 @@ int main(int argc, char** argv) {
             const int fi = a.face_index(p.cell, p.face);
             const int iu = p.leaf.level == 1 ? 2 * p.iu + p.leaf.x : p.iu;
             const int iv = p.leaf.level == 1 ? 2 * p.iv + p.leaf.y : p.iv;
+            // A grid cell holds several pieces of a part where the other side's leaves cut it
+            // (common pieces): the piece is the one with the nearest centre.
+            const auto centre = [](const PositionPiece& q) {
+                Vec2 c{0.0, 0.0};
+                int count = 0;
+                for (const auto& polygon : q.polygons) {
+                    for (const Vec2& v : polygon) {
+                        c.x += v.x;
+                        c.y += v.y;
+                        count += 1;
+                    }
+                }
+                return Vec2{c.x / count, c.y / count};
+            };
+            const Vec2 ci = centre(p);
+            Real nearest = 0.0;
             for (const int j : b.grid[fi][iu + b.face_nu[fi] * iv]) {
                 if (b.pieces[j].part == p.part) {
-                    map[i] = j;
+                    const Vec2 cj = centre(b.pieces[j]);
+                    const Real d = (cj.x - ci.x) * (cj.x - ci.x) + (cj.y - ci.y) * (cj.y - ci.y);
+                    if (map[i] < 0 || d < nearest) {
+                        map[i] = j;
+                        nearest = d;
+                    }
                 }
             }
             if (map[i] < 0) {

@@ -27,14 +27,15 @@
 // q, s (the assembly's lattices), lp, ld (the builder's), events, steps (the walks' cuts; 0
 // the scene's), lamp, lampd (the lamp end's lines and direction side), batches, particles
 // (the tally: batches and particles a batch), rounds (the solve's most), stream, minhits,
-// top (faces listed), common=1 (the shared parts have common pieces, section 3), cells=1 (the table by cell for rows b and c), field_sources=1 (the
-// lamp end carries the sources that have both forms by their field form: no line is made
-// for them, the tally still draws their particles from the ray form; default 0: rays).
-// bylines=none|all|c1,c2,..
-// (the cells whose unmixed light goes by lines: the tally's classes FIELD and RAY follow the
-// choice; row (b) then holds G of kept_relation in place of those cells' KEPT blocks; the
-// solve itself runs in the bins until the loop's half of the relation is on main: row (d) is
-// printed for bylines=none only).
+// top (faces listed), cells=1 (the table by cell for rows b and c), field_sources=1 (the lamp end
+// carries the sources that have both forms by their field form: no line is made for them, the
+// tally still draws their particles from the ray form; default 0: rays), targets=C:F;C:F (the
+// out-faces the decomposition is printed for; default the five farthest from the tally),
+// decomp=0 (no decomposition).
+// The solve is the frame's: a shared part has one set of pieces and the light every cell with a
+// ray part sends on unmixed goes by lines (the entry relation G). The tally's classes FIELD and
+// RAY follow the cells the frame chose (product::KEPT_CELLS); rows (b) and (d) hold G in place of
+// those cells' KEPT blocks.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -465,36 +466,7 @@ int main(int argc, char** argv) {
     lamp.channel_length = 4;
     lamp.field_sources = key("field_sources", 0) != 0;
     lamp.stream = stream;
-    // The cells whose unmixed light goes by lines: the frame makes the relation and its loop uses
-    // it; the tally's classes take the same choice from the frame's own product.
-    const std::string bylines = keys.count("bylines") ? keys.at("bylines") : "none";
     FrameCounts fc;
-    if (bylines == "all") {
-        fc.kept = KeptChoice::CONTENT;
-    } else if (bylines != "none") {
-        fc.kept = KeptChoice::LIST;
-        fc.kept_cells.assign(cells.size(), 0);
-        std::size_t pos = 0;
-        while (pos < bylines.size()) {
-            const std::size_t comma = bylines.find(',', pos);
-            const std::size_t c = static_cast<std::size_t>(std::atol(
-                bylines.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos)
-                    .c_str()));
-            if (c < fc.kept_cells.size()) {
-                fc.kept_cells[c] = 1;
-            }
-            pos = comma == std::string::npos ? bylines.size() : comma + 1;
-        }
-    }
-    {
-        const std::string making = keys.count("making") ? keys.at("making") : "lines";
-        fc.kept_making = making == "blocks" ? KeptMaking::BLOCKS
-                         : making == "cut"  ? KeptMaking::LINES_CUT
-                                            : KeptMaking::LINES;
-    }
-    fc.kept_max_events = events;
-    fc.kept_max_steps = steps;
-    fc.kept_stream = stream + 2000;
     fc.handover_m = hm;
     fc.table_q = q;
     fc.table_s = s;
@@ -503,7 +475,6 @@ int main(int argc, char** argv) {
     fc.builder.max_events = events;
     fc.builder.stream = stream;
     fc.solve.max_rounds = rounds;
-    fc.common_pieces = key("common", 0) != 0;
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
     print_cost_table(stdout, frame);
 
@@ -526,38 +497,26 @@ int main(int argc, char** argv) {
 
     // The cells whose unmixed light goes by lines, as the frame took them (the tally's classes
     // and row (b) use the same).
-    std::vector<char> chosen(bound.size(), 0);
-    bool any_chosen = false;
-    if (frame.products.has(product::KEPT_CELLS)) {
-        chosen = frame.products.get<std::vector<char>>(product::KEPT_CELLS);
-    }
-    for (const char c : chosen) {
-        any_chosen = any_chosen || c;
-    }
-    std::printf("cells whose unmixed light goes by lines (bylines=%s):", bylines.c_str());
+    const std::vector<char>& chosen = frame.products.get<std::vector<char>>(product::KEPT_CELLS);
+    std::printf("cells whose unmixed light goes by lines:");
     for (std::size_t c = 0; c < chosen.size(); ++c) {
         if (chosen[c]) {
             std::printf(" %zu", c);
         }
     }
-    std::printf("%s\n", any_chosen ? "" : " none");
-    const EntryRelation* frame_relation =
-        frame.products.has(product::KEPT_RELATION)
-            ? &frame.products.get<EntryRelation>(product::KEPT_RELATION)
-            : nullptr;
+    std::printf("\n");
+    const EntryRelation* frame_relation = &frame.products.get<EntryRelation>(product::KEPT_RELATION);
     // Another stream of the relation: its own scatter, taken off in the rows.
     EntryRelation relation2;
     KeptCounts kc;
     kc.l_p = lp;
     kc.l_d = ld;
     kc.max_events = events;
-    kc.max_steps = steps;
+    kc.max_steps = 64 * events;
     kc.stream = stream + 3000;
-    if (any_chosen) {
-        relation2 = kept_relation(carrier, scene, chosen, kc, nullptr);
-    }
-    const FieldSolution sol2 = solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve,
-                                     any_chosen ? &relation2 : nullptr);
+    relation2 = kept_relation(carrier, scene, chosen, kc, nullptr);
+    const FieldSolution sol2 =
+        solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2);
 
     // The tally, with the blocks.
     t0 = Clock::now();
@@ -572,9 +531,7 @@ int main(int argc, char** argv) {
     tc.max_events = events;
     tc.max_steps = steps;
     tc.stream = stream + 1000;
-    if (any_chosen) {
-        tc.by_lines = chosen;
-    }
+    tc.by_lines = chosen;
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
     std::printf("tally: %d batches x %ld particles, %.1f s\n", batches, particles,
                 seconds_since(t0));
@@ -615,7 +572,7 @@ int main(int argc, char** argv) {
     }
     std::vector<Colour> f_of_in = apply(ops, scene, x_in), f_of_in2;
     EntryRelation G;
-    if (any_chosen) {
+    {
         // The chosen cells' unmixed light by lines: F without their KEPT blocks, and G (the
         // frame's relation; another stream's for the scatter).
         const EntryRelation K = relation_from_kept_blocks(ops, scene, chosen);
@@ -675,7 +632,7 @@ int main(int argc, char** argv) {
     rd_in.name = "(d) solve: in-field (xu + laid in), in-flux";
     accumulate(&ra, {&s_vec, &first, &first_err, &s_vec, &s2_vec, &b_first, &b_first_err, true}, scene,
                blocks, min_hits, hit_scale);
-    accumulate(&rb, {&cell_pred, &after, &after_err, &u, any_chosen ? &cell_pred2 : nullptr, &b_after, &b_after_err, true}, scene,
+    accumulate(&rb, {&cell_pred, &after, &after_err, &u, &cell_pred2, &b_after, &b_after_err, true}, scene,
                blocks, min_hits, hit_scale);
     accumulate(&rc, {&transport, &after, &after_err, &xu, nullptr, &b_after, &b_after_err, false}, scene,
                blocks, min_hits, hit_scale);
@@ -692,19 +649,6 @@ int main(int argc, char** argv) {
     for (const Row* r : {&ra, &rb, &rc, &rd_out, &rd_in}) {
         print_row(*r, top);
     }
-    if (!any_chosen) {
-        // With no cell chosen FIELD is the tally's `after` and RAY its `before`.
-        Real worst = 0.0;
-        for (std::size_t e = 0; e < entries; ++e) {
-            for (int ch = 0; ch < 3; ++ch) {
-                worst = std::max({worst, std::fabs(tally.field.mean[e][ch] - tally.after.mean[e][ch]),
-                                  std::fabs(tally.ray.mean[e][ch] - tally.before.mean[e][ch])});
-            }
-        }
-        std::printf("  classes: with no cell chosen FIELD is `after` and RAY is `before`: the largest difference %.3e\n",
-                    worst);
-    }
-
     // WHERE ROW (d) COMES FROM, by one decomposition that presumes nothing. With F' = F without
     // the chosen cells' KEPT blocks plus G, the solve holds u_out = F'(in_field) + S and row (b)
     // holds F'(x_in) + first_exit, so on the out-entries
@@ -713,7 +657,7 @@ int main(int argc, char** argv) {
     // face (then of one piece) at a time, and what F' D_f lands on a target face is printed.
     if (key("decomp", 1) != 0) {
         const std::size_t unknowns = static_cast<std::size_t>(num.unknown_count);
-        const EntryRelation* rel = any_chosen ? frame_relation : nullptr;
+        const EntryRelation* rel = frame_relation;
         // (2) the loop's half: u_out = F'(in_field) + S, computed here from the solved in-field.
         std::vector<Colour> xs(unknowns, Colour{});
         for (std::size_t e = 0; e < unknowns; ++e) {
@@ -958,9 +902,6 @@ int main(int argc, char** argv) {
     p("+ S field", lamp_ledger.s_field);
     p("+ laid_in", lamp_ledger.laid_in);
     const FieldLedger& fl = sol.ledger;
-    if (any_chosen) {
-        std::printf("\n  (the solve ran with the relation of the chosen cells)");
-    }
     std::printf("\n  solve: %d rounds, %ld applications of T; put in %.6g =", sol.rounds,
                 sol.t_applications, mean3(fl.S) + mean3(fl.laid_in));
     p("absorbed", fl.absorbed);
@@ -979,7 +920,7 @@ int main(int argc, char** argv) {
     p("+ cut", tl.cut);
     p("+ lost", tl.lost);
     p("+ held at in-entries of cells with no ray part", tl.laid_in);
-    if (any_chosen) {
+    {
         Real kept = 0.0, lost = 0.0, n_in = 0.0;
         for (std::size_t e = 0; e < entries; ++e) {
             if (num.side_of[e] == SIDE_IN && chosen[static_cast<std::size_t>(num.cell_of[e])]) {

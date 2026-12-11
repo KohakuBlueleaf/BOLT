@@ -157,13 +157,9 @@ namespace bolt {
                 r.products.make<Carrier>(product::CARRIER, Carrier(pointers), "frame");
             // The cells whose unmixed light goes by lines (the empty space never).
             std::vector<char> chosen(cells.size(), 0);
-            if (counts.kept == KeptChoice::LIST && counts.kept_cells.size() != cells.size()) {
-                refuse("kept_cells is a vector by cell");
-            }
             for (std::size_t c = 0; c < cells.size(); ++c) {
-                const bool wanted = counts.kept == KeptChoice::CONTENT ||
-                                    (counts.kept == KeptChoice::LIST && counts.kept_cells[c]);
-                chosen[c] = wanted && cells[c].geometry.has_region() ? 1 : 0;
+                // A cell with no ray part has no lines to carry: its blocks stay in bins.
+                chosen[c] = cells[c].geometry.has_region() && cells[c].rays.present() ? 1 : 0;
             }
             r.products.make<std::vector<char>>(product::KEPT_CELLS, chosen, "frame");
             StageContext ctx{cells, r.scene(), r.operators(), carrier, r.products};
@@ -254,14 +250,10 @@ namespace bolt {
 
     namespace {
 
-        // The stages as given, with the exact-identity relation's stage added when a choice
-        // is made and no stage makes the relation.
+        // The stages as given, with the relation's stage added when no stage makes it.
         std::vector<Stage> with_relation_stage(const std::vector<Stage>& stages,
                                                const FrameCounts& counts) {
             std::vector<Stage> all = stages;
-            if (counts.kept == KeptChoice::NONE) {
-                return all;
-            }
             for (const Stage& s : stages) {
                 for (const std::string& made : s.makes) {
                     if (made == product::KEPT_RELATION) {
@@ -272,10 +264,10 @@ namespace bolt {
             KeptCounts lines;
             lines.l_p = counts.builder.l_p;
             lines.l_d = counts.builder.l_d;
-            lines.max_events = counts.kept_max_events;
-            lines.max_steps = counts.kept_max_steps;
-            lines.stream = counts.kept_stream;
-            all.push_back(kept_relation_stage(counts.kept_making, lines));
+            lines.max_events = counts.builder.max_events;
+            lines.max_steps = 64 * counts.builder.max_events;
+            lines.stream = counts.builder.stream + 2000;
+            all.push_back(kept_relation_stage(lines));
             return all;
         }
 
@@ -284,9 +276,6 @@ namespace bolt {
     FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts,
                           const std::vector<Stage>& given) {
         check_counts(counts);
-        if (counts.kept == KeptChoice::LIST && counts.kept_cells.size() != cells.size()) {
-            refuse("kept_cells is a vector by cell");
-        }
         const std::vector<Stage> stages = with_relation_stage(given, counts);
         const StageOrder order = order_stages(stages);
         const auto t_all = Clock::now();
@@ -295,8 +284,7 @@ namespace bolt {
             r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
         auto t0 = Clock::now();
         AssembledScene scene = assemble(bound, counts.handover_m, counts.table_q,
-                                        counts.table_s, counts.splits,
-                                        counts.common_pieces);
+                                        counts.table_s, counts.splits);
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
         t0 = Clock::now();
         Operators ops = prepare_operators(bound, scene, counts.builder, counts.storage);
@@ -320,9 +308,6 @@ namespace bolt {
     FrameResult run_frame_bound(std::vector<UnifiedCell> cells, AssembledScene scene,
                                 Operators operators, const FrameCounts& counts,
                                 const std::vector<Stage>& given) {
-        if (counts.kept == KeptChoice::LIST && counts.kept_cells.size() != cells.size()) {
-            refuse("kept_cells is a vector by cell");
-        }
         const std::vector<Stage> stages = with_relation_stage(given, counts);
         const StageOrder order = order_stages(stages);
         const auto t_all = Clock::now();

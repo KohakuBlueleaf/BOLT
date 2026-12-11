@@ -119,7 +119,7 @@ namespace bolt::interface_build {
                     // in this face's (s, t).
                     std::vector<OtherLeaf> others;
                     std::vector<FaceCut> other_cuts;
-                    if (itf.common_pieces && p.shared) {
+                    if (p.shared) {
                         const bool is_a = p.cell_a == c && p.face_a == f;
                         const int oc = is_a ? p.cell_b : p.cell_a, of = is_a ? p.face_b : p.face_a;
                         const int ofi = itf.face_index(oc, of);

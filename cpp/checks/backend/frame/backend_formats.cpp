@@ -141,6 +141,8 @@ namespace {
                                  std::fabs(sums[k].z - sparse_sums[k].z)});
             }
             const FieldSolution& s = r.solution();
+            // The loop applies the blocks that stay and G (the chosen cells' KEPT blocks are not applied).
+            const EntryRelation& rel = r.products.get<EntryRelation>(product::KEPT_RELATION);
             const Real diff = relative_difference(sparse.solution().u, s.u);
             diffs.push_back(diff);
             const FieldLedger& l = s.ledger;
@@ -153,7 +155,7 @@ namespace {
             }
             std::printf("  %-14s %7d %7ld %12ld %12.4g %12.4g %12.2e %+9.2e %10.2e %9.5f %10.2e\n",
                         modes[i].name.c_str(), s.rounds, stored_count(r.operators()),
-                        apply_count(r.operators()), s.t_count, loop->stored_values, diff,
+                        apply_count(r.operators(), &rel), s.t_count, loop->stored_values, diff,
                         (total - sparse_total) / sparse_total, over, taken_in_all(r), residual);
             expect(std::fabs(residual) <= numerics().check_field_ledger,
                    modes[i].name + ": the ledger of the field closes to the convergence");
@@ -161,7 +163,7 @@ namespace {
                    modes[i].name + ": every column's sum is the SPARSE one's to rounding (largest difference " +
                        std::to_string(over) + ")");
             expect(loop->multiply_adds_per_round == s.t_count &&
-                       s.t_count >= static_cast<Real>(apply_count(r.operators())),
+                       s.t_count >= static_cast<Real>(apply_count(r.operators(), &rel)),
                    modes[i].name + ": the loop row's multiply-adds a round are the operators' count by cost_of");
         }
         expect(runs[5].solution().rounds == sparse.solution().rounds &&
@@ -173,8 +175,9 @@ namespace {
                     runs[1].solution().coarse_unknowns, runs[2].solution().coarse_block,
                     runs[2].solution().coarse_unknowns);
         if (truncation_matters) {
-            expect(diffs[2] > 1e-9 && diffs[3] < diffs[2] && diffs[4] < diffs[3],
-                   "LOW_RANK: the difference of u from SPARSE falls with the tolerance (1e-1, 1e-2, 1e-3)");
+            expect(diffs[2] > 1e-9 && diffs[3] < diffs[2] &&
+                       (diffs[4] <= diffs[3] || diffs[4] <= numerics().check_same_values),
+                   "LOW_RANK: the difference of u from SPARSE falls with the tolerance (1e-1, 1e-2, 1e-3; at rounding it cannot fall further)");
         } else {
             expect(diffs[2] <= numerics().check_two_level,
                    "LOW_RANK: the truncation does not reach u here (the blocks that carry light are rank 1 or a permutation)");

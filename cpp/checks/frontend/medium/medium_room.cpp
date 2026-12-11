@@ -8,8 +8,10 @@
 // 4); with g = 0 also against the hand-written scattering box's picture (the same law).
 // The default, the forward-peaked (g = +0.9) and the backward-peaked (g = -0.9) medium
 // also through the whole back end (the frame: assembly, builder, lamp end, solve,
-// differences) and the read at e = 0, 0.02 and inf, each against the rays-only walk of
-// the same cells, by the same blocks and bars.
+// differences) and the read at e = 0 and 0.02, each against the rays-only walk of the same
+// cells, by the same blocks and bars; the bare field (e = inf) holds only the light that
+// took a field-law line (the cell's unmixed light is by lines), so its comparison with the
+// walk is printed, not judged, and for the smooth medium its deviation falls with the bins.
 // Usage: check_medium_room [WIDTH HEIGHT SAMPLES]  (64 36 64).
 #include <cmath>
 #include <cstdio>
@@ -68,8 +70,7 @@ namespace {
     // The room with the medium through the frame, read at e = 0, 0.02 and inf, each
     // against the rays-only walk of the same cells (2 x samples).
     // `es` are the e read; the bare field (e = inf) is judged against the noise only where
-    // `judge_inf` is set (the bins' own deviation is not noise), else its comparison is
-    // returned. The cells' bins are n and K.
+    // `judge_inf` is set, else its comparison is printed and returned. The cells' bins are n and K.
     PictureComparison through_the_chain(const std::string& name, const fog_room::Fog& fog, int w,
                                         int h, int samples, int n, int K,
                                         const std::vector<Real>& es, bool judge_inf) {
@@ -157,7 +158,7 @@ int main(int argc, char** argv) {
               {w, h, control.mean, control.error});
         const Real INF = std::numeric_limits<Real>::infinity();
         if (c.fog.sigma == 1.2 && std::abs(c.fog.g) == 0.9) {
-            through_the_chain(c.name, c.fog, w, h, samples, 6, 4, {0.0, 0.02, INF}, true);
+            through_the_chain(c.name, c.fog, w, h, samples, 6, 4, {0.0, 0.02, INF}, false);
         } else if (c.fog.sigma == 1.2 && c.fog.g == 0.3) {
             // The bare field of a smooth medium has the bins' own deviation, which falls
             // with the bins' counts: the mean deviation and the worst block fall.
