@@ -26,11 +26,13 @@ namespace bolt {
     // unknowns or products, or any row where `bare_rows` is set).
     enum class ReadMode { LINES, ROW };
 
-    // The counts and the choices of a read: there is no default.
+    // The counts and the choices of a read: no default but e.
     struct ReadOptions {
         // The boundary between field and rays (section 7): 0 never reads (path tracing
-        // through the cells), infinity reads at the first face (the bare field).
-        Real e = 0.0;
+        // through the cells), infinity reads at the first face (the bare field). The
+        // default 0.02 is the fraction of the reader's own light at which a bin's outline
+        // is not seen on the hand-written rooms (the knob stays).
+        Real e = 0.02;
         // The lattice of lines at a camera event is g x g; the lattice of points a
         // source at a camera event is g_direct x g_direct.
         int g = 0, g_direct = 0;

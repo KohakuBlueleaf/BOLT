@@ -6,8 +6,8 @@
 // (make_differences) and the rule of section 7 uses them.
 // Usage: render_unified [--numerics=FILE] ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]]
 //        [key=value ...]
-// e: the boundary between field and rays, a list (0: path tracing through the cells; inf:
-// the bare field); g: the lattice of lines g x g at a camera event; samples: a pixel's
+// e: the boundary between field and rays, a list (default 0.02; 0: path tracing through
+// the cells; inf: the bare field); g: the lattice of lines g x g at a camera event; samples: a pixel's
 // samples of the read. Keys (every count is an argument; those not given take the value
 // printed in the first line of the output): gd (lattice of points a source), truth
 // (samples of the rays-only truth), n, K (the cells' bins), hm, q, s (the assembly's
@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     const int height = std::atoi(positional[2].c_str());
     std::vector<Real> es;
     {
-        const std::string list = positional.size() > 3 ? positional[3] : "0";
+        const std::string list = positional.size() > 3 ? positional[3] : "0.02";
         std::size_t from = 0;
         while (from <= list.size()) {
             const std::size_t to = list.find(',', from);
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
     ArrangementCounts counts;
     counts.n = key("n", 6);
     counts.K = key("K", 4);
-    counts.passage = {key("lp", 2), key("ld", 2), key("bev", 4),
+    counts.passage = {key("lp", 3), key("ld", 6), key("bev", 4),
                       static_cast<std::uint64_t>(key("bkey", 1))};
     const int hm = key("hm", 8), q = key("q", 4), s = key("s", 8);
     const int events = key("events", 128), steps = key("steps", 512);
@@ -120,11 +120,15 @@ int main(int argc, char** argv) {
     lamp.stream = static_cast<std::uint64_t>(key("lkey", 5));
     SolveOptions solve_options;
     solve_options.max_rounds = key("rounds", 400);
-    std::printf("counts: g %d, gd %d, samples %d, truth samples %d, n %d, K %d, assembly "
+    std::string e_list;
+    for (const Real e : es) {
+        e_list += (e_list.empty() ? "" : ", ") + number(e);
+    }
+    std::printf("counts: e %s, g %d, gd %d, samples %d, truth samples %d, n %d, K %d, assembly "
                 "m %d q %d s %d, builder l_p %d l_d %d (cut %d, key %d), lamp %ld lines "
                 "(direction side %d, key %d), solve at most %d rounds, cuts %d events %d "
                 "steps\n",
-                g, gd, samples, truth_samples, counts.n, counts.K, hm, q, s,
+                e_list.c_str(), g, gd, samples, truth_samples, counts.n, counts.K, hm, q, s,
                 counts.passage.l_p, counts.passage.l_d, counts.passage.max_events,
                 key("bkey", 1), lamp.lines, lamp.direction_side, key("lkey", 5),
                 solve_options.max_rounds, events, steps);
