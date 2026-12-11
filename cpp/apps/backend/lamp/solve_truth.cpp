@@ -41,8 +41,9 @@
 // carries the sources that have both forms by their field form: no line is made for them, the
 // tally still draws their particles from the ray form; default 0: rays), targets=C:F;C:F (the
 // out-faces the decomposition is printed for; default the five farthest from the tally),
-// decomp=0 (no decomposition), sources=C:F (row (c) on that in-face by the out-pieces its light
-// comes from).
+// decomp=0 (no decomposition), sources=C:F;C:F (row (c) on those in-faces by the out-pieces their
+// light comes from), operator=C:F;C:F (row (b) on those out-faces by the in-faces the operator
+// takes their light from, with the pieces of the first and of the face itself).
 // The solve is the frame's: a shared part has one set of pieces and the light every cell with a
 // ray part sends on unmixed goes by lines (the entry relation G). The tally's classes FIELD and
 // RAY follow the cells the frame chose (product::KEPT_CELLS); rows (b) and (d) hold G in place of
@@ -736,9 +737,28 @@ int main(int argc, char** argv) {
     // sources=C:F: row (c) on the in-face F of cell C by where its light comes from: every
     // out-piece the transport lands on that face, with the tally's FIELD out-flux of the piece
     // and the share of it that lands there.
+    // A key's list of faces, C:F;C:F.
+    const auto faces_of = [&](const char* k) {
+        std::vector<std::pair<int, int>> out;
+        const auto it = keys.find(k);
+        if (it == keys.end()) {
+            return out;
+        }
+        const std::string& t = it->second;
+        std::size_t pos = 0;
+        while (pos < t.size()) {
+            const std::size_t semi = t.find(';', pos);
+            int c = -1, f = -1;
+            if (std::sscanf(t.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos).c_str(),
+                            "%d:%d", &c, &f) == 2) {
+                out.push_back({c, f});
+            }
+            pos = semi == std::string::npos ? t.size() : semi + 1;
+        }
+        return out;
+    };
     if (keys.count("sources")) {
-        int tc = -1, tf = -1;
-        if (std::sscanf(keys.at("sources").c_str(), "%d:%d", &tc, &tf) == 2) {
+        for (const auto& [tc, tf] : faces_of("sources")) {
             std::vector<char> target(entries, 0);
             Real tally_in = 0.0, tally_in_err = 0.0, model_in = 0.0;
             for (std::size_t j = 0; j < blocks.size(); ++j) {
@@ -793,6 +813,125 @@ int main(int argc, char** argv) {
                 std::printf(" (%d,%d: %d %d: %.3e, %.3f, %.3f)", bl.cell, bl.face, bl.iu, bl.iv, leaves[order[i].second],
                             leaves[order[i].second] > 0.0 ? order[i].first / leaves[order[i].second] : 0.0,
                             model_in > 0.0 ? order[i].first / model_in : 0.0);
+            }
+            std::printf("\n");
+        }
+    }
+    // operator=C:F;C:F: row (b) on the out-face F of cell C by where the operator takes it from:
+    // every in-face whose FIELD in-flux (the tally's) F' lands on that face (the cell's own
+    // blocks and G's rows apart), the pieces of the first of them, and the face's own pieces.
+    if (keys.count("operator")) {
+        const std::size_t unknowns = static_cast<std::size_t>(num.unknown_count);
+        std::vector<Colour> xb(unknowns, Colour{}), yb(unknowns, Colour{});
+        std::vector<int> touched;
+        for (const auto& [tc, tf] : faces_of("operator")) {
+            std::vector<char> target(unknowns, 0);
+            std::size_t tj = blocks.size();
+            for (std::size_t j = 0; j < blocks.size(); ++j) {
+                if (blocks[j].kind == 0 && blocks[j].cell == tc && blocks[j].face == tf) {
+                    tj = j;
+                    for (const int e : blocks[j].entries) {
+                        target[static_cast<std::size_t>(e)] = 1;
+                    }
+                }
+            }
+            if (tj == blocks.size()) {
+                std::printf("\nOPERATOR on the out-face (%d,%d): no such face\n", tc, tf);
+                continue;
+            }
+            Real model = 0.0, first_part = 0.0;
+            for (const int e : blocks[tj].entries) {
+                model += cell_pred[static_cast<std::size_t>(e)];
+                first_part += first[static_cast<std::size_t>(e)];
+            }
+            std::printf("\nOPERATOR on the out-face (%d,%d): the tally's FIELD out-flux %.6e (error %.1e; its RAY out-flux %.6e); "
+                        "row (b) %.6e = the tally's first exit %.6e + F' of the tally's FIELD in-flux %.6e\n",
+                        tc, tf, b_after[tj], b_after_err[tj], mean3(tally.block_ray.mean[tj]), model, first_part,
+                        model - first_part);
+            // What F' lands on the target of the in-flux of the entries listed: all, and G's part.
+            const auto lands = [&](const EntryBlock& in_block, Real* by_g) {
+                for (const int e : in_block.entries) {
+                    xb[static_cast<std::size_t>(e)] = x_in[static_cast<std::size_t>(e)];
+                }
+                apply_from_cell(ops, scene, static_cast<std::size_t>(in_block.cell), xb, yb, touched, FORMAT_ALL,
+                                frame_relation);
+                std::sort(touched.begin(), touched.end());
+                touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
+                Real all = 0.0;
+                for (const int t : touched) {
+                    if (target[static_cast<std::size_t>(t)]) {
+                        all += mean3(yb[static_cast<std::size_t>(t)]);
+                    }
+                    yb[static_cast<std::size_t>(t)] = Colour{};
+                }
+                *by_g = 0.0;
+                for (const int e : in_block.entries) {
+                    const std::size_t g = static_cast<std::size_t>(e);
+                    for (int k = frame_relation->row_start[g]; k < frame_relation->row_start[g + 1]; ++k) {
+                        if (target[static_cast<std::size_t>(frame_relation->row_out[static_cast<std::size_t>(k)])]) {
+                            *by_g += mean3(frame_relation->row_weight[static_cast<std::size_t>(k)] * x_in[g]);
+                        }
+                    }
+                    xb[g] = Colour{};
+                }
+                return all;
+            };
+            struct Item {
+                Real all = 0.0, by_g = 0.0;
+                std::size_t j = 0;
+            };
+            const auto list = [&](int kind, int of_cell, int of_face) {
+                std::vector<Item> items;
+                for (std::size_t j = 0; j < blocks.size(); ++j) {
+                    if (blocks[j].kind != kind || (of_cell >= 0 && (blocks[j].cell != of_cell || blocks[j].face != of_face))) {
+                        continue;
+                    }
+                    Item it;
+                    it.j = j;
+                    it.all = lands(blocks[j], &it.by_g);
+                    if (it.all != 0.0 || of_cell >= 0) {
+                        items.push_back(it);
+                    }
+                }
+                std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return std::fabs(a.all) > std::fabs(b.all); });
+                return items;
+            };
+            const std::vector<Item> by_face = list(1, -1, -1);
+            std::printf("  by in-face (cell,face: the tally's FIELD in-flux of the face [its RAY in-flux]; what F' lands of it on the target, "
+                        "as a share of that in-flux; of the landing, G's part):");
+            for (std::size_t r = 0; r < by_face.size() && r < 10; ++r) {
+                const EntryBlock& sb = blocks[by_face[r].j];
+                std::printf(" (%d,%d: %.4e [%.4e]; %.4e, %.4f; G %.4e)", sb.cell, sb.face, b_after[by_face[r].j],
+                            mean3(tally.block_ray.mean[by_face[r].j]), by_face[r].all,
+                            b_after[by_face[r].j] > 0.0 ? by_face[r].all / b_after[by_face[r].j] : 0.0, by_face[r].by_g);
+            }
+            std::printf("\n  (%zu in-faces land on it)\n", by_face.size());
+            if (!by_face.empty()) {
+                const EntryBlock& sb = blocks[by_face[0].j];
+                const std::vector<Item> by_piece = list(3, sb.cell, sb.face);
+                std::printf("  the pieces of the in-face (%d,%d) (iu iv: the tally's FIELD in-flux (error); the landing on the target, "
+                            "as a share of that in-flux):", sb.cell, sb.face);
+                for (std::size_t r = 0; r < by_piece.size() && r < 24; ++r) {
+                    const EntryBlock& pb = blocks[by_piece[r].j];
+                    std::printf(" (%d %d: %.3e (%.1e); %.3e, %.3f)", pb.iu, pb.iv, b_after[by_piece[r].j],
+                                b_after_err[by_piece[r].j], by_piece[r].all,
+                                b_after[by_piece[r].j] > 0.0 ? by_piece[r].all / b_after[by_piece[r].j] : 0.0);
+                }
+                std::printf("\n");
+            }
+            std::printf("  the target's own pieces (iu iv: the tally's FIELD out-flux (error) [its RAY out-flux]; row (b)):");
+            int listed = 0;
+            for (std::size_t j = 0; j < blocks.size() && listed < 40; ++j) {
+                if (blocks[j].kind != 2 || blocks[j].cell != tc || blocks[j].face != tf) {
+                    continue;
+                }
+                Real m = 0.0;
+                for (const int e : blocks[j].entries) {
+                    m += cell_pred[static_cast<std::size_t>(e)];
+                }
+                std::printf(" (%d %d: %.3e (%.1e) [%.3e]; %.3e)", blocks[j].iu, blocks[j].iv, b_after[j], b_after_err[j],
+                            mean3(tally.block_ray.mean[j]), m);
+                ++listed;
             }
             std::printf("\n");
         }
