@@ -1310,6 +1310,7 @@ cell is made of.
   that rays carry: which entries receive sharp light, from which source, through which
   sharp cells; they depend on the operators and their placement, not on the solved light. The
   landings are sorted by sequence and in-entry, and are the same for any number of threads.
+- **The lines of an event.** An event that leaves several lines (the two ray lines of a smooth dielectric, a ray line beside a field-law line that no row stands for) makes a tree of a line. Between interfaces that each reflect a part and pass a part, with nothing between them that mixes the light (two glass bodies touching in a plane, a glass body on a mirror: three or more such interfaces in a row), the branches above the weight cut are as many as the orders in which the reflections can be taken: their number is bounded only by `1 / walk_cut_weight` a depth, and they carry almost nothing. The rule: a line goes on by ALL the lines of its events only along its heaviest chain. At an event that leaves several lines the heaviest (by the largest channel, the first of equals) goes on as the line itself with its own weight, and each other one goes on, with its own weight, as a line that at each of ITS events takes ONE line, drawn in proportion to the lines' weights (one keyed number an event) and carrying their sum. The energy: the weight the undrawn lines would have carried is returned to the one drawn; nothing is cut and nothing is absorbed for it, the mean of everything the lines book (`S`, `laid_in`, the relation's rows, the ledger's lines) is the tree's, and no light is created (where the lines of an event differ in colour a channel of the drawn line may stand above its own share; the mean of each channel is exact); the ledger closes to rounding as before, and counts the events with a draw (`drawn`). The first line off the heaviest chain keeps its exact weight (a pane's reflection, the refraction of a grazing line): only the second order of a line's branches is drawn. A line's answers are then its heaviest chain's length times a drawn line's walk, not the number of its branches.
 - **The cut.** A line is cut when its largest channel is at most `walk_cut_weight` of the weight it
   was emitted with (a scene in other units cuts at the same relative weight), and after
   `max_events` events along a chain and `max_steps` answers; the weight is booked `cut`.
@@ -1326,8 +1327,7 @@ cell is made of.
   cells). Light particles from the same sources (random positions and directions, numbers
   keyed by run, batch, cell and particle; a source with a ray form has them, whatever carrier the
   lamp side gives its light, and one with a field form only has none) are followed by the
-  WHOLE ray form: every line of every event, the field-law line included, to the cut: the
-  rays-only walk carrying light. They are counted where they cross faces, by global entry,
+  WHOLE ray form, the field-law line included, to the cut: the rays-only walk carrying light. A particle takes ONE line of every event, drawn among all the event's lines in proportion to their weights and carrying their sum (the mean is every line of every event followed; a particle's answers are its chain's length, where the tree of a body of glass in a closed room had hundreds of branches a particle). They are counted where they cross faces, by global entry,
   in the flux they carry across it: `before` (the particle is never mixed: it has taken no
   field-law line, only passes and ray lines, across cells), `after` (it is mixed), and by
   out-entry `first_exit`, the first exit of each particle from the cell of its first
@@ -1459,7 +1459,7 @@ blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blo
   KEPT blocks are replaced is one light, `D_dir` 0; the in-entries follow.
 - **The realisation**: `G` is the lamp side's `kept_relation` (the definition's term: lines of the
   builder's measure through every cell to the first field-law line, the light re-entering at that
-  cell's first exit). The lines take the builder's own counts (`builder.l_p`, `builder.l_d`) and
+  cell's first exit; the lines of an event as 6.5 takes them: all of them along a line's heaviest chain, one drawn off it). The lines take the builder's own counts (`builder.l_p`, `builder.l_d`) and
   the frame makes it from the builder's `max_events`, 64 times that for the segments of a walk and
   the builder's stream plus 2000. The light that leaves a chosen cell unmixed is not field at that
   cell's out-entries: `u` there does not hold it, and the cells where it re-enters carry it as

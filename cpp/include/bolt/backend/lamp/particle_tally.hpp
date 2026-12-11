@@ -1,7 +1,7 @@
 // The truth of the lamp side by particles (docs/implementation.md 8, 6.5): light
-// particles from the same sources, followed by the WHOLE ray form (every line of every
-// event, the field-law line included: the rays-only walk carrying light), counted where
-// they cross faces. It is independent of the lamp side's rows and of the solve: the
+// particles from the same sources, followed by the WHOLE ray form (of every event one
+// line, drawn among all its lines, the field-law line included, and carrying their sum:
+// the rays-only walk carrying light), counted where they cross faces. It is independent of the lamp side's rows and of the solve: the
 // truth of S here and of the solved u and xu later.
 //
 // What is counted, by global entry (the assembly's one numbering of in-entries and

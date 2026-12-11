@@ -91,6 +91,9 @@ namespace bolt {
         Colour laid_in{};
         long lines = 0, events = 0, steps = 0, passes = 0;
         long cut_by_weight = 0, cut_by_count = 0;
+        // The events at which a line took one drawn line of several (6.5, the lines of an
+        // event).
+        long drawn = 0;
         // The lattice points of a pencil whose first segment a map gave (counted in
         // `lines` too), and those whose cell the line was not found to enter (walked from
         // the origin instead).

@@ -924,8 +924,8 @@ int main(int argc, char** argv) {
 
     // (e) the ledgers.
     const auto p = [](const char* what, Colour c) { std::printf(" %s %.5g", what, mean3(c)); };
-    std::printf("\n(e) LEDGERS (the channels' mean)\n  lamp end: lines %ld, events %ld, passes %ld; "
-                "emitted %.6g =", lamp_ledger.lines, lamp_ledger.events, lamp_ledger.passes,
+    std::printf("\n(e) LEDGERS (the channels' mean)\n  lamp end: lines %ld, events %ld (one line drawn at %ld), passes %ld; "
+                "emitted %.6g =", lamp_ledger.lines, lamp_ledger.events, lamp_ledger.drawn, lamp_ledger.passes,
                 mean3(lamp_ledger.emitted));
     p("sink", lamp_ledger.sink);
     p("+ absorbed", lamp_ledger.absorbed);
@@ -947,8 +947,8 @@ int main(int argc, char** argv) {
     p("+ residual", fl.residual);
     p("+ lost by lines", fl.lost_by_lines);
     const LampLedger& tl = tally.ledger;
-    std::printf("\n  tally: particles %ld, events %ld; emitted %.6g =", tl.lines, tl.events,
-                mean3(tl.emitted));
+    std::printf("\n  tally: particles %ld, events %ld (one line drawn at %ld); emitted %.6g =", tl.lines, tl.events,
+                tl.drawn, mean3(tl.emitted));
     p("sink", tl.sink);
     p("+ absorbed", tl.absorbed);
     p("+ cut", tl.cut);

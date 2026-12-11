@@ -20,6 +20,8 @@ namespace bolt {
             constexpr std::uint64_t KEY_LINE = 0x2545f4914f6cdd1dULL;
             // What a number of an event decides: the i-th line's two numbers.
             constexpr std::uint64_t PURPOSE_LINE = 100;
+            // The number that draws the one line of an event.
+            constexpr std::uint64_t PURPOSE_ONE_LINE = 98;
 
             Real largest(Colour c) {
                 return std::max({c.x, c.y, c.z});
@@ -658,11 +660,15 @@ namespace bolt {
                             Colour carried{};
                             if (c.rays.line) {
                                 // The ray lines (i < n) always; the field-law line (i = n)
-                                // too when it is not stood for by a row (the tally follows
-                                // every line: the rows are not asked).
+                                // too when it is not stood for by a row (the tally's rows are
+                                // not asked: its particle draws among every line).
                                 const int last =
                                     home_visit ? a.lines - 1
                                                : (tally_ || !has_row ? a.lines : a.lines - 1);
+                                std::vector<Packet>& lines = lines_;
+                                lines.clear();
+                                // The place in `lines` of the field-law line (-1: not among them).
+                                int field_law = -1;
                                 for (int i = 0; i <= last; ++i) {
                                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                                     const Vec2 u{
@@ -673,7 +679,6 @@ namespace bolt {
                                     if (!(largest(p.weight * d.weight) > 0.0)) {
                                         continue;
                                     }
-                                    const bool field_law = i == a.lines;
                                     Packet child = p;
                                     child.at = Packet::At::LEAVE;
                                     child.point = c.placement.to_world(d.origin);
@@ -683,7 +688,54 @@ namespace bolt {
                                     child.weight = p.weight * d.weight;
                                     child.events = p.events + 1;
                                     child.key = mix64(answer_key ^ (KEY_LINE * (i + 1)));
-                                    if (field_law) {
+                                    if (i == a.lines) {
+                                        field_law = static_cast<int>(lines.size());
+                                    }
+                                    lines.push_back(std::move(child));
+                                }
+                                // The lines of an event (6.5): a particle of the tally, and a
+                                // line that was not the heaviest of an event of its chain, takes
+                                // ONE of them, drawn in proportion to their weights (the largest
+                                // channel) and carrying their sum; any other line goes on by all
+                                // of them, the heaviest as itself and the others as lines that
+                                // take one.
+                                if (lines.size() > 1) {
+                                    if (tally_ || p.one_line) {
+                                        Real total = 0.0;
+                                        for (const Packet& l : lines) {
+                                            total += largest(l.weight);
+                                        }
+                                        Real u = total * keyed_uniform(counts_.stream, 0, answer_key,
+                                                                       PURPOSE_ONE_LINE);
+                                        std::size_t k = 0;
+                                        for (; k + 1 < lines.size(); ++k) {
+                                            if (u < largest(lines[k].weight)) {
+                                                break;
+                                            }
+                                            u -= largest(lines[k].weight);
+                                        }
+                                        Packet one = std::move(lines[k]);
+                                        one.weight = (total / largest(one.weight)) * one.weight;
+                                        field_law = field_law == static_cast<int>(k) ? 0 : -1;
+                                        lines.clear();
+                                        lines.push_back(std::move(one));
+                                        ledger_.drawn += 1;
+                                    } else {
+                                        std::size_t heaviest = 0;
+                                        for (std::size_t k = 1; k < lines.size(); ++k) {
+                                            if (largest(lines[k].weight) >
+                                                largest(lines[heaviest].weight)) {
+                                                heaviest = k;
+                                            }
+                                        }
+                                        for (std::size_t k = 0; k < lines.size(); ++k) {
+                                            lines[k].one_line = k != heaviest;
+                                        }
+                                    }
+                                }
+                                for (std::size_t k = 0; k < lines.size(); ++k) {
+                                    Packet& child = lines[k];
+                                    if (static_cast<int>(k) == field_law) {
                                         // The light enters the field here: the line is
                                         // mixed and stays in this cell.
                                         if (!p.mixed && !tally_) {

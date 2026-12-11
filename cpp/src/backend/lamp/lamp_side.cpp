@@ -27,6 +27,7 @@ namespace bolt {
         passes += o.passes;
         cut_by_weight += o.cut_by_weight;
         cut_by_count += o.cut_by_count;
+        drawn += o.drawn;
         pencil_points += o.pencil_points;
         pencil_fallbacks += o.pencil_fallbacks;
         channel.add(o.channel);

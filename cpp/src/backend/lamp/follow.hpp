@@ -86,6 +86,9 @@ namespace bolt {
             int home = -1;
             bool first_visit = false;
             int events = 0, steps = 0;
+            // The line was not the heaviest line of an event of its chain: at each of its
+            // own events it takes ONE line, drawn (6.5, the lines of an event).
+            bool one_line = false;
             std::uint64_t key = 0;
         };
 
@@ -107,17 +110,19 @@ namespace bolt {
         // part to laid_in, the fate of every weight to the ledger. One per thread.
         class Follower {
         public:
-            // With `tally` the follower is the tally's (rays only): every line of every
-            // event is followed, the rows are discarded, nothing stops at a first
-            // meeting, and the crossings of faces are counted into the arrays (of the
-            // size of the entry numbering). Without it the lamp side's.
+            // With `tally` the follower is the tally's (rays only): a particle takes one
+            // line of every event, drawn among all of them (the field-law line included),
+            // the rows are discarded, nothing stops at a first meeting, and the crossings
+            // of faces are counted into the arrays (of the size of the entry numbering).
+            // Without it the lamp side's: every line of an event along a line's heaviest
+            // chain, one drawn line an event off it (6.5, the lines of an event).
             Follower(const Carrier& carrier, const AssembledScene& scene,
                      const std::vector<std::unique_ptr<EntryLocator>>& locators,
                      const Channels& channels, const LampCounts& counts,
                      TallyArrays* tally = nullptr);
 
             // Follows the line `emitted` (the source's own, in the cell's frame) of the
-            // cell `cell`, with its key; every line of its events too (6.6).
+            // cell `cell`, with its key; the lines of its events too (6.5, 6.6).
             void follow(int cell, const Line& emitted, std::uint64_t key);
 
             // KEPT mode (the entry relation, 6.6): the follower carries the lines of an in-entry
@@ -202,6 +207,8 @@ namespace bolt {
             SequenceMap sequences_;
             Colour landed_{};
             std::vector<Packet> stack_;
+            // The lines an event goes on with, before they are put on the stack.
+            std::vector<Packet> lines_;
         };
 
     }  // namespace lamp_detail
