@@ -45,8 +45,8 @@ namespace bolt {
     };
 
     // The rows, in order: non_negative, column_sums, reciprocity, linearity,
-    // both_parts, emission_in_source. A row that does not apply to the cell (no ray
-    // part, one part alone) is ok and says so in its note.
+    // both_parts, emission_in_source, premise. A row that does not apply to the cell
+    // (no ray part, one part alone) is ok and says so in its note.
     //
     // The sampling noise of a column's value T made of N lines whose weights lie in [0,
     // 1] is at most sqrt(p (1 - p) / N), p = (T N + 1) / (N + 2) (the variance of a

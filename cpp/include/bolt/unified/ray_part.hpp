@@ -118,6 +118,10 @@ namespace bolt {
     // line by the cell's own law. The weight is per unit weight arriving at the event
     // (the caller multiplies by the arriving line's weight).
     struct LineDraw {
+        // The point the line starts from (the event's point, or another point of the
+        // cell: where a glass sphere's chain leaves it); a LEAVE line gets it as its
+        // `origin`.
+        Vec3 origin{};
         Vec3 direction{};
         Colour weight{};
         Real density = 0.0;

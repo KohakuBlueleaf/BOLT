@@ -4,28 +4,11 @@
 #include <limits>
 
 #include "bolt/core/squares.hpp"
+#include "common.hpp"
 
 namespace bolt {
 
-    namespace {
-
-        // A direction uniform on the unit sphere from the number pair u.
-        Vec3 uniform_sphere(Vec2 u) {
-            const Real z = 1.0 - 2.0 * u.x,
-                       r = std::sqrt(std::max<Real>(0.0, 1.0 - z * z));
-            const Real phi = 2.0 * PI * u.y;
-            return {r * std::cos(phi), r * std::sin(phi), z};
-        }
-
-        // Two unit vectors completing m to a frame.
-        Frame frame_about(Vec3 m) {
-            const Vec3 helper =
-                std::abs(m.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
-            const Vec3 t1 = normalize(cross(helper, m));
-            return {t1, cross(m, t1), m};
-        }
-
-    }  // namespace
+    using namespace detail;
 
     HandmadeCell empty_space(Vec3 centre, Real radius, std::optional<PointLight> light,
                              std::optional<Colour> environment) {

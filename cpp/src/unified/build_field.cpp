@@ -121,6 +121,7 @@ namespace bolt {
                         next.start = Line::Start::LEAVE;
                         next.carries = cur.line.carries;
                         next.handle = a.handle;
+                        next.origin = d.origin;
                         next.direction = d.direction;
                         next.weight = w;
                         next.channel = cur.line.channel;

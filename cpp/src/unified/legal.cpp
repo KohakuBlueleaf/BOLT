@@ -135,12 +135,50 @@ namespace bolt {
             }
         };
 
-        Real binomial_variance(Real t, int n) {
-            if (n <= 0) {
-                return 0.0;
+        // The sampling variance of the block sums of a table over its in-entries: for
+        // each (in-face, out-face, channel), the sum over the columns i of the face of
+        // nu_i^2 p (1 - p) (1 / n_i + 1 / m_i), p the column's sum over the out-face
+        // (the multinomial variance of the column's lines landing in that face), n_i
+        // the lines that made the table and m_i those of a second table compared with
+        // it (0: none).
+        using BlockVariance = std::map<std::tuple<int, int, int>, Real>;
+        BlockVariance block_variance(const std::map<std::pair<int, int>, Colour>& t,
+                                     const CellEntries& e, const std::vector<int>& n,
+                                     const std::vector<int>& m) {
+            std::map<std::tuple<int, int, int>, Colour>
+                p;  // (in-entry, in-face, out-face)
+            for (const auto& [rc, v] : t) {
+                const int i = rc.second;
+                const int fi =
+                    e.pieces[static_cast<std::size_t>(
+                                 e.in_ref[static_cast<std::size_t>(i)].piece)]
+                        .face;
+                const int fo =
+                    e.pieces[static_cast<std::size_t>(
+                                 e.out_ref[static_cast<std::size_t>(rc.first)].piece)]
+                        .face;
+                Colour& c = p[{i, fi, fo}];
+                c = c + v;
             }
-            const Real tc = std::min<Real>(1.0, std::max<Real>(0.0, t));
-            return tc * (1.0 - tc) / n;
+            BlockVariance out;
+            for (const auto& [k, c] : p) {
+                const int i = std::get<0>(k);
+                const Real nu = e.in_measure[static_cast<std::size_t>(i)];
+                for (int ch = 0; ch < 3; ++ch) {
+                    const Real pc =
+                        std::min<Real>(1.0, std::max<Real>(0.0, channel(c, ch)));
+                    Real inv = 0.0;
+                    if (!n.empty() && n[static_cast<std::size_t>(i)] > 0) {
+                        inv += Real(1.0) / n[static_cast<std::size_t>(i)];
+                    }
+                    if (!m.empty() && m[static_cast<std::size_t>(i)] > 0) {
+                        inv += Real(1.0) / m[static_cast<std::size_t>(i)];
+                    }
+                    out[{std::get<1>(k), std::get<2>(k), ch}] +=
+                        nu * nu * pc * (1.0 - pc) * inv;
+                }
+            }
+            return out;
         }
 
         // The field part's blocks from the in-entries to the out-entries as one table;
@@ -218,7 +256,8 @@ namespace bolt {
             }
             c = (1.0 / static_cast<Real>(best->size())) * c;
             const int K = geometry.K;
-            const Vec2 s{Real((ref.square % K + 0.5) / K), Real((ref.square / K + 0.5) / K)};
+            const Vec2 s{Real((ref.square % K + 0.5) / K),
+                         Real((ref.square / K + 0.5) / K)};
             Line line;
             line.start = Line::Start::ENTER;
             line.face = pc.face;
@@ -279,7 +318,8 @@ namespace bolt {
                 Observed sum;
                 for (int c = 0; c < 3; ++c) {
                     Line one_channel = line;
-                    one_channel.weight = {Real(c == 0 ? 1.0 : 0.0), Real(c == 1 ? 1.0 : 0.0),
+                    one_channel.weight = {Real(c == 0 ? 1.0 : 0.0),
+                                          Real(c == 1 ? 1.0 : 0.0),
                                           Real(c == 2 ? 1.0 : 0.0)};
                     one_channel.channel = c;
                     const Observed o = observe(cell.rays, one_channel);
@@ -314,6 +354,7 @@ namespace bolt {
                     Line leave;
                     leave.start = Line::Start::LEAVE;
                     leave.handle = a.handle;
+                    leave.origin = d.origin;
                     leave.direction = d.direction;
                     Line leave2 = leave;
                     leave2.weight = {2.0, 2.0, 2.0};
@@ -356,6 +397,7 @@ namespace bolt {
             Real worst = 0.0;
             long pairs = 0;
             Blocks blocks[3];
+            std::map<std::pair<int, int>, Real> sums[3];
             Real scale = 0.0;
             const auto face_of_in = [&](int i) {
                 return entries
@@ -384,8 +426,11 @@ namespace bolt {
                 const Real nu_o = entries.in_measure[static_cast<std::size_t>(orr)];
                 const Colour a = nu_i * t, b = nu_o * tb;
                 for (int c = 0; c < 3; ++c) {
-                    const Real sa = nu_i * noise(channel(t, c), rays_of(i));
-                    const Real sb = nu_o * noise(channel(tb, c), rays_of(orr));
+                    // The two sides estimate one quantity: the noise of each is taken
+                    // at their mean (a side that drew nothing is not given no noise).
+                    const Real mean = Real(0.5) * (channel(a, c) + channel(b, c));
+                    const Real sa = nu_i * noise(mean / nu_i, rays_of(i));
+                    const Real sb = nu_o * noise(mean / nu_o, rays_of(orr));
                     const Real bound =
                         tol * (channel(a, c) + channel(b, c)) +
                         options.standard_errors * std::sqrt(sa * sa + sb * sb);
@@ -398,12 +443,30 @@ namespace bolt {
                 }
                 pairs += 1;
                 for (int c = 0; c < 3; ++c) {
-                    blocks[c].add(
-                        face_of_in(i), face_of_out(o), channel(a, c) - channel(b, c),
-                        nu_i * nu_i * binomial_variance(channel(t, c), rays_of(i)) +
-                            nu_o * nu_o *
-                                binomial_variance(channel(tb, c), rays_of(orr)));
+                    sums[c][{face_of_in(i), face_of_out(o)}] += channel(a, c);
                     scale += channel(a, c);
+                }
+            }
+            // The block sums A(f -> g) = sum of nu_i T over the entries of the block,
+            // whole: reciprocity makes A(f -> g) = A(g -> f) (a pair's partner may be
+            // an entry too small to have been drawn, so the sums are compared, not the
+            // pairs'). The variance of the difference is the two blocks' own.
+            const BlockVariance variance =
+                block_variance(g.in_out, entries, field_rays, {});
+            for (int c = 0; c < 3; ++c) {
+                for (const auto& [k, d] : sums[c]) {
+                    if (k.first > k.second) {
+                        continue;
+                    }
+                    const auto rev = sums[c].find({k.second, k.first});
+                    const Real other = rev == sums[c].end() ? Real(0.0) : rev->second;
+                    const auto v1 = variance.find({k.first, k.second, c});
+                    const auto v2 = variance.find({k.second, k.first, c});
+                    blocks[c].delta[k] = k.first == k.second ? Real(0.0) : d - other;
+                    blocks[c].variance[k] =
+                        (v1 == variance.end() ? Real(0.0) : v1->second) +
+                        (v2 == variance.end() || k.first == k.second ? Real(0.0)
+                                                                     : v2->second);
                 }
             }
             for (const Blocks& bl : blocks) {
@@ -474,20 +537,23 @@ namespace bolt {
                             .pieces[static_cast<std::size_t>(
                                 entries.out_ref[static_cast<std::size_t>(o)].piece)]
                             .face;
-                    blocks[c].add(fi, fo, nu * (channel(x, c) - channel(y, c)),
-                                  nu * nu *
-                                      (binomial_variance(channel(x, c), rays_of(i)) +
-                                       binomial_variance(
-                                           channel(x, c),
-                                           built.rays[static_cast<std::size_t>(i)])));
+                    blocks[c].add(fi, fo, nu * (channel(x, c) - channel(y, c)), 0.0);
                     scale += nu * channel(x, c);
                 }
             };
+            const BlockVariance variance =
+                block_variance(g.in_out, entries, field_rays, built.rays);
             for (const auto& [rc, v] : g.in_out) {
                 visit(rc.first, rc.second);
             }
             for (const auto& [rc, v] : b.in_out) {
                 visit(rc.first, rc.second);
+            }
+            for (int c = 0; c < 3; ++c) {
+                for (const auto& [k, d] : blocks[c].delta) {
+                    const auto v = variance.find({k.first, k.second, c});
+                    blocks[c].variance[k] = v == variance.end() ? Real(0.0) : v->second;
+                }
             }
             for (const Blocks& bl : blocks) {
                 worst =
@@ -524,6 +590,31 @@ namespace bolt {
             }
             report.rows.push_back(
                 row("emission_in_source", sound, sound ? 0.0 : 1.0, 0.0, note));
+        }
+        // 7. The premise of a cell that gives one part. A cell that gives the field
+        // only states that its ray part is zero or small: its own test measures what a
+        // ray part would add, against the bound. A cell that gives the rays only has
+        // nothing to bound (the framework builds the field part); a cell that gives the
+        // field only with no test records its bound and is not evaluated.
+        if (cell.declaration.gives == Gives::BOTH) {
+            report.rows.push_back(
+                row("premise", true, 0.0, 0.0, "the cell gives both parts"));
+        } else if (cell.declaration.gives == Gives::RAYS_ONLY) {
+            report.rows.push_back(row(
+                "premise", true, 0.0, 0.0,
+                "rays only: the framework builds the field part, nothing to bound"));
+        } else if (!cell.declaration.premise_measure) {
+            report.rows.push_back(
+                row("premise", true, 0.0, cell.declaration.premise_bound,
+                    "field only: no test given, the bound is recorded, not "
+                    "evaluated"));
+        } else {
+            const Real size = cell.declaration.premise_measure();
+            report.rows.push_back(row(
+                "premise", size <= cell.declaration.premise_bound + tol, size,
+                cell.declaration.premise_bound,
+                "field only: what a ray part would add (the cell's own test) against "
+                "the premise's bound"));
         }
         return report;
     }

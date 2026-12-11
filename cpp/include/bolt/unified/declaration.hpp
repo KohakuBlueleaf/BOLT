@@ -3,7 +3,10 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
+
+#include "bolt/core/real.hpp"
 
 namespace bolt {
 
@@ -29,6 +32,13 @@ namespace bolt {
         std::string premise;
         // The test that measures the premise, in words.
         std::string premise_test;
+        // For a cell that gives the field only: the size of what a ray part would add
+        // that the premise allows (the largest column sum, relative to 1; 0: zero), and
+        // the test itself: it returns the size measured. legal() evaluates it. (A cell
+        // that gives the rays only has nothing to bound: the framework builds the field
+        // part.)
+        Real premise_bound = 0.0;
+        std::function<Real()> premise_measure;
         Costs costs;
     };
 

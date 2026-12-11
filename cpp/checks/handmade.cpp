@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <map>
 #include <string>
 
 #include "bolt/core/keyed.hpp"
@@ -14,6 +15,7 @@
 #include "bolt/core/squares.hpp"
 #include "bolt/handmade/cells.hpp"
 #include "bolt/handmade/empty_space.hpp"
+#include "bolt/handmade/more_cells.hpp"
 #include "bolt/unified/legal.hpp"
 
 using namespace bolt;
@@ -507,6 +509,190 @@ int main(int argc, char** argv) {
                    vis(lamp_cell, seg({3.0, 3.0, 3.0}, {3.0, 3.0, -3.0})) == 1.0,
                "the lamp: a segment ending on the rectangle 1, one through the body 0, "
                "one outside 1");
+    }
+
+    // --- the glass ball ---
+    std::printf("the glass ball\n");
+    {
+        const Vec3 half3{1.0, 1.0, 1.0};
+        const Real r = 0.5, nu = 1.5;
+        HandmadeCell glass = glass_ball(half3, 3, 4, r, nu);
+        check_legal("glass ball (index 1.5, radius 0.5 in a box of half-side 1)", glass,
+                    build);
+        const Real tol = numerics().check_legal_round;
+        // Normal incidence along the axis: F = ((nu - 1) / (nu + 1))^2, the exit
+        // straight through.
+        Line l = entering(glass, 4, {0.5, 0.5}, {0.0, 0.0, 1.0});
+        Collect row;
+        const Answer a = glass.cell.rays.answer(l, row);
+        const Real F = std::pow((nu - 1.0) / (nu + 1.0), 2.0);
+        const LineDraw refl = glass.cell.rays.line(a.handle, 0, {0.5, 0.5});
+        const LineDraw out = glass.cell.rays.line(a.handle, 1, {0.0, 0.5});
+        const LineDraw smooth = glass.cell.rays.line(a.handle, 2, {0.5, 0.5});
+        const int H = static_cast<int>(
+            std::ceil(std::log(numerics().sharp_chain_cut_weight) / std::log(F)));
+        const Real total = (1.0 - F) * (1.0 - std::pow(F, Real(H)));
+        expect(
+            a.kind == Answer::Kind::EVENT && a.lines == 2 && row.rows.empty() &&
+                near(a.distance, 1.0 - r, tol),
+            "a line at the sphere: an EVENT at the surface, an empty row, n = 2 lines");
+        expect(near(refl.weight.x, F, tol) && near(refl.direction.z, -1.0, tol) &&
+                   near(out.weight.x, total, tol) && near(out.direction.z, 1.0, tol) &&
+                   near(out.origin.z, r, tol) && smooth.weight.x == 0.0,
+               "normal incidence: reflected weight F = 0.04 back, exit (1 - F)(1 - "
+               "F^H) straight through");
+        // The balance: reflected + transmitted + the cut tail = 1 (the tail (1 - F) F^H
+        // is below the chain's cut); the deviation of the first exit at oblique
+        // incidence is 2 (theta_i - theta_t) (Snell twice).
+        const Vec3 d = normalize(Vec3{0.3, 0.0, 1.0});
+        Line lo = entering(glass, 4, {0.45, 0.5}, d);
+        const Answer ao = glass.cell.rays.answer(lo, row);
+        const LineDraw o1 = glass.cell.rays.line(ao.handle, 1, {0.0, 0.5});
+        const Vec3 n = (1.0 / r) * ao.point;
+        const Real ci = -dot(d, n), st = std::sqrt(1.0 - ci * ci) / nu;
+        const Real dev = 2.0 * (std::acos(ci) - std::asin(st));
+        const Real Fo = glass.cell.rays.line(ao.handle, 0, {0.5, 0.5}).weight.x;
+        std::printf("  oblique: F %.5f, first exit deviation %.6f (2 (ti - tt) = "
+                    "%.6f), balance 1 - (R + T) = %.3e\n",
+                    Fo, std::acos(dot(d, o1.direction)), dev, 1.0 - Fo - o1.weight.x);
+        expect(ao.kind == Answer::Kind::EVENT &&
+                   near(std::acos(dot(d, o1.direction)), dev, tol) &&
+                   near(length(o1.origin), r, tol) &&
+                   1.0 - Fo - o1.weight.x <= numerics().sharp_chain_cut_weight &&
+                   1.0 - Fo - o1.weight.x >= 0.0,
+               "oblique: the first exit deviates by 2 (theta_i - theta_t); R + T = 1 "
+               "up to the chain's cut");
+        LineSegment through{{0.0, 0.0, -1.0}, {0.0, 0.0, 1.0}, 2.0, -1, {}};
+        LineSegment beside{{0.9, 0.0, -1.0}, {0.0, 0.0, 1.0}, 2.0, -1, {}};
+        const auto vis = [&](Vec3 from, Vec3 to) {
+            LineSegment g;
+            g.origin = from;
+            g.direction = normalize(to - from);
+            g.length = length(to - from);
+            return glass.cell.rays.transmit(g).x;
+        };
+        expect(glass.cell.rays.transmit(through).x == 0.0 &&
+                   glass.cell.rays.transmit(beside).x == 1.0 &&
+                   vis({0.0, 0.0, -1.0}, {0.0, 0.0, -r}) == 1.0 &&
+                   vis({0.0, 0.0, -1.0}, {0.0, 0.0, 0.0}) == 0.0 &&
+                   vis({0.0, 0.0, -r}, {0.0, 0.0, -1.0}) == 1.0 &&
+                   vis({0.0, 0.0, -r}, {0.0, 0.0, 0.0}) == 0.0,
+               "transmit: through the ball or into it 0; beside it, ending on it, "
+               "leaving it 1");
+    }
+
+    // --- the glossy slab ---
+    std::printf("the glossy slab\n");
+    {
+        const Colour rd{0.5, 0.4, 0.3}, rs{0.3, 0.3, 0.3};
+        const Real e = 100.0;
+        HandmadeCell gl = glossy_slab(HALF, N, K, SURFACE, rd, rs, e, fine);
+        check_legal("glossy slab (Lambert 0.5/0.4/0.3, lobe 0.3, exponent 100)", gl,
+                    build);
+        const FaceGeometry& fg = gl.cell.geometry.faces[SURFACE];
+        const Vec3 m = fg.normal();
+        const Vec3 d = normalize(Vec3{0.5, -0.2, -1.0});
+        Line l = entering(gl, SURFACE, {0.4, 0.6}, d);
+        Collect row;
+        const Answer a = gl.cell.rays.answer(l, row);
+        expect(a.kind == Answer::Kind::EVENT && a.lines == 1 &&
+                   row.rows.size() == static_cast<std::size_t>(K * K) &&
+                   near(row.sum(), rd, numerics().check_legal_round),
+               "ONE event with both parts: the row is the Lambert part's, n = 1 line");
+        // The lobe's integral two ways: the mean weight of the exact sampler, and the
+        // quadrature of the kernel over the hemisphere (uniform in projected solid
+        // angle).
+        Real mean = 0.0, sq = 0.0;
+        const int draws = 8192;
+        const Vec3 r = d - (2.0 * dot(d, m)) * m;
+        bool around = true;
+        for (int k = 0; k < draws; ++k) {
+            const LineDraw dr = gl.cell.rays.line(
+                a.handle, 0, {keyed_uniform(11, k, 0, 1), keyed_uniform(11, k, 0, 2)});
+            mean += dr.weight.x / rs.x;
+            sq += (dr.weight.x / rs.x) * (dr.weight.x / rs.x);
+            around = around && dot(dr.direction, r) > 0.0;
+        }
+        mean /= draws;
+        const Real se = std::sqrt((sq / draws - mean * mean) / draws);
+        // The hemisphere's integral of the kernel by a midpoint lattice of the disc
+        // (equal projected solid angle) at two sizes: their difference is the
+        // quadrature's own error.
+        const auto integral = [&](int side) {
+            Real sum = 0.0;
+            for (int j = 0; j < side; ++j) {
+                for (int i = 0; i < side; ++i) {
+                    const Vec3 w = face_square_direction(
+                        fg.frame(), {Real((i + 0.5) / side), Real((j + 0.5) / side)},
+                        true);
+                    sum += gl.cell.rays.kernel(a.handle, {false, w}).value.x /
+                           dot(w, m) * (PI / (static_cast<Real>(side) * side));
+                }
+            }
+            return sum;
+        };
+        const Real quad = integral(1024), coarse = integral(512);
+        // kernel value = Lambert (rd cos / pi) + lobe f cos; its integral over the
+        // hemisphere:
+        const Real lambert = rd.x;
+        std::printf("  lobe: mean sampler weight / rho_s %.5f (se %.5f); quadrature of "
+                    "the kernel %.5f\n",
+                    mean, se, (quad - lambert) / rs.x);
+        expect(around &&
+                   std::abs(mean - (quad - lambert) / rs.x) <
+                       6.0 * se + std::abs(quad - coarse) / rs.x &&
+                   mean < 1.0 + 6.0 * se,
+               "the lobe: the sampler's mean weight equals the integral of the kernel "
+               "(two routes)");
+    }
+
+    // --- the scattering box ---
+    std::printf("the scattering box\n");
+    {
+        const Real sigma = 0.8;
+        const Colour alb{0.9, 0.8, 0.7};
+        HandmadeCell sc = scattering_box({1.0, 1.0, 1.0}, 3, 4, sigma, alb);
+        check_legal("scattering box (sigma 0.8, albedo 0.9/0.8/0.7)", sc, build);
+        // A line along the axis crosses 2 of the medium: the fraction that passes
+        // without an event is exp(-2 sigma) (the sampling is the transmittance);
+        // transmit says the same.
+        int passed = 0;
+        const int lines = 20000;
+        Collect row;
+        for (int k = 0; k < lines; ++k) {
+            Line l = entering(sc, 4, {0.5, 0.5}, {0.0, 0.0, 1.0});
+            l.key = mix64(1234 + static_cast<std::uint64_t>(k));
+            passed += sc.cell.rays.answer(l, row).kind == Answer::Kind::PASS ? 1 : 0;
+        }
+        const Real p = std::exp(-2.0 * sigma);
+        const Real se = std::sqrt(p * (1.0 - p) / lines);
+        std::printf("  passed without an event %.5f, exp(-2 sigma) %.5f (se %.5f)\n",
+                    static_cast<Real>(passed) / lines, p, se);
+        LineSegment seg{{0.0, 0.0, -1.0}, {0.0, 0.0, 1.0}, 2.0, -1, {}};
+        expect(std::abs(static_cast<Real>(passed) / lines - p) < 6.0 * se &&
+                   near(sc.cell.rays.transmit(seg).x, p, numerics().check_legal_round),
+               "the line that passes is the transmittance exp(-sigma length); transmit "
+               "agrees");
+        // A line starting inside: an event, an empty row, no line of its own, the
+        // isotropic draw.
+        Line in;
+        in.start = Line::Start::INSIDE;
+        in.origin = {0.1, 0.2, 0.3};
+        in.direction = {0.0, 0.0, 1.0};
+        int events = 0;
+        Answer ev;
+        for (int k = 0; k < 64 && events == 0; ++k) {
+            in.key = mix64(99 + static_cast<std::uint64_t>(k));
+            ev = sc.cell.rays.answer(in, row);
+            events += ev.kind == Answer::Kind::EVENT ? 1 : 0;
+        }
+        const LineDraw dr = sc.cell.rays.line(ev.handle, 0, {0.3, 0.8});
+        expect(events == 1 && ev.lines == 0 && row.rows.empty() &&
+                   near(dr.weight, alb, numerics().check_legal_round) &&
+                   near(dr.density, 1.0 / (4.0 * PI), numerics().check_legal_round) &&
+                   dr.origin.x == ev.point.x,
+               "a line that starts inside meets an EVENT at a point, empty row, n = 0, "
+               "isotropic draw weight a");
     }
 
     std::printf("%s\n", bad == 0 ? "handmade: ok" : "handmade: FAILED");
