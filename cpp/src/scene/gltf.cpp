@@ -13,6 +13,7 @@
 
 #include "bolt/core/squares.hpp"
 #include "bolt/scene/image.hpp"
+#include "bolt/scene/lamp_rules.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "gltf_document.hpp"
 
@@ -142,6 +143,7 @@ namespace bolt {
             void add_mesh(int mesh, const Mat& world, int node);
             void add_primitive(const Json& prim, const Mat& world, int mesh, int node);
             void add_camera(const Json& cam, const Mat& world, int node);
+            void add_light(int index, const Mat& world, int node);
             std::string finish_report() const;
             int default_material();
             int default_material_ = -1;
@@ -416,6 +418,48 @@ namespace bolt {
                 default_material_ = static_cast<int>(out_.materials.size()) - 1;
             }
             return default_material_;
+        }
+
+        // A KHR_lights_punctual light on a node: its place the node's, its direction the
+        // node's -Z; colour times intensity taken as the scene's radiometric intensity
+        // (point, spot: per steradian) or irradiance (directional) as given: the file's
+        // candela and lux are not converted by the luminous efficacy.
+        void Loader::add_light(int index, const Mat& world, int node) {
+            const std::string where = "light " + std::to_string(index) + " (node " +
+                                      std::to_string(node) + ")";
+            const Json* ext = doc_.root().find("extensions");
+            const Json* lamps = ext == nullptr ? nullptr : ext->find("KHR_lights_punctual");
+            const Json* list = lamps == nullptr ? nullptr : lamps->find("lights");
+            if (list == nullptr || index < 0 ||
+                static_cast<std::size_t>(index) >= list->items.size()) {
+                refuse(where + " does not exist");
+                return;
+            }
+            const Json& l = list->items[static_cast<std::size_t>(index)];
+            const std::string type = l.string_or("type", "");
+            Vec3 colour;
+            triple(l, "color", {1.0, 1.0, 1.0}, colour);
+            const Colour power = l.number_or("intensity", 1.0) * colour;
+            const Vec3 at = column(world, 3);
+            const Vec3 toward = normalize(-1.0 * column(world, 2));
+            if (l.has("range")) {
+                note(where + ": range read, not used (a lamp is not cut off)");
+            }
+            if (type == "point") {
+                out_.scene.points.push_back({at, power});
+            } else if (type == "spot") {
+                const Json* sp = l.find("spot");
+                const Real inner = sp == nullptr ? 0.0 : sp->number_or("innerConeAngle", 0.0);
+                const Real outer = sp == nullptr ? 0.25 * PI : sp->number_or("outerConeAngle", 0.25 * PI);
+                out_.scene.spots.push_back({at, toward, inner, outer, power});
+            } else if (type == "directional") {
+                out_.scene.directionals.push_back({toward, power, 0.0});
+            } else {
+                refuse(where + ": type " + type + " is not read");
+                return;
+            }
+            note(where + ": " + type + " light read; intensity as given, not converted from "
+                 "candela or lux");
         }
 
         void Loader::add_camera(const Json& cam, const Mat& world, int node) {
@@ -702,9 +746,7 @@ namespace bolt {
             }
             if (const Json* ex = n.find("extensions")) {
                 if (const Json* l = ex->find("KHR_lights_punctual")) {
-                    note("punctual light " + std::to_string(l->integer_or("light", 0)) +
-                         " on node " + std::to_string(node) +
-                         " read, not used (the ray end has area emitters only)");
+                    add_light(static_cast<int>(l->integer_or("light", 0)), world, node);
                 }
             }
             if (const Json* ch = n.find("children")) {
@@ -791,6 +833,9 @@ namespace bolt {
             apply_overrides(rf);
             out_.scene.regions = rf.regions;
             out_.scene.environment = rf.environment;
+            for (const PointLamp& l : rf.points) out_.scene.points.push_back(l);
+            for (const SpotLamp& l : rf.spots) out_.scene.spots.push_back(l);
+            for (const DirectionalLamp& l : rf.directionals) out_.scene.directionals.push_back(l);
 
             // The scene's roots, depth first.
             std::vector<int> roots;
@@ -848,6 +893,11 @@ namespace bolt {
                 refuse("no camera in the file or in the regions file");
             }
 
+            try {
+                validate_lamps(out_.scene);
+            } catch (const std::invalid_argument& e) {
+                refuse(e.what());
+            }
             if (!refusals_.empty()) {
                 std::string all = "glTF " + path_ + " refused:";
                 for (const std::string& r : refusals_) {

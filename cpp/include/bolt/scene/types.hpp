@@ -13,6 +13,7 @@
 #include "bolt/core/vec.hpp"
 #include "bolt/geometry/convex_region.hpp"
 #include "bolt/material/opacity.hpp"
+#include "bolt/scene/lamps.hpp"
 #include "bolt/scene/texture.hpp"
 
 namespace bolt {
@@ -94,6 +95,12 @@ namespace bolt {
         // (docs/implementation.md 4.1): the object beyond the sink; zero unless the
         // scene sets it.
         Colour environment{};
+        // The lamps with no geometry and the sky (docs/implementation.md 1.3). The sky map
+        // and a non-zero `environment` are exclusive: the environment is one or the other.
+        std::vector<PointLamp> points;
+        std::vector<SpotLamp> spots;
+        std::vector<DirectionalLamp> directionals;
+        SkyMap sky;
     };
 
     // Throws std::invalid_argument(message) if a region of the scene is not a box: what

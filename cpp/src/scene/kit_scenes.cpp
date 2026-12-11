@@ -873,6 +873,83 @@ namespace bolt {
             return k.scene;
         }
 
+        // The stage lit by lamps with no geometry (docs/implementation.md 1.3), none of them a
+        // surface: the dark stage and the trio under a point light, a spot, a sun through a
+        // window, a sky map.
+        Scene point_room(int w, int h) {
+            Kit k("point_room");
+            stage(k, true, false);
+            trio(k);
+            k.scene.points.push_back({vec(0.0, 2.2, 0.3), {8.0, 7.6, 7.04}});
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A spot at the ceiling pointing straight down: intensity 12 x (1 .95 .88), full
+        // inside 0.25 rad, falling to nothing at 0.6.
+        Scene spot_room(int w, int h) {
+            Kit k("spot_room");
+            stage(k, true, false);
+            trio(k);
+            k.scene.spots.push_back({vec(0.0, 2.4, -0.1), -1.0 * Y, 0.25, 0.6, {12.0, 11.4, 10.56}});
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A room (the stage's walls) whose left wall is cut into slabs around a window
+        // (z in (-0.6, 0.6), y in (0.8, 1.9)), the sun outside travelling in +x, down and
+        // a little back: irradiance 3 x (1 .95 .88), an angular half size of 0.02 rad.
+        Scene sun_room(int w, int h) {
+            Kit k("sun_room");
+            const int grey = k.diffuse({0.7, 0.7, 0.7});
+            k.slab("floor", {-1.6, -0.1, -1.6}, {1.6, 0.0, 2.2}, grey);
+            k.slab("back", {-1.6, 0.0, -1.6}, {1.6, 2.5, -1.5}, grey);
+            k.slab("right", {1.5, 0.0, -1.5}, {1.6, 2.5, 1.5}, k.diffuse({0.12, 0.45, 0.12}));
+            k.slab("ceiling", {-1.6, 2.5, -1.6}, {1.6, 2.6, 1.5}, grey);
+            k.wall("left", {-1.6, 0.0, -1.5}, {-1.5, 2.5, 1.5}, 2, {{-0.6, 0.6, 0.8, 1.9}},
+                   k.diffuse({0.63, 0.08, 0.06}));
+            const std::size_t first = k.mark();
+            k.solid(vec(0.1 - 0.3, 0.0, -0.3), vec(0.1 + 0.3, 0.6, 0.3), k.diffuse({0.75, 0.45, 0.15}));
+            k.object("box", first, true);
+            const Vec3 d = normalize(vec(1.0, -0.7, -0.25));
+            k.scene.directionals.push_back({d, {3.0, 2.85, 2.64}, 0.02});
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // The floor and the trio under a sky map of 64 x 32 pixels: a blue zenith fading to
+        // a pale horizon, a brown ground below it, and a sun glow (radiance 6 5 3.5 within
+        // 0.18 rad of the direction (-.5, .55, -.65)).
+        Scene sky_room(int w, int h) {
+            Kit k("sky_room");
+            stage(k, false, false);
+            trio(k);
+            const int W = 64, H = 32;
+            const Vec3 sun = normalize(vec(-0.5, 0.55, -0.65));
+            k.scene.sky.width = W;
+            k.scene.sky.height = H;
+            for (int j = 0; j < H; ++j) {
+                for (int i = 0; i < W; ++i) {
+                    const Real th = PI * (j + 0.5) / H, ph = 2.0 * PI * (i + 0.5) / W;
+                    const Vec3 d = vec(std::sin(th) * std::cos(ph), std::cos(th), std::sin(th) * std::sin(ph));
+                    Rgb c;
+                    if (d.y >= 0.0) {
+                        c = mix({0.8, 0.85, 0.9}, {0.2, 0.4, 0.85}, std::sqrt(d.y));
+                    } else {
+                        c = {0.25, 0.22, 0.2};
+                    }
+                    if (dot(d, sun) > std::cos(0.18)) {
+                        c = {6.0, 5.0, 3.5};
+                    }
+                    k.scene.sky.rgb.push_back(c.r);
+                    k.scene.sky.rgb.push_back(c.g);
+                    k.scene.sky.rgb.push_back(c.b);
+                }
+            }
+            k.camera({0.0, 1.6, 4.4}, {0.0, 0.4, -0.3}, 34.0, w, h);
+            return k.scene;
+        }
+
         Scene contact_stage(int w, int h) {
             Kit k("contact_stage");
             stage(k, true, true);
@@ -1039,7 +1116,7 @@ namespace bolt {
                 "contact_plate", "contact_plate_lifted", "gs_block", "gs_plate", "gs_block_lifted",
                 "gs_block_lifted2", "gs_block_lifted3", "gs_glass_stack", "gs_glass_beside",
                 "gs_glass_by_box", "gs_mirror_cell", "gs_glass_wall", "gs_ball_near",
-                "blog_spheres", "blog_phen_spheres",
+                "blog_spheres", "blog_phen_spheres", "point_room", "spot_room", "sun_room", "sky_room",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
                 "blog_swap_room", "blog_readout_room"};
     }
@@ -1079,6 +1156,10 @@ namespace bolt {
         if (name == "gs_ball_near") return gs_ball_near(width, height);
         if (name == "blog_spheres") return blog_spheres(width, height);
         if (name == "blog_phen_spheres") return blog_phen_spheres(width, height);
+        if (name == "point_room") return point_room(width, height);
+        if (name == "spot_room") return spot_room(width, height);
+        if (name == "sun_room") return sun_room(width, height);
+        if (name == "sky_room") return sky_room(width, height);
         if (name == "light_rect") return light_rect(width, height);
         if (name == "tex_base") return tex_base(width, height);
         if (name == "cell_medium") return cell_medium(width, height);

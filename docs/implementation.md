@@ -107,13 +107,62 @@ cutting is not part of the algorithm, so a file with no regions file is refused.
   Any other metallic or roughness, transmission, an alpha mode other than OPAQUE, a texture
   slot (until textures are read), COLOR_0, morph targets, skins, sparse accessors and an
   extension required that is not read are refused at load by name; what is read and not used
-  (punctual lights, NORMAL, TEXCOORD_0, `ior` and volume factors of a surface that does not
+  (NORMAL, TEXCOORD_0, `ior` and volume factors of a surface that does not
   use them, animations) is named in the load report.
 - The camera is the first perspective camera of the scene's nodes (forward its -Z, up its +Y);
   its vertical field of view is the file's and the horizontal one follows the picture's aspect.
 - An override line of the regions file changes a material's factor before the rules above are
   applied (the factor's name, the numbers); each applied override is reported with the value it
   replaced.
+
+### 1.3 Lamps with no geometry, and the sky
+
+A scene may carry, beside its surfaces, sources that have no geometry of their own (data in
+`scene/lamps.hpp`; `Scene::points`, `spots`, `directionals`, `sky`; the constant `environment`
+stays as the special case of the sky). In the framework's definition (4.1, 5.3) a lamp without
+geometry is a source of the EMPTY SPACE; the environment and a directional lamp are the object
+beyond the face at infinity, a boundary value of the solve. Colour is three independent channels;
+every number is radiometric in the scene's units; nothing is converted by a luminous efficacy.
+
+- **Point light** `{position, intensity I}`: power per steradian, the same in every direction.
+  It lays the irradiance `I / r^2` on a surface at distance `r` that faces it (the surface's
+  cosine is the event's); its power is `4 pi I`.
+- **Spot light** `{position, axis, inner, outer, I}`: a point light of intensity `I a(cos t)`, `t`
+  the angle to the unit `axis` (the way it points), with glTF's law `a(c) = s^2`, `s = clamp((c -
+  cos outer) / (cos inner - cos outer), 0, 1)` (1 for `c` at least `cos inner` when the angles are
+  equal); `0 <= inner <= outer <= pi`. Its power is `I 2 pi ((1 - cos inner) + (cos inner - cos
+  outer) / 3)`.
+- **Directional light** `{direction, E, half_angle}`: light travelling along the unit `direction`
+  that lays the irradiance `E` on a surface perpendicular to it; the power through a disc of radius
+  `R` across it is `E pi R^2` (`R` the scene's bounding sphere). `half_angle` 0 is a delta in
+  direction (a sun at a point of the sky). Above 0 (radians, below `pi / 2`) it is a disc of
+  uniform radiance `L = E / Omega` over the cap of half angle `half_angle` about `-direction`,
+  `Omega = 2 pi (1 - cos half_angle)`, so that the perpendicular irradiance is still `E`. A
+  tracer draws a direction uniform in the cap (density `1 / Omega`, radiance `L`); the front end's
+  source of 5.3 holds the delta (`half_angle` 0) today, a disc is a source it does not hold yet.
+- **Sky** `{width, height, rgb}`: the radiance that reaches the scene from every direction, held as
+  it is given (one radiance a pixel, constant over the pixel's solid angle), equirectangular:
+  row `j` the polar angles `pi j / height` to `pi (j + 1) / height` from +y, column `i` the azimuths
+  `2 pi i / width` to `2 pi (i + 1) / width` of `atan2(z, x)` in `[0, 2 pi)`, the value of a pixel
+  the radiance seen looking ALONG a direction of the pixel. A scene has a sky map or a non-zero
+  constant environment, not both.
+
+How a stage reads them is the table of 5.3 (the lamp side's lines, the read's connection, the
+sink's answer): a point light and a spot are delta sources counted by connection only; a directional
+light is a delta in direction; the constant environment and the sky answer a line that has left
+every region with their radiance. A cell's own source never holds them: they are the empty space's.
+`validate_lamps` (scene/lamp_rules.hpp) refuses a negative or non-finite channel, a direction or an
+axis that is not a unit vector, a cone out of order, an angular size outside `[0, pi / 2)`, a sky
+whose array is not `3 x width x height` or holds a negative value, and a sky with a constant
+environment, naming the lamp. `unread_lamps` gives the sentence ("scene S carries 1 spot light and a
+sky map: ...") that a tracer or a front end that does not read them yet refuses a scene with, so
+that a lamp is never dropped silently.
+
+The glTF reader reads KHR_lights_punctual (a light on a node: the node's place, its -Z the
+direction; colour times intensity taken as the scene's intensity or irradiance as given; `range` is
+read and not used) and the regions file takes the lines `point`, `spot`, `directional` (1.2); the
+kit's `point_room`, `spot_room`, `sun_room` (a window cut into a wall, the sun outside) and
+`sky_room` (a sky map of 64 x 32 pixels with a sun glow) carry one kind each.
 
 ## 2. Ownership (A4)
 

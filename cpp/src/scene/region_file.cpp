@@ -122,6 +122,24 @@ namespace bolt {
                     fail(line, "the camera's field of view must lie in (0, 180)");
                 }
                 out.has_camera = true;
+            } else if (word == "point") {
+                const Vec3 at = vec3(ls, line, "the place"), i = vec3(ls, line, "the intensity");
+                out.points.push_back({at, i});
+            } else if (word == "spot") {
+                SpotLamp l;
+                l.position = vec3(ls, line, "the place");
+                l.axis = vec3(ls, line, "the axis");
+                if (!(ls >> l.inner_angle >> l.outer_angle)) {
+                    fail(line, "a spot needs its inner and outer angles");
+                }
+                l.intensity = vec3(ls, line, "the intensity");
+                out.spots.push_back(l);
+            } else if (word == "directional") {
+                DirectionalLamp l;
+                l.direction = vec3(ls, line, "the direction");
+                l.irradiance = vec3(ls, line, "the irradiance");
+                ls >> l.half_angle;
+                out.directionals.push_back(l);
             } else if (word == "environment") {
                 out.environment = vec3(ls, line, "the environment");
             } else if (word == "material") {

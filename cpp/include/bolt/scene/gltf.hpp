@@ -66,6 +66,9 @@ namespace bolt {
     //   face n_x n_y n_z p_x p_y p_z u_x u_y u_z        followed by F face lines
     //   camera e_x e_y e_z t_x t_y t_z FOV_Y_DEGREES    the camera, when the file has none
     //   environment r g b                               the environment's radiance
+    //   point x y z r g b                               a point light (intensity)
+    //   spot x y z ax ay az inner outer r g b           a spot light (axis a, angles in radians)
+    //   directional dx dy dz r g b [half_angle]         a directional light (irradiance)
     //   material NAME KEY values...                     an override (MaterialOverride)
     struct RegionFile {
         std::vector<Region> regions;
@@ -73,6 +76,9 @@ namespace bolt {
         Vec3 eye, target;
         Real fov_y_degrees = 0.0;
         Colour environment{};
+        std::vector<PointLamp> points;
+        std::vector<SpotLamp> spots;
+        std::vector<DirectionalLamp> directionals;
         std::vector<MaterialOverride> overrides;
     };
 
