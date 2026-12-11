@@ -2,7 +2,8 @@
 // pieces and entries without and with them, the pieces under 1e-3 of their leaf's area, whether
 // the two interfaces are the same piece by piece (bit for bit), and how many cells of equal
 // content still share one field part (the builder's key, which holds the pieces).
-// Usage: common_pieces_report [n [K]]   (the run's n and K, default 8 and 4)
+// Usage: common_pieces_report [n [K [CELL:FACE]]]   (the run's n and K, default 8 and 4; with a
+// face, the pieces of it on shared parts without and with common pieces, for each scene)
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -84,6 +85,10 @@ namespace {
 
 int main(int argc, char** argv) {
     const int n = argc > 1 ? std::atoi(argv[1]) : 8, K = argc > 2 ? std::atoi(argv[2]) : 4;
+    int face_cell = -1, face_face = -1;
+    if (argc > 3) {
+        std::sscanf(argv[3], "%d:%d", &face_cell, &face_face);
+    }
     std::printf("common pieces on the scenes: n %d, K %d (pieces, entries, pieces under 1e-3 of their "
                 "leaf, cells with a region and the field parts they do not share; 'same' when the "
                 "two interfaces are the same piece by piece, bit for bit)\n", n, K);
@@ -94,6 +99,21 @@ int main(int argc, char** argv) {
         std::vector<UnifiedCell> b = a;
         const Measure off = measure(a, false);
         const Measure on = measure(b, true);
+        if (face_cell >= 0) {
+            const auto count = [&](const Measure& m, bool shared) {
+                long c = 0;
+                for (const PositionPiece& p : m.itf.pieces) {
+                    c += p.face == face_face && m.itf.parts[static_cast<std::size_t>(p.part)].shared == shared &&
+                                 p.cell == face_cell
+                             ? 1
+                             : 0;
+                }
+                return c;
+            };
+            std::printf("  %s face (%d,%d) (interface cell numbering): pieces on shared parts %ld -> %ld, "
+                        "on exposed parts %ld -> %ld\n", name.c_str(), face_cell, face_face,
+                        count(off, true), count(on, true), count(off, false), count(on, false));
+        }
         std::printf("%-16s | %7zu %7ld %9d %5ld %4d/%-4d | %7zu %7ld %9d %5ld %4d/%-4d | %s\n",
                     name.c_str(), off.pieces, off.shared, off.entries, off.thin, off.regions,
                     off.distinct, on.pieces, on.shared, on.entries, on.thin, on.regions,
