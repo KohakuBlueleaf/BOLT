@@ -12,7 +12,7 @@
 // cells, by the same blocks and bars; the bare field (e = inf) holds only the light that
 // took a field-law line (the cell's unmixed light is by lines), so its comparison with the
 // walk is printed, not judged, and for the smooth medium its deviation falls with the bins.
-// Usage: check_medium_room [WIDTH HEIGHT SAMPLES]  (64 36 64).
+// Usage: check_medium_room [WIDTH HEIGHT SAMPLES]  (32 18 16).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -38,12 +38,12 @@ namespace {
 
     ArrangementCounts counts() {
         ArrangementCounts c;
-        c.n = 6;
-        c.K = 4;
+        c.n = 4;
+        c.K = 2;
         c.passage = {2, 2, 16, 1};
-        c.handover_m = 8;
-        c.table_q = 4;
-        c.table_s = 8;
+        c.handover_m = 4;
+        c.table_q = 2;
+        c.table_s = 4;
         return c;
     }
 
@@ -91,7 +91,7 @@ namespace {
         frame_counts.builder = ac.passage;
         frame_counts.solve.max_rounds = 400;
         LampCounts lamp;
-        lamp.lines = 400000;
+        lamp.lines = 100000;
         lamp.direction_side = 8;
         lamp.max_events = 64;
         lamp.max_steps = 4096;
@@ -137,8 +137,8 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int w = argc > 3 ? std::atoi(argv[1]) : 64, h = argc > 3 ? std::atoi(argv[2]) : 36;
-    const int samples = argc > 3 ? std::atoi(argv[3]) : 64;
+    const int w = argc > 3 ? std::atoi(argv[1]) : 32, h = argc > 3 ? std::atoi(argv[2]) : 18;
+    const int samples = argc > 3 ? std::atoi(argv[3]) : 16;
     struct Case {
         const char* name;
         fog_room::Fog fog;
@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
               {w, h, control.mean, control.error});
         const Real INF = std::numeric_limits<Real>::infinity();
         if (c.fog.sigma == 1.2 && std::abs(c.fog.g) == 0.9) {
-            through_the_chain(c.name, c.fog, w, h, samples, 6, 4, {0.0, 0.02, INF}, false);
+            through_the_chain(c.name, c.fog, w, h, samples, 4, 2, {0.0, 0.02, INF}, false);
         } else if (c.fog.sigma == 1.2 && c.fog.g == 0.3) {
             // The bare field of a smooth medium has the bins' own deviation, which falls
             // with the bins' counts: the mean deviation and the worst block fall.

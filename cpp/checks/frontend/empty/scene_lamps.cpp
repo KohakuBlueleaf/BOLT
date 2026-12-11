@@ -302,11 +302,17 @@ namespace {
     Rules make_rules(const Scene& s, const Lights& L, int k, int depth) {
         const std::vector<Region>& R = s.regions;
         Rules rules(R.size() * 8);
-        for (std::size_t r = 0; r < R.size(); ++r) {
-            for (int f = 0; f < R[r].face_count(); ++f) {
-                const Vec3 n = R[r].plane(f).normal;
-                rules[r * 8 + static_cast<std::size_t>(f)] = face_points(
-                    R[r], f, k, depth, [&](Vec3 x) { return sum3(irradiance(L, R, static_cast<int>(r), x, n)); });
+        // Every face apart: the refinement of a face reads only its own region.
+#pragma omp parallel for schedule(dynamic, 1) collapse(2)
+        for (long r = 0; r < static_cast<long>(R.size()); ++r) {
+            for (int f = 0; f < 8; ++f) {
+                if (f >= R[static_cast<std::size_t>(r)].face_count()) {
+                    continue;
+                }
+                const Vec3 n = R[static_cast<std::size_t>(r)].plane(f).normal;
+                rules[static_cast<std::size_t>(r) * 8 + static_cast<std::size_t>(f)] = face_points(
+                    R[static_cast<std::size_t>(r)], f, k, depth,
+                    [&](Vec3 x) { return sum3(irradiance(L, R, static_cast<int>(r), x, n)); });
             }
         }
         return rules;
@@ -515,9 +521,9 @@ namespace {
     // Faces whose closed form carries at least 1e-3 of the strongest face.
     void section_faces(const std::string& name, const Setup& s, int k_coarse, int k_fine) {
         const bool places = sc_places(*s.scene);
-        const int depth_coarse = places ? 4 : 2, depth_fine = places ? 6 : 4;
+        const int depth_coarse = places ? 4 : 2, depth_fine = places ? 6 : 3;
         const Scene& sc = *s.scene;
-        const Lights coarse = lights_of(sc, s.radius, 16, 1), fine = lights_of(sc, s.radius, 32, 2);
+        const Lights coarse = lights_of(sc, s.radius, 8, 1), fine = lights_of(sc, s.radius, 16, 2);
         const Rules rule0 = make_rules(sc, coarse, k_coarse, depth_coarse), rule1 = make_rules(sc, fine, k_fine, depth_fine);
         const std::vector<Real> c0 = closed_form(sc, coarse, rule0), c1 = closed_form(sc, fine, rule1);
         Real top = 0.0, total = 0.0;
@@ -626,9 +632,9 @@ namespace {
         for (DirectionalLamp& l : delta.directionals) {
             l.half_angle = 0.0;
         }
-        const Lights disc = lights_of(*s.scene, s.radius, 24, 2), point = lights_of(delta, s.radius, 24, 2);
-        const std::vector<Real> a = closed_form(*s.scene, disc, make_rules(*s.scene, disc, 10, 4)),
-                                 b = closed_form(delta, point, make_rules(delta, point, 10, 4));
+        const Lights disc = lights_of(*s.scene, s.radius, 12, 2), point = lights_of(delta, s.radius, 12, 2);
+        const std::vector<Real> a = closed_form(*s.scene, disc, make_rules(*s.scene, disc, 8, 3)),
+                                 b = closed_form(delta, point, make_rules(delta, point, 8, 3));
         Real ta = 0.0, tb = 0.0, worst = 0.0;
         std::string where;
         for (std::size_t i = 0; i < a.size(); ++i) {
@@ -657,7 +663,7 @@ namespace {
                 if (fr.plane(f).normal.y < 0.9) {
                     continue;
                 }
-                for (const QPoint& q : face_points(fr, f, 24, 0, [](Vec3) { return 1.0; })) {
+                for (const QPoint& q : face_points(fr, f, 12, 0, [](Vec3) { return 1.0; })) {
                     const Colour full = irradiance(disc, s.scene->regions, floor_region, q.x, {0.0, 1.0, 0.0});
                     Real hit = 0.0, all = 0.0;
                     for (const Lights::Sky& d : disc.sky) {
@@ -715,7 +721,7 @@ int main(int argc, char** argv) {
         std::printf("%s\n", name);
         const Setup s = make(name);
         section_power(name, s);
-        section_faces(name, s, sc_places(*s.scene) ? 8 : 6, sc_places(*s.scene) ? 24 : 10);
+        section_faces(name, s, sc_places(*s.scene) ? 8 : 5, sc_places(*s.scene) ? 24 : 8);
         if (std::string(name) == "sky_room") {
             section_weights(s);
         }

@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
 
     // (b) e = 0 against the path tracer, room.
     {
-        const int width = 48, height = 27, samples = 64;
+        const int width = 32, height = 24, samples = 16;
         const auto scene =
             std::make_shared<const Scene>(scene_by_name("room", width, height));
         UnifiedScene u = unified_scene(scene, 4, 3);

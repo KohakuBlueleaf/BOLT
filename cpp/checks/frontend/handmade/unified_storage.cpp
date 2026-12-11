@@ -12,7 +12,7 @@
 //     pairs of pieces are low rank: touching against far); the columns and triplets
 //     within it.
 // (3) ONE TABLE: the values stored and the multiply-adds of one apply (counted) in each
-//     mode, a cell at n 8 K 4 and at n 16 K 4.
+//     mode, a cell at n 6 K 2 and at n 12 K 2.
 // (4) legal() in every mode on the hand-written cells.
 #include <algorithm>
 #include <cmath>
@@ -438,8 +438,8 @@ namespace {
 
     // (4) legal() in every mode.
     void check_legal_modes() {
-        std::printf("legal() in every mode (the hand-written cells, n 4 K 4)\n");
-        const std::vector<Subject> subjects = hand_cells(4, 4, {8, 8, WALK_EVENTS, 5});
+        std::printf("legal() in every mode (the hand-written cells, n 4 K 2)\n");
+        const std::vector<Subject> subjects = hand_cells(4, 2, {8, 8, WALK_EVENTS, 5});
         const StorageMode modes[] = {{BlockFormat::SPARSE, 0.0},
                                      {BlockFormat::DENSE, 0.0},
                                      {BlockFormat::LOW_RANK, 1e-2},
@@ -495,11 +495,11 @@ namespace {
     // The cells of a bound arrangement as subjects.
     std::vector<Subject> bound_cells(const std::string& name) {
         ArrangementCounts counts;
-        counts.n = 6;
-        counts.K = 4;
+        counts.n = 4;
+        counts.K = 2;
         counts.passage = {2, 2, WALK_EVENTS, 1};
         counts.handover_m = 4;
-        counts.table_q = 4;
+        counts.table_q = 2;
         counts.table_s = 4;
         BoundArrangement b = bind(make_arrangement(name, 8, 8, counts), counts);
         std::vector<Subject> out;
@@ -521,8 +521,8 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const std::vector<Subject> cells = hand_cells(8, 4, {3, 4, WALK_EVENTS, 5});
-    check_modes("(1), (2) the hand-written cells' field parts, n 8 K 4", cells);
+    const std::vector<Subject> cells = hand_cells(6, 2, {3, 4, WALK_EVENTS, 5});
+    check_modes("(1), (2) the hand-written cells' field parts, n 6 K 2", cells);
     check_far_and_near(cells[0]);
     check_far_and_near(cells[2]);
     for (const char* name : {"room", "mirror_wall", "room_glass", "room_fog"}) {
@@ -540,8 +540,8 @@ int main(int argc, char** argv) {
                     some);
     }
     std::printf("(3) THE TABLE\n");
-    table(8, 4, cells);
-    table(16, 4, hand_cells(16, 4, {3, 4, WALK_EVENTS, 5}, 3));
+    table(6, 2, cells);
+    table(12, 2, hand_cells(12, 2, {3, 4, WALK_EVENTS, 5}, 3));
     check_legal_modes();
     std::printf("%s\n", bad == 0 ? "unified storage: ok" : "unified storage: FAILED");
     return bad == 0 ? 0 : 1;

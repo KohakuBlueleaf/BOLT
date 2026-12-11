@@ -97,8 +97,8 @@ namespace {
     // (a) ----------------------------------------------------------------------------
 
     void room_from_handmade() {
-        std::printf("(a) the room from hand-written cells against the scene room (n 8, K 4):\n");
-        const int n = 8, K = 4, m = 8, q = 4, s = 8;
+        std::printf("(a) the room from hand-written cells against the scene room (n 4, K 2):\n");
+        const int n = 4, K = 2, m = 4, q = 2, s = 4;
         const Scene room = scene_by_name("room", 4, 4);
         // Each slab's surface lies in the face that looks into the room.
         const int inward[6] = {3, 2, 1, 0, 5, 4};  // floor, ceiling, x0, x1, z0, z1

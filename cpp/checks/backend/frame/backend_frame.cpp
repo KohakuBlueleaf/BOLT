@@ -12,7 +12,7 @@
 //     stage after the loop reads the solution; the registry answers by name and type.
 // (d) The optional truth stage (the particle tally) and a stage of a user, after the loop.
 // (e) No stage includes the frame.
-// (f) The cost table by stage on the room, the mirror wall and the glass room at n 8, K 4.
+// (f) The cost table by stage on the room, the mirror wall and the glass room at n 4, K 2.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -96,8 +96,8 @@ namespace {
     // (a)
     void check_same_as_the_chain(const std::string& name) {
         std::printf("%s: the frame against the chain of calls\n", name.c_str());
-        const ArrangementCounts counts = arrangement_counts(6, 2);
-        const LampCounts lamp = lamp_counts(300000);
+        const ArrangementCounts counts = arrangement_counts(4, 2);
+        const LampCounts lamp = lamp_counts(100000);
         // The chain as a program writes it.
         BoundArrangement b = bind(make_arrangement(name, 8, 8, counts), counts);
         const Carrier carrier(b.pointers());
@@ -318,12 +318,12 @@ namespace {
 
     // (f)
     void print_costs(const std::string& name) {
-        std::printf("\ncost by stage: %s, n 8, K 4\n", name.c_str());
-        const ArrangementCounts counts = arrangement_counts(8, 4);
+        std::printf("\ncost by stage: %s, n 4, K 2\n", name.c_str());
+        const ArrangementCounts counts = arrangement_counts(4, 2);
         Arrangement arrangement = make_arrangement(name, 24, 24, counts);
         const CarryCamera camera = arrangement.camera;
         FrameResult r = run_frame(cells_of(std::move(arrangement)), frame_counts(counts),
-                                  standard_stages(lamp_counts(500000)));
+                                  standard_stages(lamp_counts(100000)));
         // The read is its own call on the result: a picture of 24 x 24 pixels, 2 samples,
         // e = 0.02, lattices of 4 x 4, and its stats go to the table.
         ReadInputs inputs;

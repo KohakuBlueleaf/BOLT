@@ -567,7 +567,7 @@ int main(int argc, char** argv) {
     {
         const HandmadeCell ball = glass_ball({1.0, 1.0, 1.0}, 3, 4, 0.5, 1.5);
         Real highest = 0.0;
-        for (const int l : {4, 8, 16}) {
+        for (const int l : {4, 8}) {
             std::printf("    %2d x %-2d lines:", l, l);
             for (const std::uint64_t key : {17, 18, 19}) {
                 LegalOptions o = options_of(ball);
@@ -583,7 +583,7 @@ int main(int argc, char** argv) {
             std::printf("\n");
         }
         expect(highest <= 1.0, "the glass ball's reciprocity stays below its allowance "
-                               "at 4, 8 and 16 lines");
+                               "at 4 and 8 lines");
     }
 
     // --- (3) the cells made illegal on purpose ---

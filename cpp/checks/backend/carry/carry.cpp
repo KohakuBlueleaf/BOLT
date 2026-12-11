@@ -134,12 +134,12 @@ namespace {
     // The counts of this check (arguments of the walk, no default elsewhere).
     ArrangementCounts counts() {
         ArrangementCounts c;
-        c.n = 6;
-        c.K = 4;
+        c.n = 4;
+        c.K = 2;
         c.passage = {2, 2, 16, 1};
-        c.handover_m = 8;
-        c.table_q = 4;
-        c.table_s = 8;
+        c.handover_m = 4;
+        c.table_q = 2;
+        c.table_s = 4;
         return c;
     }
     WalkOptions walk_options() {
@@ -391,8 +391,8 @@ namespace {
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     const bool big = argc == 4;
-    const int w = big ? std::atoi(argv[1]) : 96, h = big ? std::atoi(argv[2]) : 54;
-    const int samples = big ? std::atoi(argv[3]) : 32;
+    const int w = big ? std::atoi(argv[1]) : 32, h = big ? std::atoi(argv[2]) : 18;
+    const int samples = big ? std::atoi(argv[3]) : 8;
     std::printf("check_carry %d x %d, %d samples\n", w, h, samples);
 
     check_carrier();

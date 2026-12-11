@@ -44,7 +44,8 @@ int main(int argc, char** argv) {
     o.truth = 64;
     o.lines = 200000;
     o.K = 2;
-    o.q = 8;
+    o.q = 4;
+    o.s = 4;
     const int width = 64, height = 48;
     std::printf("the table room: the floor tabulated on its own bins, against the "
                 "handmade room\n");

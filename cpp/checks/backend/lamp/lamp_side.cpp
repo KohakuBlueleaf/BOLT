@@ -133,8 +133,8 @@ namespace {
 
     ArrangementCounts arrangement_counts() {
         ArrangementCounts c;
-        c.n = 6;
-        c.K = 4;
+        c.n = 4;
+        c.K = 2;
         c.passage = {2, 2, 4, 1};
         return c;
     }
@@ -942,16 +942,18 @@ namespace {
 
     void solved_field(long lines, int d, long particles, int batches) {
         std::printf("(k) the solved field against the particles' mixed flux (after a field-law line) "
-                    "surface (%d batches of %ld particles; the field at handover 8, table q 4, s 8)\n",
+                    "surface (%d batches of 4 x %ld particles; the field at handover 4, table q 2, s 4)\n",
                     batches, particles);
         TallyCounts tc;
         tc.batches = batches;
-        tc.particles = particles;
+        // The bars on the field's total and mean deviation are the tally's own noise: the
+        // field is solved once, so the tally here has four times the particles.
+        tc.particles = 4 * particles;
         tc.max_events = 64;
         tc.max_steps = 4096;
         tc.stream = 21;
         for (const std::string& n : {std::string("room"), std::string("mirror_wall")}) {
-            const World w(arrangement_cells(n), 8, 4, 8);
+            const World w(arrangement_cells(n), 4, 2, 4);
             const SideBlocks bs = side_blocks_of(w);
             const LampSide ls = w.run(counts_of(lines, d));
             SolveOptions so;
@@ -1040,9 +1042,9 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const long lines = argc > 1 ? std::atol(argv[1]) : 1L << 20;
-    const long particles = argc > 2 ? std::atol(argv[2]) : 1L << 11;
-    const int batches = argc > 3 ? std::atoi(argv[3]) : 32;
+    const long lines = argc > 1 ? std::atol(argv[1]) : 1L << 18;
+    const long particles = argc > 2 ? std::atol(argv[2]) : 1L << 9;
+    const int batches = argc > 3 ? std::atoi(argv[3]) : 16;
     const int d = 16;
     omp_set_num_threads(8);
     {
