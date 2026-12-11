@@ -15,9 +15,12 @@ namespace bolt {
 
     }  // namespace
 
-    Connector::Connector(const Carrier& carrier) : carrier_(carrier) {
+    Connector::Connector(const Carrier& carrier, const std::vector<char>& field_carried)
+        : carrier_(carrier) {
         for (int c = 0; c < carrier.count(); ++c) {
-            if (carrier.cell(c).source.toward) {
+            const bool field = static_cast<std::size_t>(c) < field_carried.size() &&
+                               field_carried[static_cast<std::size_t>(c)];
+            if (carrier.cell(c).source.toward && !field) {
                 sources_.push_back(c);
             }
         }

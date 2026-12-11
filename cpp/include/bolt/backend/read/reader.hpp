@@ -73,6 +73,7 @@ namespace bolt {
         Colour radiance(const std::vector<Colour>& field, int cell, bool in,
                         int local) const;
         bool counted(const Packet& p, int cell) const;
+        bool field_carried(int cell) const;
 
         const Carrier& carrier_;
         ReadInputs in_;

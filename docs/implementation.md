@@ -1478,6 +1478,16 @@ shift of every lattice) and the standard error of that mean.
   walk has (weight, events, answers), at an answer that ends. The counters: the answers of
   ray-only lines and their share of all answers (`tail_steps`), and by global in-entry the
   light they found (`tail_light`: where never-mixed light lands).
+- **The carrier of a source's light** is given to the read by the lamp side (6.6: a source's
+  light is in exactly ONE carrier, RAYS or FIELD, said once; the read never derives it:
+  `ReadInputs::source_in_field`, by cell). A RAYS-carried source: everything as above. A
+  FIELD-carried source: its light is field from its emission (the lamp side laid it in the
+  bins as S): (a) no connection is made to it at any event; (b) a line that meets it counts
+  its emission unless the line has read the field since its reader's event (a line that read
+  `xu` has taken that light already, and its ray-only continuation counts no emission of a
+  field-carried source, also after ray lines: that light went through the bins); (c) the
+  camera's own line that sees the emitter counts its emission as always. The read may read
+  only if every RAYS-carried source can be connected to.
 - **The short cut** (off by default, `ReadOptions::skip_ray_only`): where the lamp side's
   channels (6.6) say that no never-mixed light that took a ray line lands on the in-entry the
   line read (`ReadInputs::never_mixed_landed`, by global in-entry, empty when not given), the

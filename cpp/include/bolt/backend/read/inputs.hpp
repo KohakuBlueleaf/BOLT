@@ -23,6 +23,11 @@ namespace bolt {
         // line and landed on it (the lamp side's channels, 6.6); empty: not given. Used
         // only by the short cut (ReadOptions::skip_ray_only).
         std::vector<Real> never_mixed_landed;
+        // By cell: 1 where the cell's source light is in the FIELD carrier (the lamp side
+        // says it, 6.6; the read is given it and never derives it); empty: every source
+        // is in the RAYS carrier. For a FIELD-carried source no connection is made, and a
+        // line that has read the field counts none of its emission.
+        std::vector<char> source_in_field;
     };
 
 }  // namespace bolt

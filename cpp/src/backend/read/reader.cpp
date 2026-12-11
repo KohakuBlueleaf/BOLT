@@ -143,7 +143,7 @@ namespace bolt {
 
     Reader::Reader(const Carrier& carrier, const ReadInputs& inputs,
                    const ReadOptions& options)
-        : carrier_(carrier), in_(inputs), options_(options), connector_(carrier) {
+        : carrier_(carrier), in_(inputs), options_(options), connector_(carrier, inputs.source_in_field) {
         if (!in_.scene || !in_.solution) {
             throw std::invalid_argument("read: the scene and the solution are given");
         }
@@ -167,7 +167,7 @@ namespace bolt {
             if (cell.abilities.has(Ability::EMPTY)) {
                 empty_ = c;
             }
-            if (cell.source.present() && !cell.source.toward) {
+            if (cell.source.present() && !cell.source.toward && !field_carried(c)) {
                 connectable_ = false;
             }
         }
@@ -185,7 +185,20 @@ namespace bolt {
         return (1.0 / nu) * field[static_cast<std::size_t>(global)];
     }
 
+    bool Reader::field_carried(int cell) const {
+        return static_cast<std::size_t>(cell) < in_.source_in_field.size() &&
+               in_.source_in_field[static_cast<std::size_t>(cell)];
+    }
+
+    // Whether the emission a cell gives a line is counted by the line. A RAYS-carried
+    // source: not when the line is connected (the connection took it). A FIELD-carried
+    // source: its light is in the field from its emission, nothing connects to it, so a
+    // line counts it unless the line has read the field (a ray-only line: that light is
+    // in what it read); the camera's own line counts it as always.
     bool Reader::counted(const Packet& p, int cell) const {
+        if (field_carried(cell)) {
+            return !p.ray_only;
+        }
         return !(p.connected && static_cast<bool>(carrier_.cell(cell).source.toward));
     }
 

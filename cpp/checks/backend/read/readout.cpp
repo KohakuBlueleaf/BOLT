@@ -29,6 +29,10 @@
 //     out-field: the pixel is exactly the radiance of u at the out-entry that holds the
 //     point and the reversed direction, the same at e = 0.02 and at e = inf (the rule is
 //     not asked).
+// (h) A FIELD-carried source (ReadInputs::source_in_field), at e = 0 (nothing reads): no
+//     connection is made, the emission is counted where a line meets the source: path
+//     tracing without next-event estimation, which equals the rays-only walk in expectation
+//     (room, by blocks); connections made: 0.
 // Usage: check_readout [WIDTH HEIGHT SAMPLES] (the sizes of (a)).
 #include <algorithm>
 #include <cmath>
@@ -388,6 +392,42 @@ namespace {
                "does not");
     }
 
+    // ---- (h) ----
+    void check_field_source() {
+        std::printf("(h) a source carried by the field: no connection, the emission counted by "
+                    "the lines\n");
+        const int width = 48, height = 27, samples = 32;
+        const Arrangement a = make_arrangement("room", width, height, counts());
+        std::vector<UnifiedCell> cells;
+        for (const HandmadeCell& h : a.cells) {
+            cells.push_back(h.cell);
+        }
+        Prepared prep(cells);
+        std::vector<const UnifiedCell*> pointers;
+        for (const UnifiedCell& c : cells) {
+            pointers.push_back(&c);
+        }
+        const Carrier carrier(pointers);
+        const FieldSolution none =
+            made_field(prep.scene, cells.size(), [](int) { return Colour{}; });
+        ReadInputs in = inputs_of(prep.scene, none);
+        in.source_in_field.assign(cells.size(), 0);
+        for (std::size_t c = 0; c < cells.size(); ++c) {
+            in.source_in_field[c] = cells[c].source.toward ? 1 : 0;
+        }
+        const ReadPicture p = read_render(Reader(carrier, in, read_options(0.0, 2)),
+                                          a.camera, samples);
+        WalkOptions walk;
+        walk.max_events = 128;
+        walk.max_steps = 512;
+        walk.stream = 7;
+        const CarryPicture t = carry_render(carrier, a.camera, 8 * samples, walk);
+        report("room, the lamp carried by the field, e = 0",
+               compare_pictures({width, height, p.mean, p.error},
+                                {width, height, t.mean, t.error}, BLOCK));
+        expect(p.stats.connections == 0, "no connection is made to a field-carried source");
+    }
+
     // ---- (f) ----
     struct Chain {
         BoundArrangement bound;
@@ -539,6 +579,7 @@ int main(int argc, char** argv) {
     check_short_cut("mirror_wall");
     check_short_cut("room_glass");
     check_field_only();
+    check_field_source();
     std::printf("%s\n", bad == 0 ? "readout: all hold" : "readout: FAILED");
     return bad == 0 ? 0 : 1;
 }
