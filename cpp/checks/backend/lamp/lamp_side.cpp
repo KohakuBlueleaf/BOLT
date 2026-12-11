@@ -18,7 +18,22 @@
 //     drawn.
 // (h) A glass ball and a scattering box in the room: the ledger closes; the light that
 //     leaves each is S on its out-entries.
-// Usage: check_lamp_side [LINES]
+// (i) The truth by particles (docs/implementation.md 8): on the arrangements, S by out-entry
+//     and by blocks (pieces, faces, one square over a face) against the particle tally's
+//     first exit after the first meeting of a surface, with the tally's own standard
+//     errors from its batches: the count of items beyond 3 standard errors, the worst, the
+//     mean deviation and the power ratio; and the slabs with no ray part (S + F laid_in)
+//     against the room's tally.
+// (j) The tally's own ledger and its independence of the thread count.
+// (k) The solved field against the particles (docs/implementation.md 6, 8): on the room and
+//     the mirror wall, S from the lamp side through the solve, u at the out-entries and xu
+//     at the in-entries against the tally's `after` flux, by faces and by pieces, with the
+//     tally's standard errors; the bars are the measured ones: the field holds the energy
+//     (the total within 1 %), the mean deviation of a block of the diffuse room is the
+//     tally's own error and the field's smoothing of what a bin cannot hold (a mirror's
+//     image, after the first meeting, is lost sharpness: the pieces of the mirror wall's
+//     field deviate more, by a larger share, and the total does not).
+// Usage: check_lamp_side [LINES [PARTICLES BATCHES]]
 #include <omp.h>
 
 #include <algorithm>
@@ -34,11 +49,13 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/solve/operators.hpp"
+#include "bolt/backend/solve/solve.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/handmade/empty_space.hpp"
 #include "bolt/frontend/handmade/more_cells.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
+#include "bolt/backend/lamp/particle_tally.hpp"
 
 using namespace bolt;
 
@@ -61,11 +78,12 @@ namespace {
         Operators ops;
         std::unique_ptr<Carrier> carrier;
 
-        explicit World(const std::vector<HandmadeCell>& hs) {
+        explicit World(const std::vector<HandmadeCell>& hs, int handover = HANDOVER,
+                       int table_q = TABLE_Q, int table_s = TABLE_S) {
             for (const HandmadeCell& h : hs) {
                 cells.push_back(h.cell);
             }
-            scene = assemble(cells, HANDOVER, TABLE_Q, TABLE_S);
+            scene = assemble(cells, handover, table_q, table_s);
             // The stage that puts every cell on the assembly's entries.
             FieldBuildCounts build;
             build.l_p = 2;
@@ -569,11 +587,363 @@ namespace {
         }
     }
 
+    // --- (i) the truth by particles ---
+
+    // The blocks of a world's out-entries: the pieces' squares, the faces' pieces and one
+    // square over a face (global entries).
+    struct Blocks {
+        std::vector<std::vector<int>> list;
+        // 0 a piece, 1 a face, 2 one square over a face.
+        std::vector<int> level;
+    };
+
+    Blocks blocks_of(const World& w) {
+        Blocks b;
+        const EntryNumbering& num = w.scene.numbering;
+        for (std::size_t c = 0; c < w.cells.size(); ++c) {
+            if (!w.cells[c].geometry.has_region()) {
+                continue;
+            }
+            const CellEntries& e = w.scene.cell_entries[c];
+            const int KK = w.cells[c].geometry.K * w.cells[c].geometry.K;
+            for (std::size_t f = 0; f < w.cells[c].geometry.faces.size(); ++f) {
+                std::vector<int> face;
+                std::vector<std::vector<int>> squares(static_cast<std::size_t>(KK));
+                for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                    if (e.pieces[p].face != static_cast<int>(f)) {
+                        continue;
+                    }
+                    const EntryGroup g = e.out_group[p];
+                    std::vector<int> piece;
+                    for (int k = 0; k < g.count; ++k) {
+                        const int u = num.out_global[c][static_cast<std::size_t>(g.first + k)];
+                        piece.push_back(u);
+                        face.push_back(u);
+                        squares[static_cast<std::size_t>(k)].push_back(u);
+                    }
+                    b.list.push_back(piece);
+                    b.level.push_back(0);
+                }
+                b.list.push_back(face);
+                b.level.push_back(1);
+                for (std::vector<int>& q : squares) {
+                    b.list.push_back(q);
+                    b.level.push_back(2);
+                }
+            }
+        }
+        return b;
+    }
+
+    // The channels' mean of a colour (the three channels are the same particles: one
+    // sample).
+    Real mean3(Colour c) {
+        return (c.x + c.y + c.z) / 3.0;
+    }
+
+    struct Item {
+        Real s = 0.0, s2 = 0.0, t = 0.0, err = 0.0;
+    };
+
+    // The items of a level whose tally is known (its error is positive and its mean is at
+    // least 5 errors); the others are sparse.
+    struct Level {
+        std::vector<Item> items;
+        int sparse = 0;
+        void add(Real s, Real s2, Real t, Real err) {
+            if (!(err > 0.0 && t >= 5.0 * err)) {
+                sparse += (s > 0.0 || t > 0.0) ? 1 : 0;
+                return;
+            }
+            items.push_back({s, s2, t, err});
+        }
+    };
+
+    // An item that fewer lines than this reach has the scatter of a count of lines
+    // (Poisson, one line's weight a step), not of the lattice: a point light's lines are a
+    // lattice of direction cells only (its position number pair is unused), and the pieces
+    // of a room that a few hundred of them reach scatter as counts (measured: S and S2
+    // differ by 10 to 15 % there at 190 lines).
+    constexpr Real FEW_LINES = 300.0;
+
+    // S (a vector by unknown, made by two lamp sides with different streams, S and S2)
+    // against the tally's first exit at every level. S is a lattice, not an exact value:
+    // its own scatter R (the rms of (S - S2) / (sqrt 2 T) over the level's items that
+    // many lines reach) adds to the tally's error, sigma^2 = err^2 + (R T)^2, and an item
+    // that fewer than FEW_LINES lines of weight `w_line` reach has the Poisson scatter T
+    // w_line instead of (R T)^2: so a deviation beyond both is a fault of the stage. Prints the table's rows and holds the bars: the worst below 5.5
+    // (entries) or 4.5 (blocks), at most 1.5 % + 2 beyond 3, the mean deviation within 4
+    // standard errors of a mean of n unit variables, the rms of z below 1.25.
+    void against(const std::string& name, const World& w, const std::vector<Colour>& S,
+                 const std::vector<Colour>& S2, const ParticleTally& t, const Blocks& bs,
+                 Real w_line) {
+        Level levels[4];
+        const EntryNumbering& num = w.scene.numbering;
+        for (int e = 0; e < num.entry_count; ++e) {
+            if (num.side_of[static_cast<std::size_t>(e)] != SIDE_OUT) {
+                continue;
+            }
+            const std::size_t u = static_cast<std::size_t>(e);
+            levels[3].add(mean3(S[u]), mean3(S2[u]), mean3(t.first_exit.mean[u]),
+                          mean3(t.first_exit.error[u]));
+        }
+        for (std::size_t j = 0; j < bs.list.size(); ++j) {
+            Colour sum{}, sum2{};
+            for (const int e : bs.list[j]) {
+                sum = sum + S[static_cast<std::size_t>(e)];
+                sum2 = sum2 + S2[static_cast<std::size_t>(e)];
+            }
+            levels[bs.level[j]].add(mean3(sum), mean3(sum2), mean3(t.block_first_exit.mean[j]),
+                                    mean3(t.block_first_exit.error[j]));
+        }
+        const char* names[4] = {"pieces", "faces", "squares of a face", "entries"};
+        const int order[4] = {3, 0, 2, 1};
+        for (const int i : order) {
+            const Level& l = levels[i];
+            Real r2 = 0.0, s_power = 0.0, t_power = 0.0;
+            int many = 0;
+            for (const Item& it : l.items) {
+                s_power += it.s;
+                t_power += it.t;
+                if (it.t >= FEW_LINES * w_line) {
+                    const Real r = (it.s - it.s2) / (std::sqrt(2.0) * it.t);
+                    r2 += r * r;
+                    many += 1;
+                }
+            }
+            const int n = static_cast<int>(l.items.size());
+            const Real R = many > 0 ? std::sqrt(r2 / many) : 0.0;
+            Zs z;
+            Real z_sum = 0.0, z_sq = 0.0, err_ratio = 0.0;
+            for (const Item& it : l.items) {
+                const Real scatter2 = it.t >= FEW_LINES * w_line ? R * R * it.t * it.t
+                                                                 : it.t * w_line;
+                const Real sigma = std::sqrt(it.err * it.err + scatter2);
+                const Real v = (it.s - it.t) / sigma;
+                z.add(v);
+                z_sum += v;
+                z_sq += v * v;
+                err_ratio += it.err / it.t;
+            }
+            const Real rms = n > 0 ? std::sqrt(z_sq / n) : 0.0;
+            std::printf("    %-14s %-18s compared %6d (sparse %5d) tally error %.3f of the value, S's scatter %.3f"
+                        " of it | beyond 3: %4d (%.2f %%) worst %5.2f mean z %+.2f rms z %.2f | sum S / sum tally %.4f\n",
+                        name.c_str(), names[i], n, l.sparse, n ? err_ratio / n : 0.0, R,
+                        z.beyond3, n ? 100.0 * z.beyond3 / n : 0.0, z.worst, n ? z_sum / n : 0.0, rms,
+                        t_power > 0.0 ? s_power / t_power : 0.0);
+            const Real bar = i == 3 ? 5.5 : 4.5;
+            const bool ok = z.worst <= bar && z.beyond3 <= 2 + n * 3 / 200 && rms <= 1.25 &&
+                            std::fabs(z_sum) <= 4.0 * std::sqrt(static_cast<Real>(std::max(1, n)));
+            expect(ok, name + ": S against the tally's first exit, by " + names[i]);
+        }
+    }
+
+    void against_tally(long lines, int d, long particles, int batches) {
+        std::printf("(i) S against the particles' first exit after the first meeting of a surface "
+                    "(%d batches of %ld particles)\n", batches, particles);
+        TallyCounts tc;
+        tc.batches = batches;
+        tc.particles = particles;
+        tc.max_events = 64;
+        tc.max_steps = 4096;
+        tc.stream = 11;
+        const std::vector<std::string> names = {"room", "room_rays_only", "mirror_wall",
+                                                "room_point", "room_env", "ball_and_fog"};
+        for (const std::string& n : names) {
+            const double t0 = omp_get_wtime();
+            const World w(n == "ball_and_fog" ? room_with_ball_and_fog() : arrangement_cells(n));
+            const Blocks bs = blocks_of(w);
+            const double t1 = omp_get_wtime();
+            const LampSide ls = w.run(counts_of(lines, d));
+            // S's scatter: the same lamp side with another stream.
+            LampCounts other = counts_of(lines, d);
+            other.stream = 99;
+            const LampSide two = w.run(other);
+            const double t2 = omp_get_wtime();
+            // An environment sends 92 % of its lines to the sink: more particles.
+            TallyCounts mine = tc;
+            if (n == "room_env") {
+                mine.particles *= 16;
+            }
+            const ParticleTally t = particle_tally(*w.carrier, w.scene, mine, bs.list);
+            std::printf("    %s: build %.1f s, lamp side %.1f s, tally %.1f s\n", n.c_str(),
+                        t1 - t0, t2 - t1, omp_get_wtime() - t2);
+            against(n, w, ls.S, two.S, t, bs, tot(ls.ledger.emitted) / 3.0 / static_cast<Real>(ls.ledger.lines));
+            // The tally's own ledger: every particle's weight ends somewhere.
+            Real worst = 0.0;
+            expect(ledger_closes(t.ledger, &worst), n + ": the tally's ledger closes");
+            if (n == "room") {
+                // The tally's thread independence, bit for bit.
+                omp_set_num_threads(1);
+                const ParticleTally t1 = particle_tally(*w.carrier, w.scene, mine, bs.list);
+                omp_set_num_threads(8);
+                expect(same_bits(t1.first_exit.mean, t.first_exit.mean) &&
+                           same_bits(t1.after.error, t.after.error) &&
+                           same_bits(t1.block_first_exit.mean, t.block_first_exit.mean),
+                       "room: the tally with 1 thread and with 8, bit for bit");
+            }
+        }
+        // The slabs with no ray part: S + F laid_in against the room's tally.
+        {
+            std::vector<HandmadeCell> hs = arrangement_cells("room_field_only");
+            for (HandmadeCell& h : hs) {
+                if (!h.cell.source.emit) {
+                    h.cell.rays = RayPart{};
+                }
+            }
+            const World none(hs);
+            LampLedger n_ledger;
+            const auto total_of = [&](std::uint64_t stream) {
+                LampCounts c = counts_of(lines, d);
+                c.stream = stream;
+                const LampSide n = none.run(c);
+                n_ledger = n.ledger;
+                const std::vector<Colour> applied = apply(none.ops, none.scene, n.laid_in);
+                std::vector<Colour> total(applied.size());
+                for (std::size_t u = 0; u < total.size(); ++u) {
+                    total[u] = n.S[u] + applied[u];
+                }
+                return total;
+            };
+            const std::vector<Colour> total = total_of(7), total2 = total_of(99);
+            // Restricted to what the room's first exit holds (the surface out-entries): the
+            // other columns of a table are free passage, which the room keeps as lines.
+            Blocks bs = blocks_of(none);
+            const World room(arrangement_cells("room"));
+            const ParticleTally t = particle_tally(*room.carrier, room.scene, tc, bs.list);
+            std::vector<Colour> kept(total.size(), Colour{}), kept2(total.size(), Colour{});
+            for (std::size_t u = 0; u < total.size(); ++u) {
+                if (tot(t.first_exit.mean[u]) > 0.0) {
+                    kept[u] = total[u];
+                    kept2[u] = total2[u];
+                }
+            }
+            against("no_ray_part", none, kept, kept2, t, bs,
+                    tot(n_ledger.emitted) / 3.0 / static_cast<Real>(n_ledger.lines));
+        }
+    }
+
+    // --- (k) the solved field against the particles ---
+
+    // The blocks of the in-entries and out-entries of every face and piece, with the side
+    // of each (a block's entries are all in or all out).
+    struct SideBlocks {
+        std::vector<std::vector<int>> list;
+        // 0 a face's out-entries, 1 a face's in-entries, 2 a piece's out-entries, 3 a
+        // piece's in-entries.
+        std::vector<int> kind;
+        std::vector<int> cell;
+    };
+
+    SideBlocks side_blocks_of(const World& w) {
+        SideBlocks b;
+        const EntryNumbering& num = w.scene.numbering;
+        for (std::size_t c = 0; c < w.cells.size(); ++c) {
+            if (!w.cells[c].geometry.has_region()) {
+                continue;
+            }
+            const CellEntries& e = w.scene.cell_entries[c];
+            for (std::size_t f = 0; f < w.cells[c].geometry.faces.size(); ++f) {
+                std::vector<int> face_out, face_in;
+                for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                    if (e.pieces[p].face != static_cast<int>(f)) {
+                        continue;
+                    }
+                    std::vector<int> out, in;
+                    for (int k = 0; k < e.out_group[p].count; ++k) {
+                        out.push_back(num.out_global[c][static_cast<std::size_t>(e.out_group[p].first + k)]);
+                    }
+                    for (int k = 0; k < e.in_group[p].count; ++k) {
+                        in.push_back(num.in_global[c][static_cast<std::size_t>(e.in_group[p].first + k)]);
+                    }
+                    face_out.insert(face_out.end(), out.begin(), out.end());
+                    face_in.insert(face_in.end(), in.begin(), in.end());
+                    b.list.push_back(out);
+                    b.kind.push_back(2);
+                    b.cell.push_back(static_cast<int>(c));
+                    b.list.push_back(in);
+                    b.kind.push_back(3);
+                    b.cell.push_back(static_cast<int>(c));
+                }
+                b.list.push_back(face_out);
+                b.kind.push_back(0);
+                b.cell.push_back(static_cast<int>(c));
+                b.list.push_back(face_in);
+                b.kind.push_back(1);
+                b.cell.push_back(static_cast<int>(c));
+            }
+        }
+        return b;
+    }
+
+    void solved_field(long lines, int d, long particles, int batches) {
+        std::printf("(k) the solved field against the particles' flux after the first meeting of a "
+                    "surface (%d batches of %ld particles; the field at handover 8, table q 4, s 8)\n",
+                    batches, particles);
+        TallyCounts tc;
+        tc.batches = batches;
+        tc.particles = particles;
+        tc.max_events = 64;
+        tc.max_steps = 4096;
+        tc.stream = 21;
+        for (const std::string& n : {std::string("room"), std::string("mirror_wall")}) {
+            const World w(arrangement_cells(n), 8, 4, 8);
+            const SideBlocks bs = side_blocks_of(w);
+            const LampSide ls = w.run(counts_of(lines, d));
+            SolveOptions so;
+            so.max_rounds = 2000;
+            const FieldSolution sol = solve(w.cells, w.ops, w.scene, ls.S, ls.laid_in, so);
+            const ParticleTally t = particle_tally(*w.carrier, w.scene, tc, bs.list);
+            const char* kinds[4] = {"faces, u at out-entries", "faces, xu at in-entries",
+                                    "pieces, u at out-entries", "pieces, xu at in-entries"};
+            for (int k = 0; k < 4; ++k) {
+                const std::vector<Colour>& field = k % 2 == 0 ? sol.u : sol.xu;
+                Zs z;
+                int sparse = 0;
+                Real sum_f = 0.0, sum_t = 0.0, z_sum = 0.0, z_sq = 0.0, rel = 0.0;
+                for (std::size_t j = 0; j < bs.list.size(); ++j) {
+                    if (bs.kind[j] != k) {
+                        continue;
+                    }
+                    Colour f{};
+                    for (const int e : bs.list[j]) {
+                        f = f + field[static_cast<std::size_t>(e)];
+                    }
+                    const Real tv = mean3(t.block_after.mean[j]), err = mean3(t.block_after.error[j]);
+                    if (!(err > 0.0 && tv >= 5.0 * err)) {
+                        sparse += 1;
+                        continue;
+                    }
+                    const Real v = (mean3(f) - tv) / err;
+                    z.add(v);
+                    z_sum += v;
+                    z_sq += v * v;
+                    sum_f += mean3(f);
+                    sum_t += tv;
+                    rel += std::fabs(mean3(f) - tv) / tv;
+                }
+                const bool faces = k < 2;
+                const Real bar_rel = n == "room" ? (faces ? 0.02 : 0.08) : (faces ? 0.05 : 0.10);
+                const Real ratio = sum_t > 0.0 ? sum_f / sum_t : 0.0;
+                expect(z.n > 0 && std::fabs(ratio - 1.0) <= 0.01 && rel / std::max(1, z.n) <= bar_rel,
+                       n + ": " + kinds[k] + ": the field's total within 1 % of the particles', "
+                       "the mean deviation within " + std::to_string(bar_rel));
+                std::printf("    %-12s %-26s compared %4d (sparse %3d) beyond 3: %3d worst %6.2f mean z %+.2f rms z %5.2f "
+                            "| mean |field - tally| / tally %.4f, sum field / sum tally %.4f\n",
+                            n.c_str(), kinds[k], z.n, sparse, z.beyond3, z.worst,
+                            z.n ? z_sum / z.n : 0.0, z.n ? std::sqrt(z_sq / z.n) : 0.0,
+                            z.n ? rel / z.n : 0.0, sum_t > 0.0 ? sum_f / sum_t : 0.0);
+            }
+        }
+    }
+
 }  // namespace
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     const long lines = argc > 1 ? std::atol(argv[1]) : 1L << 20;
+    const long particles = argc > 2 ? std::atol(argv[2]) : 1L << 13;
+    const int batches = argc > 3 ? std::atoi(argv[3]) : 32;
     const int d = 16;
     omp_set_num_threads(8);
     closed_forms(lines * 4, d);
@@ -584,6 +954,8 @@ int main(int argc, char** argv) {
     mirror_wall(lines, d);
     field_form(lines, d);
     ball_and_fog(lines, d);
+    against_tally(lines, d, particles, batches);
+    solved_field(lines, d, particles, batches);
     std::printf("%s\n", bad == 0 ? "all ok" : "FAILED");
     return bad == 0 ? 0 : 1;
 }

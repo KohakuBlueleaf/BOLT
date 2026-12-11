@@ -111,6 +111,9 @@ namespace bolt {
                 calls = 0;
             }
             void add(const Unknown& u, Colour weight) override {
+                if (f_.tally_) {
+                    return;
+                }
                 const std::size_t g = static_cast<std::size_t>(f_.global_unknown(cell_, u));
                 f_.touch(g);
                 f_.buffer_[g] = f_.buffer_[g] + weight;
@@ -128,11 +131,14 @@ namespace bolt {
 
         Follower::Follower(const Carrier& carrier, const AssembledScene& scene,
                            const std::vector<std::unique_ptr<EntryLocator>>& locators,
-                           const LampCounts& counts)
+                           const LampCounts& counts, TallyArrays* tally)
             : carrier_(carrier), scene_(scene), locators_(locators), counts_(counts),
+              tally_(tally),
               unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
-            buffer_.assign(2 * unknowns_, Colour{});
-            marked_.assign(2 * unknowns_, 0);
+            if (!tally_) {
+                buffer_.assign(2 * unknowns_, Colour{});
+                marked_.assign(2 * unknowns_, 0);
+            }
         }
 
         void Follower::touch(std::size_t index) {
@@ -217,6 +223,16 @@ namespace bolt {
                             cell.geometry.faces[static_cast<std::size_t>(l.face)]
                                 .normal()) > 0.0) {
                         // On a face and outward: it leaves the cell at that point.
+                        if (tally_) {
+                            const int out = locators_[static_cast<std::size_t>(c)]->find(
+                                l.face, l.st, l.direction);
+                            if (out >= 0) {
+                                const std::size_t g = static_cast<std::size_t>(
+                                    scene_.numbering.out_global[static_cast<std::size_t>(c)]
+                                                               [static_cast<std::size_t>(out)]);
+                                tally_->before[g] = tally_->before[g] + l.weight;
+                            }
+                        }
                         const Across x = carrier_.across(c, l.face, p.point, key);
                         if (x.cell >= 0) {
                             p.at = Packet::At::ENTER;
@@ -281,6 +297,20 @@ namespace bolt {
                     ledger_.steps += 1;
                     const UnifiedCell& c = carrier_.cell(p.cell);
                     const Vec3 local_direction = c.placement.to_local_direction(p.direction);
+                    // The in-entry that holds the point and direction of a line that enters
+                    // (the tally counts it; a cell with no ray part is landed in).
+                    int in = -1;
+                    if (p.at == Packet::At::ENTER && (tally_ || !c.rays.present())) {
+                        in = locators_[static_cast<std::size_t>(p.cell)]->find(
+                            p.face, p.st, local_direction);
+                        if (tally_ && in >= 0) {
+                            std::vector<Colour>& flux = p.met ? tally_->after : tally_->before;
+                            const std::size_t g = static_cast<std::size_t>(
+                                scene_.numbering.in_global[static_cast<std::size_t>(p.cell)]
+                                                          [static_cast<std::size_t>(in)]);
+                            flux[g] = flux[g] + p.weight;
+                        }
+                    }
                     if (!c.rays.present()) {
                         if (p.at != Packet::At::ENTER) {
                             // A cell with no ray part gives no answer to a line that
@@ -289,18 +319,17 @@ namespace bolt {
                             break;
                         }
                         // It lands in the in-entry that holds its point and direction.
-                        const int in = locators_[static_cast<std::size_t>(p.cell)]->find(
-                            p.face, p.st, local_direction);
                         if (in < 0) {
                             ledger_.lost = ledger_.lost + p.weight;
                             break;
                         }
-                        const std::size_t g = static_cast<std::size_t>(
-                            scene_.numbering
-                                .in_global[static_cast<std::size_t>(p.cell)]
-                                          [static_cast<std::size_t>(in)]);
-                        touch(unknowns_ + g);
-                        buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;
+                        if (!tally_) {
+                            const std::size_t g = static_cast<std::size_t>(
+                                scene_.numbering.in_global[static_cast<std::size_t>(p.cell)]
+                                                          [static_cast<std::size_t>(in)]);
+                            touch(unknowns_ + g);
+                            buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;
+                        }
                         ledger_.laid_in = ledger_.laid_in + p.weight;
                         break;
                     }
@@ -340,8 +369,31 @@ namespace bolt {
                             ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
                             const bool turns = length(d - p.direction) >
                                                numerics().carry_pass_straight;
-                            if (!p.held && !turns) {
-                                // Free passage: on to the next cell.
+                            if (tally_) {
+                                // The rays-only walk: count the crossing; the first exit
+                                // after the first meeting is counted once a line.
+                                const bool meets = !p.met && turns;
+                                p.met = p.met || meets;
+                                const int out =
+                                    locators_[static_cast<std::size_t>(p.cell)]->find(
+                                        a.face, a.st, a.direction);
+                                if (out >= 0) {
+                                    const std::size_t g = static_cast<std::size_t>(
+                                        scene_.numbering
+                                            .out_global[static_cast<std::size_t>(p.cell)]
+                                                       [static_cast<std::size_t>(out)]);
+                                    std::vector<Colour>& flux =
+                                        p.met ? tally_->after : tally_->before;
+                                    flux[g] = flux[g] + a.weight;
+                                    if (meets || p.held) {
+                                        tally_->first[g] = tally_->first[g] + a.weight;
+                                    }
+                                }
+                                p.held = false;
+                            }
+                            if (tally_ || (!p.held && !turns)) {
+                                // Free passage (and in the tally every pass): on to the
+                                // next cell.
                                 p.point = c.placement.to_world(a.point);
                                 p.direction = d;
                                 p.weight = a.weight;
@@ -389,7 +441,9 @@ namespace bolt {
                             if (c.rays.line) {
                                 // The field-law line (i = lines) is the row; with no row
                                 // it is a realisation of it.
-                                const int last = rows.calls == 0 ? a.lines : a.lines - 1;
+                                // (The tally follows every line: the rows are not asked.)
+                                const int last =
+                                    tally_ || rows.calls == 0 ? a.lines : a.lines - 1;
                                 for (int i = 0; i <= last; ++i) {
                                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                                     const Vec2 u{
@@ -407,7 +461,10 @@ namespace bolt {
                                         c.placement.to_world_direction(d.direction);
                                     child.handle = a.handle;
                                     child.weight = p.weight * d.weight;
-                                    child.held = true;
+                                    // Every line of the first meeting stays in the cell until it
+                                    // leaves it; an event on a line that is held already, too.
+                                    child.held = tally_ ? (!p.met || p.held) : true;
+                                    child.met = true;
                                     child.events = p.events + 1;
                                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
                                     carried = carried + child.weight;

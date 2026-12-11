@@ -60,19 +60,32 @@ namespace bolt {
             // line was emitted with.
             Real cut_at = 0.0;
             // The line has met its first surface (an event, or a pass that turned it) in
-            // `cell`: it stays in that cell, and leaving it ends its way.
-            bool held = false;
+            // `cell`: it stays in that cell, and leaving it ends its way. (The tally
+            // follows it on after it leaves: `met` says it has met its first surface, `held`
+            // that it has not left that cell yet.)
+            bool held = false, met = false;
             int events = 0, steps = 0;
             std::uint64_t key = 0;
+        };
+
+        // What the particle tally counts in one batch: flux by global entry (in and out
+        // entries in the assembly's one numbering) of lines that have not met a surface
+        // and of lines that have, and by out-entry the first exit after the first meeting.
+        struct TallyArrays {
+            std::vector<Colour> before, after, first;
         };
 
         // Carries lines and books them: the rows to S, the lines on cells with no ray
         // part to laid_in, the fate of every weight to the ledger. One per thread.
         class Follower {
         public:
+            // With `tally` the follower is the tally's (rays only): every line of every
+            // event is followed, the rows are discarded, nothing stops at a first
+            // meeting, and the crossings of faces are counted into the arrays (of the
+            // size of the entry numbering). Without it the lamp side's.
             Follower(const Carrier& carrier, const AssembledScene& scene,
                      const std::vector<std::unique_ptr<EntryLocator>>& locators,
-                     const LampCounts& counts);
+                     const LampCounts& counts, TallyArrays* tally = nullptr);
 
             // Follows the line `emitted` (the source's own, in the cell's frame) of the
             // cell `cell`, with its key; every line of its events too.
@@ -81,6 +94,13 @@ namespace bolt {
             // Adds what this follower holds to `out` (its S, laid_in and ledger) and
             // empties it.
             void merge_into(LampSide* out);
+
+            // The ledger of the lines followed since the last take (the tally's batch).
+            LampLedger take_ledger() {
+                const LampLedger l = ledger_;
+                ledger_ = LampLedger{};
+                return l;
+            }
 
         private:
             class Rows;
@@ -95,6 +115,7 @@ namespace bolt {
             const AssembledScene& scene_;
             const std::vector<std::unique_ptr<EntryLocator>>& locators_;
             LampCounts counts_;
+            TallyArrays* tally_ = nullptr;
             std::size_t unknowns_ = 0;
             // S at [0, unknowns_), laid_in at [unknowns_, 2 unknowns_), and which of
             // them were touched, in the order they were.

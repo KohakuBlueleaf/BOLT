@@ -1,0 +1,67 @@
+// The truth of the lamp side by particles (docs/implementation.md 8, 6.5): light
+// particles from the same sources, followed by the WHOLE ray form (every line of every
+// event, the field-law line included: the rays-only walk carrying light), counted where
+// they cross faces. It is independent of the lamp side's rows and of the solve: the
+// truth of S here and of the solved u and xu later.
+//
+// What is counted, by global entry (the assembly's one numbering of in-entries and
+// out-entries), in the flux the particles carry across the entry's face:
+//   before      particles that have not met a surface yet (free passage only);
+//   after       particles that have (the first meeting of a surface is an event or a
+//               pass that turns the line; every line of an event, after it, has met);
+//   first_exit  by out-entry, the particles' FIRST exit from the cell of their first
+//               meeting of a surface: the quantity the lamp side's S stands for.
+// A source with a field form (SOURCE_FIELD) has no particles; its light is not counted.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "bolt/backend/lamp/lamp_side.hpp"
+
+namespace bolt {
+
+    // The counts of the tally: there is no default. `batches` independent batches (at
+    // least 2), each of `particles` particles over all the sources (in proportion to
+    // their power, uniformly random positions and directions, numbers keyed by (run,
+    // batch, cell, particle)); every batch carries the whole of the sources' power. A
+    // particle is cut as a lamp side's line is.
+    struct TallyCounts {
+        int batches = 0;
+        long particles = 0;
+        int max_events = 0;
+        int max_steps = 0;
+        std::uint64_t stream = 0;
+    };
+
+    // The mean over the batches of a flux by global entry and the standard error of that
+    // mean (from the batches' own spread), a channel each.
+    struct TallyFlux {
+        std::vector<Colour> mean, error;
+    };
+
+    struct ParticleTally {
+        int batches = 0;
+        TallyFlux before, after, first_exit;
+        // By block (the `blocks` given): each flux summed over the block's entries, each
+        // batch summed first, so the standard error is that of the sum (entries of one
+        // block are not independent).
+        TallyFlux block_before, block_after, block_first_exit;
+        // The ledger summed over the batches: the weight of every particle ends in the
+        // sink, absorbed, cut, lost, or `laid_in` (held by a cell with no ray part, at
+        // the in-entry it is counted in); the S members are zero.
+        LampLedger ledger;
+    };
+
+    // The tally of `scene` (the cells of the carrier, in the order they were assembled,
+    // bound to the entries by prepare_operators). Parallel over batches, each batch
+    // followed in one thread: the result is independent of the thread count, to the
+    // bit. `blocks` are lists of global entries (a piece's squares, a face's out-entries,
+    // one square over a face): their first exit is summed per batch. Throws
+    // std::invalid_argument for a count below 1 (batches below 2) and for an entry out
+    // of range.
+    ParticleTally particle_tally(const Carrier& carrier, const AssembledScene& scene,
+                                 const TallyCounts& counts,
+                                 const std::vector<std::vector<int>>& blocks = {});
+
+}  // namespace bolt

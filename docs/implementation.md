@@ -808,7 +808,7 @@ and nothing of what a cell is made of.
 
 ### 6.5 The lamp side on unified cells
 
-The lamp end of section 6 on the unified cell (module `lampside`, after `prepare_operators`).
+The lamp end of section 6 on the unified cell (module `backend/lamp`, after `prepare_operators`).
 The mathematics is section 6's: light that has met no surface is carried by lines, and `S` is
 made by lines to the first meeting of a surface. The form is the cell's: the stage reads a
 source's `emit`, the ray part's `answer` and `line`, the assembly's entries and numbering, and
@@ -858,6 +858,23 @@ nothing of what a cell is made of.
 - **Determinism and threads.** The lines are cut into blocks of 256 lines in the order of the
   sources; each block is summed in its own order and the blocks are added in theirs: the
   result is the same for any number of threads, to the bit.
+- **The truth by particles** (module `backend/lamp`, `particle_tally`; section 8 on unified
+  cells). Light particles from the same sources (random positions and directions, numbers
+  keyed by run, batch, cell and particle; a source's field form has none) are followed by the
+  WHOLE ray form: every line of every event, the field-law line included, to the cut: the
+  rays-only walk carrying light. They are counted where they cross faces, by global entry,
+  in the flux they carry across it: `before` (the particle has not met a surface: free
+  passage only), `after` (it has: every line of the first meeting has), and by out-entry
+  `first_exit`, the exit from the cell of the first meeting that each line makes first, which
+  is what `S` stands for. A turning pass at the first meeting is its own first exit. The
+  batches are independent (each carries the sources' whole power) and give the mean and its
+  standard error from their spread, for every entry and for any list of blocks of entries
+  (summed per batch, so a block's error is the sum's). A batch is followed by one thread, so
+  the result does not depend on their number. This is the independent truth of `S` here and
+  of the solved `u` and `xu` later (`after` at the in-entries and out-entries of the field).
+  The lamp side's scatter is part of what is compared: `S` is a lattice, so a comparison
+  adds its measured scatter to the tally's error (two lamp sides with other streams), and
+  an entry that few lines reach has the scatter of a count of lines.
 - **Where the specification was silent.** The line's key and the numbers an event's line
   draws are keyed by the run's stream and the line's own key; a lattice's jitter by the
   source's cell number, not its content.
