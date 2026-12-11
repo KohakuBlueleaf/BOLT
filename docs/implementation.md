@@ -390,6 +390,101 @@ whose every leaf is split once is the cell at twice the count, exactly.
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
 radiance over it; its mean radiance is flux / nu.
 
+### 3.0 Pieces and what lies on both sides of the face: the cell's own declaration (DESIGN, not built)
+
+The family of rules for the position pieces, in one sentence: a position piece is a region of
+the face over which what lies on BOTH sides of the face is one thing. Rule 1: no piece spans the
+boundary of a part (what is across the face changes). Rule 2: on a shared part the two cells
+have the same pieces (what is on the other side is the other cell's own partition). Rule 3: no
+piece spans the OUTLINE of a surface that lies in the face (on one side of the outline the
+light meets the surface at distance 0, on the other it enters the cell). Rule 4: no piece spans
+the TRACE on a face of an inner surface that separates the cell into passages (on the two sides
+of the trace the light enters two different passages). Rules 3 and 4 are the CELL's own knowledge
+of its content: the back end cannot compute them (it reads no triangle), so the cell declares
+them.
+
+**The declaration.** A face of the unified cell's geometry (5.1) gets one more field,
+`regions`: a list of regions of the face, each a set of convex polygons in the face's own
+`(s, t)` like `polygon` and `blocked`, inside the face's polygon, with pairwise disjoint
+interiors. It says: over each region, and over what is left (the complement, one more
+region), the cell's operator at this face is one thing; a piece never spans the boundary of a
+region. An empty list (the default) is one region, the face: nothing changes for a cell that
+declares nothing. `blocked` stays what it is (where the face lies inside opaque content: no
+light crosses); a region is not removed from the open support. A region is a partition's
+class, not a line: a line would cut each leaf it meets by its WHOLE line (3, the planes of the
+touching cells), which over-cuts beyond an outline's ends, where a region cuts exactly the
+leaf's share at the outline. The cell is legal only if its regions lie within the face and
+overlap by no area (`legal()`, on the object alone). The back end never asks why.
+
+**What the interface does.** As for the cut lines and the common pieces: each leaf's share of
+a part's open support is divided by the regions (its part in each region, and in the
+complement), each class is cut by the lines of the touching cells, and the pieces are the
+connected components, in canonical order; a share under `1e-12` of the leaf is dropped as now.
+On a shared part the regions of BOTH cells, the other's carried to this face, divide the
+common pieces (rule 2 and rules 3 and 4 compose: a body's outline on a floor divides the
+floor's pieces under it as it divides the body's bottom). A cell with no region and a face with
+no region are bit for bit as today.
+
+**Who computes it, for the triangle kind** (frontend/triangles; from the cell's own triangles
+and the predicates it already uses to trace, so that the declaration and the tracer cannot
+disagree):
+- Rule 3. The cell's surfaces that lie in the face's plane and that it owns (2: the front
+  looks into the cell; a two-sided surface is two): the same in-plane test the tracer asks at
+  distance 0. A PATCH is a maximal connected set of such triangles (sharing an edge of positive
+  length in `(s, t)`) of one material; its footprint, clipped to the face polygon, is a region.
+  Two touching patches of two materials are two regions (the operator differs across the seam).
+- Rule 4. A planar sheet of the cell's content (a maximal connected set of triangles in one
+  plane that is no face's plane), cut by the cell's planes into the convex polygon `P` (the
+  plane clipped by the region's planes). The sheet SEPARATES the cell iff the sheet covers `P`:
+  `area(P minus the sheet) <= eps area(P)`, `eps` the front end's named rounding allowance
+  (exact polygon difference, no ray). Then the plane divides the cell into two passages, and on
+  each face the plane crosses, the trace is a chord of the face polygon that divides it into
+  two convex regions: those two are declared (a face crossed by several separating sheets is
+  divided into the regions between their traces). A sheet that covers `P` only partly does NOT
+  separate: light goes round it, and nothing is declared for it.
+
+**What it does not cover.** A silhouette seen through free space (a shadow edge of a surface
+that stands inside the cell) is not a line on the face: which directions reach a point of the
+face past the surface depends on the direction, and the cell's operator is smooth in position
+at fixed direction apart from that edge; it is what `D_pos` and `D_dir` (6.2) and the loop of
+6.3 measure, not a region. Also not covered, by the test as stated: a curved inner surface, and
+several sheets in different planes that separate the cell only together (the exact statement is
+the connectivity of the cell minus its content; the test above is a sufficient planar case).
+A kind that has other knowledge (a hand-written slab with a lamp panel, a medium with a
+box of fog) declares by its own formulas.
+
+**What it costs (an estimate, not measured).** A region's outline of length `L` over leaves of
+side `s` crosses about `1.3 L / s` leaves, and each becomes at least two pieces: a patch of half
+a face's side on a face of `n x n` leaves adds about `2n` pieces (16 at n 8), a trace across a
+face about `n` (8), on every face that has one. With one to six declaring faces in a kit scene
+that is +16 to +100 pieces on 1200 to 2500 (+1 to +8 %), against the +15 to +25 % that the
+common pieces cost; to be counted on the kit's scenes by `common_pieces_report` once built. Thin
+pieces appear where an outline passes near a leaf's corner: they are pieces like any other (no
+merging by a length), counted as the common pieces' were.
+
+**The evidence, two-sided** (`solve_truth`, the declaration behind a key of the frame, off by
+default, before and after from one build). (a) MUST CHANGE: row (b), the cell's operator alone
+against the tally's own in-flux, by pieces and by faces, on the bottoms of mat_diffuse's bodies
+(rule 3: +21 to +53 % now) and on cell_contact's, and on mat_diffuse's light region and the
+thin light region of the located case (rule 4: -8 % at one face, -1.7 % when a grid line lies
+on the sheet): the prediction is that row (b) by pieces at the declared faces falls to the
+tally's noise (0.01 to 0.02), and the named faces' rows with it; where a face does not come
+down, the decomposition says what is left. (b) MUST NOT CHANGE: every scene whose cells have no
+surface in a face's plane and no separating sheet (room, box, steps, two_rooms, three_rooms,
+sphere, mirror_wall): the pieces bit for bit the same (the cell declares nothing); twin boxes
+likewise. (c) The interface's identities with the declaration on: no piece spans the boundary
+of a declared region (the check that no piece lies across a cut line, extended: each piece lies
+in one class); the pieces of a part sum to its open support; the hand-over's columns sum to 1
+and its position part is the identity on every shared part; a scene turned and moved as a
+whole gives the same pieces. (d) The cost: pieces, entries, builder lines, table values and the
+frame's seconds before and after, and at an equal total of entries the same rows.
+
+Open for the lead: whether two patches of one material that touch only at a corner are one
+region or two (the design: two, since pieces are connected components); whether a face's
+regions of two cells that touch on a part may overlap partially (they are carried and
+intersected, so yes); the name and place of `eps` (a threshold of the front end, in
+`Numerics`).
+
 ### 3.1 The frame of a face
 
 A face of a region has its own two axes (1.1; for a box: the region's two axes that span it, in
