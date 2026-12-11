@@ -1822,7 +1822,15 @@ own; a camera's field of view is the kit's vertical one, the horizontal one foll
 picture's aspect. Scenes: mat_diffuse (the stage with a box, a ball and a drum),
 contact_stage, cell_contact (blocks sharing faces), cell_turned (an oriented box region),
 cell_motion_a and _b, cell_motion_free_a and _b (the two poses of a move, each a static scene),
-env_constant, blog_mirror, blog_bleed, blog_nextroom, blog_swap_room, blog_readout_room. A name
+env_constant, blog_mirror, blog_bleed, blog_nextroom, blog_swap_room, blog_readout_room. The scenes of the metallic-roughness surface (13.1) are cut the same way: mat_plastic, mat_metal,
+mat_rough_row, cell_instances (and cell_instances_unique: the same surfaces; the kit's two differ in
+how the host shares an operator), blog_phen_metal, blog_phen_mixed, blog_ladder; tex_base has
+the textures of 1.2's reader on its surfaces; light_rect an emitting rectangle in a cell of
+its own. A base colour channel of 1 in the kit's description is taken as 0.99 (a base colour is
+below 1). The fault page's second group, in `scene/scenes.cpp`: glint_ball (a rough metal ball
+under a small lamp over a diffuse floor), mirror_patch (a mirror throwing a patch of light onto
+a diffuse wall, a screen keeping the lamp's own light off it) and colour_balls_wall (coloured
+diffuse balls 5 cm from a wall). A name
 ending `.gltf` or `.glb` is that file with its regions file (1.2).
 
 ## 11. Sharp events (the stage after the diffuse chain)

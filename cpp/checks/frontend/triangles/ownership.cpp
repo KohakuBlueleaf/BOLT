@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
           "furnace",  "big_lamp",     "small_lamp", "two_lamps", "steps",
           "slit",     "three_rooms",  "two_boxes",  "enclosure", "emitting_box",
           "open_sky", "sphere_tight", "prism",      "ramp",      "grid_2",
-          "grid_4",   "grid_8"};
+          "grid_4",   "grid_8",   "glint_ball", "mirror_patch", "colour_balls_wall"};
     for (const std::string& kit : kit_scene_names()) {
         names.push_back(kit);
     }

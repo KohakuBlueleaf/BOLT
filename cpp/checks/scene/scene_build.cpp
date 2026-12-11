@@ -18,7 +18,9 @@ int main(int argc, char** argv) {
     int failures = 0;
     std::vector<std::string> names =          {"room", "box", "sphere", "two_rooms", "wall_box", "furnace", "big_lamp",
           "small_lamp", "two_lamps", "steps", "slit", "three_rooms", "two_boxes",
-          "enclosure", "emitting_box", "open_sky", "sphere_tight", "prism", "ramp"};
+          "enclosure", "emitting_box", "open_sky", "sphere_tight", "prism", "ramp",
+          "rough_row", "glossy_gold", "rough_furnace", "glint_ball", "mirror_patch",
+          "colour_balls_wall"};
     for (const std::string& kit : kit_scene_names()) {
         names.push_back(kit);
     }

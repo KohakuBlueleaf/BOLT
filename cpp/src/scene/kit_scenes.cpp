@@ -49,6 +49,20 @@ namespace bolt {
                 scene.textures.push_back(std::move(t));
                 return static_cast<int>(scene.textures.size()) - 1;
             }
+            // A metallic-roughness surface (docs/implementation.md 13.1) of base colour c
+            // (times the texture where texture >= 0). A channel of 1 is taken as 0.99: a
+            // base colour below 1 is the repository's rule.
+            int rough(Rgb c, Real metallic, Real roughness, int texture = -1) {
+                auto below = [](Real v) { return v < 1.0 ? v : Real(0.99); };
+                Material m;
+                m.rho = {below(c.r), below(c.g), below(c.b)};
+                m.gltf = true;
+                m.metallic = metallic;
+                m.roughness = roughness;
+                m.base_texture = texture;
+                scene.materials.push_back(m);
+                return static_cast<int>(scene.materials.size()) - 1;
+            }
             int diffuse_textured(Rgb factor, int texture) {
                 return add({{factor.r, factor.g, factor.b}, {}, false, texture});
             }
@@ -143,6 +157,44 @@ namespace bolt {
                              {at(i, j), at(i + 1, j), at(i + 1, j + 1)});
                         push({a, cc, b}, material, mesh,
                              {at(i, j), at(i + 1, j + 1), at(i, j + 1)});
+                    }
+                }
+            }
+
+            // The surface of revolution of the profile (r, y) from its first point to its
+            // last (both on the axis, r = 0) about the axis through (cx, cz), `segments`
+            // steps, a closed mesh; outward is the right-hand normal (dy, -dr) of the
+            // profile's direction of travel.
+            void lathe(Real cx, Real cz, const std::vector<Vec2>& profile, int segments,
+                       int material) {
+                const int mesh = meshes++;
+                auto at = [&](std::size_t i, int j) {
+                    const Real ph = 2.0 * PI * (j % segments) / segments;
+                    return Vec3{cx + profile[i].x * std::cos(ph), profile[i].y,
+                                cz - profile[i].x * std::sin(ph)};
+                };
+                for (std::size_t i = 0; i + 1 < profile.size(); ++i) {
+                    const Real dr = profile[i + 1].x - profile[i].x,
+                               dy = profile[i + 1].y - profile[i].y;
+                    for (int j = 0; j < segments; ++j) {
+                        const Real ph = 2.0 * PI * (j + 0.5) / segments;
+                        const Vec3 out{dy * std::cos(ph), -dr, -dy * std::sin(ph)};
+                        const std::array<Vec3, 4> q = {at(i, j), at(i, j + 1), at(i + 1, j + 1),
+                                                       at(i + 1, j)};
+                        for (const std::array<int, 3>& t :
+                             {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 3}}) {
+                            std::array<Vec3, 3> p{q[static_cast<std::size_t>(t[0])],
+                                                  q[static_cast<std::size_t>(t[1])],
+                                                  q[static_cast<std::size_t>(t[2])]};
+                            const Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
+                            if (dot(n, n) == 0.0) {
+                                continue;  // a corner on the axis: no area
+                            }
+                            if (dot(n, out) < 0.0) {
+                                std::swap(p[1], p[2]);
+                            }
+                            push(p, material, mesh);
+                        }
                     }
                 }
             }
@@ -420,9 +472,7 @@ namespace bolt {
 
         // The stage with the kit's four base-colour textures (their colours and scales as
         // the kit gives them; the noise and the wood are this repository's own patterns,
-        // not the kit's): a checker floor, a striped box, a noise ball, a wood drum. The
-        // kit's wood drum is plastic of roughness 0.5: here a Lambert surface until that
-        // material is on main.
+        // not the kit's): a checker floor, a striped box, a noise ball, a wood drum.
         Scene tex_base(int w, int h) {
             Kit k("tex_base");
             // The kit's factor is 1 (the colour is the texel). The stages' validity check
@@ -463,8 +513,188 @@ namespace bolt {
             k.ball({SLOT_X[1], 0.33, SLOT_Z}, 0.33, k.diffuse_textured(one, noise), true);
             k.object("noise_ball", first, true);
             first = k.mark();
-            k.drum(SLOT_X[2], SLOT_Z, 0.25, 0.0, 0.7, k.diffuse_textured(one, wood), true);
+            // The kit's drum is plastic of roughness 0.5 under the wood texture.
+            k.drum(SLOT_X[2], SLOT_Z, 0.25, 0.0, 0.7, k.rough({0.99, 0.99, 0.99}, 0.0, 0.5, wood),
+                   true);
             k.object("wood_drum", first, true);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        constexpr Rgb WHITE{0.8, 0.8, 0.8}, BRIGHT{0.85, 0.85, 0.85}, BASE{0.73, 0.73, 0.73};
+        constexpr Rgb RED{0.63, 0.065, 0.05}, GREEN{0.14, 0.45, 0.091};
+        constexpr Rgb TEAL{0.08, 0.42, 0.45}, CREAM{0.78, 0.7, 0.55}, OCHRE{0.7, 0.5, 0.15};
+        constexpr Rgb ROSE{0.72, 0.3, 0.36}, SKY{0.35, 0.55, 0.78};
+        constexpr Rgb T_RED{0.8, 0.08, 0.05}, T_GREEN{0.08, 0.6, 0.08},
+            T_BLUE{0.08, 0.15, 0.75};
+
+        // A vector from numbers computed in double (a Real brace would narrow).
+        Vec3 vec(Real x, Real y, Real z) {
+            return {x, y, z};
+        }
+
+        // A ball of base colour `c`, metallic and roughness in slot x of the stage.
+        void slot_ball(Kit& k, const std::string& name, Real x, Real r, int material) {
+            const std::size_t first = k.mark();
+            k.ball({x, r, SLOT_Z}, r, material);
+            k.object(name, first, true);
+        }
+
+        // Three plastic balls (a dielectric under a glossy layer, base colour .8 .12 .08)
+        // of roughness .05, .3, .7.
+        Scene mat_plastic(int w, int h) {
+            Kit k("mat_plastic");
+            stage(k, true, true);
+            const char* names[3] = {"plastic_005", "plastic_030", "plastic_070"};
+            const Real rough[3] = {0.05, 0.3, 0.7};
+            for (int i = 0; i < 3; ++i) {
+                slot_ball(k, names[i], SLOT_X[i], 0.33, k.rough({0.8, 0.12, 0.08}, 0.0, rough[i]));
+            }
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // Gold, copper and steel balls of roughness .02, .2, .5.
+        Scene mat_metal(int w, int h) {
+            Kit k("mat_metal");
+            stage(k, true, true);
+            slot_ball(k, "gold_002", SLOT_X[0], 0.33, k.rough({1.0, 0.78, 0.34}, 1.0, 0.02));
+            slot_ball(k, "copper_020", SLOT_X[1], 0.33, k.rough({0.95, 0.64, 0.54}, 1.0, 0.2));
+            slot_ball(k, "steel_050", SLOT_X[2], 0.33, k.rough({0.56, 0.57, 0.58}, 1.0, 0.5));
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A row of nine metal balls (base colour .9, roughness .1 to .5) under a small
+        // bright lamp beside the stage's panel.
+        Scene mat_rough_row(int w, int h) {
+            Kit k("mat_rough_row");
+            stage(k, true, true);
+            k.quad({-0.05, 2.47, 0.65}, 0.1 * X, 0.1 * Z, -1.0 * Y,
+                   k.emissive({1.0, 0.95, 0.88}, 400.0), -1);
+            k.region("small_lamp", {-0.06, 2.44, 0.64}, {0.06, 2.5, 0.76});
+            for (int i = 0; i < 9; ++i) {
+                slot_ball(k, "metal_row_" + std::to_string(i), -1.2 + 0.3 * i, 0.13,
+                          k.rough({0.9, 0.9, 0.9}, 1.0, 0.1 + 0.05 * i));
+            }
+            k.camera({0.0, 0.8, 3.8}, {0.0, 0.3, 0.0}, 24.0, w, h);
+            return k.scene;
+        }
+
+        // Eighteen chess-pawn-like pieces (a surface of revolution of 13 profile points,
+        // 96 segments): rows 0 and 2 light plastic (.8 .75 .6, roughness .35), row 1 dark
+        // (.08 .06 .05, roughness .2). cell_instances_unique is the same surfaces (the kit's
+        // two scenes differ in how the host shares one operator, not in what is seen).
+        Scene cell_instances(const std::string& name, int w, int h) {
+            Kit k(name);
+            stage(k, true, true);
+            const std::vector<Vec2> pawn = {{0.0, 0.0},   {0.12, 0.0},  {0.12, 0.03}, {0.09, 0.06},
+                                            {0.05, 0.12}, {0.04, 0.2},  {0.07, 0.22}, {0.04, 0.24},
+                                            {0.06, 0.27}, {0.07, 0.31}, {0.06, 0.35}, {0.03, 0.375},
+                                            {0.0, 0.38}};
+            const int light = k.rough({0.8, 0.75, 0.6}, 0.0, 0.35);
+            const int dark = k.rough({0.08, 0.06, 0.05}, 0.0, 0.2);
+            for (int row = 0; row < 3; ++row) {
+                for (int col = 0; col < 6; ++col) {
+                    const std::size_t first = k.mark();
+                    k.lathe(-1.0 + 0.4 * col, -0.9 + 0.45 * row, pawn, 96, row == 1 ? dark : light);
+                    k.object("pawn_" + std::to_string(row) + "_" + std::to_string(col), first, true,
+                             0.01);
+                }
+            }
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // The 2 m room of the phenomena strip (x and z in [-1, 1], height 2, red left and
+        // green right wall, the front left out, a 0.5 m lamp of exitance 15) and its camera
+        // outside the open front.
+        void two_metre_room(Kit& k) {
+            room(k, -1.0, 1.0, 2.0, -1.0, 1.0, {RED, GREEN, BASE, BASE, BASE, BASE}, false);
+            lamp(k, 0.0, 0.0, 2.0, 0.25, 0.25, 15.0);
+        }
+
+        // Five gold balls (base colour 1 .766 .336) of roughness .05, .2, .4, .7, 1.
+        Scene blog_phen_metal(int w, int h) {
+            Kit k("blog_phen_metal");
+            two_metre_room(k);
+            const Real rough[5] = {0.05, 0.2, 0.4, 0.7, 1.0};
+            for (int i = 0; i < 5; ++i) {
+                const std::size_t first = k.mark();
+                k.ball(vec(-0.72 + 0.36 * i, 0.16, 0.0), 0.16, k.rough({1.0, 0.766, 0.336}, 1.0, rough[i]));
+                k.object("gold" + std::to_string(i), first, true);
+            }
+            k.camera({0.0, 1.0, 2.9}, {0.0, 1.0, 0.0}, 40.0, w, h);
+            return k.scene;
+        }
+
+        // The mixed material room: a table, a glossy red ball (plastic .7 .05 .04, roughness
+        // .3), a glowing cube turned 20 degrees (emission 10 x (1 .6 .3)) in one cell, and a
+        // brushed metal plate (.91 .92 .92, roughness .15) leaning on the back wall.
+        Scene blog_phen_mixed(int w, int h) {
+            Kit k("blog_phen_mixed");
+            two_metre_room(k);
+            const Real tx = -0.2, tz = -0.1, top = 0.5;
+            std::size_t first = k.mark();
+            const int wood = k.diffuse({0.40, 0.22, 0.10});
+            k.solid(vec(tx - 0.45, top - 0.05, tz - 0.3), vec(tx + 0.45, top, tz + 0.3), wood);
+            for (int sx = -1; sx <= 1; sx += 2) {
+                for (int sz = -1; sz <= 1; sz += 2) {
+                    const Real x = tx + 0.4 * sx, z = tz + 0.25 * sz;
+                    k.solid(vec(x - 0.025, 0.0, z - 0.025), vec(x + 0.025, top - 0.05, z + 0.025), wood);
+                }
+            }
+            k.ball(vec(tx - 0.15, top + 0.12, tz + 0.05), 0.12, k.rough({0.7, 0.05, 0.04}, 0.0, 0.3));
+            const Real a = 20.0 * PI / 180.0, c = std::cos(a), s = std::sin(a);
+            k.solid(vec(tx + 0.22, top + 0.05, tz + 0.1), {Vec3{c, 0.0, -s}, Y, Vec3{s, 0.0, c}},
+                    {0.05, 0.05, 0.05}, k.emissive({1.0, 0.6, 0.3}, 10.0));
+            k.object("table", first, true);
+            // The plate 0.6 x 0.8 x 0.02 tilted about x so that its top leans toward the
+            // back wall at z = -1.
+            const Real L = 0.8, d = 0.2, sn = d / L, cs = std::sqrt(1.0 - sn * sn);
+            const Vec3 centre = vec(0.6, L / 2 * cs + 0.003, -1.0 + d / 2 + 0.011);
+            const std::array<Vec3, 3> axis{X, Vec3{0.0, cs, -sn}, Vec3{0.0, sn, cs}};
+            first = k.mark();
+            k.solid(centre, axis, {0.3, 0.4, 0.01}, k.rough({0.91, 0.92, 0.92}, 1.0, 0.15));
+            Vec3 lo = k.scene.triangles[first].p[0], hi = lo;
+            for (std::size_t i = first; i < k.scene.triangles.size(); ++i) {
+                for (const Vec3& p : k.scene.triangles[i].p) {
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+            k.region("plate", vec(lo.x - 0.02, 0.0, -1.0), vec(hi.x + 0.02, hi.y + 0.02, hi.z + 0.02));
+            k.camera({0.0, 1.0, 2.9}, {0.0, 1.0, 0.0}, 40.0, w, h);
+            return k.scene;
+        }
+
+        // Five metal balls (base colour .9) of roughness .16, .11, .045, .025, .012 in a
+        // room of slate side walls, a teal back wall, an orange front wall.
+        Scene blog_ladder(int w, int h) {
+            Kit k("blog_ladder");
+            const Rgb SLATE{0.32, 0.36, 0.42}, ORANGE{0.8, 0.38, 0.08};
+            room(k, -2.0, 2.0, 2.3, -1.2, 2.2, {SLATE, SLATE, TEAL, ORANGE, CREAM, BASE});
+            lamp(k, 0.0, 0.9, 2.3, 0.3, 0.3, 16.0);
+            const Real rough[5] = {0.16, 0.11, 0.045, 0.025, 0.012};
+            for (int i = 0; i < 5; ++i) {
+                const std::size_t first = k.mark();
+                k.ball(vec(-1.12 + 0.56 * i, 0.22, 0.0), 0.22, k.rough({0.9, 0.9, 0.9}, 1.0, rough[i]));
+                k.object("g" + std::to_string(i), first, true);
+            }
+            k.camera({0.0, 0.68, 2.05}, {0.0, 0.3, -0.2}, 44.0, w, h);
+            return k.scene;
+        }
+
+        // The dark stage (no ceiling panel) with the diffuse trio, lit by an area lamp: a
+        // rectangle 0.7 x 0.7 at y = 2.3 facing down, radiance 10 x (1 .95 .88), in a thin
+        // cell of its own.
+        Scene light_rect(int w, int h) {
+            Kit k("light_rect");
+            stage(k, true, false);
+            trio(k);
+            k.quad({-0.35, 2.3, -0.35}, 0.7 * X, 0.7 * Z, -1.0 * Y,
+                   k.emissive({1.0, 0.95, 0.88}, 10.0), -1);
+            k.region("area_lamp", {-0.35, 2.28, -0.35}, {0.35, 2.32, 0.35});
             stage_camera(k, w, h);
             return k.scene;
         }
@@ -550,13 +780,6 @@ namespace bolt {
             return k.scene;
         }
 
-        constexpr Rgb WHITE{0.8, 0.8, 0.8}, BRIGHT{0.85, 0.85, 0.85}, BASE{0.73, 0.73, 0.73};
-        constexpr Rgb RED{0.63, 0.065, 0.05}, GREEN{0.14, 0.45, 0.091};
-        constexpr Rgb TEAL{0.08, 0.42, 0.45}, CREAM{0.78, 0.7, 0.55}, OCHRE{0.7, 0.5, 0.15};
-        constexpr Rgb ROSE{0.72, 0.3, 0.36}, SKY{0.35, 0.55, 0.78};
-        constexpr Rgb T_RED{0.8, 0.08, 0.05}, T_GREEN{0.08, 0.6, 0.08},
-            T_BLUE{0.08, 0.15, 0.75};
-
         Scene blog_mirror(int w, int h) {
             Kit k("blog_mirror");
             room(k, -1.8, 1.8, 2.3, -1.4, 2.2, {ROSE, SKY, CREAM, TEAL, WHITE, WHITE});
@@ -636,7 +859,9 @@ namespace bolt {
     std::vector<std::string> kit_scene_names() {
         return {"mat_diffuse",    "contact_stage",     "cell_contact",
                 "cell_turned",    "cell_motion_a",     "cell_motion_b",
-                "cell_motion_free_a", "cell_motion_free_b", "env_constant", "cell_medium", "tex_base",
+                "cell_motion_free_a", "cell_motion_free_b", "env_constant", "cell_medium", "tex_base", "mat_plastic", "mat_metal",
+                "mat_rough_row", "cell_instances", "cell_instances_unique", "blog_phen_metal",
+                "blog_phen_mixed", "blog_ladder", "light_rect",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
                 "blog_swap_room", "blog_readout_room"};
     }
@@ -652,6 +877,15 @@ namespace bolt {
             return cell_motion(name, 0.6, false, width, height);
         if (name == "cell_motion_free_b")
             return cell_motion(name, 0.6, true, width, height);
+        if (name == "mat_plastic") return mat_plastic(width, height);
+        if (name == "mat_metal") return mat_metal(width, height);
+        if (name == "mat_rough_row") return mat_rough_row(width, height);
+        if (name == "cell_instances" || name == "cell_instances_unique")
+            return cell_instances(name, width, height);
+        if (name == "blog_phen_metal") return blog_phen_metal(width, height);
+        if (name == "blog_phen_mixed") return blog_phen_mixed(width, height);
+        if (name == "blog_ladder") return blog_ladder(width, height);
+        if (name == "light_rect") return light_rect(width, height);
         if (name == "tex_base") return tex_base(width, height);
         if (name == "cell_medium") return cell_medium(width, height);
         if (name == "env_constant") return env_constant(width, height);
