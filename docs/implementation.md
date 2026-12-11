@@ -1920,9 +1920,15 @@ half-power solid angle of its lobe) and writes no formula of the law itself.
   scattered: the standard error of a block is the spread of the builds, measured and not
   computed from the lines' number) and the KEPT block against the closed
   form, the mean of `exp(-sigma chord)` where the exit is that face; the emission a line
-  meets against its closed form. Through the room, the rays-only picture against the
-  path tracer's, and through the whole chain at `e = 0`, `0.02` and `inf` against the
-  rays-only picture: `apps/frontend/medium/fog_kind.cpp`.
+  meets against its closed form. Through the room (`check_medium_room`,
+  `apps/frontend/medium/fog_kind.cpp`): the rays-only picture against the path tracer's;
+  and the pictures of the whole back end (the frame, then the read) at `e = 0` and `0.02`
+  against the rays-only picture of the same cells, by blocks, for the default, the
+  forward-peaked (`g = 0.9`) and the backward-peaked (`g = -0.9`) medium: a sharp lobe
+  goes through the read as every other kind does (its ray lines go on as camera lines, one
+  chain a line); at `e = inf` the forward- and backward-peaked pictures are within the
+  noise, and the default medium's bare field has the bins' own deviation, which falls with
+  the cells' bins (`n 3, K 2` to `n 6, K 4`).
 
 ### The surface model (a material's law)
 

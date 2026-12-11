@@ -3,13 +3,13 @@
 // hand-written cells with a medium cell in place of the box of fog) against the earlier
 // path tracer's picture of the scene fog with the same medium, by blocks with standard
 // errors; with g = 0 also against the hand-written scattering box's picture (the same
-// law: within noise); and, with chain=1, through the whole chain (the lamp side, the
-// solve, the differences, the read at e = 0, the default e = 0.02 and e = inf) against
-// the rays-only picture, as the same table.
+// law: within noise); and through the back end's frame (assembly, builder, lamp end,
+// solve, differences) and the read at e = 0, the default e = 0.02 and e = inf against
+// the rays-only picture, as the same table; at the end the cost of the run by stage.
 // Usage: fog_kind WIDTH HEIGHT SAMPLES [key=value ...]
 // Keys (every count is an argument; the values not given are printed in the first line):
 // sigma, albedo, g (the medium), n, K (the cell's bins), truth (samples of the references),
-// chain (0 or 1), lines (the lamp side's lines), events (the cut of the read's paths, 128),
+// lines (the lamp side's lines), events (the cut of the read's paths, 128),
 // emax (the read stops at e = 0 only), nofog (1: the room without the medium,
 // to see what the room's own bins add to a deviation), tag (the name of the files).
 // Writes out/fog_TAG_{carry,control,handmade,e0,e0.02,einf}.{npy,ppm,numerics} and
@@ -26,11 +26,10 @@
 
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/walk.hpp"
-#include "bolt/backend/lamp/lamp_side.hpp"
+#include "bolt/backend/frame/cost.hpp"
+#include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
-#include "bolt/backend/solve/differences.hpp"
-#include "bolt/backend/solve/solve.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/earlier/read/control.hpp"
 #include "bolt/io/npy.hpp"
@@ -55,14 +54,14 @@ namespace {
         std::vector<Real> mean, error;
     };
 
-    // The rays-only walk of the arrangement.
-    Pic carry(const BoundArrangement& b, int samples, std::uint64_t stream) {
-        const Carrier carrier(b.pointers());
+    // The rays-only walk of the cells the carrier holds.
+    Pic carry(const Carrier& carrier, const CarryCamera& camera, int samples,
+              std::uint64_t stream) {
         WalkOptions walk;
         walk.max_events = 128;
         walk.max_steps = 512;
         walk.stream = stream;
-        const CarryPicture r = carry_render(carrier, b.camera, samples, walk);
+        const CarryPicture r = carry_render(carrier, camera, samples, walk);
         std::printf("  the walk: %ld paths, %.2f events and %.2f answers a path, connections %ld "
                     "(blocked %ld), cut by weight %ld, by count %ld\n",
                     r.ledger.paths, static_cast<Real>(r.ledger.events) / r.ledger.paths,
@@ -174,7 +173,6 @@ int main(int argc, char** argv) {
     counts.table_q = 4;
     counts.table_s = 8;
     const int truth_samples = int_key("truth", 2 * samples);
-    const bool chain = int_key("chain", 0) != 0;
     const bool with_fog = int_key("nofog", 0) == 0;
     const int read_events = int_key("events", 128);
     const bool e0_only = int_key("emax", 0) != 0;
@@ -183,21 +181,41 @@ int main(int argc, char** argv) {
     const std::string tag = tag_it == keys.end() ? "fog" : tag_it->second;
     const std::string base = std::string(BOLT_OUT_DIR) + "/fog_" + tag;
     std::printf("%sfog sigma %s albedo %s g %s (lobe %s at K %d), room bins n %d K %d, %dx%d, "
-                "%d spp, truth %d spp, chain %d (lines %ld)\n",
+                "%d spp, truth %d spp (lines %ld)\n",
                 with_fog ? "" : "NO ", tidy(fog.sigma).c_str(), tidy(albedo).c_str(), tidy(fog.g).c_str(),
                 MediumCell(fog_room::region(), fog_room::medium(fog)).lobe_is_sharp(counts.K)
                     ? "sharp"
                     : "smooth",
-                counts.K, counts.n, counts.K, w, h, samples, truth_samples, chain ? 1 : 0, lines);
+                counts.K, counts.n, counts.K, w, h, samples, truth_samples, lines);
 
-    // The rays-only picture of the room with the medium cell.
+    // The back end's frame on the cells of the room with the medium cell: assemble, bind
+    // (the framework's builder for the medium), the lamp end, the solve, the differences.
     auto t0 = std::chrono::steady_clock::now();
-    BoundArrangement kind = bind(fog_room::arrangement(fog, w, h, counts, with_fog), counts);
-    std::printf("assembly and the cells' operators (%ld built by the framework, %ld expressed, "
-                "%ld lines): %.1f s\n",
-                kind.operators.builds, kind.operators.expressed, kind.operators.lines,
-                seconds_since(t0));
-    const Pic rays = carry(kind, samples, 7);
+    Arrangement arrangement = fog_room::arrangement(fog, w, h, counts, with_fog);
+    const CarryCamera camera = arrangement.camera;
+    std::vector<UnifiedCell> cells;
+    for (HandmadeCell& cell : arrangement.cells) {
+        cells.push_back(std::move(cell.cell));
+    }
+    FrameCounts frame_counts;
+    frame_counts.handover_m = counts.handover_m;
+    frame_counts.table_q = counts.table_q;
+    frame_counts.table_s = counts.table_s;
+    frame_counts.builder = counts.passage;
+    frame_counts.solve.max_rounds = 400;
+    LampCounts lamp;
+    lamp.lines = lines;
+    lamp.direction_side = 8;
+    lamp.max_events = 64;
+    lamp.max_steps = 4096;
+    lamp.stream = 1;
+    FrameResult frame = run_frame(std::move(cells), frame_counts, standard_stages(lamp));
+    std::printf("the frame (assembly, builder, lamp end, solve of %d rounds, differences): %.1f s\n",
+                frame.solution().rounds, frame.seconds);
+
+    // The rays-only picture of the same cells.
+    t0 = std::chrono::steady_clock::now();
+    const Pic rays = carry(frame.carrier(), camera, samples, 7);
     std::printf("rays-only walk of the medium kind: %.1f s\n", seconds_since(t0));
     write_picture(base + "_carry", w, h, rays.mean);
 
@@ -216,8 +234,8 @@ int main(int argc, char** argv) {
         // arrangement): the same law only at those numbers.
         if (fog.sigma == 1.2 && albedo == 0.8) {
             t0 = std::chrono::steady_clock::now();
-            BoundArrangement hand = bind(make_arrangement("room_fog", w, h, counts), counts);
-            const Pic hand_pic = carry(hand, truth_samples, 9);
+            const BoundArrangement hand = bind(make_arrangement("room_fog", w, h, counts), counts);
+            const Pic hand_pic = carry(Carrier(hand.pointers()), hand.camera, truth_samples, 9);
             std::printf("rays-only walk of the hand-written box: %.1f s\n", seconds_since(t0));
             write_picture(base + "_handmade", w, h, hand_pic.mean);
             compare("medium kind against the hand-written box", w, h, rays, hand_pic);
@@ -226,58 +244,45 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (chain) {
-        t0 = std::chrono::steady_clock::now();
-        const Carrier carrier(kind.pointers());
-        LampCounts lc;
-        lc.lines = lines;
-        lc.direction_side = 8;
-        lc.max_events = 64;
-        lc.max_steps = 4096;
-        lc.stream = 1;
-        const LampSide lamp = lamp_side(carrier, kind.scene, lc);
-        SolveOptions solve_options;
-        solve_options.max_rounds = 400;
-        FieldSolution field = solve(kind.cells, kind.operators, kind.scene, lamp.S,
-                                    lamp.laid_in, solve_options);
-        DifferenceReport report;
-        make_differences(kind.scene, kind.operators, field, &report);
-        std::printf("lamp side, solve (%d rounds), differences: %.1f s; overfilled %ld "
-                    "(beyond noise %ld), unreadable %ld\n",
-                    field.rounds, seconds_since(t0), report.overfilled, report.beyond_noise,
-                    report.unreadable);
-        ReadInputs inputs;
-        inputs.scene = &kind.scene;
-        inputs.solution = &field;
-        Pic first;
-        for (const Real e : {Real(0.0), Real(0.02), std::numeric_limits<Real>::infinity()}) {
-            if (e0_only && e > 0.0) {
-                break;
-            }
-            ReadOptions options;
-            options.e = e;
-            options.g = 4;
-            options.g_direct = 4;
-            options.max_events = read_events;
-            options.max_steps = 4 * read_events;
-            options.stream = 11;
-            t0 = std::chrono::steady_clock::now();
-            const Reader reader(carrier, inputs, options);
-            const ReadPicture p = read_render(reader, kind.camera, samples);
-            const std::string name = "e" + (std::isinf(e) ? std::string("inf") : tidy(e));
-            std::printf("read at e = %s: %.1f s; camera events %ld, lines %ld, reads %ld "
-                        "(refused %ld), connections %ld\n",
-                        std::isinf(e) ? "inf" : tidy(e).c_str(), seconds_since(t0),
-                        p.stats.camera_events, p.stats.lattice_lines, p.stats.reads,
-                        p.stats.refused, p.stats.connections);
-            write_picture(base + "_" + name, w, h, p.mean);
-            const Pic pic{p.mean, p.error};
-            side_by_side(base + "_sidebyside_carry_" + name, w, h, rays, pic);
-            compare(("read at e = " + (std::isinf(e) ? std::string("inf") : tidy(e)) +
-                     " against the rays-only walk")
-                        .c_str(),
-                    w, h, pic, rays);
+    // The read at e = 0, the default e = 0.02 and e = inf, each against the rays-only walk.
+    ReadInputs inputs;
+    inputs.scene = &frame.scene();
+    inputs.solution = &frame.solution();
+    ReadCost default_read;
+    for (const Real e : {Real(0.0), Real(0.02), std::numeric_limits<Real>::infinity()}) {
+        if (e0_only && e > 0.0) {
+            break;
         }
+        ReadOptions options;
+        options.e = e;
+        options.g = 4;
+        options.g_direct = 4;
+        options.max_events = read_events;
+        options.max_steps = 4 * read_events;
+        options.stream = 11;
+        t0 = std::chrono::steady_clock::now();
+        const Reader reader(frame.carrier(), inputs, options);
+        const ReadPicture p = read_render(reader, camera, samples);
+        const std::string name = "e" + (std::isinf(e) ? std::string("inf") : tidy(e));
+        std::printf("read at e = %s: %.1f s; camera events %ld, lines %ld, reads %ld "
+                    "(refused %ld), connections %ld\n",
+                    std::isinf(e) ? "inf" : tidy(e).c_str(), seconds_since(t0),
+                    p.stats.camera_events, p.stats.lattice_lines, p.stats.reads,
+                    p.stats.refused, p.stats.connections);
+        if (e == 0.02) {
+            default_read.stats = p.stats;
+            default_read.primary_lines = static_cast<long>(w) * h * samples;
+            default_read.seconds = seconds_since(t0);
+        }
+        write_picture(base + "_" + name, w, h, p.mean);
+        const Pic pic{p.mean, p.error};
+        side_by_side(base + "_sidebyside_carry_" + name, w, h, rays, pic);
+        compare(("read at e = " + (std::isinf(e) ? std::string("inf") : tidy(e)) +
+                 " against the rays-only walk")
+                    .c_str(),
+                w, h, pic, rays);
     }
+    std::printf("\nthe cost of the run by stage (the read at the default e = 0.02):\n");
+    print_cost_table(stdout, frame, &default_read);
     return 0;
 }
