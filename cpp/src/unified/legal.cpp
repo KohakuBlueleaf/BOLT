@@ -277,9 +277,9 @@ namespace bolt {
                       const LegalOptions& options) {
         LegalReport report;
         const Real tol = numerics().check_legal_round;
-        // The rows about the stored values (non-negative, column sums, reciprocity,
-        // both parts) are held to rounding plus the relative tolerance a LOW_RANK block
-        // was truncated at.
+        // The rows non-negative, reciprocity and both parts are held to rounding plus
+        // the relative tolerance a LOW_RANK block was truncated at; the column sums are
+        // not (a converted block keeps every column's sum: it holds as for SPARSE).
         const Real allow = tol + options.storage_tolerance;
         // A cell with a ray part and no field part has the framework's: the operator
         // its rays induce is what is checked (its lines are the sampling).
@@ -402,8 +402,8 @@ namespace bolt {
             }
         }
         report.rows.push_back(row(
-            "column_sums", excess <= allow || g.column_sum.empty(),
-            g.column_sum.empty() ? 0.0 : excess, allow,
+            "column_sums", excess <= tol || g.column_sum.empty(),
+            g.column_sum.empty() ? 0.0 : excess, tol,
             std::string("the largest (column sum - 1 - its sampling allowance)") +
                 (g.unsupported ? "; a block of a format not built was not read" : "")));
 

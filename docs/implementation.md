@@ -467,10 +467,19 @@ reading a payload: `apply_block(block, x, y)` (y += B x, a channel each, in the 
 format), `column_of` and `columns_of` (a column as rows and values), `triplets_of` and
 `summed_table` (the triplets, whatever the format), and `cost_of` (stored values and
 multiply-adds, counted); `legal()` reads blocks through them and holds a LOW_RANK block to its
-tolerance (`LegalOptions::storage_tolerance`: the most negative value and the excess of a
-column sum are measured to stay below it). The mode is a property of storage: it changes no
-operator but by the tolerance of LOW_RANK, which is what the evidence measures (the apply's
-error falls with it).
+tolerance (`LegalOptions::storage_tolerance`, for the rows that compare values: the most
+negative value is measured to stay below it). A LOW_RANK block never changes a column's sum:
+after the truncation every column of a pair is brought back to the original column's sum, a
+channel at a time, by a factor on the right factor's row of that column (the rank and the
+stored count are unchanged), and a pair one of whose columns the truncation did not represent
+to the tolerance (the column's L1 error above the tolerance times its L1 norm, which includes
+a truncated sum of zero or of the other sign) is kept dense (exact): a scale there would be
+the size of the error and would amplify the cancelling parts of the truncated column. So the converted block has,
+column by column and channel by channel, the SPARSE block's sum to rounding: energy is
+never made (nor lost) by the mode. What the truncation may still do is move light between the
+out-entries of one pair of groups, by at most the tolerance of the pair's norm, and leave a
+slightly negative value (measured). The mode is a property of storage: it changes no operator
+but by that, which is what the evidence measures (the apply's error falls with the tolerance).
 
 **The ray part.** What the operator does to one line, as four callables.
 - `answer(line, receiver)`: a line enters through a face, starts inside the region, or

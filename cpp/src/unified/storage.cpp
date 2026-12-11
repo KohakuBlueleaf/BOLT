@@ -157,7 +157,15 @@ namespace bolt {
         // The factor pair of a sub-block at the tolerance: the rank is the largest over
         // the channels of the least rank whose tail is within tolerance x the channel's
         // norm; the channel's factors are its own (zeros beyond its rank).
-        LowRankGroup factor(const Sub& s, Real tolerance) {
+        // After the truncation every column of the pair is brought back to the original
+        // column's sum, a channel at a time, by a factor on the right factor's row of
+        // that column (the rank and the stored count are unchanged): a truncation may
+        // move light between the rows of a column, never change its sum. A column whose
+        // truncated sum is zero (or of the other sign) while the original's is not
+        // cannot be scaled:
+        // `*exact` is then false and the caller keeps the pair dense.
+        LowRankGroup factor(const Sub& s, Real tolerance, bool* exact,
+                            ConversionReport* report) {
             const std::size_t R = s.rows.size(), C = s.cols.size();
             std::vector<Svd> channels(3);
             std::vector<std::size_t> rank(3, 0);
@@ -202,6 +210,81 @@ namespace bolt {
                     }
                 }
             }
+            *exact = true;
+            std::vector<Colour> left_sum(k);
+            for (std::size_t r = 0; r < k; ++r) {
+                for (std::size_t i = 0; i < R; ++i) {
+                    left_sum[r] = left_sum[r] + g.left[i * k + r];
+                }
+            }
+            std::vector<Colour> scale(C, Colour{1.0, 1.0, 1.0});
+            Real largest_change = 0.0;
+            for (std::size_t j = 0; j < C && *exact; ++j) {
+                Colour original{}, truncated{};
+                // The column's L1 error of the truncation, relative to its L1 norm, a
+                // channel each: a column the truncation did not represent to the
+                // tolerance (its error above the tolerance times the column) is not
+                // corrected by a scale (the scale would be the error's size, with the
+                // cancelling parts of the truncated column amplified with it): its pair
+                // stays dense.
+                Colour error_l1{}, norm_l1{};
+                for (std::size_t i = 0; i < R; ++i) {
+                    Colour t{};
+                    for (std::size_t r = 0; r < k; ++r) {
+                        t = t + g.left[i * k + r] * g.right[j * k + r];
+                    }
+                    const Colour b = s.values[i * C + j];
+                    original = original + b;
+                    truncated = truncated + t;
+                    for (int ch = 0; ch < 3; ++ch) {
+                        (ch == 0   ? error_l1.x
+                         : ch == 1 ? error_l1.y
+                                   : error_l1.z) +=
+                            std::abs(channel(t, ch) - channel(b, ch));
+                        (ch == 0   ? norm_l1.x
+                         : ch == 1 ? norm_l1.y
+                                   : norm_l1.z) += std::abs(channel(b, ch));
+                    }
+                }
+                for (int ch = 0; ch < 3; ++ch) {
+                    const Real o = channel(original, ch), t = channel(truncated, ch);
+                    Real factor_ch = 1.0;
+                    if (o == 0.0 && channel(norm_l1, ch) == 0.0) {
+                        // An empty column: nothing to carry, nothing kept.
+                        factor_ch = 0.0;
+                    } else if (channel(error_l1, ch) >
+                                   tolerance * channel(norm_l1, ch) ||
+                               !(o / t > 0.0) || !std::isfinite(o / t)) {
+                        *exact = false;
+                        break;
+                    } else {
+                        factor_ch = o / t;
+                    }
+                    if (factor_ch != 0.0) {
+                        largest_change =
+                            std::max(largest_change, Real(std::abs(factor_ch - 1.0)));
+                    }
+                    (ch == 0   ? scale[j].x
+                     : ch == 1 ? scale[j].y
+                               : scale[j].z) = factor_ch;
+                }
+            }
+            if (!*exact) {
+                if (report) {
+                    report->kept_dense_for_sum += 1;
+                }
+                return g;
+            }
+            for (std::size_t j = 0; j < C; ++j) {
+                for (std::size_t r = 0; r < k; ++r) {
+                    g.right[j * k + r] = scale[j] * g.right[j * k + r];
+                }
+            }
+            if (report) {
+                report->factor_pairs += 1;
+                report->largest_scale_change =
+                    std::max(report->largest_scale_change, largest_change);
+            }
             return g;
         }
 
@@ -220,7 +303,7 @@ namespace bolt {
     }  // namespace
 
     Block convert_block(const Block& block, const CellEntries& entries,
-                        const StorageMode& mode) {
+                        const StorageMode& mode, ConversionReport* report) {
         if (!goes_in_to_out(block)) {
             throw std::invalid_argument(
                 "convert_block: a block is converted from the in-entries to the "
@@ -258,9 +341,10 @@ namespace bolt {
             LowRankBlock lr;
             for (const auto& [key, s] : pairs_of(block, entries)) {
                 const std::size_t R = s.rows.size(), C = s.cols.size();
-                const LowRankGroup g = factor(s, mode.tolerance);
+                bool exact = true;
+                const LowRankGroup g = factor(s, mode.tolerance, &exact, report);
                 const std::size_t rank = static_cast<std::size_t>(g.rank);
-                if (rank * (R + C) < R * C) {
+                if (exact && rank * (R + C) < R * C) {
                     lr.groups.push_back(g);
                 } else {
                     lr.dense.push_back(dense_of(s));
@@ -277,12 +361,12 @@ namespace bolt {
     }
 
     FieldPart convert_field_part(const FieldPart& part, const CellEntries& entries,
-                                 const StorageMode& mode) {
+                                 const StorageMode& mode, ConversionReport* report) {
         FieldPart out;
         out.sets = part.sets;
         for (const Block& b : part.blocks) {
             if (goes_in_to_out(b) && b.format() != BlockFormat::APPLY) {
-                out.blocks.push_back(convert_block(b, entries, mode));
+                out.blocks.push_back(convert_block(b, entries, mode, report));
             } else {
                 out.blocks.push_back(b);
             }

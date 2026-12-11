@@ -163,17 +163,17 @@ namespace {
         return s;
     }
 
-    // The first `count` of: a diffuse slab, a glossy slab, a mirror slab, a glass ball, a
-    // scattering box.
+    // The first `count` of: a diffuse slab, a glossy slab, a mirror slab, a glass ball,
+    // a scattering box.
     std::vector<Subject> hand_cells(int n, int K, const FieldBuildCounts& passage,
                                     std::size_t count = 5) {
         const Vec3 half{1.0, 1.0, 0.5};
         const Colour rho{0.7, 0.5, 0.3};
         std::vector<Subject> v;
         if (count > 0) {
-            v.push_back(subject_of(
-                "diffuse slab (BOTH)",
-                diffuse_slab(half, n, K, 5, rho, SlabParts::BOTH, passage)));
+            v.push_back(
+                subject_of("diffuse slab (BOTH)",
+                           diffuse_slab(half, n, K, 5, rho, SlabParts::BOTH, passage)));
         }
         if (count > 1) {
             v.push_back(subject_of("glossy slab",
@@ -211,6 +211,8 @@ namespace {
     // (1), (2) on one part: the errors against the sparse part.
     struct Errors {
         Real random = 0.0, smooth = 0.0, columns = 0.0, triplets = 0.0;
+        // The largest difference of a column's sum (a channel) from the sparse's.
+        Real column_sums = 0.0;
     };
 
     Errors errors_of(const FieldPart& sparse, const FieldPart& mode,
@@ -225,6 +227,24 @@ namespace {
         r.columns = column_difference(mode, sparse, e);
         // The triplets back: the table summed in both, as a dense table.
         const SparseBlock ts = summed_table(sparse), tm = summed_table(mode);
+        {
+            std::vector<Colour> cs(static_cast<std::size_t>(e.in_count())),
+                cm(static_cast<std::size_t>(e.in_count()));
+            for (std::size_t k = 0; k < ts.vals.size(); ++k) {
+                cs[static_cast<std::size_t>(ts.cols[k])] =
+                    cs[static_cast<std::size_t>(ts.cols[k])] + ts.vals[k];
+            }
+            for (std::size_t k = 0; k < tm.vals.size(); ++k) {
+                cm[static_cast<std::size_t>(tm.cols[k])] =
+                    cm[static_cast<std::size_t>(tm.cols[k])] + tm.vals[k];
+            }
+            for (std::size_t j = 0; j < cs.size(); ++j) {
+                for (int ch = 0; ch < 3; ++ch) {
+                    r.column_sums =
+                        std::max(r.column_sums, Real(std::abs(cm[j][ch] - cs[j][ch])));
+                }
+            }
+        }
         std::map<std::pair<int, int>, Colour> a, b;
         for (std::size_t k = 0; k < ts.vals.size(); ++k) {
             a[{ts.rows[k], ts.cols[k]}] = a[{ts.rows[k], ts.cols[k]}] + ts.vals[k];
@@ -276,11 +296,12 @@ namespace {
                    s.name +
                        ": dense equals sparse (apply, columns, triplets) to rounding");
             Real previous = 1.0;
-            bool falls = true, first = true;
+            bool falls = true, first = true, sums_held = true;
             Real first_error = 0.0, last_error = 0.0;
             for (int t = 0; t < NPAIRS; ++t) {
+                ConversionReport report;
                 const FieldPart lr = convert_field_part(
-                    s.part, s.entries, {BlockFormat::LOW_RANK, TOLERANCES[t]});
+                    s.part, s.entries, {BlockFormat::LOW_RANK, TOLERANCES[t]}, &report);
                 const Errors e = errors_of(s.part, lr, s.entries);
                 const RankHistogram h = ranks_in(lr);
                 Real mean = 0.0;
@@ -290,12 +311,16 @@ namespace {
                 std::printf(
                     "    %-26s low rank %.0e: apply random %.2e smooth %.2e, columns "
                     "%.2e, triplets %.2e; %zu pairs low rank (mean rank %.2f), %ld "
-                    "kept dense\n",
+                    "kept dense (%ld of them for a column sum that could not be "
+                    "scaled); column sums differ from sparse's by at most %.1e; the "
+                    "largest scale of a column %.2e\n",
                     "", TOLERANCES[t], e.random, e.smooth, e.columns, e.triplets,
                     h.ranks.size(),
                     h.ranks.empty() ? 0.0 : mean / static_cast<Real>(h.ranks.size()),
-                    h.dense_pairs);
-                falls = falls && e.random <= previous;
+                    h.dense_pairs, report.kept_dense_for_sum, e.column_sums,
+                    report.largest_scale_change);
+                sums_held = sums_held && e.column_sums <= numerics().check_legal_round;
+                falls = falls && e.random <= previous + round;
                 previous = e.random;
                 if (first) {
                     first_error = e.random;
@@ -303,7 +328,10 @@ namespace {
                 }
                 last_error = e.random;
             }
-            expect(falls && (last_error < first_error || first_error == 0.0),
+            expect(sums_held,
+                   s.name + ": every column of a low rank block sums to the sparse "
+                            "block's, to rounding, at every tolerance");
+            expect(falls && (last_error < first_error || first_error <= round),
                    s.name + ": the low rank apply's error falls with the tolerance");
         }
     }
@@ -428,6 +456,12 @@ namespace {
                 o.storage_tolerance =
                     m.format == BlockFormat::LOW_RANK ? m.tolerance : 0.0;
                 const LegalReport r = legal(c, s.entries, o);
+                Real reciprocity = 0.0;
+                for (const LegalRow& row : r.rows) {
+                    if (row.name == "reciprocity") {
+                        reciprocity = row.worst;
+                    }
+                }
                 std::string failing;
                 for (const LegalRow& row : r.rows) {
                     if (!row.ok) {
@@ -449,8 +483,9 @@ namespace {
                     excess = std::max({excess, v.x - 1.0, v.y - 1.0, v.z - 1.0});
                 }
                 std::printf("    %-24s %-16s most negative %9.2e, column sum above 1 "
-                            "by %9.2e\n",
-                            s.name.c_str(), mode_name(m).c_str(), negative, excess);
+                            "by %9.2e, reciprocity worst %.3f\n",
+                            s.name.c_str(), mode_name(m).c_str(), negative, excess,
+                            reciprocity);
                 expect(r.ok(), s.name + ", " + mode_name(m) + ": legal()" +
                                    (failing.empty() ? "" : " refuses:" + failing));
             }

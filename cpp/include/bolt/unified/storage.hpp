@@ -21,19 +21,36 @@ namespace bolt {
         Real tolerance = 0.0;
     };
 
+    // What a conversion did to LOW_RANK pairs (an optional report).
+    struct ConversionReport {
+        // Pairs kept as factor pairs (their columns brought back to the original
+        // columns' sums, below); and pairs kept dense because a column was not
+        // represented to the tolerance by the truncation (its L1 error above the
+        // tolerance times the column's L1 norm, or a truncated sum of zero or of the
+        // other sign) so that no scale could repair its sum: the pair stays exact.
+        long factor_pairs = 0, kept_dense_for_sum = 0;
+        // The largest |factor - 1| a column's right factor was scaled by (a column with
+        // nothing to carry is emptied: factor 0, not counted).
+        Real largest_scale_change = 0.0;
+    };
+
     // A block from the in-entries to the out-entries of the cell whose entries are
     // given, of any format but APPLY, in the mode: the same operator (to the tolerance,
-    // for LOW_RANK), the same arrival. Throws std::invalid_argument for a block that is
-    // not from IN to OUT or whose format is APPLY, and for an SVD that does not
-    // converge (std::runtime_error).
+    // for LOW_RANK), the same arrival. A LOW_RANK pair of groups keeps, column by
+    // column and channel by channel, the sum of the original column (a truncation may
+    // move light between the rows of a column within the tolerance, never change its
+    // sum: the columns of a converted block sum to the SPARSE block's to rounding).
+    // Throws std::invalid_argument for a block that is not from IN to OUT or whose
+    // format is APPLY, and for an SVD that does not converge (std::runtime_error).
     Block convert_block(const Block& block, const CellEntries& entries,
-                        const StorageMode& mode);
+                        const StorageMode& mode, ConversionReport* report = nullptr);
 
     // The part with every IN -> OUT block that has stored values (not APPLY) in the
     // mode; the other blocks (a private set's, a read's row, an APPLY) as the cell gave
     // them.
     FieldPart convert_field_part(const FieldPart& part, const CellEntries& entries,
-                                 const StorageMode& mode);
+                                 const StorageMode& mode,
+                                 ConversionReport* report = nullptr);
 
     // What a block stores and what one application of it costs.
     struct BlockCost {
