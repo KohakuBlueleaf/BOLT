@@ -19,6 +19,25 @@
 
 namespace bolt {
 
+    // glTF's normalTexture of a material: the scene's texture (a tangent-space normal, its
+    // three channels read as linear numbers c / 255 and mapped to [-1, 1] as 2 c - 1; texCoord
+    // 0) and the `scale` that multiplies the x and y of the mapped normal before it is
+    // normalised. No normal map: texture -1.
+    struct NormalMap {
+        int texture = -1;
+        Real scale = 1.0;
+        bool present() const { return texture >= 0; }
+    };
+
+    // The vertex data of one triangle that a normal map needs, in the order of its corners:
+    // NORMAL, TANGENT's xyz and its handedness w (+1 or -1). Read where the triangle's
+    // material has a normal texture; `has_*` say which the file gave.
+    struct VertexFrame {
+        bool has_normal = false, has_tangent = false;
+        std::array<Vec3, 3> normal{}, tangent{};
+        std::array<Real, 3> tangent_w{};
+    };
+
     // A surface's material (docs/implementation.md 1 and 11): a Lambert reflector that
     // may emit (albedo rho in [0, 1) a channel, emitted radiance), or a mirror
     // (`mirror`: one branch, the reflected direction, with weight rho in [0, 1) a
@@ -46,6 +65,8 @@ namespace bolt {
         // Opacity (13.5) and the clear coat (13.6): opaque and uncoated by default.
         OpacityLaw opacity{};
         ClearCoatLaw coat{};
+        // The normal map (docs/implementation.md 1.2): glTF's normalTexture.
+        NormalMap normal{};
     };
 
     // A triangle; its front side is the side its counter-clockwise normal looks out of.
@@ -94,6 +115,9 @@ namespace bolt {
         std::vector<Triangle> triangles;
         // The textures the materials name (Material::base_texture).
         std::vector<Texture> textures;
+        // Empty, or one VertexFrame for each triangle of `triangles` (zero for a triangle
+        // whose material has no normal texture): filled only where a normal map is present.
+        std::vector<VertexFrame> frames;
         std::vector<Region> regions;
         // The media, each filling a region of its own (docs/implementation.md 13).
         std::vector<Medium> media;

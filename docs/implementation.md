@@ -109,6 +109,24 @@ cutting is not part of the algorithm, so a file with no regions file is refused.
   extension required that is not read are refused at load by name; what is read and not used
   (NORMAL, TEXCOORD_0, `ior` and volume factors of a surface that does not
   use them, animations) is named in the load report.
+- A normal map is kept as data, not applied by the reader: a material's `normalTexture` becomes
+  `Material::normal` (the scene's texture, texCoord 0, no transform; its three channels `c / 255`
+  taken as linear numbers and mapped by `2 c - 1`; the `scale` multiplies the mapped x and y before
+  the vector is normalised). Where a triangle's material has a normal texture the file's NORMAL and
+  TANGENT (xyz and the handedness `w = +1 or -1`) of its three corners are stored in
+  `Scene::frames[triangle]` (`VertexFrame`; nothing is stored for the other triangles, and nothing at
+  all in a scene with no normal map). Where such a triangle has NORMAL and no TANGENT, nothing is
+  stored and the frame is derived PER TRIANGLE by whoever applies the map, as follows: with the
+  corner positions `p0, p1, p2` and texture coordinates `(u, w) = (u, 1 - v)` (the image's up: glTF's
+  `v` runs down), `e1 = p1 - p0`, `e2 = p2 - p0`, `(du1, dw1) = uv1 - uv0`, `(du2, dw2) = uv2 - uv0`, `r =
+  1 / (du1 dw2 - du2 dw1)`, `T = (e1 dw2 - e2 dw1) r` (the direction of increasing `u`) and `B =
+  (e2 du1 - e1 du2) r` (the direction of the image's up); the shading normal `N` is the interpolated
+  vertex normal where there is one, else the triangle's; the tangent is `T` made orthogonal to `N` and
+  normalised, `w = +1` if `cross(N, T) . B >= 0` and `-1` otherwise, and the bitangent is `w cross(N,
+  T)` (glTF's rule); a triangle whose `du1 dw2 - du2 dw1` is 0 has no frame and the map is not
+  applied there (the surface's own normal). Where a triangle has no NORMAL the shading normal is
+  its own and the map perturbs it. A stage that does not apply normal maps is refused by a sentence
+  (`unread_materials`, 1.2), never allowed to drop them.
 - The camera is the first perspective camera of the scene's nodes (forward its -Z, up its +Y);
   its vertical field of view is the file's and the horizontal one follows the picture's aspect.
 - An override line of the regions file changes a material's factor before the rules above are
