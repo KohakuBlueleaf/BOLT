@@ -390,7 +390,7 @@ whose every leaf is split once is the cell at twice the count, exactly.
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
 radiance over it; its mean radiance is flux / nu.
 
-### 3.0 Pieces and what lies on both sides of the face: the cell's own declaration (DESIGN, not built)
+### 3.0 Pieces and what lies on both sides of the face: the cell's own declaration
 
 The family of rules for the position pieces, in one sentence: a position piece is a region of
 the face over which what lies on BOTH sides of the face is one thing. Rule 1: no piece spans the
@@ -401,7 +401,8 @@ light meets the surface at distance 0, on the other it enters the cell). Rule 4:
 the TRACE on a face of an inner surface that separates the cell into passages (on the two sides
 of the trace the light enters two different passages). Rules 3 and 4 are the CELL's own knowledge
 of its content: the back end cannot compute them (it reads no triangle), so the cell declares
-them.
+them. Built: the field `regions` of the face and its row of the legality rule. Not yet built: the
+interface's cut and the triangle kind's computation.
 
 **The declaration.** A face of the unified cell's geometry (5.1) gets one more field,
 `regions`: a list of regions of the face, each a set of convex polygons in the face's own
@@ -414,7 +415,13 @@ light crosses); a region is not removed from the open support. A region is a par
 class, not a line: a line would cut each leaf it meets by its WHOLE line (3, the planes of the
 touching cells), which over-cuts beyond an outline's ends, where a region cuts exactly the
 leaf's share at the outline. The cell is legal only if its regions lie within the face and
-overlap by no area (`legal()`, on the object alone). The back end never asks why.
+overlap by no area (`legal()`, the row `regions`, on the object alone, held to `piece_sliver`, the
+allowance a share is dropped by, relative to the area it is held against). The back end never
+asks why. A region that is the whole face (its complement below that allowance) adds no piece:
+the pieces are as today, bit for bit (a room's wall lying in its face). A texture or any
+variation of one material's law over a patch is not declared: it is the bins' own averaging. Two
+patches of one material that touch only at a corner are two regions; the pieces are the same
+either way, since pieces are connected components.
 
 **What the interface does.** As for the cut lines and the common pieces: each leaf's share of
 a part's open support is divided by the regions (its part in each region, and in the
@@ -436,8 +443,10 @@ disagree):
 - Rule 4. A planar sheet of the cell's content (a maximal connected set of triangles in one
   plane that is no face's plane), cut by the cell's planes into the convex polygon `P` (the
   plane clipped by the region's planes). The sheet SEPARATES the cell iff the sheet covers `P`:
-  `area(P minus the sheet) <= eps area(P)`, `eps` the front end's named rounding allowance
-  (exact polygon difference, no ray). Then the plane divides the cell into two passages, and on
+  `area(P minus the sheet) <= piece_sliver area(P)` (exact polygon difference, no ray; the one
+  tolerance is the allowance the interface already drops a share by, relative to the area of
+  `P`, a rounding allowance and no length). A sheet with a real gap, however thin, does not
+  separate: light goes through the gap. Then the plane divides the cell into two passages, and on
   each face the plane crosses, the trace is a chord of the face polygon that divides it into
   two convex regions: those two are declared (a face crossed by several separating sheets is
   divided into the regions between their traces). A sheet that covers `P` only partly does NOT
@@ -451,7 +460,11 @@ at fixed direction apart from that edge; it is what `D_pos` and `D_dir` (6.2) an
 several sheets in different planes that separate the cell only together (the exact statement is
 the connectivity of the cell minus its content; the test above is a sufficient planar case).
 A kind that has other knowledge (a hand-written slab with a lamp panel, a medium with a
-box of fog) declares by its own formulas.
+box of fog) declares by its own formulas. A field-only cell, or a host's cell given with its own
+bins, may declare regions like any cell; its own bins are not cut by the interface (the limit of
+rule 2), and on such a face the regions cut the NEIGHBOUR's pieces only: the hand-over there
+stays the area proportion of 3.2, the host's piece sending to the neighbour's pieces by the
+overlap (each of which now lies in one region).
 
 **What it costs (an estimate, not measured).** A region's outline of length `L` over leaves of
 side `s` crosses about `1.3 L / s` leaves, and each becomes at least two pieces: a patch of half
@@ -472,18 +485,18 @@ tally's noise (0.01 to 0.02), and the named faces' rows with it; where a face do
 down, the decomposition says what is left. (b) MUST NOT CHANGE: every scene whose cells have no
 surface in a face's plane and no separating sheet (room, box, steps, two_rooms, three_rooms,
 sphere, mirror_wall): the pieces bit for bit the same (the cell declares nothing); twin boxes
-likewise. (c) The interface's identities with the declaration on: no piece spans the boundary
+likewise. The claim a declaration makes (over a region the operator is one thing) is tested without
+knowing the kind by row (b) by pieces at the declaring faces (the operator alone against the
+tally's own in-flux): a region the cell declares wrongly shows as a piece of row (b) above the
+tally's noise that does not fall with the region's cut, a region it fails to declare as a
+piece of row (b) that falls only with `n`. `legal()` carries the geometric part only (the row
+`regions`): the witness of the claim needs the tally, which `legal_scene` does not have.
+(c) The interface's identities with the declaration on: no piece spans the boundary
 of a declared region (the check that no piece lies across a cut line, extended: each piece lies
 in one class); the pieces of a part sum to its open support; the hand-over's columns sum to 1
 and its position part is the identity on every shared part; a scene turned and moved as a
 whole gives the same pieces. (d) The cost: pieces, entries, builder lines, table values and the
 frame's seconds before and after, and at an equal total of entries the same rows.
-
-Open for the lead: whether two patches of one material that touch only at a corner are one
-region or two (the design: two, since pieces are connected components); whether a face's
-regions of two cells that touch on a part may overlap partially (they are carried and
-intersected, so yes); the name and place of `eps` (a threshold of the front end, in
-`Numerics`).
 
 ### 3.1 The frame of a face
 

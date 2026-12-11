@@ -73,6 +73,13 @@ namespace bolt {
         // Where the face lies inside the cell's own opaque content, as convex polygons
         // in (s, t) (empty: nothing blocks).
         ConvexSet blocked;
+        // The regions of the face over which the cell's operator at this face is one thing
+        // (section 3, pieces and what lies on both sides of the face): each a set of convex
+        // polygons in (s, t) inside the face's polygon, the regions of overlapping no area.
+        // What is left of the face is one more region (the complement). A piece never spans
+        // the boundary of a region. Empty (the default): the face is one region. A region is
+        // not removed from the open support (`blocked` is).
+        std::vector<ConvexSet> regions;
 
         // The outward unit normal, and the face's frame (the unit vectors of eu and ev
         // and the normal): the frame of its direction squares.

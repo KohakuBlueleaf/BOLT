@@ -9,6 +9,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/geometry/polygon.hpp"
 #include "bolt/unified/locate.hpp"
 
 namespace bolt {
@@ -891,7 +892,56 @@ namespace bolt {
                 "field only: what a ray part would add (the cell's own test) against "
                 "the premise's bound"));
         }
+        report.rows.push_back(regions_row(cell.geometry));
         return report;
+    }
+
+    LegalRow regions_row(const CellGeometry& geometry) {
+        const Real allow = numerics().piece_sliver;
+        Real worst = 0.0;
+        long regions = 0;
+        std::string where;
+        const auto note_worst = [&](Real excess, const char* what, std::size_t f) {
+            if (excess > worst) {
+                worst = excess;
+                where = std::string(what) + " on face " + std::to_string(f);
+            }
+        };
+        for (std::size_t f = 0; f < geometry.faces.size(); ++f) {
+            const FaceGeometry& face = geometry.faces[f];
+            const ConvexSet outline{face.polygon};
+            for (std::size_t k = 0; k < face.regions.size(); ++k) {
+                const ConvexSet& r = face.regions[k];
+                const Real a = area(r);
+                regions += 1;
+                if (!(a > 0.0)) {
+                    note_worst(std::numeric_limits<Real>::infinity(), "a region of no area", f);
+                    continue;
+                }
+                note_worst((a - area(intersect(r, outline))) / a, "outside the face", f);
+                for (std::size_t i = 0; i < r.size(); ++i) {
+                    for (std::size_t j = i + 1; j < r.size(); ++j) {
+                        const Real m = std::min(area(r[i]), area(r[j]));
+                        if (m > 0.0) {
+                            note_worst(area(intersect(ConvexSet{r[i]}, ConvexSet{r[j]})) / m,
+                                       "the polygons of one region overlap", f);
+                        }
+                    }
+                }
+                for (std::size_t l = k + 1; l < face.regions.size(); ++l) {
+                    const Real m = std::min(a, area(face.regions[l]));
+                    if (m > 0.0) {
+                        note_worst(area(intersect(r, face.regions[l])) / m,
+                                   "two regions overlap", f);
+                    }
+                }
+            }
+        }
+        return row("regions", worst <= allow, worst, allow,
+                   regions == 0 ? "no region declared"
+                                : (worst <= allow ? std::to_string(regions) +
+                                                        " regions, inside their faces, overlapping none"
+                                                  : "the worst excess: " + where));
     }
 
 }  // namespace bolt

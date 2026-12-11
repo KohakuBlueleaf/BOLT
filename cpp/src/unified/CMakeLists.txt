@@ -2,3 +2,4 @@
 bolt_module(unified bolt_geometry)
 
 bolt_check(unified unified_type bolt_unified)
+bolt_check(unified unified_regions bolt_unified)
