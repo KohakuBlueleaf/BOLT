@@ -1,12 +1,9 @@
 // Check: the triangle kind's unified cells (docs/implementation.md 5.1, 9).
-// (a) Legal: every cell of two small scenes passes legal() on the entries the assembly gave
-//     it (non-negative, no light created, reciprocal, linear, all emission in the source, a
-//     KEPT block only where there is a pass or a ray line): a cube holding a Lambert floor
-//     and an emitting panel lying in its faces, a one-sided Lambert quad and a mirror
-//     inside it; and a cube holding a rough (metallic-roughness) quad and a Lambert floor.
-//     The cells are cubes: legal()'s reciprocity row holds the sampled table to a variance
-//     that a box of aspect 20 (a slab of the room) exceeds at every builder count, an empty
-//     one too (unified/legal.cpp, reported with this kind).
+// (a) Legal: every cell of four scenes passes legal() on the entries the assembly gave it
+//     (non-negative, no light created, reciprocal, linear, all emission in the source, a
+//     KEPT block only where there is a pass or a ray line): a cube holding Lambert
+//     surfaces in a face and inside, an emitting panel and a mirror; a cube holding a
+//     rough (metallic-roughness) plate; the room's slabs; two_boxes.
 // (b) The ray part against an independent truth: the picture of `room` read at e = 0 (every
 //     line stays a ray, through the cells) against the path tracer over one list of all
 //     surfaces (the control, independent of cells), by blocks, with the standard errors of
@@ -36,9 +33,6 @@ namespace {
 
     // The number of standard errors a sampled quantity may stand from its truth.
     constexpr Real STANDARD_ERRORS = 6.0;
-    // The most a sampled column of a rough surface may stand above 1 at the check's counts
-    // (the mixture sampler's weights exceed 1 by a few tenths).
-    constexpr Real SUM_ABOVE_ONE = 0.01;
     // The most of a picture's blocks beyond 3 standard errors (noise gives 0.27 %).
     constexpr Real BLOCKS_BEYOND = 0.02;
 
@@ -131,54 +125,37 @@ namespace {
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
 
-    // (a) every cell of the small scenes is legal.
-    for (const bool mirror : {true, false}) {
-        const auto scene = std::make_shared<const Scene>(
-            lit_cube(mirror ? "cube with a mirror" : "cube with a rough plate", mirror));
+    // (a) every cell of the small scenes and of the room's is legal.
+    std::vector<std::shared_ptr<const Scene>> scenes;
+    scenes.push_back(std::make_shared<const Scene>(lit_cube("cube with a mirror", true)));
+    scenes.push_back(std::make_shared<const Scene>(lit_cube("cube with a rough plate", false)));
+    scenes.push_back(std::make_shared<const Scene>(scene_by_name("room", 32, 18)));
+    scenes.push_back(std::make_shared<const Scene>(scene_by_name("two_boxes", 32, 18)));
+    for (const auto& scene : scenes) {
         UnifiedScene u = unified_scene(scene, 3, 3);
         const AssembledScene assembled = assemble(u.cells, 4, 2, 4);
         const int events = walk_cut(largest_albedo(*scene));
-        std::printf("%s: %zu cells, %d entries, %d pieces, %d emitting\n",
-                    scene->name.c_str(), u.cells.size(), assembled.numbering.entry_count,
-                    u.pieces[0], u.emitters[0]);
-        LegalOptions o;
-        o.build = builder_counts(events);
-        o.standard_errors = STANDARD_ERRORS;
-        const LegalReport r = legal(u.cells[0], assembled.cell_entries[0], o);
-        for (const LegalRow& row : r.rows) {
-            std::printf("    %-20s %-6s worst %-10.4g bound %-10.4g\n", row.name.c_str(),
-                        row.ok ? "ok" : "FAILS", row.worst, row.bound);
-        }
-        if (mirror) {
-            expect(r.ok(), scene->name + " is legal");
-            continue;
-        }
-        // A rough surface's lines are drawn by the law's mixture sampler, whose weights
-        // are not bounded by 1 (its albedo is, in expectation): a column's sampled sum can
-        // stand above 1 by the sampling, which legal()'s column_sums row (a bound of
-        // rounding) does not allow for. Every other row holds, and the excess falls as the
-        // lines grow.
-        bool others = true;
-        for (const LegalRow& row : r.rows) {
-            others = others && (row.ok || row.name == "column_sums");
-        }
-        Real excess[3] = {};
-        int k = 0;
-        for (const int l : {3, 6, 10}) {
-            LegalOptions more = o;
-            more.build.l_p = l;
-            more.build.l_d = l + 1;
-            for (const LegalRow& row : legal(u.cells[0], assembled.cell_entries[0], more).rows) {
-                if (row.name == "column_sums") {
-                    excess[k++] = row.worst;
+        std::printf("%s: %zu cells, %d entries\n", scene->name.c_str(), u.cells.size(),
+                    assembled.numbering.entry_count);
+        for (std::size_t c = 0; c < u.cells.size(); ++c) {
+            if (!u.cells[c].geometry.has_region()) {
+                continue;
+            }
+            LegalOptions o;
+            o.build = builder_counts(events);
+            o.standard_errors = STANDARD_ERRORS;
+            const LegalReport r = legal(u.cells[c], assembled.cell_entries[c], o);
+            std::string failed;
+            for (const LegalRow& row : r.rows) {
+                if (!row.ok) {
+                    failed += " " + row.name + " (worst " + std::to_string(row.worst) +
+                              ", bound " + std::to_string(row.bound) + ")";
                 }
             }
+            expect(r.ok(), scene->name + " cell " + std::to_string(c) + " (" +
+                               std::to_string(u.pieces[c]) + " pieces, " +
+                               std::to_string(u.emitters[c]) + " emitting) is legal" + failed);
         }
-        std::printf("    the largest column sum above 1 at 3, 6, 10 positions a side: %.3e %.3e "
-                    "%.3e\n", excess[0], excess[1], excess[2]);
-        expect(others, scene->name + ": every row but column_sums holds");
-        expect(excess[0] <= SUM_ABOVE_ONE && excess[2] <= excess[0],
-               scene->name + ": a column's sum above 1 is the sampling's: small and falling");
     }
 
     // (b) e = 0 against the path tracer, room.
