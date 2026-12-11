@@ -19,10 +19,11 @@
 // (e) The rule: b_pos at its stated values; the rule's boundaries.
 // (f) The ray-only line (7.1: a line that has read the field goes on as a ray to find the
 //     never-mixed light along it) and its short cut, on mirror_wall and room_glass at e =
-//     0.02: where the light the ray-only lines found lands is measured by a first run (a
-//     stand-in for the lamp side's channels, which are not on this branch), and a run with
-//     the short cut on (the ray-only line left out where nothing landed) equals the general
-//     path within noise; the ray-only answers saved are printed.
+//     0.02: the lamp side's channels say where never-mixed light that took a ray line lands
+//     (by global in-entry); a run with the short cut on (the ray-only line left out where
+//     nothing lands) equals the general path within noise; the entries where the ray-only
+//     lines of a first run found light are counted beside the channels'; the ray-only
+//     answers saved are printed.
 // (g) A cell that gives the field only, with the framework's table ray part bound to it
 //     (room_field_only): at e = 0 the table ray part is walked (no cell is read by its
 //     bins), at a finite e and at e = inf the camera line that meets such a cell reads its
@@ -449,6 +450,7 @@ namespace {
         lc.direction_side = 16;
         lc.max_events = 64;
         lc.max_steps = 4096;
+        lc.channel_length = 4;
         lc.stream = 5;
         c->side = lamp_side(carrier, c->bound.scene, lc);
         SolveOptions so;
@@ -467,18 +469,33 @@ namespace {
         ReadInputs in;
         in.scene = &chain->bound.scene;
         in.solution = &chain->solution;
-        // Where the ray-only lines found light: a first run (its own keys).
+        // Where never-mixed light that took a ray line lands: the lamp side's channels (by
+        // global in-entry); and, to compare, where the ray-only lines of a first run (its own
+        // keys) found light.
+        std::vector<Real> channel_mask(
+            static_cast<std::size_t>(chain->bound.scene.numbering.entry_count), 0.0);
+        for (const LampChannels::Landing& l : chain->side.channels.landings) {
+            if (l.in_entry >= 0) {
+                channel_mask[static_cast<std::size_t>(l.in_entry)] +=
+                    l.power.x + l.power.y + l.power.z;
+            }
+        }
         ReadOptions mask_options = read_options(e, 4);
         mask_options.stream = 21;
         const ReadPicture mask =
             read_render(Reader(carrier, in, mask_options), chain->bound.camera, 32);
-        in.never_mixed_landed = mask.stats.tail_light;
-        in.never_mixed_landed.resize(
-            static_cast<std::size_t>(chain->bound.scene.numbering.entry_count), 0.0);
-        long landed = 0;
-        for (const Real v : in.never_mixed_landed) {
-            landed += v > 0.0 ? 1 : 0;
+        long landed = 0, measured = 0, measured_unlanded = 0;
+        for (std::size_t g = 0; g < channel_mask.size(); ++g) {
+            const bool found = g < mask.stats.tail_light.size() && mask.stats.tail_light[g] > 0.0;
+            landed += channel_mask[g] > 0.0 ? 1 : 0;
+            measured += found ? 1 : 0;
+            measured_unlanded += found && !(channel_mask[g] > 0.0) ? 1 : 0;
         }
+        std::printf("    %s: the channels say never-mixed light lands on %ld in-entries; the "
+                    "ray-only lines found light at %ld, of which %ld where the channels say "
+                    "none\n",
+                    name, landed, measured, measured_unlanded);
+        in.never_mixed_landed = channel_mask;
         ReadOptions general = read_options(e, 4), cut = general;
         general.stream = 11;
         cut.stream = 12;
@@ -486,11 +503,11 @@ namespace {
         const ReadPicture a = read_render(Reader(carrier, in, general),
                                           chain->bound.camera, 16);
         const ReadPicture b = read_render(Reader(carrier, in, cut), chain->bound.camera, 16);
-        std::printf("    %s: the ray-only lines found light at %ld in-entries; reads %ld, "
+        std::printf("    %s: reads %ld, "
                     "ray-only answers %ld (%.1f %% of the answers) in the general path, %ld "
                     "with the short cut (%ld reads left out: %.1f %% of the ray-only answers "
                     "saved)\n",
-                    name, landed, a.stats.reads, a.stats.tail_steps,
+                    name, a.stats.reads, a.stats.tail_steps,
                     100.0 * a.stats.tail_steps / std::max<long>(1, a.stats.steps),
                     b.stats.tail_steps, b.stats.tail_skipped,
                     100.0 * (a.stats.tail_steps - b.stats.tail_steps) /

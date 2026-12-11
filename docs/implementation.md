@@ -1536,8 +1536,8 @@ shift of every lattice) and the standard error of that mean.
   channels (6.6) say that no never-mixed light that took a ray line lands on the in-entry the
   line read (`ReadInputs::never_mixed_landed`, by global in-entry, empty when not given), the
   ray-only line is left out (`tail_skipped`). The picture equals the general path within noise
-  (`check_readout` (f), with the entries where the ray-only lines found light measured by a
-  first run in place of the channels until they are on this branch).
+  (`check_readout` (f), on mirror_wall and room_glass, with the lamp side's channels; the entries
+  where the ray-only lines of a first run found light are printed beside them).
 - **`L(p)`**, the reader's own light, is the event's direct light by connection per unit
   weight plus the mean of the same lattice's lines read at `e = inf` (each line's value, its
   later events' direct light included, per unit weight): made for `0 < e < inf` only, by a

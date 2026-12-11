@@ -7,15 +7,20 @@
 // Usage: render_unified [--numerics=FILE] ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]]
 //        [key=value ...]
 // e: the boundary between field and rays, a list (default 0.02; 0: path tracing through
-// the cells; inf: the bare field); g: the lattice of lines g x g at a camera event; samples: a pixel's
-// samples of the read. Keys (every count is an argument; those not given take the value
-// printed in the first line of the output): gd (lattice of points a source), truth
-// (samples of the rays-only truth), n, K (the cells' bins), hm, q, s (the assembly's
-// lattices), lp, ld, bev, bkey (the builder's counts: positions, directions, cut, key),
-// lamp, lside, lkey (the lamp side: lines, direction side, key), rounds (the solve's
-// most rounds), events, steps (the walks' cuts), tag (a name added to the files). Writes
-// out/NAME_unified[_TAG]_e<e>_g<g>_<samples>.{npy,ppm,numerics} and ..._error.npy, and
-// out/NAME_unified[_TAG]_truth_<truth>.* (linear, height x width x 3).
+// the cells; inf: the bare field); g: the lattice of lines g x g at a camera event;
+// samples: a pixel's samples of the read. Keys (every count is an argument; those not
+// given take the value printed in the first line of the output): gd (lattice of points a
+// source), truth (samples of the rays-only truth), truthfile (a truth NAME.npy and
+// NAME_error.npy of the picture's own size: another size is refused), n, K (the cells'
+// bins), hm, q, s (the assembly's lattices), lp, ld, bev, bkey (the builder's counts:
+// positions, directions, cut, key), lamp, lside, lkey (the lamp side: lines, direction
+// side, key), chan (the channels' sequence length), fieldsrc (1: the lamp's panel gets its
+// field form and the FIELD carrier is asked for it), skip (default 1: the short cut by the
+// lamp side's channels; 0: off), rounds (the solve's most rounds), events, steps (the
+// walks' cuts), tag (a name added to the files).
+// The lamp side's carriers of the sources and its channels are given to the read as they
+// come. Writes out/NAME_unified[_TAG]_e<e>_g<g>_<samples>.{npy,ppm,numerics} and
+// ..._error.npy, and out/NAME_unified[_TAG]_truth_<truth>.* (linear, height x width x 3).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -112,6 +117,8 @@ int main(int argc, char** argv) {
     lamp.direction_side = key("lside", 16);
     lamp.max_events = 64;
     lamp.max_steps = 4096;
+    lamp.channel_length = key("chan", 4);
+    lamp.field_sources = key("fieldsrc", 0) != 0;
     lamp.stream = static_cast<std::uint64_t>(key("lkey", 5));
     SolveOptions solve_options;
     solve_options.max_rounds = key("rounds", 400);
@@ -143,6 +150,39 @@ int main(int argc, char** argv) {
     for (HandmadeCell& h : arrangement.cells) {
         arranged.push_back(std::move(h.cell));
     }
+    if (key("fieldsrc", 0) != 0) {
+        // A source that has both forms: the lamp's panel gets its field form (the emitted
+        // light on every out-entry of the face it emits from: the emitter's radiance times
+        // the entry's measure), as the lamp side's check lays it; `fieldsrc` then asks the
+        // FIELD carrier for it.
+        for (UnifiedCell& cell : arranged) {
+            if (!(cell.source.emit && cell.abilities.has(Ability::ANALYTIC_SOURCE)) ||
+                cell.abilities.emitters.empty()) {
+                continue;
+            }
+            cell.abilities.set(Ability::SOURCE_FIELD);
+            const AnalyticEmitter emitter = cell.abilities.emitters.front();
+            const CellGeometry geometry = cell.geometry;
+            cell.callbacks.express_source = [emitter, geometry](const CellEntries& e) {
+                SourceVector v;
+                v.set = {SetKind::OUT, 0};
+                v.values.assign(static_cast<std::size_t>(e.out_count()), Colour{});
+                for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                    const int face = e.pieces[p].face;
+                    if (dot(geometry.faces[static_cast<std::size_t>(face)].normal(),
+                            emitter.normal) < 0.999) {
+                        continue;
+                    }
+                    for (int k = 0; k < e.out_group[p].count; ++k) {
+                        const std::size_t i =
+                            static_cast<std::size_t>(e.out_group[p].first + k);
+                        v.values[i] = e.out_measure[i] * emitter.radiance;
+                    }
+                }
+                return std::vector<SourceVector>{v};
+            };
+        }
+    }
     FrameResult frame = run_frame(std::move(arranged), frame_counts, standard_stages(lamp));
     const AssembledScene& scene = frame.scene();
     const Carrier& carrier = frame.carrier();
@@ -163,6 +203,15 @@ int main(int argc, char** argv) {
         // A truth made elsewhere (NAME.npy and NAME_error.npy of the same size).
         truth_mean = read_npy_f8(keys["truthfile"] + ".npy");
         truth_error = read_npy_f8(keys["truthfile"] + "_error.npy");
+        if (truth_mean.size() != 3 * static_cast<std::size_t>(width) * height ||
+            truth_error.size() != truth_mean.size()) {
+            std::fprintf(stderr,
+                         "the truth %s has %zu values, the picture %d x %d x 3 = %zu: a "
+                         "truth is held only against a picture of its own size\n",
+                         keys["truthfile"].c_str(), truth_mean.size(), width, height,
+                         3 * static_cast<std::size_t>(width) * height);
+            return 2;
+        }
         std::printf("truth: %s\n", keys["truthfile"].c_str());
     } else {
         const CarryPicture t = carry_render(carrier, camera, truth_samples, walk);
@@ -180,11 +229,41 @@ int main(int argc, char** argv) {
     ReadInputs inputs;
     inputs.scene = &scene;
     inputs.solution = &solution;
+    // What the lamp side says (6.6), given to the read and never derived by it: the carrier
+    // of every source's light, and the power of never-mixed light (that took a ray line or
+    // a turning pass) that landed on each in-entry, for the short cut.
+    const std::vector<SourceCarrier>& carriers =
+        frame.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS);
+    inputs.source_in_field.assign(carriers.size(), 0);
+    long field_sources = 0;
+    for (std::size_t c = 0; c < carriers.size(); ++c) {
+        inputs.source_in_field[c] = carriers[c] == SourceCarrier::FIELD ? 1 : 0;
+        field_sources += carriers[c] == SourceCarrier::FIELD ? 1 : 0;
+    }
+    const LampChannels& channels =
+        frame.products.get<LampChannels>(product::LAMP_CHANNELS);
+    inputs.never_mixed_landed.assign(static_cast<std::size_t>(scene.numbering.entry_count),
+                                     0.0);
+    long landed_entries = 0;
+    for (const LampChannels::Landing& l : channels.landings) {
+        if (l.in_entry >= 0) {
+            inputs.never_mixed_landed[static_cast<std::size_t>(l.in_entry)] +=
+                l.power.x + l.power.y + l.power.z;
+        }
+    }
+    for (const Real v : inputs.never_mixed_landed) {
+        landed_entries += v > 0.0 ? 1 : 0;
+    }
+    std::printf("lamp channels: %zu sequences, %zu landings, never-mixed light with a ray "
+                "line lands on %ld in-entries; %ld cells' sources carried by the field\n",
+                channels.sequences.size(), channels.landings.size(), landed_entries,
+                field_sources);
     for (const Real e : es) {
         ReadOptions options;
         options.e = e;
         options.g = g;
         options.g_direct = gd;
+        options.skip_ray_only = key("skip", 1) != 0;
         options.max_events = events;
         options.max_steps = steps;
         options.stream = 11;
