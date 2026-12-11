@@ -3,14 +3,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 
 #include "region_content.hpp"
 #include "region_emitters.hpp"
+#include "region_medium.hpp"
 #include "surface_event.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/material/gltf.hpp"
+#include "bolt/material/medium.hpp"
 
 namespace bolt {
 
@@ -57,7 +60,8 @@ namespace bolt {
         // Equal for regions whose pieces and materials are equal in their own frames: what
         // the field part's cache shares a build by (a hash of every number that decides
         // the ray part).
-        std::uint64_t content_id(const Scene& scene, const RegionContent& content) {
+        std::uint64_t content_id(const Scene& scene, const RegionContent& content,
+                                 const std::optional<MediumLaw>& medium) {
             std::uint64_t h = mix64(0x7472692d6b696e64ULL);
             const auto add = [&h](std::uint64_t w) { h = mix64(h ^ w); };
             const auto add_vec = [&](Vec3 v) {
@@ -94,6 +98,14 @@ namespace bolt {
                     }
                 }
             }
+            if (medium) {
+                for (const Real r : {medium->sigma, medium->g, medium->albedo.x,
+                                     medium->albedo.y, medium->albedo.z, medium->emitted.x,
+                                     medium->emitted.y, medium->emitted.z}) {
+                    add(bits(r));
+                }
+                add(medium->sharp ? 1 : 0);
+            }
             return h == 0 ? 1 : h;
         }
 
@@ -103,6 +115,7 @@ namespace bolt {
         std::shared_ptr<const Scene> scene;
         RegionContent content;
         std::shared_ptr<const EmitterSet> emitters;
+        std::optional<MediumLaw> medium;
         std::uint64_t id = 0;
 
         // The pieces of a dielectric are met from both sides (the back of a closed mesh is its
@@ -118,27 +131,52 @@ namespace bolt {
         }
 
         Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin,
-              CellGeometry geometry, Real tolerance)
+              CellGeometry geometry, Real tolerance, const Medium* in_region)
             : scene(std::move(s)),
               content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance),
               emitters(std::make_shared<const EmitterSet>(*scene, content)),
-              id(content_id(*scene, content)) {}
+              medium(in_region ? std::optional<MediumLaw>(medium_law(*in_region,
+                                                                     content.geometry().K))
+                               : std::nullopt),
+              id(content_id(*scene, content, medium)) {}
 
         // The first meeting of the line and what the cell answers to it.
         Answer answer(const Line& line) const {
             Meeting m;
+            Vec3 start = line.origin;
             switch (line.start) {
                 case Line::Start::ENTER:
+                    start = content.geometry().faces[static_cast<std::size_t>(line.face)].point(
+                        line.st);
                     m = content.enter(line.face, line.st, line.direction);
                     break;
                 case Line::Start::LEAVE:
-                    m = content.leave(piece_of(line.handle), line.origin, line.direction);
+                    m = is_scatter(line.handle)
+                            ? content.start(line.origin, line.direction)
+                            : content.leave(piece_of(line.handle), line.origin, line.direction);
                     break;
                 case Line::Start::INSIDE:
                     m = content.start(line.origin, line.direction);
                     break;
             }
             Answer a;
+            if (medium) {
+                // The medium cuts the line where its flight ends before its first meeting.
+                const Real flight = flight_of(*medium, line, start);
+                if (flight < m.distance) {
+                    a.kind = Answer::Kind::EVENT;
+                    a.distance = flight;
+                    a.point = start + flight * line.direction;
+                    a.handle = pack_scatter(a.point, line.direction);
+                    a.lines = medium->sharp ? 1 : 0;
+                    if (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 ||
+                        medium->emitted.z > 0.0) {
+                        a.value = line.weight * medium->emitted;
+                    }
+                    a.visibility = {a.point, {}, {}, 1, 0};
+                    return a;
+                }
+            }
             a.distance = m.distance;
             switch (m.kind) {
                 case Meeting::Kind::ABSORBED:
@@ -174,7 +212,8 @@ namespace bolt {
 
     TriangleRegion::TriangleRegion(std::shared_ptr<const Scene> scene, int region,
                                    const std::vector<Piece>& pieces, int n, int K,
-                                   std::vector<ConvexSet> blocked, Real plane_tolerance) {
+                                   std::vector<ConvexSet> blocked, Real plane_tolerance,
+                                   const Medium* medium) {
         if (n < 1 || K < 1) {
             throw std::invalid_argument("TriangleRegion: n and K are counts of 1 or more");
         }
@@ -185,7 +224,7 @@ namespace bolt {
         const Vec3 origin = r.centre;
         parts_ = std::make_shared<const Parts>(
             scene, pieces, origin, region_geometry(r, origin, n, K, std::move(blocked)),
-            plane_tolerance);
+            plane_tolerance, medium);
     }
 
     int TriangleRegion::piece_count() const {
@@ -216,13 +255,27 @@ namespace bolt {
 
         c.rays.answer = [p](const Line& line, Receiver&) { return p->answer(line); };
         c.rays.line = [p](const Handle& h, int i, Vec2 u) {
+            if (is_scatter(h)) {
+                return scatter_line(*p->medium, h, i, u);
+            }
             return surface_line(met_surface(*p->scene, p->content, h), h, i, u);
         };
+        // A sharp lobe of the medium is followed by lines: no connection draws it (the
+        // kernel of a scattering is then 0), a surface's kernel is its own.
         c.rays.kernel = [p](const Handle& h, const Toward& to) {
+            if (is_scatter(h)) {
+                return p->medium->sharp ? KernelValue{}
+                                        : scatter_kernel(*p->medium, p->content, h, to);
+            }
             return surface_kernel(met_surface(*p->scene, p->content, h), p->content, to);
         };
         c.rays.transmit = [p](const LineSegment& s) {
-            return p->content.blocks(s) ? Colour{} : Colour{1.0, 1.0, 1.0};
+            if (p->content.blocks(s)) {
+                return Colour{};
+            }
+            const Real t = p->medium ? transmittance(p->medium->sigma, p->content.length_inside(s))
+                                     : Real(1.0);
+            return Colour{t, t, t};
         };
 
         c.declaration.content = p->id;

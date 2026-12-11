@@ -155,6 +155,28 @@ namespace bolt {
             return march(o, d, -1);
         }
 
+        Real RegionContent::length_inside(const LineSegment& s) const {
+            Real t0 = 0.0, t1 = s.length;
+            for (const FaceGeometry& f : geometry_.faces) {
+                const Vec3 m = f.normal();
+                const Real height = dot(s.origin - f.origin, m);
+                const Real rate = dot(s.direction, m);
+                if (rate == 0.0) {
+                    if (height >= 0.0) {
+                        return 0.0;
+                    }
+                    continue;
+                }
+                const Real t = -height / rate;
+                if (rate > 0.0) {
+                    t1 = std::min(t1, t);
+                } else {
+                    t0 = std::max(t0, t);
+                }
+            }
+            return t1 > t0 ? t1 - t0 : Real(0.0);
+        }
+
         bool RegionContent::blocks(const LineSegment& s) const {
             const Vec3 o = s.origin, d = s.direction;
             const bool finite = std::isfinite(s.length);

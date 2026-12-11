@@ -13,6 +13,7 @@
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/frontend/triangles/triangle_region.hpp"
 #include "bolt/geometry/slice.hpp"
+#include "bolt/material/medium.hpp"
 
 namespace bolt {
 
@@ -54,8 +55,11 @@ namespace bolt {
 
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
                                const std::vector<CellCounts>& counts) {
-        if (!scene->media.empty()) {
-            throw std::invalid_argument("the cell side of a medium is not built yet");
+        // A medium fills the region it names (validate_media refuses one outside its range).
+        validate_media(*scene);
+        std::vector<const Medium*> medium_of(scene->regions.size(), nullptr);
+        for (const Medium& m : scene->media) {
+            medium_of[static_cast<std::size_t>(m.region)] = &m;
         }
         const Ownership own = own_scene(*scene);
         const MeshIndex meshes = mesh_index(scene->triangles);
@@ -67,7 +71,7 @@ namespace bolt {
             const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
             const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
             const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n,
-                                        cell_K, blocked_sets(meshes, r), tolerance);
+                                        cell_K, blocked_sets(meshes, r), tolerance, medium_of[c]);
             out.cells.push_back(region.unified_cell());
             out.pieces.push_back(region.piece_count());
             out.emitters.push_back(region.emitter_count());

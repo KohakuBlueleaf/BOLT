@@ -807,6 +807,17 @@ by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-secti
   The kernel is the field-law line's part only: the ray lines count the emission they meet
   (the classical rule of 11), so a connection must not count it too. The base colour is the
   scene's (`base_colour`: the texture at the point).
+- **A medium in the region** (13): the scene's medium of the region fills the cell. A line flies
+  the free distance the law draws for its own key (the line's key, start and direction); where the
+  flight ends before the line's first surface or its exit the line is cut by the medium: the
+  scattering is an event (as the medium kind makes it for a region of no triangle): a lobe sharper
+  than a direction square (half-power solid angle below `2 pi / K^2`) is one ray line (the whole
+  phase function) with the field-law line weight 0 and no kernel; any other is the field-law line
+  (the phase function, weight albedo) with its kernel; the collision's emission is the event's
+  value. A line that reaches the surface or the exit first goes on unchanged (the transmittance is
+  its chance), and `transmit` multiplies the segment's transmittance over its length inside the
+  region. The handle of a scattering holds the point and the arrival; its top bit tells it from a
+  surface's.
 - **The kernel's segment** leaves the cell by the face the line reaches, unless the target lies
   strictly inside the region. **`transmit`** is blocked by a surface the segment strictly
   crosses; a surface whose plane holds the segment's start or its end is the one it starts or
@@ -823,7 +834,7 @@ by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-secti
 - **The field part** is not given: the framework's builder makes it from the ray part
   (declaration: rays only; the content id is a hash of every number that decides the ray part,
   so regions of equal content and geometry are built once). No closed form is made.
-- **Not here**: a medium in a region with triangles, a two-sided surface lying in a face, a two-sided emitter's back as
+- **Not here**: a two-sided surface lying in a face, a two-sided emitter's back as
   a source, a mirror emitter seen by a connected line, a rough surface that emits.
 
 ## 6. The solve (CARRY)

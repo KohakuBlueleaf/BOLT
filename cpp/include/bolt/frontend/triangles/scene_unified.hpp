@@ -25,10 +25,10 @@ namespace bolt {
     };
 
     // The scene's cells. A region's counts are the run's override for it if set, else its
-    // own if set, else n and K. Throws std::invalid_argument for a scene with a medium
-    // (its cell side is not built) and what the ownership refuses (a channel of an albedo
-    // outside [0, 1), one surface given twice) and std::runtime_error for a two-sided
-    // surface lying in a face's plane.
+    // own if set, else n and K; a region's medium (scene.media) fills its cell. Throws
+    // std::invalid_argument for a medium outside its range and what the ownership refuses (a
+    // channel of an albedo outside [0, 1), one surface given twice) and std::runtime_error
+    // for a two-sided surface lying in a face's plane.
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
                                const std::vector<CellCounts>& counts = {});
 

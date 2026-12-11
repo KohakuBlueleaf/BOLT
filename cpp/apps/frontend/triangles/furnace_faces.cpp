@@ -3,7 +3,7 @@
 // direction everywhere, so the particles' flux across every face (in and out) is the face's
 // measure, the sum over its entries of the area times pi / K^2 (flux = radiance x measure),
 // to the tally's errors; a dielectric that loses nothing (base colour 1, no volume) keeps it.
-// The faces held are those of the cells that hold a transmitting body, which lie wholly in the
+// The faces held are those of the cells that hold a transmitting body or a medium, which lie wholly in the
 // furnace's constant field. The program makes the scene's unified cells as render_scene does, assembles them, follows
 // the light particles of its sources through the cells' ray forms alone (the whole of every
 // event's lines: backend/lamp/particle_tally) and holds the flux of every face to its
@@ -12,8 +12,9 @@
 // Usage: furnace_faces [--numerics=FILE] SCENE [key=value ...]
 // Keys: n, K (the cells' bins), hm, q, s (the assembly's lattices), batches, particles (the
 // tally: batches and particles a batch), events, steps (the walks' cuts), clear (1: the
-// transmitting materials are made lossless: base colour 1 less 1e-9, no volume), top (the
-// faces listed).
+// transmitting materials are made lossless: base colour 1 less 1e-9, no volume), fog (1: a box
+// of lossless fog in the middle of the room, 2: also a box of emitting surfaces inside its
+// region; g the medium's mean cosine in hundredths), top (the faces listed).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -68,7 +69,7 @@ int main(int argc, char** argv) {
     const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8), q = key("q", 4),
               s = key("s", 8), batches = key("batches", 16), particles = key("particles", 262144),
               events = key("events", 20000), steps = key("steps", 80000),
-              clear = key("clear", 1), top = key("top", 8);
+              clear = key("clear", 1), top = key("top", 8), fog = key("fog", 0);
 
     Scene scene = scene_by_name(positional[0], 64, 36);
     if (clear) {
@@ -76,6 +77,61 @@ int main(int argc, char** argv) {
             if (m.transmission > 0.0) {
                 m.rho = {1.0 - 1e-9, 1.0 - 1e-9, 1.0 - 1e-9};
                 m.attenuation = {};
+            }
+        }
+    }
+    // The furnace's radiance: a surface emits e and returns the share r of what arrives, so the
+    // radiance is e / (1 - r) everywhere (1 where nothing reflects).
+    Material reference;
+    for (const Material& m : scene.materials) {
+        if (m.emitted.x > 0.0 && m.transmission == 0.0) {
+            reference = m;
+            break;
+        }
+    }
+    const Real radiance = reference.emitted.x / (1.0 - reference.rho.x);
+    if (fog > 0) {
+        // A box of fog in the middle of the room (the region holds the medium; with fog 2 also a
+        // box of emitting surfaces inside it, so that the cell holds triangles and a medium).
+        // Albedo 1 less 1e-9: the medium loses nothing, so the furnace's field stays constant.
+        Vec3 lo{1e30, 1e30, 1e30}, hi{-1e30, -1e30, -1e30};
+        for (const Region& r : scene.regions) {
+            for (int f = 0; f < r.face_count(); ++f) {
+                for (const Vec3& p : r.polygon(f)) {
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+        }
+        const Vec3 centre = 0.5 * (lo + hi), half = 0.12 * (hi - lo);
+        Region box{"fog", centre, {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}, half};
+        const int index = static_cast<int>(scene.regions.size());
+        scene.regions.push_back(box);
+        Medium m;
+        m.region = index;
+        m.extinction = 2.0 / (2.0 * half.x);
+        m.albedo = {1.0 - 1e-9, 1.0 - 1e-9, 1.0 - 1e-9};
+        m.g = 0.01 * key("g", 30);
+        scene.media.push_back(m);
+        if (fog > 1) {
+            scene.materials.push_back(reference);
+            const int mat = static_cast<int>(scene.materials.size()) - 1;
+            // A closed box of 0.4 of the region's half extents, its faces looking out.
+            const Vec3 h = 0.4 * half;
+            for (int a = 0; a < 3; ++a) {
+                for (int side = 0; side < 2; ++side) {
+                    const int b = (a + 1) % 3, c = (a + 2) % 3;
+                    Vec3 e[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+                    const Real sign = side ? 1.0 : -1.0;
+                    const Vec3 n = sign * e[a], eb = (2.0 * h[b]) * e[b], ec = (2.0 * h[c]) * e[c];
+                    const Vec3 corner = centre + (sign * h[a]) * e[a] - h[b] * e[b] - h[c] * e[c];
+                    Vec3 u = eb, v = ec;
+                    if (dot(cross(u, v), n) < 0.0) {
+                        std::swap(u, v);
+                    }
+                    scene.triangles.push_back({{corner, corner + u, corner + u + v}, mat, false, index});
+                    scene.triangles.push_back({{corner, corner + u + v, corner + v}, mat, false, index});
+                }
             }
         }
     }
@@ -87,6 +143,7 @@ int main(int argc, char** argv) {
         pointers.push_back(&c);
     }
     const Carrier carrier(pointers);
+    std::printf("radiance %.4g (the flux of a face is radiance x measure)\n", radiance);
     std::printf("scene %s: %zu cells, %d entries; counts n %d K %d, tally %d batches x %d "
                 "particles, cuts %d events %d steps, clear %d\n",
                 scene.name.c_str(), u.cells.size(), assembled.numbering.entry_count, n, K,
@@ -95,6 +152,9 @@ int main(int argc, char** argv) {
     // The cells that hold a transmitting body (the scenes' closed mesh of a body is the region
     // of the same number): the faces held are theirs, which lie wholly inside the furnace.
     std::vector<char> holds_glass(u.cells.size(), 0);
+    for (const Medium& m : scene.media) {
+        holds_glass[static_cast<std::size_t>(m.region)] = 1;
+    }
     for (const Triangle& t : scene.triangles) {
         if (scene.materials[static_cast<std::size_t>(t.material)].transmission > 0.0 &&
             t.mesh >= 0 && static_cast<std::size_t>(t.mesh) < holds_glass.size()) {
@@ -170,8 +230,8 @@ int main(int argc, char** argv) {
     for (std::size_t k = 0; k < faces.size(); ++k) {
         for (int side = 0; side < 2; ++side) {
             const std::size_t b = 2 * k + static_cast<std::size_t>(side);
-            const Real flux = mean3(tally.block_before.mean[b] + tally.block_after.mean[b]);
-            const Real err = mean3(tally.block_before.error[b] + tally.block_after.error[b]);
+            const Real flux = mean3(tally.block_before.mean[b] + tally.block_after.mean[b]) / radiance;
+            const Real err = mean3(tally.block_before.error[b] + tally.block_after.error[b]) / radiance;
             const Real dev = (flux - faces[k].measure) / faces[k].measure;
             const Real z = err > 0.0 ? (flux - faces[k].measure) / err : 0.0;
             if (faces[k].measure <= 0.0 || (side == 0 ? faces[k].in : faces[k].out).empty()) {

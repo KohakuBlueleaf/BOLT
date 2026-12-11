@@ -66,6 +66,10 @@ namespace bolt {
             // starts or ends on it).
             bool blocks(const LineSegment& segment) const;
 
+            // The length of the segment inside the region (what a medium of the region
+            // attenuates).
+            Real length_inside(const LineSegment& segment) const;
+
         private:
             Meeting march(Vec3 o, Vec3 d, int skip_plane) const;
             // The point x lies on the plane of the piece (within the tolerance).
