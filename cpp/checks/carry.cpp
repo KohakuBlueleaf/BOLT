@@ -439,7 +439,12 @@ int main(int argc, char** argv) {
         const Carried field = carry("room_field_only", w, h, samples);
         save(field, "room_field_only", samples);
         std::printf("the room with every slab FIELD_ONLY (no equality expected)\n");
-        report("room_field_only against room", compare(field.picture, room.picture));
+        const Compared c = compare(field.picture, room.picture);
+        std::printf("    room_field_only against room: mean deviation %+.3e (%+.2f "
+                    "standard errors), blocks beyond 3: %d of %d (%.2f %%), worst "
+                    "block %.2f\n",
+                    c.deviation, c.z, c.beyond3, c.blocks, 100.0 * c.beyond3 / c.blocks,
+                    c.worst);
         ledger_row("room_field_only", field.ledger);
     }
     std::printf("%s\n", bad == 0 ? "check_carry: ok" : "check_carry: FAILED");
