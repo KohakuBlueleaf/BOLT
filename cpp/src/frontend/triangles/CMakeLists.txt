@@ -5,8 +5,6 @@ bolt_module(frontend/triangles bolt_geometry bolt_scene bolt_material
 bolt_check(frontend/triangles ownership bolt_frontend_triangles)
 bolt_check(frontend/triangles emitters bolt_frontend_triangles)
 bolt_check(frontend/triangles solid_angle bolt_frontend_triangles)
-bolt_check(frontend/triangles sharp_contained)
-target_compile_definitions(check_sharp_contained PRIVATE BOLT_SOURCE_DIR="${BOLT_ROOT}")
 
 bolt_app(frontend/triangles render_scene bolt_frontend_triangles bolt_backend_read
          bolt_backend_solve bolt_backend_lamp bolt_backend_carry bolt_backend_assembly

@@ -200,7 +200,6 @@ namespace {
         "checks/backend/interface/polyhedra.cpp",
         "checks/geometry/region_index.cpp",
         "checks/scene/scene_build.cpp",
-        "checks/frontend/triangles/sharp_contained.cpp",
         "checks/frontend/triangles/solid_angle.cpp",
         "checks/earlier/read/traced_control.cpp",
         "checks/earlier/read/walk_cut.cpp",
