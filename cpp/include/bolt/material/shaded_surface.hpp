@@ -68,6 +68,39 @@ namespace bolt {
     FacetStart facet_start(const SurfaceFacets& facets, Vec3 wo, Real u);
     bool facet_exit(const SurfaceFacets& facets, const FacetStart& start, Vec3 drawn, Vec3* wi);
 
+    // A DIELECTRIC base (13.4, "Dielectrics"): its lobes are discrete or too wide for the closed
+    // sum, so the law is the PHOTON WALK in the sawtooth cut off after one event of the base at
+    // the mapped facet: a ray from a viewer direction crosses the profile at a uniform point and
+    // walks the facets, a mirror reflection at every wall met (on either side), at most one event of
+    // the base law at the mapped facet, the path dropped (weight 0) at a second. Glass is below the
+    // profile, air above. `law` is the base's event at the mapped facet: the ray travelling along
+    // `travel` (unit) meets it with the unit normal `normal` (the mapped facet's, toward the air),
+    // from the glass when `from_glass`; it returns the direction the ray leaves along and the weight
+    // of that branch (0 if the branch is lost).
+    struct FacetEvent {
+        Vec3 direction;
+        Colour weight;
+    };
+    using FacetLaw = std::function<FacetEvent(Vec3 travel, Vec3 normal, bool from_glass)>;
+
+    // The walk's end: the direction the ray leaves the surface along, the weight (the base event's, 0
+    // for a dropped path), whether it left into the glass, and the profile coordinates of its last
+    // event (so a walk can be reversed: the ray leaves from (x, z) along `direction`).
+    struct FacetWalk {
+        Vec3 direction;
+        Colour weight;
+        bool glass = false;
+        Real x = 0.0, z = 0.0;
+    };
+
+    // The walk of a ray arriving along `travel` (unit, toward the surface) from the air (travel
+    // downward, n_g . travel < 0) or from the glass (upward), at the point `u` in [0, 1) of the
+    // period (uniform: the rays of one direction cross the period's plane uniformly).
+    // `facets` must not be flat or closed. The expectation over u of the weight, with the leaving
+    // direction, is the law's flux for the branch `law` draws (13.4).
+    FacetWalk facet_walk(const SurfaceFacets& facets, Vec3 travel, bool in_glass, Real u,
+                         const FacetLaw& law);
+
     // The law of a Lambert surface (`base.gltf` false, albedo base.rho) or of the metallic-
     // roughness surface (`base.gltf`) shaded: response and density by the two functions above
     // with the base's f and density in the shading frame; the draw below.

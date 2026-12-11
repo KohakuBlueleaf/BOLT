@@ -217,6 +217,85 @@ namespace bolt {
         return false;
     }
 
+    FacetWalk facet_walk(const SurfaceFacets& f, Vec3 travel, bool in_glass, Real u,
+                         const FacetLaw& law) {
+        FacetWalk out;
+        out.direction = travel;
+        const Vec3 t = f.t;
+        const Real H = f.height;
+        const Vec3 wall_normal = -1.0 * t;
+        Vec3 D = travel;
+        Real x = u, z = in_glass ? -H : 0.0;
+        long last = -1000000;
+        int m_events = 0;
+        Colour weight{1.0, 1.0, 1.0};
+        for (int step = 0; step < 24; ++step) {
+            const Real dx = dot(D, t), dz = dot(D, f.n_g);
+            Real best = 1e300;
+            long id = -1000000;
+            int kind = -1;
+            const long k0 = static_cast<long>(std::floor(x));
+            for (long k = k0 - 3; k <= k0 + 3; ++k) {
+                // The mapped facet of tooth k: (k + w, -H w), w in [0, 1].
+                const Real den = dz + H * dx;
+                if (std::abs(den) > 1e-14 && 4 * k != last) {
+                    const Real s = -(z + H * (x - static_cast<Real>(k))) / den;
+                    const Real w = x + s * dx - static_cast<Real>(k);
+                    if (s > 1e-12 && w >= 0.0 && w <= 1.0 && s < best) {
+                        best = s;
+                        id = 4 * k;
+                        kind = 0;
+                    }
+                }
+                // Its wall: x = k + 1, z in [-H, 0].
+                if (std::abs(dx) > 1e-14 && 4 * k + 1 != last) {
+                    const Real s = (static_cast<Real>(k + 1) - x) / dx;
+                    const Real zz = z + s * dz;
+                    if (s > 1e-12 && zz >= -H && zz <= 0.0 && s < best) {
+                        best = s;
+                        id = 4 * k + 1;
+                        kind = 1;
+                    }
+                }
+            }
+            if (kind < 0) {
+                // Nothing met: the ray leaves, up into the air or down into the glass.
+                out.direction = D;
+                out.glass = in_glass;
+                out.x = x;
+                out.z = z;
+                const bool valid = in_glass ? dz < 0.0 : dz > 0.0;
+                out.weight = valid ? weight : Colour{};
+                return out;
+            }
+            x += best * dx;
+            z += best * dz;
+            last = id;
+            if (kind == 1) {
+                D = D - (2.0 * dot(D, wall_normal)) * wall_normal;
+                continue;
+            }
+            if (m_events >= 1) {
+                out.weight = Colour{};
+                out.direction = D;
+                return out;
+            }
+            ++m_events;
+            const bool from_glass = dot(D, f.n_s) > 0.0;
+            const FacetEvent e = law(D, f.n_s, from_glass);
+            weight = weight * e.weight;
+            D = e.direction;
+            in_glass = dot(D, f.n_s) < 0.0;
+            if (!(weight.x > 0.0 || weight.y > 0.0 || weight.z > 0.0)) {
+                out.weight = Colour{};
+                out.direction = D;
+                return out;
+            }
+        }
+        out.weight = Colour{};
+        return out;
+    }
+
     namespace {
 
         BaseF base_f(const Material& base, const Frame& shading) {

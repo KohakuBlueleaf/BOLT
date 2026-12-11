@@ -2683,9 +2683,58 @@ unbiased for `F cos_g` because `P(a) / |X(a)| = q(a) / c` and `q(b) cos_g(wi) = 
 map): every line is the base law's draw from the facet's direction, followed by `facet_exit` (its weight the
 base's or 0, its direction `d` or `m(d)`, one keyed number a line for the facet), and the kernel is `F cos_g` of
 the base's smooth part (a surface's field-law part: Lambert's `rho / pi`, the metallic-roughness law's diffuse
-base, each times the clear coat's attenuation at the base's directions). A transmitting surface (13.2, 13.3) is
-not read: its event is the unshaded one for vertex normals and a normal map on it is refused by name; its law
-would need the wall to refract as well as reflect and the glass below the surface to be a medium of its own.
+base, each times the clear coat's attenuation at the base's directions). A transmitting surface (13.2, 13.3) at
+a shaded point takes the photon walk below (its lines, no kernel).
+
+**Dielectrics: the same surface, as a photon walk.** A smooth or frosted body (13.2, 13.3) has glass below the
+sawtooth's profile and air above; the mapped facet `M` is the interface of the base (its law in the frame of
+`n_s`, from the air or from the glass), seen from either side. Its lobes are discrete (a smooth dielectric's two
+branches) or wide (a frosted one's), so the law is not a closed sum of images; it is DEFINED by the photon walk
+of the path sum, which for an opaque base is the same law (checked below):
+- a ray arriving along `D` from the air (`D . n_g < 0`, it starts on the plane `z = 0`) or from the glass
+  (`D . n_g > 0`, on `z = -H`, the lowest point of the profile) at a point `x_0` of the period, uniform in `[0, 1)`
+  (the rays of one direction cross the period's plane uniformly), walks the facets of the profile, the nearest
+  first (the mapped facet of tooth `k`: from `(k, 0)` to `(k + 1, -H)`; its wall: `x = k + 1`, `z` in `[-H, 0]`):
+  a WALL met is a mirror reflection on either side (the wall `C` is a mirror on both sides: below); the mapped
+  facet met is ONE event of the base law (a branch: reflection or refraction with its weight; a frosted lobe's
+  draw), the direction it leaves along continuing the walk, in the air or in the glass; a SECOND event at the
+  mapped facet drops the path (weight 0); the ray that meets nothing leaves, up into the air or down into the
+  glass (a ray that should meet something and does not, within 7 teeth, is dropped). The result: the leaving
+  direction and the base event's weight (0 for a dropped path). The expectation over `x_0`, per branch, is the
+  law's flux for that branch; each line of the kind is one branch's walk at its own `x_0` (a keyed number).
+- WHAT THE WALL IS. (a) The wall the same interface (reflecting and refracting): the sawtooth is then one real
+  dielectric surface, nothing arbitrary, but a ray crosses an unbounded number of events (a total internal
+  reflection can trap it between a wall and the facet), so no finite path sum exists; it is the TRUTH the tracer
+  below measures against. (b) The wall a mirror on both sides: finite (at most `wall, M, wall`), light that would
+  cross the wall is turned back. (b) is chosen: at the tilts of a mesh its energy split is within 0.02 (0.5 degrees)
+  and 0.06 (2 degrees) of (a)'s, the flux into the air or the glass of a glass of index 1.5 over 9 incidences,
+  and the L1 distance of the exit-direction distributions (0.5 degree bins, 2 = disjoint) from (a)'s is at most 0.06
+  at 0.5 degrees and 0.23 at 2 degrees (the grazing viewer away from the tilt is the worst); at 10 degrees it is up to
+  0.42 (1.3 for the grazing viewer), at 25 and 45 degrees the two differ wholly where the glass traps light (not mesh
+  tilts). (a) and (b) are laws of different microgeometries; (b) is the one with a finite sum.
+- RECIPROCITY across two media. The walk is a photon path in a microgeometry cut off by a count of events at the
+  mapped facet, the same for a path and its reverse; the walls are lossless mirrors; the base event's FLUX weight
+  is the same forward and backward (Fresnel's `F` and `1 - F` are symmetric; the radiance form multiplies the
+  refraction by `(n_o / n_t)^2` and the law is then symmetric as `f_rad(a, b) / n_b^2`, the form 13.2 states).
+  Checked directly: a walk (reflection or refraction, from the air or the glass) reversed from where it left,
+  along the reverse of its leaving direction at the point of the period that line crosses, arrives along the
+  reverse of its first direction with the same weight, to rounding (16324 walks at 3 tilts; 1e-13). The kind's
+  `legal()` tests the operator built from the lines: reciprocity row held.
+- NO LIGHT IS CREATED: each walk has the weight of one base event (at most 1 in flux form, the radiance form's
+  `n^2` only where the law of 13.2 has it) or 0; the flux that leaves into the air and the glass sums to at most 1
+  (checked at 45 cases).
+- WHAT IS NOT SUMMED and what it costs. The paths with a second event at the mapped facet, and the walls'
+  refractions. The mass the walk drops (the flux of a glass of index 1.5, from `check shaded_law`): none at 0.5 and
+  2 degrees in any of the 9 incidences (0.0000); at most 0.20 at 10 degrees (a grazing viewer away from the tilt),
+  0.21 at 25 (a viewer in the glass toward the tilt), up to 1.0 at 45 degrees (a normal ray in the glass meets the
+  facet at 45 degrees, beyond the critical angle of 41.8 degrees: it is totally reflected into a trap that the
+  walk cuts at the second event). A ball of 36000 triangles has tilts of at most about 0.5 degrees: there the walk
+  drops nothing measurable and its leaving directions are the smooth surface's (L1 0.00 to 0.06 from the
+  surface about `n_s`, against 2.00, no overlap, for the unshaded event, whose directions differ by twice the tilt).
+- THE DRAW AND ITS BOUND: the walk's weight is the base event's: at most 1 for the smooth dielectric (`F` or `(1 - F)`
+  times the colour's square root and the volume), the frosted lobe's `f cos / p` bound of 13.3 for a frosted one;
+  no new bound. `n_s = n_g` (flat) is the base's event, bit for bit; a point whose facets are closed (`c <= 0`)
+  absorbs.
 
 **The loss, measured** (check `shaded_law`: a white Lambert base, `rho` 0.999; the albedo of the geometric flux
 at a viewer, the law by quadrature; viewer at a polar angle from the geometric normal, toward the tilt T,
@@ -2717,10 +2766,12 @@ deleted with it.
   tracer's walks of one reflection and is at most those of any number; the draws' mean weight is the albedo of
   the response (4 standard errors); no weight above the base draw's bound (largest ratio 1.0000); the integral of
   the density is the share of draws that are paths of the law and its second moments are the draws'; `n_s = n_g`
-  gives the base's f, density and draw bit for bit;
+  gives the base's f, density and draw bit for bit; the dielectric walk: equal to the closed-form law with a
+  Lambert event (4 standard errors), reversible (16324 walks, 7e-14), equal to an independent tracer of the
+  sawtooth with a mirror wall and one event at the mapped facet (6e-3 at 45 cases), flux conserved;
 - the cell: every row of `legal()` holds, reciprocity included, for a plate with a tilted map, a plate with four
-  tilts, the same at scale 0, the kit's `normal_plate` and the smooth-shaded `shading_normals`; the kernel and
-  the field-law line are the law's pointwise.
+  tilts, the same at scale 0, the kit's `normal_plate`, the smooth-shaded `shading_normals`, the smooth glass ball `glass_ball` and the
+  frosted `frosted_row` (n 8, K 4, builder counts 2 and 4); the kernel and the field-law line are the law's pointwise.
 
 **Scenes.** `shading_normals`: a coarse smooth-shaded ball (12 x 24 facets), a smooth-shaded cylinder (24
 sides) and a smooth-shaded rough ball in the room, and `shading_normals_flat`, the same meshes with their flat
@@ -2858,7 +2909,8 @@ takes a white Lambert plate to 0.867 for a viewer along the geometric normal.
 **In the triangle kind.** Where the material has a normal texture the event reads `n_map` at its point
 (the texel by the barycentric `uv`, the vertex normals and tangents by the barycentrics of the parent
 triangle), and takes 13.4's law from it, as it does for a smooth triangle's interpolated normal. A material
-with no map on a flat triangle is as before; a map on a transmitting surface is refused by name.
+with no map on a flat triangle is as before; a map on a dielectric takes the same walk (13.4), exercised through the
+vertex normals of the glass ball (no scene of this document maps a glass).
 
 **Identities (checks `normal_map_law`, `unified_kind`).**
 - the function: a flat map gives `n` bit for bit at every scale; the texel of a unit vector gives that

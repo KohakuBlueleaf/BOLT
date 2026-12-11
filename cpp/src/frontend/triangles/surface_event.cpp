@@ -131,9 +131,6 @@ namespace bolt {
                 throw std::invalid_argument(
                     "a clear coat over a mirror or a dielectric is not built");
             }
-            if (m.normal.present() && transmits(kind)) {
-                throw std::invalid_argument("a normal map on a dielectric is not built");
-            }
             l.base = ray_line_count(kind);
             l.coat = m.coat.present();
             l.straight = m.opacity.partial();
@@ -305,15 +302,20 @@ namespace bolt {
                 s.coat = coat_of(scene, scene.materials[static_cast<std::size_t>(pc.material)], pc,
                                  content.origin(), s.point);
             }
-            // A shading normal (smooth triangle, normal map) gives the law its frame; a
-            // transmitting surface keeps its own (13.4: not read there).
+            // A shading normal (smooth triangle, normal map) gives the law its frame. A dielectric's
+            // facets are in the front's orientation (air above, glass below, whichever side the
+            // line met); an opaque surface's in the orientation of the side met.
             s.law = s.side;
             Vec3 shading;
-            if (!transmits(s.kind) &&
-                shading_normal_at(scene, pc, content.origin(), s.point, pc.frame.m, &shading)) {
+            if (shading_normal_at(scene, pc, content.origin(), s.point, pc.frame.m, &shading)) {
                 s.shaded = true;
-                s.law = frame_about_normal(turned_to(s.side.m, shading));
-                s.facets = surface_facets(s.side.m, s.law.m);
+                if (transmits(s.kind)) {
+                    s.facets = surface_facets(pc.frame.m, turned_to(pc.frame.m, shading));
+                    s.law = frame_about_normal(s.back ? -1.0 * s.facets.n_s : s.facets.n_s);
+                } else {
+                    s.law = frame_about_normal(turned_to(s.side.m, shading));
+                    s.facets = surface_facets(s.side.m, s.law.m);
+                }
             }
             return s;
         }
@@ -414,8 +416,66 @@ namespace bolt {
 
         }  // namespace
 
+        // The line i of a dielectric at a shaded point (13.4, "Dielectrics"): the photon walk in
+        // the sawtooth with the base's event at the mapped facet: the glass's two branches (line
+        // 0 the reflection, line 1 the refraction) or the frosted lobe's draw.
+        LineDraw shaded_dielectric_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
+            LineDraw d;
+            d.origin = s.point;
+            d.density = 1.0;
+            const Real ior = s.material.ior;
+            const Colour volume = s.back ? volume_factor(s.material, s.inside_length)
+                                         : Colour{1.0, 1.0, 1.0};
+            const FacetLaw law = [&](Vec3 travel, Vec3 normal, bool from_glass) {
+                const Vec3 n = from_glass ? -1.0 * normal : normal;
+                FacetEvent e{travel, Colour{}};
+                if (s.kind == SurfaceKind::GLASS) {
+                    const DielectricInterface di = dielectric_interface(
+                        travel, n, from_glass ? ior : 1.0, from_glass ? 1.0 : ior);
+                    if (i == 0) {
+                        e.direction = di.reflected;
+                        e.weight = Colour{di.fresnel, di.fresnel, di.fresnel};
+                    } else {
+                        e.direction = di.total ? di.reflected : di.refracted;
+                        if (!di.total) {
+                            e.weight = (1.0 - di.fresnel) *
+                                       refraction_weight(s.material, from_glass ? ior : 1.0,
+                                                         from_glass ? 1.0 : ior, s.radiance);
+                        }
+                    }
+                } else {
+                    const Real branch =
+                        keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
+                    const LawSample draw = rough_dielectric_sample(
+                        s.material, frame_about_normal(n), from_glass, -1.0 * travel, branch, u,
+                        s.radiance);
+                    e.direction = draw.direction;
+                    e.weight = draw.weight;
+                    d.density = draw.pdf;
+                }
+                return e;
+            };
+            const Real x0 = keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_BRANCH);
+            const FacetWalk w = facet_walk(s.facets, s.along, s.back, x0, law);
+            d.direction = w.direction;
+            d.weight = volume * w.weight;
+            return d;
+        }
+
         LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
             const LineLayout& L = s.layout;
+            if (s.shaded && transmits(s.kind) && !s.facets.flat && i < L.base) {
+                if (s.facets.closed) {
+                    LineDraw d;
+                    d.origin = s.point;
+                    d.direction = s.along;
+                    d.density = 1.0;
+                    return d;
+                }
+                LineDraw d = shaded_dielectric_line(s, handle, i, u);
+                d.weight = s.cover * d.weight;
+                return d;
+            }
             // The law's normal: the shading normal where the point has one (13.4), else the side's.
             const Vec3 n = s.law.m;
             const Vec3 wo = -1.0 * s.along;
