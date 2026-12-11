@@ -1,6 +1,7 @@
 // Check (A4): on every scene, and on each moved by a scale and a rigid motion, every
 // triangle's pieces sum to its area to 1e-12, and points drawn on every triangle have
 // exactly one owner.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -24,8 +25,22 @@ int main(int argc, char** argv) {
           "slit",     "three_rooms",  "two_boxes",  "enclosure", "emitting_box",
           "open_sky", "sphere_tight", "prism",      "ramp",      "grid_2",
           "grid_4",   "grid_8",   "glint_ball", "mirror_patch", "colour_balls_wall"};
+    // The complex scenes (a million triangles and more: seconds each, minutes together) are run
+    // by name: `check_ownership reading_room arcade workshop blog_contract_room`.
+    const std::vector<std::string> by_name = {"reading_room", "arcade", "workshop", "blog_contract_room"};
     for (const std::string& kit : kit_scene_names()) {
-        names.push_back(kit);
+        if (std::find(by_name.begin(), by_name.end(), kit) == by_name.end()) {
+            names.push_back(kit);
+        }
+    }
+    std::vector<std::string> given;
+    for (int a = 1; a < argc; ++a) {
+        if (std::string(argv[a]).rfind("--", 0) != 0) {
+            given.push_back(argv[a]);
+        }
+    }
+    if (!given.empty()) {
+        names = given;
     }
     for (const std::string& name_text : names) {
         const char* name = name_text.c_str();

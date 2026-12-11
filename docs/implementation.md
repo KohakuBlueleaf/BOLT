@@ -2004,7 +2004,24 @@ read by the reader (1.2), so that what the reader fills is what the scene holds:
 of alphaMode MASK in front of a ball, its texture an ellipse with a vein and alpha 0 outside),
 opacity_pane (a BLEND pane, alpha 0.4, in front of the trio), coat_ball (a red base under a
 coat of factor 1, a blue base under a coat whose factor is a checker texture), normal_plate (a
-plate with a normal map of tiles and a TANGENT attribute, and a second without tangents). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
+plate with a normal map of tiles and a TANGENT attribute, and a second without tangents). The goal's four complex scenes (`scene/kit_complex.cpp`, `kit_props.cpp`: the shapes are this
+repository's own, written from the sizes and profiles of the kit's descriptions, the textures its
+own patterns with the kit's colours and scales; a textured material's picture is divided by its
+largest value a channel and the base colour factor is that value, so that the albedo bound is the
+colour's): reading_room (two rooms, a window in the west wall and a doorway in the partition cut
+into slabs; a table, five chairs, a glass vase and a metal bowl with fruit, two shelves with books
+in rows and jars, an armchair, a side table, a table lamp whose bulb is the emitter, a rug, two
+paintings; the sun through the window as a directional lamp and a sky map of 512 x 256 pixels; the
+floor carries a plank normal map: its data is read, the kind's event for it is another worker's),
+arcade (a gallery behind nine fluted columns and eight arches, urns on plinths with a coated glaze,
+benches, two glass orbs on pedestals, the low sun and the sky map; 1.39 million triangles in 38
+regions), workshop (a closed room, a bench with tools, a copper pot and green glass bottles with an
+attenuation colour, a pegboard of alphaMode MASK, a wall shelf with jars and bottles and a glowing
+strip, crates, two stools, a pendant, a spot light over the bench, an area lamp as the skylight; the
+brick walls carry a tile normal map) and blog_contract_room (the cell contract's toy room; left out:
+the water's waves, since the height surface is not a kind yet: the water is a flat closed body of
+glass of index 1.33 between the basin's boards; and the fog cell that holds a cube, which the kit
+leaves out too). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
 is refused as a base colour) and index 1.5: mat_glass_solid (a ball, a block and a ball tinted by an
 attenuation colour over a striped board), contact_plate (index 1, on the floor) and
 contact_plate_lifted (0.05 above it), the gs_ scenes of glass touching glass, a diffuse box or a
