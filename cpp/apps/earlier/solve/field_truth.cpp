@@ -14,8 +14,8 @@
 #include "bolt/frontend/triangles/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/earlier/field/store.hpp"
+#include "bolt/earlier/read/reference_scene.hpp"
 #include "bolt/earlier/read/reference_store.hpp"
-#include "bolt/scene/scenes.hpp"
 #include "bolt/earlier/solve/truth.hpp"
 
 using namespace bolt;
@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
     const int lamp_p = std::atoi(argv[8]), lamp_d = std::atoi(argv[9]);
     const int env_p = std::atoi(argv[10]), env_d = std::atoi(argv[11]);
     const std::string source = argv[12];
-    const Scene scene = scene_by_name(argv[1], 16, 9);
+    const Scene scene = reference_scene(argv[1]);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = build_interface(scene, n, K, {}, sp.splits);
     const std::string dir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d) + sp.tag, m,

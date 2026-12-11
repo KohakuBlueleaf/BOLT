@@ -1952,6 +1952,23 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   metallic-roughness law at two roughnesses, a texture, smooth and frosted glass, the medium at
   g = 0 and g = 0.7; (3) a face a surface lies in is left out of (2) (the radiance at its plane
   is the surface's own).
+- **The reference of a scene is made once and read.** The cell-free particles of a scene are
+  traced once (`reference_store SCENE OUT`) and every crossing of a region's face is written to a
+  file (`earlier/read/reference_store`): the point on the face in the face's own axes, the
+  direction, the flux by channel, the ordinal among its particle's crossings, the region, the
+  face and the flags (into, scattered, environment, born here), 40 bytes in 32-bit reals, a
+  particle's crossings one after another; a header holds the scene's name and a digest of its
+  regions, triangles and materials, so that another scene or another build is refused by a
+  sentence, and a block a batch (its source, its particles, its crossings, its ledger). Nothing
+  of `n`, `K` or a cutting is in it: any binning is made from it afterwards, by the same
+  tally (`EntryTally`) that counts live particles, to the bit when read in the order of the
+  same stream (`check_reference_store`). A store is at most about 2 GB (a ruler reads it in
+  seconds): the count of particles is the fewest of one million, what fits the bound at the
+  crossings a particle a probe measures, and what fits twenty minutes of the cores, in 8
+  batches; the block header says it. The rulers that count cell-free particles (`ray_form_truth`,
+  `field_truth`) read the store and trace nothing; a ruler with no store says in one sentence
+  how to make it. The rulers that follow the cells' own ray form (`particle_tally`) do not
+  read it: their classes (mixed by a field-law line) are the cells'.
 - **Lines for the table.** `G` is held against dense deterministic lines from each out-entry.
 - **Analytic cases.** The furnace, a closed room with uniform emission and albedo: every
   pixel is `Le (1 - rho^N) / (1 - rho)` for walks cut after `N` events, to rounding, by the

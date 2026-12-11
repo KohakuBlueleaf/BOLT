@@ -12,7 +12,9 @@
 //           seconds a particle and a batch's set-up, and the particles are the fewest of `particles` x batches, what fits
 //           max_bytes (40 bytes a crossing) and what fits budget, each at 0.8 of what the
 //           probe says, in `batches` batches; the probe and the count chosen are printed
-//           and the count is in the file's block headers.
+//           and the count is in the file's block headers; read=1 reads the store OUT of the
+//           scene through once instead (checks it is the scene's, prints the particles,
+//           the crossings and the seconds the read took, the chunks converted and summed).
 // The lamps' particles are made if the scene has an emitter, the environment's if it has an
 // environment; each source gets `batches` batches of `particles`. Prints, a source at a
 // time, the particles a second, the crossings and the file's size.
@@ -70,6 +72,34 @@ int main(int argc, char** argv) {
     const std::string name = positional[0];
     const Scene scene = reference_scene(name);
     const std::string path = reference_path(positional[1], name);
+    if (key("read", 0) != 0) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const ReferenceReader store(path);
+        store.require_scene(scene);
+        std::uint64_t crossings = 0, particles = 0;
+        Real flux = 0.0;
+        for (const std::uint32_t source : {REFERENCE_LAMPS, REFERENCE_ENVIRONMENT}) {
+            for (const StoredBatch& b : store.batches(source)) {
+                particles += b.particles;
+            }
+            store.read(
+                source, [](const StoredBatch&) {},
+                [&](const Crossing* c, std::size_t n) {
+                    crossings += n;
+                    for (std::size_t i = 0; i < n; ++i) {
+                        flux += c[i].flux.x + c[i].flux.y + c[i].flux.z;
+                    }
+                },
+                [](const StoredBatch&) {});
+        }
+        std::printf("read %s: %llu particles, %llu crossings, %.1f s to read through once "
+                    "(flux sum %.6g)\n",
+                    path.c_str(), static_cast<unsigned long long>(particles),
+                    static_cast<unsigned long long>(crossings),
+                    std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count(),
+                    flux);
+        return 0;
+    }
     bool lamps = false;
     for (const Triangle& t : scene.triangles) {
         const Colour e = scene.materials[static_cast<std::size_t>(t.material)].emitted;
