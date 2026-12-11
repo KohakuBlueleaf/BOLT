@@ -18,7 +18,8 @@ namespace bolt {
     struct PictureComparison {
         // The mean of (a - b) over the picture, in the picture's units and in standard
         // errors.
-        Real deviation = 0.0, z = 0.0;
+        // Its standard error is `se` (both pictures' noise).
+        Real deviation = 0.0, z = 0.0, se = 0.0;
         // The mean of b (the truth) and the deviation relative to it.
         Real truth_mean = 0.0, relative = 0.0;
         // The blocks of `block` x `block` pixels: their number, those beyond 3 standard

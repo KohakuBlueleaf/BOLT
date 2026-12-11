@@ -35,6 +35,7 @@ namespace bolt {
         const Real n = static_cast<Real>(a.width) * a.height;
         c.deviation = sum / n;
         c.z = var > 0.0 ? sum / std::sqrt(var) : 0.0;
+        c.se = std::sqrt(var) / n;
         c.truth_mean = mean_b / n;
         c.relative = c.truth_mean != 0.0 ? c.deviation / c.truth_mean : 0.0;
         for (int j0 = 0; j0 < a.height; j0 += block) {
