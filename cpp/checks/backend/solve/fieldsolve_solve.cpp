@@ -39,7 +39,7 @@
 #include "bolt/backend/carry/rays_from_field.hpp"
 #include "bolt/backend/solve/solve.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
-#include "bolt/frontend/handmade/more_cells.hpp"
+#include "bolt/frontend/handmade/cells.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "fieldsolve_cells.hpp"
 

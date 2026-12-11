@@ -1,6 +1,8 @@
-// What the hand-written cells share (private to handmade/src): the box a cell stands
-// on, the packing of reals into a handle, the free flight of a line through the empty
-// box, the answers every cell makes.
+// The box a hand-written cell stands on and its binding to the entries (private to
+// frontend/handmade): the box with its entries and locator, which express(entries)
+// rebinds; the packing of reals into a handle, the free flight of a line through the
+// empty box, the answers every cell makes, the tests of a segment against a surface or
+// a body.
 #pragma once
 
 #include <algorithm>
@@ -13,7 +15,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/frontend/handmade/box.hpp"
-#include "bolt/frontend/handmade/cells.hpp"
+#include "bolt/frontend/handmade/handmade_cell.hpp"
 #include "bolt/unified/locate.hpp"
 
 namespace bolt {
@@ -227,113 +229,6 @@ namespace bolt {
             return size;
         }
 
-        // The row of a diffuse event on the piece: for a line carrying LIGHT rho / K^2
-        // on each out-entry of the piece; for a line carrying RADIANCE rho / (pi area)
-        // on each in-entry of the piece, or, with `product` >= 0, rho / pi on the one
-        // unknown of the piece in the named product of that index.
-        inline void diffuse_row(const Box& b, int piece, const Line& line, Colour rho,
-                                int product, Receiver& row) {
-            const int KK = b.geometry.K * b.geometry.K;
-            if (line.carries == Line::Carries::LIGHT) {
-                const EntryGroup g =
-                    b.entries.out_group[static_cast<std::size_t>(piece)];
-                for (int k = 0; k < KK; ++k) {
-                    row.add({{SetKind::OUT, 0}, g.first + k},
-                            (1.0 / KK) * (line.weight * rho));
-                }
-            } else if (product >= 0) {
-                row.add({{SetKind::PRODUCT, product}, piece},
-                        (1.0 / PI) * (line.weight * rho));
-            } else {
-                const EntryGroup g =
-                    b.entries.in_group[static_cast<std::size_t>(piece)];
-                const Real area =
-                    b.entries.pieces[static_cast<std::size_t>(piece)].area;
-                for (int k = 0; k < KK; ++k) {
-                    row.add({{SetKind::IN, 0}, g.first + k},
-                            (1.0 / (PI * area)) * (line.weight * rho));
-                }
-            }
-        }
-
-        // An IN -> OUT sparse block of the triplets, kept by piece, with its arrival.
-        inline Block table_block(const std::vector<int>& rows,
-                                 const std::vector<int>& cols,
-                                 const std::vector<Colour>& vals, const CellEntries& e,
-                                 Arrival arrival) {
-            std::vector<int> group_of_column;
-            for (int c = 0; c < e.in_count(); ++c) {
-                group_of_column.push_back(e.in_ref[static_cast<std::size_t>(c)].piece);
-            }
-            Block block;
-            block.from = {SetKind::IN, 0};
-            block.to = {SetKind::OUT, 0};
-            block.arrival = arrival;
-            block.payload = make_sparse_block(rows, cols, vals, group_of_column,
-                                              static_cast<int>(e.pieces.size()));
-            return block;
-        }
-
-        // The diffuse slab's field part on the entries e: two blocks. KEPT: the free
-        // passage through the box (the columns of the other faces, as the framework's
-        // builder built them with `passage`); MIXED: the Lambert part, the surface's
-        // own columns in closed form (rho / K^2 on each out-entry of the piece).
-        // *field_rays gets, by in-entry, the lines of the column (0 for a closed form).
-        inline FieldPart diffuse_field(const Box& box, const RayPart& rays, Colour rho,
-                                       const FieldBuildCounts& passage,
-                                       const CellEntries& e,
-                                       std::vector<int>* field_rays) {
-            UnifiedCell twin;
-            twin.geometry = box.geometry;
-            twin.rays = rays;
-            const BuiltFieldPart built = build_field_part(twin, e, passage);
-            const int KK = box.geometry.K * box.geometry.K;
-            const auto on_surface = [&](int c) {
-                const int piece = e.in_ref[static_cast<std::size_t>(c)].piece;
-                return e.pieces[static_cast<std::size_t>(piece)].face == box.face;
-            };
-            std::vector<int> counts(static_cast<std::size_t>(e.in_count()), 0);
-            std::vector<int> mrows, mcols;
-            std::vector<Colour> mvals;
-            for (int c = 0; c < e.in_count(); ++c) {
-                if (!on_surface(c)) {
-                    counts[static_cast<std::size_t>(c)] =
-                        built.rays[static_cast<std::size_t>(c)];
-                    continue;
-                }
-                const EntryGroup out = e.out_group[static_cast<std::size_t>(
-                    e.in_ref[static_cast<std::size_t>(c)].piece)];
-                for (int k = 0; k < KK; ++k) {
-                    mrows.push_back(out.first + k);
-                    mcols.push_back(c);
-                    mvals.push_back((1.0 / KK) * rho);
-                }
-            }
-            // The twin's columns of the other faces, each by what it kept and mixed.
-            std::vector<int> krows, kcols;
-            std::vector<Colour> kvals;
-            for (std::size_t b = 0; b < built.part.blocks.size(); ++b) {
-                const SparseBlock& s =
-                    std::get<SparseBlock>(built.part.blocks[b].payload);
-                const bool kept = built.part.blocks[b].arrival == Arrival::KEPT;
-                for (std::size_t k = 0; k < s.vals.size(); ++k) {
-                    if (on_surface(s.cols[k])) {
-                        continue;
-                    }
-                    (kept ? krows : mrows).push_back(s.rows[k]);
-                    (kept ? kcols : mcols).push_back(s.cols[k]);
-                    (kept ? kvals : mvals).push_back(s.vals[k]);
-                }
-            }
-            FieldPart part;
-            part.blocks.push_back(table_block(krows, kcols, kvals, e, Arrival::KEPT));
-            part.blocks.push_back(table_block(mrows, mcols, mvals, e, Arrival::MIXED));
-            if (field_rays) {
-                *field_rays = counts;
-            }
-            return part;
-        }
-
         // Whether the surface in the face `box.face` blocks a straight segment (a
         // connection is a visibility question): it does when the segment crosses the
         // face's plane strictly, its end points on the two sides, at a point of the
@@ -420,6 +315,28 @@ namespace bolt {
                 s.st = x.st;
             }
             return s;
+        }
+
+        inline Vec3 line_origin(const Box& b, const Line& line) {
+            return line.start == Line::Start::ENTER
+                       ? b.geometry.faces[static_cast<std::size_t>(line.face)].point(
+                             line.st)
+                       : line.origin;
+        }
+
+        // Free flight through the empty box from o along d: the pass at the box's exit.
+        inline Answer box_pass(const Box& b, Vec3 o, Vec3 d, Colour weight) {
+            Trace t;
+            t.direction = d;
+            RayExit x;
+            if (!ray_exit(b.geometry, o, d, x)) {
+                return ended(0.0);
+            }
+            t.distance = std::max<Real>(0.0, x.distance);
+            t.face = x.face;
+            t.st = x.st;
+            t.point = x.point;
+            return passed(t, weight);
         }
 
     }  // namespace detail

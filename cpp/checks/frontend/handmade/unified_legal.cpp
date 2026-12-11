@@ -18,7 +18,6 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/handmade/box.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
-#include "bolt/frontend/handmade/more_cells.hpp"
 #include "bolt/unified/legal.hpp"
 #include "bolt/unified/locate.hpp"
 

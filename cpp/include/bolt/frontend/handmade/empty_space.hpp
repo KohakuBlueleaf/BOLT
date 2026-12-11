@@ -6,7 +6,7 @@
 
 #include <optional>
 
-#include "bolt/frontend/handmade/cells.hpp"
+#include "bolt/frontend/handmade/handmade_cell.hpp"
 
 namespace bolt {
 

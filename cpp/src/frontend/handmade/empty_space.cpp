@@ -4,7 +4,7 @@
 #include <limits>
 
 #include "bolt/core/squares.hpp"
-#include "common.hpp"
+#include "box_cell.hpp"
 
 namespace bolt {
 
