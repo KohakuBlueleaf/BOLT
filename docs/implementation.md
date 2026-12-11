@@ -252,6 +252,40 @@ This is a statement about cells and faces and holds whichever way the scene is t
 was missing: pieces reached from a doorway into the room, and the partitions' far faces
 received 3 to 12 % too much light at any count of bins, 5 % of a dark room's picture.
 
+**Common pieces on a shared part.** A part shared by two cells `c` and `c'` has the SAME
+position pieces on both sides: a piece is one connected component of (a leaf of `c`'s face)
+and (a leaf of `c'`'s face) and the part's open support, cut by the lines of both faces (a
+line of one face cuts the cells of the other that its stretch meets, as it cuts its own); the
+two cells' cuts of the part are refined into one. It is the same kind of rule as that a piece
+never spans two parts or the two sides of a cut line: a bin is where a light is one number, and
+two cells that name the same rays by two partitions make a number of one of them the mean of
+the other's. What stays each cell's own: its counts `n` and `K`, its leaves on its exposed
+parts, its direction squares and axes (the direction proportion `Q` of 3.2 is untouched). The
+cell with the coarser leaves is given more pieces on that part (a leaf of `c` is held as
+several pieces, those of the finer cell inside it); no merging by a length; a leaf pair that
+meets in a share under `1e-12` of the smaller leaf's area gives no piece, on either side.
+- **Why (numerical).** With two partitions the position hand-over is `P = R A`, `A` the
+  average of the sender's flux density over its own piece and `R` the prolongation onto the
+  receiver's pieces: for a flux density `f` on the part the receiver's piece `j` is given
+  `area(j)` times the mean of `f` over the sender's piece `i` that holds `j`, so its error is
+  `area(j) (mean_i f - mean_j f)`: zero only where `f` is uniform over `i`, and an operator of
+  norm 1 whatever the size of the pieces (halving both partitions halves a first difference
+  inside `i` but not the fraction of the light it misplaces where the light has a structure
+  inside `i`: a caustic, a shadow, a contact). With one partition `P = I`, and the term is
+  exactly zero; what remains is each cell's own operator at the common pieces. Nothing in it is
+  a length, an orientation or an entity, and it is the same whichever of the two cells is the
+  larger.
+- **Consequences.** A cell's pieces on a shared part depend on its neighbour's cuts: two cells
+  of equal content (one operator, shared by the builder's key) share it only where their pieces
+  are equal (the key holds the pieces, bit for bit). Everything after the interface sees pieces
+  as polygons with areas, as before; the two sides of a common piece have one area. Where the
+  leaves of the two cells do not align the common pieces may be thin: they are pieces like any
+  other. A cell given by a host with its own bins and no leaves to add is the limit: its
+  neighbour's pieces are cut to its own, and the hand-over stays the area proportion of 3.2 on
+  that part only.
+- The rule is a key of the frame (`common_pieces`); the hand-over across a common piece is the
+  identity in position, exactly (the value 1, and the direction proportion `Q`).
+
 **Direction squares.** The directions through a face are cut into `K x K` squares by the
 concentric map of the unit square onto the unit disc: a direction `w` has the disc point
 `(w . u, w . v)`, with `u, v` the unit vectors of the FACE'S OWN two axes (section 3.1), and
@@ -312,7 +346,8 @@ The out-light of cell `c` through a shared part is the in-light of the other cel
 same rays. Each cell names them by its own position pieces and its own squares, so the
 hand-over is the product of two partitions:
 - **position**: flux of piece `i` of `c` goes to the pieces `j` of `c'` in the proportions
-  `area(i and j) / area(i)`, the intersections exact;
+  `area(i and j) / area(i)`, the intersections exact; across a part with common pieces
+  (section 3) `i` and `j` are one piece and the proportion is 1;
 - **direction** (the `Q` of the formulation): the two faces' axes differ by an isometry `S` of
   the plane (`disc' = S disc`); flux of square `k` of `c` goes to the squares `k'` of `c'` in
   the proportions `mu(k and S^-1 k') / mu`. It is computed by a lattice of `m x m` midpoints
