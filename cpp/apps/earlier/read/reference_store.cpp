@@ -30,6 +30,7 @@
 #include <omp.h>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/earlier/read/control.hpp"
 #include "bolt/earlier/read/particles.hpp"
 #include "bolt/earlier/read/reference_scene.hpp"
 #include "bolt/earlier/read/reference_store.hpp"
@@ -72,6 +73,15 @@ int main(int argc, char** argv) {
     const std::string name = positional[0];
     const Scene scene = reference_scene(name);
     const std::string path = reference_path(positional[1], name);
+    // A scene the tracer cannot follow is not stored: no file is made of it.
+    if (key("read", 0) == 0) {
+        const std::string unread = unread_by_control(scene);
+        if (!unread.empty()) {
+            std::fprintf(stderr, "no store is made: the control path tracer cannot follow the "
+                                 "scene: %s\n", unread.c_str());
+            return 2;
+        }
+    }
     if (key("read", 0) != 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const ReferenceReader store(path);

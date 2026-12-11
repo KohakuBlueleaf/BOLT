@@ -6,12 +6,19 @@
 
 #include <array>
 #include <atomic>
+#include <string>
 #include <vector>
 
 #include "bolt/earlier/read/estimator.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
+
+    // "" when the control reads everything the scene has; else the sentence the control (and
+    // reference_store, before it makes a file) refuses with: it reads none of the opacity, the
+    // clear coat and the normal map of a material, none of the lamps with no geometry and not
+    // the sky map (scene/material_rules.hpp, scene/lamp_rules.hpp); the shading normals it reads.
+    std::string unread_by_control(const Scene& scene);
 
     class ControlTracer {
     public:

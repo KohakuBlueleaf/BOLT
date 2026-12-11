@@ -9,6 +9,8 @@
 #include <tuple>
 
 #include "bolt/frontend/triangles/guard.hpp"
+#include "bolt/scene/lamp_rules.hpp"
+#include "bolt/scene/material_rules.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
 #include "bolt/frontend/triangles/surface_law.hpp"
@@ -102,8 +104,18 @@ namespace bolt {
 
     }  // namespace
 
+    std::string unread_by_control(const Scene& scene) {
+        const std::string lamps = unread_lamps(scene);
+        const std::string materials = unread_materials(scene, false, false, false);
+        return lamps.empty() ? materials : materials.empty() ? lamps : lamps + "; " + materials;
+    }
+
     ControlTracer::ControlTracer(const Scene& scene) : scene_(scene) {
         light_of_.assign(scene.triangles.size(), -1);
+        const std::string unread = unread_by_control(scene);
+        if (!unread.empty()) {
+            throw std::invalid_argument("the control path tracer: " + unread);
+        }
         refuse_invalid(scene);
         validate_media(scene);
         for (const Material& m : scene.materials) {

@@ -22,6 +22,7 @@
 #include "bolt/frontend/triangles/guard.hpp"
 #include "bolt/frontend/triangles/make_cells.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/earlier/read/control.hpp"
 #include "bolt/earlier/read/world.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/gltf.hpp"
@@ -503,6 +504,40 @@ int main(int argc, char** argv) {
         bad.override_line = "material nothing roughness 0";
         verdict("an override of a missing material is refused",
                 refused(write_scene(dir.string(), "bad", bad), "nothing"));
+    }
+
+    // The control reads none of the opacity, the clear coat, the normal map and the lamps with
+    // no geometry and the sky map: it refuses the scene by the sentence of the rule, and a scene
+    // with none of them is built.
+    {
+        const auto control_refuses = [](const Scene& s, const char* part) {
+            try {
+                const ControlTracer tracer(s);
+            } catch (const std::invalid_argument& e) {
+                return std::string(e.what()).find(part) != std::string::npos;
+            }
+            return false;
+        };
+        verdict("the control refuses an alpha mode MASK or BLEND",
+                control_refuses(scene_by_name("opacity_leaf", 32, 18), "alpha mode MASK or BLEND"));
+        verdict("the control refuses a clear coat",
+                control_refuses(scene_by_name("coat_ball", 32, 18), "a clear coat"));
+        Scene mapped = scene_by_name("room", 32, 18);
+        mapped.materials[0].normal.texture = 0;
+        verdict("the control refuses a normal map", control_refuses(mapped, "a normal texture"));
+        verdict("the control refuses a point light",
+                control_refuses(scene_by_name("point_room", 32, 18), "point light"));
+        verdict("the control refuses a spot light",
+                control_refuses(scene_by_name("spot_room", 32, 18), "spot light"));
+        verdict("the control refuses a directional light",
+                control_refuses(scene_by_name("sun_room", 32, 18), "directional light"));
+        verdict("the control refuses a sky map",
+                control_refuses(scene_by_name("sky_room", 32, 18), "a sky map"));
+        verdict("a scene with none of them is built", [] {
+            const Scene room = scene_by_name("room", 32, 18);
+            const ControlTracer tracer(room);
+            return unread_by_control(room).empty();
+        }());
     }
 
     std::filesystem::remove_all(dir);
