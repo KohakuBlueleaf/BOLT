@@ -3,10 +3,12 @@
 // screen under its lamp (alpha blended, alpha masked by a texture's alpha), the same in a
 // furnace (every surface emits and reflects alike, so a covered and an empty part leave the
 // field as it is), and a ball in the room whose surface has a clear coat over a diffuse base,
-// a plastic and a metal (and the furnace's).
+// a plastic and a metal (and the furnace's), and a screen with a normal map (13.7).
 #pragma once
 
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -21,7 +23,7 @@ namespace triangle_scenes {
         return {"opacity_blend",      "opacity_mask",       "opacity_one_sided",   "opacity_opaque",   "opacity_clear",   "opacity_full",
                 "opacity_furnace",    "opacity_mask_furnace", "coat_diffuse_ball",
                 "coat_plastic_ball",  "coat_metal_ball",    "coat_furnace",
-                "coat_metal_furnace"};
+                "coat_metal_furnace",  "mapped_plate",       "mapped_furnace",     "mapped_flat"};
     }
 
     // The ball of radius r (a closed mesh, one-sided, outward) centred at c, its tight region.
@@ -74,6 +76,35 @@ namespace triangle_scenes {
         t.image.channels = 4;
         t.image.bytes = {255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 255};
         t.nearest = true;
+        s.textures.push_back(t);
+        return static_cast<int>(s.textures.size()) - 1;
+    }
+
+    // A texture of normals (13.7), RGB, one texel a tilt `degrees` of the normal toward +x, -x, +y,
+    // -y of the tangent frame (a 2 x 2 pattern), or one texel of the tilt toward +x (`single`).
+    inline int add_normal_texture(Scene& s, Real degrees, bool single) {
+        const auto texel = [&](Real dx, Real dy) {
+            const Real a = degrees * PI / 180.0;
+            const Real x = std::sin(a) * dx, y = std::sin(a) * dy, z = std::cos(a);
+            return std::array<std::uint8_t, 3>{
+                static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (x + 1.0))),
+                static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (y + 1.0))),
+                static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (z + 1.0)))};
+        };
+        Texture t;
+        t.image.channels = 3;
+        t.nearest = true;
+        std::vector<std::array<std::uint8_t, 3>> texels;
+        if (single) {
+            t.image.width = t.image.height = 1;
+            texels = {texel(1, 0)};
+        } else {
+            t.image.width = t.image.height = 2;
+            texels = {texel(1, 0), texel(-1, 0), texel(0, 1), texel(0, -1)};
+        }
+        for (const auto& c : texels) {
+            t.image.bytes.insert(t.image.bytes.end(), c.begin(), c.end());
+        }
         s.textures.push_back(t);
         return static_cast<int>(s.textures.size()) - 1;
     }
@@ -142,6 +173,18 @@ namespace triangle_scenes {
             m.coat.roughness = 0.1;
             s.materials.push_back(m);
             add_sphere(s, "ball", {2.0, 0.5, 2.5}, 0.5, static_cast<int>(s.materials.size()) - 1);
+        } else if (name.rfind("mapped", 0) == 0) {
+            // A screen with a normal map: a Lambert plate of the room's grey under its lamp, or in
+            // the furnace a lossless white reflector with the one tilted texel (what the map costs
+            // it is the dropped share of 13.4's rule alone).
+            Material m;
+            m.rho = furnace ? Colour{1.0 - 1e-9, 1.0 - 1e-9, 1.0 - 1e-9} : Colour{0.8, 0.6, 0.3};
+            m.normal.texture = add_normal_texture(s, 30.0, furnace);
+            // mapped_flat: the same plate and texture with the map's scale 0 (a flat map).
+            m.normal.scale = name == "mapped_flat" ? 0.0 : 1.0;
+            s.materials.push_back(m);
+            add_screen(s, "screen", 2.4, 1.0, 3.0, 1.5, 3.5, static_cast<int>(s.materials.size()) - 1,
+                       false, 1.0);
         }
         return s;
     }

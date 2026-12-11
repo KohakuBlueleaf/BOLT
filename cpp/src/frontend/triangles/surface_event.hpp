@@ -28,6 +28,10 @@
 //             diffuse base is linear in the base colour c with nothing else depending on
 //             c at metallic 0, so f_d = (1 - metallic) (f(metallic 0, c) - f(metallic 0,
 //             c = 0)).
+// A point with a shading normal (vertex normals or a normal map, 13.4, 13.7) takes its law (the
+// base law, the clear coat) in the frame of that normal, and every line's weight and the kernel
+// are multiplied by 13.4's min(1, q(wo) / q(wi)) (material/shaded_surface.hpp): 0 for a direction
+// either surface closes. A transmitting surface does not read shading normals.
 // The event writes no row: the distribution of what leaves a surface inside a region over
 // the region's faces is the cell's whole walk, which only its lines realise (5.1: an
 // event may write no row; the field-law line is then the realisation of the row).
@@ -100,6 +104,10 @@ namespace bolt {
             LineLayout layout;
             // The clear coat at the point (13.6).
             Coat coat;
+            // The frame the surface's law is taken in: the shading normal's where the point has
+            // one (a smooth triangle, a normal map: 13.4, 13.7; `shaded`), else `side`.
+            bool shaded = false;
+            Frame law;
         };
 
         // The handle of an event at `point` of piece `piece` (the cell's frame), the

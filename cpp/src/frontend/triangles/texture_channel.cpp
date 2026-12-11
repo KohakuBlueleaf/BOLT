@@ -28,6 +28,8 @@ namespace bolt {
                         return 0;
                     case Channel::GREEN:
                         return im.channels >= 3 ? 1 : 0;
+                    case Channel::BLUE:
+                        return im.channels >= 3 ? 2 : 0;
                     case Channel::ALPHA:
                         return im.channels == 4 ? 3 : im.channels == 2 ? 1 : -1;
                 }

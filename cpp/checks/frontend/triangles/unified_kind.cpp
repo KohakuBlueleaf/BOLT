@@ -9,6 +9,10 @@
 //     surfaces (the control, independent of cells), by blocks, with the standard errors of
 //     both.
 // (d) Opacity: the screen's events, kernel and transmittance, exactly.
+// (e) Normal maps and shaded surfaces (13.4, 13.7): a plate with one tilted texel (a lossless
+//     Lambert reflector, a tilt of the normal toward the tangent +x), a plate with four, and the
+//     same at scale 0: every row of legal() holds, reciprocity included; the event's lines and
+//     kernel are the shaded law's (material/shaded_surface) pointwise.
 // (c) Equal content is built once: two equal cubes side by side, one build and one cache hit.
 #include <array>
 #include <cmath>
@@ -26,6 +30,7 @@
 #include "bolt/core/squares.hpp"
 #include "bolt/earlier/read/control.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
+#include "bolt/material/shaded_surface.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/unified/legal.hpp"
 #include "common/triangle_scenes.hpp"
@@ -298,6 +303,90 @@ int main(int argc, char** argv) {
             expect(near(crossing(covered.x, covered.y), Colour{}, tol) &&
                        near(crossing(empty.x, empty.y), Colour{1.0, 1.0, 1.0}, tol),
                    "MASK: a segment across a covered texel is blocked, across an empty one it is not");
+        }
+    }
+
+
+    // (e) normal maps (13.7) and the shaded law (13.4), the plates of triangle_scenes.
+    {
+        // The tilt the texel's bytes give (the quantised 30 degrees): the shading normal in the
+        // frame (t, b, n) = (+x, -z, +y) of the plate is v / |v|, v = 2 rgb - 1.
+        const auto probe_scene = std::make_shared<const Scene>(
+            triangle_scenes::make("mapped_furnace", 32, 18));
+        const Image& im = probe_scene->textures.back().image;
+        const Vec3 v{2.0 * im.at(0, 0, 0) / 255.0 - 1.0, 2.0 * im.at(0, 0, 1) / 255.0 - 1.0,
+                     2.0 * im.at(0, 0, 2) / 255.0 - 1.0};
+        const Vec3 shading = normalize(Vec3{v.x, v.z, -v.y});
+        const Vec3 geometric{0.0, 1.0, 0.0};
+        for (const char* name : {"mapped_flat", "mapped_furnace", "mapped_plate"}) {
+            const auto scene = std::make_shared<const Scene>(triangle_scenes::make(name, 32, 18));
+            UnifiedScene u = unified_scene(scene, 4, 3);
+            const AssembledScene assembled = assemble(u.cells, 4, 2, 4);
+            const std::size_t screen = scene->regions.size() - 1;
+            LegalOptions o;
+            o.build = builder_counts(64);  // a lossless surface's walk is cut by count
+            o.standard_errors = STANDARD_ERRORS;
+            const LegalReport r = legal(u.cells[screen], assembled.cell_entries[screen], o);
+            expect(r.ok(), std::string(name) + ": every row of legal() holds, reciprocity included");
+            if (std::string(name) != "mapped_furnace") {
+                continue;
+            }
+            const UnifiedCell& cell = u.cells[screen];
+            const Vec3 centre = cell.placement.origin;
+            const Real rho = scene->materials[static_cast<std::size_t>(
+                                 scene->triangles.back().material)].rho.x;
+            Line l;
+            l.start = Line::Start::INSIDE;
+            l.origin = Vec3{2.0, 2.43, 2.5} - centre;
+            l.direction = {0.0, -1.0, 0.0};
+            Collect row;
+            const Answer on = cell.rays.answer(l, row);
+            expect(on.kind == Answer::Kind::EVENT && on.lines == 0,
+                   "the plate: an event with the field-law line alone (a Lambert surface)");
+            Material lambert;
+            lambert.rho = {rho, rho, rho};
+            const Frame frame = frame_about_normal(shading);
+            const Vec3 wo{0.0, 1.0, 0.0};
+            // The kernel against the law's f cos_g over a grid of directions, and the flux.
+            Real worst = 0.0, flux = 0.0;
+            constexpr int P = 200;
+            for (int i = 0; i < P; ++i) {
+                const Real theta = 0.5 * PI * (i + 0.5) / P;
+                for (int j = 0; j < P; ++j) {
+                    const Real phi = 2.0 * PI * (j + 0.5) / P;
+                    const Vec3 w{std::sin(theta) * std::cos(phi), std::cos(theta),
+                                 std::sin(theta) * std::sin(phi)};
+                    const Real k = cell.rays.kernel(on.handle, Toward{false, w}).value.x;
+                    const Real want =
+                        shaded_response(lambert, frame, geometric, wo, w).f.x * w.y;
+                    worst = std::max(worst, std::abs(k - want));
+                    flux += k * std::sin(theta) * (0.5 * PI / P) * (2.0 * PI / P);
+                }
+            }
+            expect(worst <= 1e-12, "the kernel is the shaded law's f cos_g over 40000 directions");
+            // The field-law line against the law's draw, and its mean weight against the flux.
+            constexpr int G = 128;
+            Real line_error = 0.0, mean = 0.0;
+            for (int i = 0; i < G; ++i) {
+                for (int j = 0; j < G; ++j) {
+                    const Vec2 uu{(i + 0.5) / G, (j + 0.5) / G};
+                    const LineDraw d = cell.rays.line(on.handle, 0, uu);
+                    const LawSample s = shaded_sample(lambert, frame, geometric, wo, 0.5, uu);
+                    line_error = std::max({line_error, std::abs(d.weight.x - s.weight.x),
+                                           length(d.direction - s.direction)});
+                    mean += d.weight.x / (G * G);
+                }
+            }
+            expect(line_error <= 1e-12, "the field-law line is the shaded law's draw (direction, weight)");
+            std::printf("    tilt %.3f degrees; the viewer along the normal: the draws' mean weight %.5f, the "
+                        "kernel's flux %.5f (rho %.5f)\n",
+                        std::acos(dot(shading, geometric)) * 180.0 / PI, mean, flux, rho);
+            expect(std::abs(mean - flux) < 2e-3 && flux <= rho, "the lines and the kernel carry the same flux, at most rho");
+            // A direction the shading normal opens and the geometric surface closes: 0.
+            const Vec3 open = normalize(Vec3{0.99, -0.1, 0.0});
+            expect(cell.rays.kernel(on.handle, Toward{false, open}).value.x == 0.0 &&
+                       dot(open, shading) > 0.0,
+                   "toward a direction the shading normal opens and the geometric surface does not: 0");
         }
     }
 

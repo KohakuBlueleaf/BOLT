@@ -43,6 +43,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
+#include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "common/triangle_scenes.hpp"
 #include "bolt/unified/build_field.hpp"
@@ -277,10 +278,13 @@ int main(int argc, char** argv) {
     const Real standard_errors = static_cast<Real>(key("se", 6));
 
     const std::vector<std::string> own = triangle_scenes::names();
+    const std::vector<std::string> kit = kit_scene_names();
     const std::shared_ptr<const Scene> scene = std::make_shared<const Scene>(
         std::find(own.begin(), own.end(), name) != own.end()
             ? triangle_scenes::make(name, key("width", 64), key("height", 36))
-            : scene_by_name(name, key("width", 64), key("height", 36)));
+            : (std::find(kit.begin(), kit.end(), name) != kit.end()
+                   ? kit_scene_by_name(name, key("width", 64), key("height", 36))
+                   : scene_by_name(name, key("width", 64), key("height", 36))));
     const int events = key("events", 0) > 0 ? key("events", 0)
                                             : walk_cut(largest_albedo(*scene));
     std::printf("counts: n %d, K %d, assembly m %d q %d s %d, builder lp %d ld %d cut %d "

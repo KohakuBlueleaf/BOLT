@@ -11,6 +11,8 @@
 #include "bolt/frontend/triangles/primitive.hpp"
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
+#include "bolt/material/normal_map.hpp"
+#include "bolt/material/shaded_surface.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "texture_channel.hpp"
 
@@ -129,6 +131,9 @@ namespace bolt {
                 throw std::invalid_argument(
                     "a clear coat over a mirror or a dielectric is not built");
             }
+            if (m.normal.present() && transmits(kind)) {
+                throw std::invalid_argument("a normal map on a dielectric is not built");
+            }
             l.base = ray_line_count(kind);
             l.coat = m.coat.present();
             l.straight = m.opacity.partial();
@@ -175,6 +180,42 @@ namespace bolt {
                     }
                 }
                 return c;
+            }
+
+            // The shading normal of a point (13.4, 13.7), in the front's orientation: the
+            // interpolated vertex normal where the triangle is smooth, carried through the
+            // material's normal map where it has one. `front` the triangle's front normal. False
+            // where the triangle is flat and has no map, or where the result is the front
+            // normal itself (a flat map, no frame): the point has no shading normal and its
+            // event is the unshaded one, bit for bit.
+            bool shading_normal_at(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point,
+                                   Vec3 front, Vec3* out) {
+                const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
+                const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+                if (!t.smooth() && !m.normal.present()) {
+                    return false;
+                }
+                const Vec2 b = barycentric(t.p, point + origin);
+                const Real w0 = 1.0 - b.x - b.y;
+                Vec3 n = front;
+                if (t.smooth()) {
+                    n = normalize(w0 * t.normal[0] + b.x * t.normal[1] + b.y * t.normal[2]);
+                }
+                if (m.normal.present()) {
+                    const Vec2 uv = w0 * t.uv[0] + b.x * t.uv[1] + b.y * t.uv[2];
+                    const Vec3 tangent =
+                        w0 * t.tangent[0] + b.x * t.tangent[1] + b.y * t.tangent[2];
+                    const Real sign = w0 * t.tangent_w[0] + b.x * t.tangent_w[1] +
+                                      b.y * t.tangent_w[2];
+                    const Texture& tex = scene.textures[static_cast<std::size_t>(m.normal.texture)];
+                    const Colour texel{texture_channel(tex, uv, Channel::RED),
+                                       texture_channel(tex, uv, Channel::GREEN),
+                                       texture_channel(tex, uv, Channel::BLUE)};
+                    n = mapped_normal(tangent_frame(n, tangent, sign, t.p, t.uv), texel,
+                                      m.normal.scale);
+                }
+                *out = n;
+                return n.x != front.x || n.y != front.y || n.z != front.z;
             }
 
         }  // namespace
@@ -264,6 +305,15 @@ namespace bolt {
                 s.coat = coat_of(scene, scene.materials[static_cast<std::size_t>(pc.material)], pc,
                                  content.origin(), s.point);
             }
+            // A shading normal (smooth triangle, normal map) gives the law its frame; a
+            // transmitting surface keeps its own (13.4: not read there).
+            s.law = s.side;
+            Vec3 shading;
+            if (!transmits(s.kind) &&
+                shading_normal_at(scene, pc, content.origin(), s.point, pc.frame.m, &shading)) {
+                s.shaded = true;
+                s.law = frame_about_normal(turned_to(s.side.m, shading));
+            }
             return s;
         }
 
@@ -273,9 +323,10 @@ namespace bolt {
         LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
             LineDraw d;
             d.origin = s.point;
-            const Vec3 n = s.side.m;
+            const Vec3 n = s.law.m;
             const auto cosine_draw = [&] {
-                d.direction = lambert_direction(s.front, s.back, u);
+                d.direction = s.shaded ? lambert_direction(s.law, false, u)
+                                       : lambert_direction(s.front, s.back, u);
                 d.density = dot(d.direction, n) / PI;
             };
             switch (s.kind) {
@@ -324,7 +375,7 @@ namespace bolt {
                     const Real branch =
                         keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
                     const LawSample draw = rough_dielectric_sample(
-                        s.material, s.side, s.back, -1.0 * s.along, branch, u, s.radiance);
+                        s.material, s.law, s.back, -1.0 * s.along, branch, u, s.radiance);
                     d.direction = draw.direction;
                     d.density = draw.pdf;
                     d.weight = draw.weight * (s.back ? volume_factor(s.material, s.inside_length)
@@ -337,7 +388,7 @@ namespace bolt {
                         const Real lobe =
                             keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
                         const LawSample draw =
-                            rough_sample(s.material, s.side, wo, lobe, u);
+                            rough_sample(s.material, s.law, wo, lobe, u);
                         d.direction = draw.direction;
                         d.density = draw.pdf;
                         if (draw.pdf > 0.0) {
@@ -345,13 +396,13 @@ namespace bolt {
                             d.weight = positive(
                                 draw.weight -
                                 (cosine / draw.pdf) *
-                                    diffuse_base(s.material, s.side, wo, draw.direction));
+                                    diffuse_base(s.material, s.law, wo, draw.direction));
                         }
                         return d;
                     }
                     cosine_draw();
                     if (dot(d.direction, n) > 0.0) {
-                        d.weight = PI * diffuse_base(s.material, s.side, wo, d.direction);
+                        d.weight = PI * diffuse_base(s.material, s.law, wo, d.direction);
                     }
                     return d;
                 }
@@ -363,7 +414,8 @@ namespace bolt {
 
         LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
             const LineLayout& L = s.layout;
-            const Vec3 n = s.side.m;
+            // The law's normal: the shading normal where the point has one (13.4), else the side's.
+            const Vec3 n = s.law.m;
             const Vec3 wo = -1.0 * s.along;
             if (L.straight && i == L.straight_index) {
                 // The pass: the line goes on, untouched, with the share the surface leaves.
@@ -377,16 +429,24 @@ namespace bolt {
             if (L.coat && i == L.coat_index) {
                 LineDraw d;
                 d.origin = s.point;
-                const LawSample draw = coat_lobe_sample(s.coat, s.side, wo, u);
+                const LawSample draw = coat_lobe_sample(s.coat, s.law, wo, u);
                 d.direction = draw.direction;
                 d.density = draw.pdf;
                 d.weight = s.cover * draw.weight;
+                if (s.shaded) {
+                    d.weight = shading_scale(s.side.m, n, wo, d.direction) * d.weight;
+                }
                 return d;
             }
             LineDraw d = own_line(s, handle, i == L.n ? L.base : i, u);
             Real scale = s.cover;
             if (L.coat && dot(d.direction, n) > 0.0) {
                 scale *= coat_attenuation(s.coat, dot(wo, n), dot(d.direction, n));
+            }
+            if (s.shaded) {
+                // The law of a shaded surface (13.4): the line of the base law in the shading
+                // frame, times what keeps it symmetric and unable to create light.
+                scale *= shading_scale(s.side.m, n, wo, d.direction);
             }
             d.weight = scale * d.weight;
             return d;
@@ -397,10 +457,14 @@ namespace bolt {
             KernelValue k;
             const Vec3 p = s.point;
             const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
-            const Real cosine = dot(w, s.side.m);
+            // The law's normal (13.4): the side's own where the point has no shading normal.
+            const Real cosine = dot(w, s.law.m);
             Real scale = s.cover;
             if (s.layout.coat && cosine > 0.0) {
-                scale *= coat_attenuation(s.coat, dot(-1.0 * s.along, s.side.m), cosine);
+                scale *= coat_attenuation(s.coat, dot(-1.0 * s.along, s.law.m), cosine);
+            }
+            if (s.shaded) {
+                scale *= shading_scale(s.side.m, s.law.m, -1.0 * s.along, w);
             }
             if (cosine > 0.0) {
                 switch (s.kind) {
@@ -413,7 +477,7 @@ namespace bolt {
                     case SurfaceKind::FROSTED:
                         break;
                     case SurfaceKind::ROUGH:
-                        k.value = cosine * diffuse_base(s.material, s.side,
+                        k.value = cosine * diffuse_base(s.material, s.law,
                                                         -1.0 * s.along, w);
                         k.density = cosine / PI;
                         break;
