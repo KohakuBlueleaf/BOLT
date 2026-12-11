@@ -984,6 +984,59 @@ nothing of what a cell is made of.
   draws are keyed by the run's stream and the line's own key; a lattice's jitter by the
   source's cell number, not its content.
 
+### 6.6 The two carriers are told apart by MIXING (this replaces "has met a surface" in 6, 6.5, 7 and 7.1)
+
+The formulation's solve is on the field, `u_F = A u_F + b`, with rays eliminated:
+
+    b = s_F + M_FR (I - M_RR)^-1 s_R,        A = M_FF + M_FR (I - M_RR)^-1 M_RF
+
+`(I - M_RR)^-1` is light that stays a ray through any number of sharp events (a pass, a
+mirror, a refraction, the part of a lobe that is a ray line) ACROSS cells; `M_FR` is where
+it lands in the field. Sharpness is a property of the light, not of the cell it crosses:
+field light through a plane mirror or a free passage is as smooth as it came in and stays
+field (`M_FF`; a cell's KEPT block carries it); a source's unreflected light is sharp and
+stays sharp through every sharp event.
+
+- **A line is MIXED** once it has taken a field-law line (the line `i = n` of an event) since
+  it was emitted; until then it is NEVER MIXED, whatever passes and ray lines (`i < n`) it
+  has taken, in whatever cells. It is the flag by which the framework's builder separates
+  its KEPT and MIXED blocks, carried here across cells.
+- **Never-mixed light is carried by lines** (`y0`): from the source through the cells by the
+  ray parts, the hand-over the identity on rays, through every pass and every ray line.
+  **Mixed light is carried by the field** (`u`).
+- **The lamp end makes `b`** (once, before the loop). Every source line is followed while it
+  is never mixed. At an event its ray lines go on as never-mixed lines, inside the cell and
+  through its faces into the next cells. Its field-law line is where the light enters the
+  field, in that event's cell `c`: by the event's row where the cell writes one (the row's
+  weights at `c`'s out-entries), else the field-law line is followed by `c`'s own walk and
+  its weight laid at the out-entry by which it leaves `c` (every line of that walk is mixed
+  and stays in `c`). A never-mixed line that enters a cell with no ray part is laid on the
+  in-entry it enters by (`laid_in`: such a cell cannot carry a ray; the sharpness is lost
+  there and nowhere else). Nothing else is binned on leaving a cell.
+- **The loop is unchanged**: `u = F H u + S`, a cell's whole field part (KEPT and MIXED blocks)
+  on its in-field. The part of `M_RF` that is not smooth (a focusing body, an edge) stays in
+  the bins of the KEPT block for now; its size is measured after this change (6.2's `D_dir`
+  on out-entries, the field against the particles) before anything is built for it.
+- **The channels** (a product of the lamp end, made with `b`): for the never-mixed light that
+  took at least one ray line before it was mixed, by landing (the cell of the field-law
+  event and the in-entry the line entered that cell by) and by SEQUENCE (the source's cell
+  and the ordered cells whose ray lines the line took, cut at a stated length): the power
+  that landed. It is the connectivity of the light that rays must carry: which entries
+  receive sharp light, from which source, through which sharp cells. It depends on the
+  operators and their placement, not on the solved light.
+- **The read** (7.1): the field holds mixed light only. A reader's line that reads the field
+  at a face has taken the mixed light arriving along it; the never-mixed light arriving
+  along it is not in the field, so the line GOES ON as a ray-only line: through passes and
+  the ray lines of the events it meets, taking nothing from a field law (that light is
+  mixed: it has been read), and counting the emission of a source it meets after at least
+  one ray line. A source met with no ray line before it is the connection's (taken at the
+  reader's event, as before): the two stay exclusive. A line the rule does not let read
+  goes on as before. Where the channels say that no never-mixed light lands on the
+  in-entry, the ray-only line may be left out: a short cut, on by an option, held against
+  the general path.
+- **The truth by particles** (8): `before` is the never-mixed crossings, `after` the mixed
+  ones; `first_exit` is the first exit from the cell of the particle's first field-law line.
+
 ## 7. The read
 
 A camera ray is followed through the cells by the contract's question (the hand-over is the
