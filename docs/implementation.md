@@ -425,6 +425,14 @@ entries exist only after the assembly, the field part is produced by the cell's 
 `express(entries)`; a cell with a ray part and no `express` of its own gets the framework's
 builder (regular lines over each in-entry through the cell's own ray part); a cell that is
 only a table re-expresses by area, which is its own limit.
+`express(entries)` also binds the cell: the rows its ray part writes name those entries from
+then on. The back end's first stage after the assembly calls it once a cell, before any line
+asks that cell for a row; one cell object is bound to one set of entries. The field part of
+an in-entry holds everything the cell sends on of the light that entered there, whatever the
+surface was (a diffuse part, a lobe, a mirror image, refracted light), averaged over the
+bins: light already in the field has the bins' resolution and leaves as field. A field part
+a cell gives beside its ray part must equal the one the framework builds from that ray part,
+which follows every line.
 
 **The ray part.** What the operator does to one line, as four callables.
 - `answer(line, receiver)`: a line enters through a face, starts inside the region, or
@@ -442,6 +450,8 @@ only a table re-expresses by area, which is its own limit.
   weight to the right-hand side); for radiance, what the event reads (weights on the cell's
   in-entries, private unknowns or the unknowns of its named products: the read adds weight
   times the solution to the pixel). The two are the column and the row of one block.
+  An event may write no row (a cell that gives the rays only): its light is then all in
+  its lines.
 - `line(handle, i, u)`: the `i`-th line of the ray part with its weight and density; `i = n`
   is the field part drawn as one line by the cell's own law (what a rays-only walk and a
   truth follow).
@@ -450,6 +460,20 @@ only a table re-expresses by area, which is its own limit.
 - `transmit(segment)`: the transmittance of a straight segment.
 A cell without a ray part is legal: it has no edges, and a line that reaches it lands in its
 bins.
+
+**How the two sides use the ray part (the meaning of the solved field).** The lamp side
+walks a source's line through free passage (a pass that keeps the direction) to its first
+meeting of a surface, an event or a pass that turns the line, in a cell `c`; from there the
+light stays in `c`'s hands: the event's row is added to the right-hand side, the lines the
+row does not stand for (the ray lines; the field-law line too when the row is empty) are
+followed by `c`'s own answers until they leave `c`, and what leaves is added at the
+out-entry by which it leaves; a turning pass is added at its out-entry; nothing is carried
+into a second cell. So the solved field holds all light after its first meeting of a
+surface, from that cell's boundary on, and never unreflected light. The read takes the
+unreflected light by connection at an event and may read the field only on a line whose
+unreflected light was so taken and that nothing has turned since; every other line goes on
+to its next event or to an emitter, whose emission it counts. Reading the field and
+counting an emitter are the two exclusive ways one line's light is completed.
 
 **The source.** Field part: right-hand-side vectors on the cell's sets, one an arrival
 class. Ray part: `emit(k, of, u, v)` draws a line carrying light; `toward(x, u)` gives the
