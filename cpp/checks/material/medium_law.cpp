@@ -10,6 +10,10 @@
 // (3) The free flight: the mean of the stratified distances is 1 / sigma, the share
 //     beyond l is the transmittance exp(-sigma l), and the binned shares are the
 //     density's integrals; the depth and the distance agree (depth = sigma x distance).
+// (4) The half-power solid angle of the lobe: the cosine at which the phase function
+//     falls to half of its peak, found by bisection on `phase` itself, gives the solid
+//     angle 2 pi (1 - c); the same for g and -g; 4 pi where the function never falls to
+//     half (the values of g where p(peak) / p(opposite) is below 2).
 // Every difference is held to numerics().check_medium_law (a truncation: the lattice's
 // and the quadrature's own).
 // Arguments: none.
@@ -169,6 +173,25 @@ int main(int argc, char** argv) {
         run(judge(what, worst_bin));
         std::snprintf(what, sizeof what, "sigma %.2f flight: depth = sigma x distance", sigma);
         run(judge(what, depth));
+    }
+    // (4)
+    for (const Real g : {0.0, 0.05, 0.11, 0.13, 0.3, 0.6, 0.9, 0.99, -0.3, -0.9}) {
+        char what[96];
+        const Real peak = g >= 0.0 ? 1.0 : -1.0;
+        // Bisection on the cosine between the peak and the far side.
+        Real near_c = peak, far_c = -peak;
+        const Real half = 0.5 * phase(peak, g);
+        Real expected = 4.0 * PI;
+        if (phase(far_c, g) <= half) {
+            for (int k = 0; k < 200; ++k) {
+                const Real mid = 0.5 * (near_c + far_c);
+                (phase(mid, g) > half ? near_c : far_c) = mid;
+            }
+            expected = 2.0 * PI * (1.0 - peak * near_c);
+        }
+        std::snprintf(what, sizeof what, "g %+.2f half-power solid angle %.6f against the bisection", g,
+                      phase_half_power_solid_angle(g));
+        run(judge(what, std::abs(phase_half_power_solid_angle(g) - expected) / (4.0 * PI)));
     }
     std::printf("%s\n", failures == 0 ? "medium_law: ok" : "medium_law: FAIL");
     return failures == 0 ? 0 : 1;

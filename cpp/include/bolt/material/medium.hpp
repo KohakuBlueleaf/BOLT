@@ -29,6 +29,12 @@ namespace bolt {
     // It is also the density, in solid angle, with which phase_direction draws.
     Real phase(Real cos, Real g);
 
+    // The solid angle of the phase function's lobe at half its peak: 2 pi (1 - c), c the
+    // cosine at which p falls to half of its value at the peak (cos = 1 for g > 0, -1 for
+    // g < 0, by the symmetry p(cos, -g) = p(-cos, g)); 4 pi when p never falls to half
+    // (|g| below the value at which p(peak) / p(opposite) = 2).
+    Real phase_half_power_solid_angle(Real g);
+
     // The cosine drawn from the phase function at u in [0, 1) by the inversion of its
     // cumulative law, written without the division by g (g = 0 is the uniform sphere,
     // with no branch).

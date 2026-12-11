@@ -31,6 +31,16 @@ namespace bolt {
         return (1.0 - g * g) / (4.0 * PI * q * std::sqrt(q));
     }
 
+    Real phase_half_power_solid_angle(Real g) {
+        const Real a = std::abs(g);
+        if (!(a > 0.0)) {
+            return 4.0 * PI;
+        }
+        // p(c) = p(1) / 2: (1 + g^2 - 2 g c)^(3/2) = 2 (1 - g)^3.
+        const Real c = (1.0 + a * a - std::cbrt(4.0) * (1.0 - a) * (1.0 - a)) / (2.0 * a);
+        return c > -1.0 ? 2.0 * PI * (1.0 - c) : 4.0 * PI;
+    }
+
     Real phase_cos(Real u, Real g) {
         // cos = (1 + g^2 - s^2) / (2 g), s = (1 - g^2) / (1 + g c), c = 2 u - 1,
         // expanded so that the division by g cancels.
