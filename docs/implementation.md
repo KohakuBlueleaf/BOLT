@@ -1817,6 +1817,33 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   least one". The lamp end `S` (the particles' first exit after a surface event, by out-entry),
   `u` and `xu` are held against these counts entry by entry, with the counts' own standard
   errors. `S` must hold within the noise at every `n` and `K`: its lines blur nothing.
+  The particles are the cell-free ruler of every stage that works on the faces: they follow the
+  Scene's own triangles, materials and media (the path tracer's laws, 13), never a cell, and
+  count what crosses a region's face. A crossing is one record handed to a callback, in the order
+  along each particle, all of one particle's crossings on one thread: the region and face, the
+  point in the face's own two coordinates and in the world, the direction (unit, the way the line
+  goes), the flux (linear, three channels), the particle's index (the number it is keyed by) and
+  the crossing's ordinal among its own (0 for its first), whether the particle has had a
+  smoothing surface event or a scattering in a medium since it started (`scattered`: a sharp
+  surface or free passage is not one), the sharp surfaces since its last smoothing event, and
+  what happened in the visit to the region. A particle's start is its ordinal 0, wherever its
+  emitter lies (in a face, inside a region): nothing is inferred from the first crossing. `S` is
+  the flux of a particle's first exit after it is `scattered`, `u` of every exit and `xu` of
+  every entry after it; they are tallied from these records alone. Three identities hold the
+  particles themselves: (1) on every scene of the list (the rooms, the kit's stages, the
+  textured, rough and mirror scenes, the medium and the environment) the ledger closes (global,
+  by region, and against the callback's own sum, to 1e-12 of the power), `count_particles`
+  accepts the scene and places every crossing on an entry, and its `S`, `u`, `xu` by region
+  equal a second tally of the same particles keyed by the particle's number; (2) law by law,
+  the flux through a face of a region is an integral the path tracer's estimator can also take,
+  the adjoint, `A pi mean(L)` over points uniform on the face and directions cosine-weighted
+  about its normal with `L` the estimator's own estimate of the radiance that arrives there
+  (its next-event estimation and its walk, the law of every surface and medium it meets), and
+  the particles' count of it (batches give its error) agrees by face, into and out of the region,
+  within 4.5 standard errors of the difference, on one small scene a law: Lambert, mirror, the
+  metallic-roughness law at two roughnesses, a texture, smooth and frosted glass, the medium at
+  g = 0 and g = 0.7; (3) a face a surface lies in is left out of (2) (the radiance at its plane
+  is the surface's own).
 - **Lines for the table.** `G` is held against dense deterministic lines from each out-entry.
 - **Analytic cases.** The furnace, a closed room with uniform emission and albedo: every
   pixel is `Le (1 - rho^N) / (1 - rho)` for walks cut after `N` events, to rounding, by the
