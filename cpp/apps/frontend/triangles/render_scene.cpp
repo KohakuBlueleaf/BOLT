@@ -4,7 +4,7 @@
 // (frontend/triangles/scene_unified.hpp), then assemble, prepare_operators, the lamp side, the
 // solve, the first and second differences, and the read: the picture.
 // Usage: render_scene [--numerics=FILE] SCENE WIDTH HEIGHT [e [g [samples]]] [key=value ...]
-// e: the boundary between field and rays (0: path tracing through the cells, the lamp side and
+// e (default 0.02): the boundary between field and rays (0: path tracing through the cells, the lamp side and
 // the solve are then not run, the read never reads the field; inf: the bare field); g: the
 // lattice of lines g x g at a camera event; samples: a pixel's samples of the read.
 // Keys (every count is an argument; those not given take the value printed in the first line):
@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
     const int width = std::atoi(positional[1].c_str());
     const int height = std::atoi(positional[2].c_str());
     const Real e = positional.size() > 3 ? static_cast<Real>(std::atof(positional[3].c_str()))
-                                         : Real(0.0);
+                                         : Real(0.02);
     const int g = positional.size() > 4 ? std::atoi(positional[4].c_str()) : 4;
     const int samples = positional.size() > 5 ? std::atoi(positional[5].c_str()) : 16;
     const auto key = [&](const char* k, int fallback) {
@@ -241,6 +241,24 @@ int main(int argc, char** argv) {
                 st.refused, candidates > 0 ? 100.0 * st.refused / candidates : 0.0,
                 candidates, st.unreadable, st.connections, st.blocked, st.cut_by_weight,
                 st.cut_by_count);
+
+    if (st.refused > 0) {
+        // The refusals by the cell of the entry (cell: by D_dir alone / by D_pos), the largest.
+        std::vector<std::pair<long, std::size_t>> order;
+        for (std::size_t k = 0; k < cells.size(); ++k) {
+            const long d = k < st.refused_dir.size() ? st.refused_dir[k] : 0;
+            const long ps = k < st.refused_pos.size() ? st.refused_pos[k] : 0;
+            order.push_back({d + ps, k});
+        }
+        std::sort(order.rbegin(), order.rend());
+        std::printf("  refused by the cell of the entry (cell: by D_dir alone / by D_pos):");
+        for (std::size_t k = 0; k < std::min<std::size_t>(order.size(), 6); ++k) {
+            const std::size_t c = order[k].second;
+            std::printf(" %zu: %ld / %ld;", c, c < st.refused_dir.size() ? st.refused_dir[c] : 0,
+                        c < st.refused_pos.size() ? st.refused_pos[c] : 0);
+        }
+        std::printf("\n");
+    }
 
     const std::string stem = std::filesystem::path(name).stem().string();
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + stem + "_tri_e" +
