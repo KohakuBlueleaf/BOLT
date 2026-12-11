@@ -23,6 +23,12 @@
 //     stand-in for the lamp side's channels, which are not on this branch), and a run with
 //     the short cut on (the ray-only line left out where nothing landed) equals the general
 //     path within noise; the ray-only answers saved are printed.
+// (g) A cell that gives the field only, with the framework's table ray part bound to it
+//     (room_field_only): at e = 0 the table ray part is walked (no cell is read by its
+//     bins), at a finite e and at e = inf the camera line that meets such a cell reads its
+//     out-field: the pixel is exactly the radiance of u at the out-entry that holds the
+//     point and the reversed direction, the same at e = 0.02 and at e = inf (the rule is
+//     not asked).
 // Usage: check_readout [WIDTH HEIGHT SAMPLES] (the sizes of (a)).
 #include <algorithm>
 #include <cmath>
@@ -46,6 +52,7 @@
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/backend/read/rule.hpp"
+#include "bolt/unified/locate.hpp"
 
 using namespace bolt;
 
@@ -455,6 +462,67 @@ namespace {
                std::string(name) + ": the short cut leaves ray-only lines out");
     }
 
+    // ---- (g) ----
+    void check_field_only() {
+        std::printf("(g) a cell that gives the field only, with the table ray part bound\n");
+        const int width = 48, height = 27;
+        const std::unique_ptr<Chain> chain = run_chain("room_field_only", width, height);
+        const Carrier carrier(chain->bound.pointers());
+        ReadInputs in;
+        in.scene = &chain->bound.scene;
+        in.solution = &chain->solution;
+        const CarryCamera& camera = chain->bound.camera;
+        ReadStats at_zero, at_finite;
+        const Reader zero(carrier, in, read_options(0.0, 2));
+        const Reader finite(carrier, in, read_options(0.02, 2));
+        const Reader bare(carrier, in, read_options(INF, 2));
+        Real worst = 0.0;
+        long checked = 0;
+        for (int j = 0; j < height; ++j) {
+            for (int i = 0; i < width; ++i) {
+                CarrierHit h;
+                const Vec3 d = camera.direction(i, j);
+                if (!carrier.first_region(camera.position, d, -1, 0, &h)) {
+                    continue;
+                }
+                const UnifiedCell& c = carrier.cell(h.cell);
+                if (c.declaration.gives != Gives::FIELD_ONLY) {
+                    continue;
+                }
+                const EntryLocator locator(c.geometry,
+                                           in.scene->cell_entries[static_cast<std::size_t>(h.cell)]);
+                const int local = locator.find(h.face, h.st,
+                                               -1.0 * c.placement.to_local_direction(d));
+                if (local < 0) {
+                    continue;
+                }
+                const std::size_t cell = static_cast<std::size_t>(h.cell);
+                const int global = in.scene->numbering.out_global[cell]
+                                       [static_cast<std::size_t>(local)];
+                const Colour want =
+                    (1.0 / in.scene->cell_entries[cell].out_measure[static_cast<std::size_t>(local)]) *
+                    in.solution->u[static_cast<std::size_t>(global)];
+                (void)zero.sample(camera, i, j, 0, &at_zero);
+                const Colour a = finite.sample(camera, i, j, 0, &at_finite);
+                const Colour b = bare.sample(camera, i, j, 0, &at_finite);
+                for (int ch = 0; ch < 3; ++ch) {
+                    const Real scale = std::max<Real>(want[ch], std::numeric_limits<Real>::min());
+                    worst = std::max({worst, std::fabs(a[ch] - want[ch]) / scale,
+                                      std::fabs(b[ch] - want[ch]) / scale});
+                }
+                ++checked;
+            }
+        }
+        std::printf("    %ld pixels whose first cell gives the field only: worst relative "
+                    "deviation from the out-entry's radiance, at e = 0.02 and at e = inf, "
+                    "%.3e; table reads %ld at e = 0, %ld at the finite e and inf\n",
+                    checked, worst, at_zero.table_reads, at_finite.table_reads);
+        expect(checked > 0 && worst <= numerics().check_read_exact &&
+                   at_zero.table_reads == 0 && at_finite.table_reads >= 2 * checked,
+               "a camera line that meets a field-only cell reads its out-field at a finite "
+               "e (exact), and walks its table ray part at e = 0");
+    }
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -470,6 +538,7 @@ int main(int argc, char** argv) {
     std::printf("(f) the ray-only line and its short cut\n");
     check_short_cut("mirror_wall");
     check_short_cut("room_glass");
+    check_field_only();
     std::printf("%s\n", bad == 0 ? "readout: all hold" : "readout: FAILED");
     return bad == 0 ? 0 : 1;
 }

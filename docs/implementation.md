@@ -1502,6 +1502,15 @@ shift of every lattice) and the standard error of that mean.
   toward the camera), and ends. Its picture is the bins' mean: constant over an out-entry's
   piece and direction square, so a bin's outline shows in it wherever the light is not
   uniform there; that is the cell's declaration (a cell that wants no outline gives rays).
+- **A cell that gives the field part only** (`Gives::FIELD_ONLY`) has declared that its light
+  is its bins (the same statement as a field-carried source: one carrier), whatever stand-in
+  ray part the framework bound to it (the table ray part, 5.1). At any finite `e` a camera
+  line or a reader's line that meets it is read as a cell with no ray part: it reads the
+  out-field at the entry it would leave by, reversed, and ends; the rule of section 7 is not
+  asked (the declaration is the premise: its bins are its resolution), and its ray-only
+  continuation does not exist (a cell that gives the field only has no never-mixed light: what
+  the lamp side lays there is field). At `e = 0` nothing changes: every line is a ray and the
+  stand-in ray part is walked (the rays-only equivalent).
 - **Cuts.** A line is cut when the largest channel of its weight is at most
   `walk_cut_weight`, or after `max_events` events or `max_steps` answers.
 - **Determinism.** Every random number is keyed by (pixel, sample, line's key, purpose).

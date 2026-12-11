@@ -278,10 +278,16 @@ namespace bolt {
                 case Packet::At::EMPTY:
                     break;
             }
-            if (!c.rays.present()) {
+            // A cell that gives the field part only has declared that its light is its bins
+            // (the stand-in ray part the framework binds to it is for e = 0, the rays-only
+            // equivalent): at any finite e a line that meets it is read like a cell with no
+            // ray part, the e rule not asked.
+            const bool bins_only = e > 0.0 && c.declaration.gives == Gives::FIELD_ONLY;
+            if (!c.rays.present() || bins_only) {
                 if (p.ray_only) {
-                    // A ray-only line ends at a cell with no ray part: what it would take
-                    // there is in the field it has read.
+                    // A ray-only line ends at a cell with no ray part, or that gives the
+                    // field only: it has no never-mixed light, what it would take there
+                    // is in the field it has read.
                     return L;
                 }
                 // A cell with no ray part has no edges: a line that entered it reads its
