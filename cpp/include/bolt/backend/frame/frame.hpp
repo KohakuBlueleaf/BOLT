@@ -47,6 +47,9 @@ namespace bolt {
         StorageMode storage;
         SolveOptions solve;
         std::vector<LeafSplit> splits;
+        // A shared part has the same pieces on both sides and the position hand-over across
+        // it is the identity (section 3, common pieces). Off: each cell cuts its own.
+        bool common_pieces = false;
     };
 
     // What the frame returns: the registry (cells, scene, operators, carrier, solution and

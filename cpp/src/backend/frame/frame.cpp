@@ -295,7 +295,8 @@ namespace bolt {
             r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
         auto t0 = Clock::now();
         AssembledScene scene = assemble(bound, counts.handover_m, counts.table_q,
-                                        counts.table_s, counts.splits);
+                                        counts.table_s, counts.splits,
+                                        counts.common_pieces);
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
         t0 = Clock::now();
         Operators ops = prepare_operators(bound, scene, counts.builder, counts.storage);

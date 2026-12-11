@@ -59,6 +59,28 @@ namespace bolt {
             for (const int i : by_part[pid]) {
                 (itf.pieces[i].cell == p.cell_a ? side_a : side_b).push_back(i);
             }
+            if (itf.common_pieces) {
+                // One partition: the position hand-over is the identity (section 3, common
+                // pieces), a piece and its twin; the direction part alone remains.
+                for (const int i : side_a) {
+                    const int j = itf.twin[i];
+                    for (int k = 0; k < KKmax; ++k) {
+                        for (int k2 = 0; k2 < KKmax; ++k2) {
+                            if (k < KKa && k2 < KKb && qab[k2 + KKb * k] > 0.0) {
+                                h.rows.push_back(itf.entry(j, SIDE_IN, k2));
+                                h.cols.push_back(itf.entry(i, SIDE_OUT, k));
+                                h.vals.push_back(qab[k2 + KKb * k]);
+                            }
+                            if (k < KKb && k2 < KKa && qba[k2 + KKa * k] > 0.0) {
+                                h.rows.push_back(itf.entry(i, SIDE_IN, k2));
+                                h.cols.push_back(itf.entry(j, SIDE_OUT, k));
+                                h.vals.push_back(qba[k2 + KKa * k]);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             std::vector<ConvexSet> b_in_a;
             std::vector<Vec2> blo, bhi;
             for (const int j : side_b) {

@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 #include "build_stages.hpp"
 #include "plane_sets.hpp"
@@ -9,6 +11,11 @@
 namespace bolt::interface_build {
 
     namespace {
+
+        // The share of the smaller piece's area two pieces must have in common to be the same
+        // piece (a structural number, not a rounding threshold: pieces of a common part are
+        // identical or share no area).
+        constexpr Real TWIN_SHARE = 0.5;
 
         // Does segment ab run through the rectangle [x0, x1] x [y0, y1] over a positive
         // length (more than 1e-12 of the rectangle's longer side; Liang-Barsky)?
@@ -35,6 +42,61 @@ namespace bolt::interface_build {
             return (t1 - t0) * len > numerics().cut_meets_leaf * std::max(x1 - x0, y1 - y0);
         }
 
+        // The length of the segment ab inside a convex counter-clockwise polygon (Cyrus-Beck).
+        Real length_inside(Vec2 a, Vec2 b, const Polygon& poly) {
+            Real t0 = 0.0, t1 = 1.0;
+            const Vec2 d = b - a;
+            for (std::size_t i = 0; i < poly.size(); ++i) {
+                const Vec2 v = poly[i], w = poly[(i + 1) % poly.size()];
+                const Vec2 n{-(w.y - v.y), w.x - v.x};
+                const Real nd = dot(n, d), na = dot(n, a - v);
+                if (nd == 0.0) {
+                    if (na < 0.0) {
+                        return 0.0;
+                    }
+                    continue;
+                }
+                const Real t = -na / nd;
+                if (nd > 0.0) {
+                    t0 = std::max(t0, t);
+                } else {
+                    t1 = std::min(t1, t);
+                }
+            }
+            return std::max<Real>(0.0, t1 - t0) * std::sqrt(dot(d, d));
+        }
+
+        // A cut line of the other side's face carried to this face's (s, t): the line through
+        // the images of two of its points, its side by the image of a point of its inside, and
+        // the stretch's ends.
+        FaceCut carried_cut(const FaceCut& l, const PlaneCoords& from, const PlaneCoords& to) {
+            const auto image = [&](Vec2 v) { return to.coords(from.point(v)); };
+            const Vec2 t{-l.line.n.y, l.line.n.x};
+            const Vec2 p1 = image(l.line.q), p2 = image(l.line.q + t), inside = image(l.line.q + l.line.n);
+            Vec2 n{-(p2.y - p1.y), p2.x - p1.x};
+            if (dot(n, inside - p1) < 0.0) {
+                n = -1.0 * n;
+            }
+            const Real len = std::sqrt(dot(n, n));
+            return {{(1.0 / len) * n, p1}, image(l.a), image(l.b)};
+        }
+
+        // One leaf of the other cell's face on a shared part, in this face's (s, t).
+        struct OtherLeaf {
+            Polygon square;
+            Vec2 lo, hi;
+            Real world_area = 0.0;
+        };
+
+        Polygon leaf_square(int nu, int nv, int iu, int iv, const Leaf& leaf) {
+            const int k = 1 << leaf.level;
+            const Real x0 = static_cast<Real>(iu * k + leaf.x) / (nu * k);
+            const Real x1 = static_cast<Real>(iu * k + leaf.x + 1) / (nu * k);
+            const Real y0 = static_cast<Real>(iv * k + leaf.y) / (nv * k);
+            const Real y1 = static_cast<Real>(iv * k + leaf.y + 1) / (nv * k);
+            return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+        }
+
     }  // namespace
 
     void pieces(Interface& itf, const std::vector<std::vector<FaceCut>>& cuts) {
@@ -53,6 +115,35 @@ namespace bolt::interface_build {
                             : carry(p.open, itf.plane(p.cell_a, p.face_a), pc);
                     Vec2 lo, hi;
                     set_bounds(open, lo, hi);
+                    // Common pieces: the other cell's leaves over the part, and its lines,
+                    // in this face's (s, t).
+                    std::vector<OtherLeaf> others;
+                    std::vector<FaceCut> other_cuts;
+                    if (itf.common_pieces && p.shared) {
+                        const bool is_a = p.cell_a == c && p.face_a == f;
+                        const int oc = is_a ? p.cell_b : p.cell_a, of = is_a ? p.face_b : p.face_a;
+                        const int ofi = itf.face_index(oc, of);
+                        const PlaneCoords po = itf.plane(oc, of);
+                        const int onu = itf.face_nu[ofi], onv = itf.face_nv[ofi];
+                        const ConvexSet open_o = carry(open, pc, po);
+                        Vec2 olo, ohi;
+                        set_bounds(open_o, olo, ohi);
+                        for (int ov = interval_of(olo.y, onv); ov <= interval_of(ohi.y, onv); ++ov) {
+                            for (int ou = interval_of(olo.x, onu); ou <= interval_of(ohi.x, onu); ++ou) {
+                                for (const Leaf& ol : itf.leaves[ofi][ou + onu * ov]) {
+                                    OtherLeaf o;
+                                    const Polygon sq = leaf_square(onu, onv, ou, ov, ol);
+                                    o.square = carry(ConvexSet{sq}, po, pc)[0];
+                                    bounds(o.square, o.lo, o.hi);
+                                    o.world_area = area(sq) * face_scale(po);
+                                    others.push_back(std::move(o));
+                                }
+                            }
+                        }
+                        for (const FaceCut& l : cuts[ofi]) {
+                            other_cuts.push_back(carried_cut(l, po, pc));
+                        }
+                    }
                     const int u0 = interval_of(lo.x, nu), u1 = interval_of(hi.x, nu);
                     const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
                     for (int iv = v0; iv <= v1; ++iv) {
@@ -68,13 +159,49 @@ namespace bolt::interface_build {
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
                             itf.counts.grid_cells += 1;
                             const ConvexSet in = intersect(open, ConvexSet{cell});
-                            // The share divided by the whole of every cut line whose stretch
-                            // meets this grid cell: groups by side; components in each group.
-                            std::vector<ConvexSet> groups{in};
-                            for (const FaceCut& l : cuts[fi]) {
-                                if (!segment_meets(l.a, l.b, x0, x1, y0, y1)) {
-                                    continue;
+                            // The share and the other cell's leaf it lies in (common pieces):
+                            // the whole share when one leaf of the other cell covers it, else
+                            // its part in each leaf that meets it.
+                            struct Sub {
+                                ConvexSet set;
+                                const OtherLeaf* other = nullptr;
+                                bool covered = false;
+                            };
+                            std::vector<Sub> subs;
+                            if (others.empty()) {
+                                subs.push_back({in, nullptr, false});
+                            } else {
+                                const Real whole = area(in);
+                                std::vector<Sub> parts;
+                                std::vector<Real> part_area;
+                                for (const OtherLeaf& o : others) {
+                                    if (!boxes_overlap({x0, y0}, {x1, y1}, o.lo, o.hi)) {
+                                        continue;
+                                    }
+                                    ConvexSet part = intersect(in, ConvexSet{o.square});
+                                    const Real a = area(part);
+                                    if (a > 0.0) {
+                                        parts.push_back({std::move(part), &o, false});
+                                        part_area.push_back(a);
+                                    }
                                 }
+                                if (parts.size() == 1 &&
+                                    part_area[0] >= whole - numerics().piece_sliver * cell_st) {
+                                    subs.push_back({in, parts[0].other, true});
+                                } else {
+                                    for (std::size_t q = 0; q < parts.size(); ++q) {
+                                        subs.push_back(std::move(parts[q]));
+                                    }
+                                }
+                            }
+                            std::vector<PositionPiece> found;
+                            for (const Sub& sub : subs) {
+                            // The share divided by the whole of every cut line whose stretch
+                            // meets this grid cell (and, with common pieces, the other cell's
+                            // lines whose stretch meets the other cell's leaf): groups by
+                            // side; components in each group.
+                            std::vector<ConvexSet> groups{sub.set};
+                            const auto cut_by = [&](const FaceCut& l) {
                                 std::vector<ConvexSet> next;
                                 for (const ConvexSet& gset : groups) {
                                     ConvexSet plus, minus_side;
@@ -96,6 +223,21 @@ namespace bolt::interface_build {
                                     }
                                 }
                                 groups = std::move(next);
+                            };
+                            for (const FaceCut& l : cuts[fi]) {
+                                if (segment_meets(l.a, l.b, x0, x1, y0, y1)) {
+                                    cut_by(l);
+                                }
+                            }
+                            if (sub.other != nullptr) {
+                                const Real side = std::max(sub.other->hi.x - sub.other->lo.x,
+                                                           sub.other->hi.y - sub.other->lo.y);
+                                for (const FaceCut& l : other_cuts) {
+                                    if (length_inside(l.a, l.b, sub.other->square) >
+                                        numerics().cut_meets_leaf * side) {
+                                        cut_by(l);
+                                    }
+                                }
                             }
                             std::vector<ConvexSet> comps;
                             for (const ConvexSet& gset : groups) {
@@ -105,13 +247,20 @@ namespace bolt::interface_build {
                             }
                             // A piece is one connected component of the share; the
                             // components of one grid cell ordered by their canonical key.
-                            std::vector<PositionPiece> found;
+                            // With common pieces a share cut by the other cell's leaf is
+                            // dropped below 1e-12 of the smaller of the two leaves.
+                            const Real leaf_world = cell_st * face_scale(pc);
+                            const Real floor_world =
+                                (sub.other != nullptr && !sub.covered)
+                                    ? numerics().piece_sliver *
+                                          std::min(leaf_world, sub.other->world_area)
+                                    : numerics().piece_sliver * leaf_world;
                             for (const ConvexSet& part : comps) {
                                 const Real a = area(part);
                                 if (a <= 0.0) {
                                     continue;
                                 }
-                                if (a < numerics().piece_sliver * cell_st) {
+                                if (a * face_scale(pc) < floor_world) {
                                     itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                     continue;
                                 }
@@ -124,6 +273,7 @@ namespace bolt::interface_build {
                                 }
                                 found.push_back({c, f, pid, iu, iv, std::move(poly),
                                                  a * face_scale(pc), leaf});
+                            }
                             }
                             std::sort(found.begin(), found.end(),
                                       [](const PositionPiece& x, const PositionPiece& y) {
@@ -139,6 +289,66 @@ namespace bolt::interface_build {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    void twins(Interface& itf) {
+        itf.twin.assign(itf.pieces.size(), -1);
+        std::vector<std::vector<int>> by_part(itf.parts.size());
+        for (int i = 0; i < static_cast<int>(itf.pieces.size()); ++i) {
+            by_part[itf.pieces[i].part].push_back(i);
+        }
+        for (std::size_t pid = 0; pid < itf.parts.size(); ++pid) {
+            const Part& p = itf.parts[pid];
+            if (!p.shared) {
+                continue;
+            }
+            const PlaneCoords pa = itf.plane(p.cell_a, p.face_a), pb = itf.plane(p.cell_b, p.face_b);
+            std::vector<int> side_a, side_b;
+            for (const int i : by_part[pid]) {
+                (itf.pieces[i].cell == p.cell_a ? side_a : side_b).push_back(i);
+            }
+            std::vector<ConvexSet> b_in_a;
+            std::vector<Vec2> blo, bhi;
+            for (const int j : side_b) {
+                b_in_a.push_back(carry(itf.pieces[j].polygons, pb, pa));
+                Vec2 lo, hi;
+                set_bounds(b_in_a.back(), lo, hi);
+                blo.push_back(lo);
+                bhi.push_back(hi);
+            }
+            for (const int i : side_a) {
+                Vec2 alo, ahi;
+                set_bounds(itf.pieces[i].polygons, alo, ahi);
+                for (std::size_t jj = 0; jj < side_b.size(); ++jj) {
+                    if (!boxes_overlap(alo, ahi, blo[jj], bhi[jj])) {
+                        continue;
+                    }
+                    const int j = side_b[jj];
+                    const Real common =
+                        area(intersect(itf.pieces[i].polygons, b_in_a[jj])) * face_scale(pa);
+                    // Two pieces are the same piece or share no area (touching along an
+                    // edge): half of the smaller one's area separates the two cases.
+                    if (common < TWIN_SHARE * std::min(itf.pieces[i].area, itf.pieces[j].area)) {
+                        continue;
+                    }
+                    if (itf.twin[i] >= 0 || itf.twin[j] >= 0) {
+                        throw std::logic_error("common pieces: a piece of part " +
+                                               std::to_string(pid) + " has two twins");
+                    }
+                    itf.twin[i] = j;
+                    itf.twin[j] = i;
+                }
+            }
+            for (const int i : by_part[pid]) {
+                if (itf.twin[i] < 0) {
+                    throw std::logic_error("common pieces: piece " + std::to_string(i) +
+                                           " of part " + std::to_string(pid) + " has no twin");
+                }
+            }
+            for (const int i : side_a) {
+                itf.pieces[itf.twin[i]].area = itf.pieces[i].area;
             }
         }
     }

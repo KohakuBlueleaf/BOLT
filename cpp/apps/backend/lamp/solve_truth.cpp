@@ -27,7 +27,7 @@
 // q, s (the assembly's lattices), lp, ld (the builder's), events, steps (the walks' cuts; 0
 // the scene's), lamp, lampd (the lamp end's lines and direction side), batches, particles
 // (the tally: batches and particles a batch), rounds (the solve's most), stream, minhits,
-// top (faces listed), cells=1 (the table by cell for rows b and c), field_sources=1 (the
+// top (faces listed), common=1 (the shared parts have common pieces, section 3), cells=1 (the table by cell for rows b and c), field_sources=1 (the
 // lamp end carries the sources that have both forms by their field form: no line is made
 // for them, the tally still draws their particles from the ray form; default 0: rays).
 // bylines=none|all|c1,c2,..
@@ -503,6 +503,7 @@ int main(int argc, char** argv) {
     fc.builder.max_events = events;
     fc.builder.stream = stream;
     fc.solve.max_rounds = rounds;
+    fc.common_pieces = key("common", 0) != 0;
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
     print_cost_table(stdout, frame);
 

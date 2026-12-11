@@ -33,6 +33,12 @@ namespace bolt::interface_build {
     std::vector<std::vector<FaceCut>> cut_lines(const Interface& itf);
     // 8. Pieces: each leaf of each face intersected with each part's open support, cut by
     // the lines, in connected components.
+    // With itf.common_pieces a piece of a shared part is also cut by the other side's leaves
+    // and lines.
     void pieces(Interface& itf, const std::vector<std::vector<FaceCut>>& cuts);
+    // 9. With common pieces: each piece of a shared part is paired with the piece of the
+    // other side that is the same piece (itf.twin), and the two have one area. Throws
+    // std::logic_error for a piece with no twin or with two.
+    void twins(Interface& itf);
 
 }  // namespace bolt::interface_build
