@@ -331,6 +331,11 @@ namespace bolt {
         // Rounding: the carried walk takes a pass for one that keeps the line's direction
         // (the length of the difference of the two unit directions, absolute).
         Real carry_pass_straight;
+        // Rounding: the channels' reach of a bundle: its bounds of directions, the box of
+        // the vectors from the piece to a face and the distance of a face from a blocker's
+        // plane are widened by this (relative to their size), so a face a line reaches
+        // by rounding is listed and a face is blocked only if it is by more than rounding.
+        Real channel_pad;
         // Rounding: check carry: the ledger of the walk's weights closes (relative to the
         // weight in).
         Real check_carry_ledger;

@@ -1481,29 +1481,52 @@ does not depend on the light it carries. A **channel** is that step STORED. For 
 is the list of the (cell, face) the lines of the bundle can enter next:
 - through a shared part the list is the twin face (one entry: the line enters the other cell at
   the same point, no face is intersected);
-- through the empty space the list is the faces of the exposed parts the bundle reaches, and it is
-  the support of the empty space's table (4): a column of `G` is the in-entries an out-entry
-  reaches, reduced to their (cell, face). The field's cell-to-cell relation and the rays' are ONE
-  relation in two uses. A bundle that reaches nothing is the sink.
+- through the empty space the list is the faces its lines can meet FIRST: the faces the cone of
+  the bundle meets that no blocker hides (below). A bundle whose cone meets no face is the sink.
+
+The empty space's table (4) holds the same relation for the field (which in-entries an
+out-entry reaches); its support is a SAMPLE of the list (it is taken at a `q x q` rule of
+directions, so a face seen only through a gap thinner than the rule is missing from it: a
+look-up built on it chose a wrong cell for 17 lines in a million). The list is the whole of the
+relation, by geometry, and the table's support is contained in it: the field's cell-to-cell
+relation and the rays' are ONE relation in two uses.
+
+**The reach of a bundle** (a superset of the faces some line of the bundle meets first; the
+construction errs on the side of keeping a face by `channel_pad`):
+1. The cone. Every direction of the square lies in a box `B` of the face's own frame (x, y the
+   face's axes, z the normal): the box of the concentric map's image of the square, widened by
+   the map's reach between 9 x 9 samples, with z from the box of x and y. A face `F` can be met
+   only if the box of the vectors from a point of the piece to a point of `F` (vertex minus
+   vertex, in the face's frame) meets the cone over `B` (some multiple of a vector of `B`
+   lies in it: per axis an interval of the multiple), and only if a direction of `B` looks
+   against `F`'s outward normal (a line enters a region by a face it looks against). The square
+   is taken as 4 x 4 parts, each its own `B` (a tighter cone): a face is kept if one part can
+   meet it.
+2. The blockers. A face `G` is met by EVERY line of the bundle when the piece lies in front of
+   `G`'s plane, the 8 generators of the cone over `B` all look against `G`'s normal, and the
+   points where the generators from the piece's vertices cut `G`'s plane lie inside `G`'s
+   polygon (the cut of a plane with the sum of the piece and the cone is the hull of those
+   points). Every face wholly behind that plane is never first and is dropped.
+Since the nearest listed face a line meets is the first face it meets, the look-up gives the
+live search's answer; a line that meets no listed face meets no region. One case asks the live
+search: a line that misses a listed face by no more than rounding (`channel_pad`), counted as
+a fall-back.
 
 The channels are made once, by the frame, after the carrier and before every stage that carries
 lines (`product::CHANNELS`, module `backend/channels`). A line finds its bundle where it leaves
 (its piece and its square, by the cell's entry locator) and intersects only the listed faces,
-the nearest wins (a tie by the keyed rank the carrier uses); a bundle with one listed face needs
-one intersection. `Channels::next` is the ONE function by which a line finds its next cell: the
-lamp side's carry, the entry relation's lines and the particle tally's lines (all the follower's)
-use it, and the read's ray part will use the same. The carrier's live search (the tree over the
-regions, the faces across a point) is private to it: it serves a line that has no bundle (it
-starts in the empty space, or no piece holds its point) and a line whose listed faces are all
-missed (a rounding case at a bundle's border; counted, `fallbacks`). The result is the live
-search's: a channel changes no result, only how the step is found.
+the nearest wins (a tie by the keyed rank the carrier uses). `Channels::next` is the ONE
+function by which a line finds its next cell: the lamp side's carry, the entry relation's lines
+and the particle tally's lines (all the follower's) use it, and the read's ray part will use the
+same. The carrier's live search (the tree over the regions, the faces across a point) is private
+to it: it serves a line that has no bundle (it starts in the empty space, or no piece holds its
+point) and the fall-back above. The cost table's row: the faces tested a line over the steps,
+with how many steps were shared, listed, sink, without a bundle, fell back.
 
-The premise: the table samples each square with a `q x q` rule of directions, so a face that
-only directions between the samples reach (a face thinner than the rule) is missing from the
-list of its bundle; a line that hits a listed face while a nearer unlisted one lay in its way
-takes the wrong cell. The experiment of the channels (lines in random bundles against the live
-search) measures it; a finer `q` shrinks it. The cost table's row: the faces tested a line
-(over the steps, with how many were shared, listed, sink, without bundle, fell back).
+**Measured** (1,000,000 lines in random bundles against the live search, `room_glass`,
+`room_fog` (a box on the floor) and two rooms with a door, hand-written cells, n 6, K 4): 0
+lines differ, 0 fall back; faces tested a line 3.35, 3.42 and 3.48 against the live search's
+19.3, 14.6 and 15.1 (a shared part costs none).
 
 ## 7. The read
 

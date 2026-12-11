@@ -125,6 +125,7 @@ namespace bolt {
             {"svd_orthogonal", &Numerics::svd_orthogonal, 1e-14},
             {"field_key_same", &Numerics::field_key_same, 1e-12},
             {"carry_pass_straight", &Numerics::carry_pass_straight, 1e-12},
+            {"channel_pad", &Numerics::channel_pad, 1e-9},
             {"check_carry_ledger", &Numerics::check_carry_ledger, 1e-9},
             {"check_operator_columns", &Numerics::check_operator_columns, 1e-12},
             {"kept_overfill", &Numerics::kept_overfill, 1e-12},

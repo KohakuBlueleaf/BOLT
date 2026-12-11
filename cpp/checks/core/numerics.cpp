@@ -141,6 +141,7 @@ namespace {
         {"svd_orthogonal", "1e-14"},
         {"field_key_same", "1e-12"},
         {"carry_pass_straight", "1e-12"},
+        {"channel_pad", "1e-9"},
         {"check_carry_ledger", "1e-9"},
         {"check_operator_columns", "1e-12"},
         {"kept_overfill", "1e-12"},

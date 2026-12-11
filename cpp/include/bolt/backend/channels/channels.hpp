@@ -3,17 +3,20 @@
 // piece of a face times one direction square (an out-entry of the assembly), the list of
 // the (cell, face) its lines can enter next:
 //   - through a shared part it is the twin face (one entry in the list: no search);
-//   - through the empty space it is the faces of the exposed parts the bundle reaches:
-//     the support of the empty space's table (a column of G is the in-entries an
-//     out-entry reaches), the field's cell-to-cell relation and the rays' being one
-//     relation in two uses. A bundle that reaches nothing is the sink.
+//   - through the empty space it is the faces its lines can reach first: the faces the
+//     cone of the bundle (its piece, its direction square) meets that no blocker hides
+//     (channels.cpp, reach_of_exposed_bundles). The empty space's table holds the same
+//     relation for the field (which in-entries an out-entry reaches: its support is a
+//     sample of this list, taken at a q x q rule of directions); the list is the whole of
+//     it, by geometry, so the field's cell-to-cell relation and the rays' are ONE relation
+//     in two uses. A bundle whose cone meets no face is the sink.
 // A line that leaves a cell knows its bundle (its piece and square: found where it
 // leaves) and intersects only the listed faces; a bundle with one listed face needs one
 // intersection. `next` is the ONE function by which a line finds its next cell; the live
 // search of the carrier (the tree over the regions, the faces across) is private to it:
 // it is taken for a line with no bundle (one that starts in the empty space), and for a
-// line whose listed faces are all missed (a rounding case at a bundle's border), which is
-// counted.
+// line that misses a listed face by no more than rounding (a case at a face's edge), which
+// is counted. A line that meets no listed face meets no region.
 #pragma once
 
 #include <cstdint>
@@ -30,10 +33,11 @@ namespace bolt {
     // What the steps cost, by kind (one per user, summed by `add`).
     struct ChannelCounts {
         // Steps taken, and how each was found: through a shared part (the twin, no face
-        // tested), through a bundle that reaches nothing (the sink, none tested), by the
-        // listed faces, by the live search because the line had no bundle (it started in
-        // the empty space, or no piece held its point) and because every listed face was
-        // missed.
+        // tested), to the sink with no listed face met (an empty list, or every listed face
+        // missed: the list holds every face the lines can meet first), by the listed faces,
+        // by the live search because the line had no bundle (it started in the empty space,
+        // or no piece held its point) and because it missed a listed face by no more than
+        // rounding.
         long steps = 0, shared = 0, stored_sink = 0, listed = 0, no_bundle = 0, fallbacks = 0;
         // The faces intersected: the listed ones, and those of the live search (its
         // regions' faces and the faces across a point).
@@ -108,6 +112,10 @@ namespace bolt {
             Vec3 point{}, normal{};
         };
         enum class Kind : char { NONE, SHARED, EXPOSED };
+
+        // The listed faces of every exposed bundle: the faces its lines can reach first, by
+        // geometry alone (see the file's header).
+        void reach_of_exposed_bundles();
 
         // The old search, as it was: across a shared part, else the first region. Only
         // `next` (for the lines described above) and the experiment call it.

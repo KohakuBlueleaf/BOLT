@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <limits>
-#include <tuple>
+#include <map>
 
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/geometry/polygon.hpp"
 
 namespace bolt {
@@ -15,6 +17,81 @@ namespace bolt {
         // (the carrier's own rule for regions met at the very same distance).
         std::uint64_t keyed_rank(std::uint64_t key, int cell) {
             return mix64(key ^ mix64(static_cast<std::uint64_t>(cell) + 1));
+        }
+
+        constexpr Real INF = std::numeric_limits<Real>::infinity();
+        // A square's cone is tested as SUB x SUB parts.
+        constexpr int SUB = 4;
+
+        // An axis-aligned box of local vectors.
+        struct Box {
+            Vec3 lo{INF, INF, INF}, hi{-INF, -INF, -INF};
+            void add(Vec3 v) {
+                lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)};
+                hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+            }
+            Real extent() const { return std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z}); }
+        };
+
+        // The box that holds every unit direction of square k of the K x K squares, in the
+        // face's frame (x, y the face's axes, z the normal), widened by the map's reach
+        // between samples (a lattice of 9 x 9 points, the concentric map's slope at most 2
+        // per unit of the square's own coordinate, doubled by the map to [-1, 1]) and by
+        // the rounding pad. z follows from the box of x and y.
+        Box square_box(int K, int k) {
+            constexpr int S = 8;
+            const Real pad = numerics().channel_pad;
+            Real xlo = INF, xhi = -INF, ylo = INF, yhi = -INF;
+            for (int j = 0; j <= S; ++j) {
+                for (int i = 0; i <= S; ++i) {
+                    const Vec2 d = square_to_disc({(k % K + static_cast<Real>(i) / S) / K,
+                                                   (k / K + static_cast<Real>(j) / S) / K});
+                    xlo = std::min(xlo, d.x);
+                    xhi = std::max(xhi, d.x);
+                    ylo = std::min(ylo, d.y);
+                    yhi = std::max(yhi, d.y);
+                }
+            }
+            const Real reach = 4.0 / (static_cast<Real>(K) * S) + pad;
+            xlo -= reach;
+            xhi += reach;
+            ylo -= reach;
+            yhi += reach;
+            const Real fx = std::max(std::fabs(xlo), std::fabs(xhi)),
+                       fy = std::max(std::fabs(ylo), std::fabs(yhi));
+            const Real nx = xlo > 0.0 ? xlo : xhi < 0.0 ? -xhi : 0.0,
+                       ny = ylo > 0.0 ? ylo : yhi < 0.0 ? -yhi : 0.0;
+            Box b;
+            b.add({xlo, ylo, std::sqrt(std::max<Real>(0.0, 1.0 - fx * fx - fy * fy)) - pad});
+            b.add({xhi, yhi, std::min<Real>(1.0, std::sqrt(std::max<Real>(0.0, 1.0 - nx * nx - ny * ny)) + pad)});
+            b.lo.z = std::max<Real>(b.lo.z, -pad);
+            return b;
+        }
+
+        // Whether some vector of the cone over box B (every positive multiple of a vector
+        // of B) lies in box H: the two boxes in one frame, per axis the multiple's interval.
+        bool cone_meets_box(const Box& B, const Box& H) {
+            Real lower = 0.0, upper = INF;
+            const Real lo[3] = {B.lo.x, B.lo.y, B.lo.z}, hi[3] = {B.hi.x, B.hi.y, B.hi.z};
+            const Real h0[3] = {H.lo.x, H.lo.y, H.lo.z}, h1[3] = {H.hi.x, H.hi.y, H.hi.z};
+            for (int a = 0; a < 3; ++a) {
+                // lambda lo <= h1 and lambda hi >= h0.
+                if (lo[a] > 0.0) {
+                    upper = std::min(upper, h1[a] / lo[a]);
+                } else if (lo[a] < 0.0) {
+                    lower = std::max(lower, h1[a] / lo[a]);
+                } else if (h1[a] < 0.0) {
+                    return false;
+                }
+                if (hi[a] > 0.0) {
+                    lower = std::max(lower, h0[a] / hi[a]);
+                } else if (hi[a] < 0.0) {
+                    upper = std::min(upper, h0[a] / hi[a]);
+                } else if (h0[a] > 0.0) {
+                    return false;
+                }
+            }
+            return upper > 0.0 && lower <= upper;
         }
 
     }  // namespace
@@ -62,28 +139,209 @@ namespace bolt {
             twin_[g] = {scene.cell_of_face_cell[static_cast<std::size_t>(other)],
                         on_a ? part.face_b : part.face_a};
         }
-        // The exposed bundles' faces: the support of the empty space's table, a column of
-        // G the in-entries an out-entry reaches, reduced to (cell, face).
-        const Triplets& G = scene.table.G;
-        std::vector<std::tuple<int, int, int>> reached;
-        reached.reserve(G.vals.size());
-        for (std::size_t k = 0; k < G.vals.size(); ++k) {
-            if (!(G.vals[k] > 0.0) || kind_[static_cast<std::size_t>(G.cols[k])] != Kind::EXPOSED) {
+        reach_of_exposed_bundles();
+    }
+
+    void Channels::reach_of_exposed_bundles() {
+        // THE REACH of a bundle (an out position piece P of a face, a direction square D),
+        // a superset of the faces some line of the bundle meets FIRST, so that a line that
+        // meets a listed face first finds it and the nearest listed face it meets is the
+        // one the live search finds:
+        //  (1) the cone: every direction of D lies in a box B of the face's own frame
+        //      (square_box); a face F can be met only if some vector from a point of P to a
+        //      point of F is a multiple of a vector of B: the box of those vectors
+        //      (vertex minus vertex, in the face's frame) meets the cone over B
+        //      (cone_meets_box), and only if a direction of B looks against F's outward
+        //      normal (a line enters a region by a face it looks against);
+        //  (2) the blockers: a face G is met by EVERY line of the bundle when P lies in
+        //      front of G's plane and every generator of the cone (the 8 corners of B)
+        //      looks against its normal and the points where the generators from the
+        //      vertices of P cut G's plane lie inside G's polygon (the cut of a plane with
+        //      the sum of P and the cone is the hull of those points); a face F that lies
+        //      wholly behind that plane is then never first and is dropped.
+        // Every test errs on the side of keeping a face (numerics().channel_pad).
+        const Real pad = numerics().channel_pad;
+        const Interface& faces = scene_.faces;
+        struct FaceInfo {
+            int cell = 0, face = 0;
+            std::vector<Vec3> verts;
+            Vec3 normal{}, point{};
+        };
+        std::vector<FaceInfo> all;
+        std::map<int, std::vector<Box>> boxes;
+        for (int c = 0; c < carrier_.count(); ++c) {
+            const UnifiedCell& cell = carrier_.cell(c);
+            if (!cell.geometry.has_region()) {
                 continue;
             }
-            const int row = G.rows[k];
-            reached.emplace_back(G.cols[k], num.cell_of[static_cast<std::size_t>(row)],
-                                 faces.pieces[static_cast<std::size_t>(faces.entry_piece(row))].face);
+            const int K = cell.geometry.K;
+            for (const int count : {K, SUB * K}) {
+                if (!boxes.count(count)) {
+                    std::vector<Box>& list = boxes[count];
+                    for (int k = 0; k < count * count; ++k) {
+                        list.push_back(square_box(count, k));
+                    }
+                }
+            }
+            for (std::size_t f = 0; f < cell.geometry.faces.size(); ++f) {
+                const FaceGeometry& g = cell.geometry.faces[f];
+                FaceInfo info;
+                info.cell = c;
+                info.face = static_cast<int>(f);
+                for (const Vec2 v : g.polygon) {
+                    info.verts.push_back(cell.placement.to_world(g.point(v)));
+                }
+                info.normal = plane(c, static_cast<int>(f)).normal;
+                info.point = plane(c, static_cast<int>(f)).point;
+                all.push_back(std::move(info));
+            }
         }
-        std::sort(reached.begin(), reached.end());
-        reached.erase(std::unique(reached.begin(), reached.end()), reached.end());
-        first_.assign(entries + 1, 0);
-        for (const auto& [out, cell, face] : reached) {
-            first_[static_cast<std::size_t>(out) + 1] += 1;
-            faces_.push_back({cell, face});
+        std::vector<std::vector<std::pair<int, int>>> lists(kind_.size());
+        const long pieces = static_cast<long>(faces.pieces.size());
+#pragma omp parallel for schedule(dynamic, 8)
+        for (long pi = 0; pi < pieces; ++pi) {
+            const PositionPiece& P = faces.pieces[static_cast<std::size_t>(pi)];
+            if (faces.parts[static_cast<std::size_t>(P.part)].shared) {
+                continue;
+            }
+            const int u = scene_.cell_of_face_cell[static_cast<std::size_t>(P.cell)];
+            const UnifiedCell& cell = carrier_.cell(u);
+            const FaceGeometry& fg = cell.geometry.faces[static_cast<std::size_t>(P.face)];
+            const Frame fr = fg.frame();
+            const Vec3 T[3] = {cell.placement.to_world_direction(fr.t1),
+                               cell.placement.to_world_direction(fr.t2),
+                               cell.placement.to_world_direction(fr.m)};
+            const Vec3 origin = cell.placement.to_world(fg.origin);
+            const auto local = [&](Vec3 x) {
+                const Vec3 d = x - origin;
+                return Vec3{dot(d, T[0]), dot(d, T[1]), dot(d, T[2])};
+            };
+            std::vector<Vec3> pw, pl;
+            for (const Polygon& poly : P.polygons) {
+                for (const Vec2 v : poly) {
+                    pw.push_back(cell.placement.to_world(fg.point(v)));
+                    pl.push_back(local(pw.back()));
+                }
+            }
+            Real piece_extent = 0.0;
+            for (const Vec3& a : pw) {
+                piece_extent = std::max(piece_extent, length(a - pw.front()));
+            }
+            // The faces some vector from the piece can reach at all.
+            struct Cand {
+                std::size_t index;
+                Box H;
+                Vec3 n;
+            };
+            std::vector<Cand> cands;
+            for (std::size_t i = 0; i < all.size(); ++i) {
+                const FaceInfo& F = all[i];
+                if (F.cell == u) {
+                    continue;
+                }
+                Box H;
+                for (const Vec3& X : F.verts) {
+                    const Vec3 x = local(X);
+                    for (const Vec3& p : pl) {
+                        H.add(x - p);
+                    }
+                }
+                const Real w = pad * H.extent();
+                if (H.hi.z < -w) {
+                    continue;
+                }
+                H.lo = H.lo - Vec3{w, w, w};
+                H.hi = H.hi + Vec3{w, w, w};
+                cands.push_back({i, H, Vec3{dot(F.normal, T[0]), dot(F.normal, T[1]),
+                                            dot(F.normal, T[2])}});
+            }
+            const int K = cell.geometry.K;
+            for (int k = 0; k < K * K; ++k) {
+                const Box& B = boxes.at(K)[static_cast<std::size_t>(k)];
+                std::vector<std::size_t> C;
+                // The square is taken as its SUB x SUB parts (a tighter cone each): a face is a
+                // candidate if one of them can meet it.
+                const std::vector<Box>& finer = boxes.at(SUB * K);
+                const int iu = k % K, iv = k / K;
+                for (std::size_t i = 0; i < cands.size(); ++i) {
+                    const Vec3& n = cands[i].n;
+                    for (int h = 0; h < SUB * SUB; ++h) {
+                        const Box& S = finer[static_cast<std::size_t>(
+                            (SUB * iu + h % SUB) + SUB * K * (SUB * iv + h / SUB))];
+                        const Real against = (n.x > 0.0 ? S.lo.x : S.hi.x) * n.x +
+                                             (n.y > 0.0 ? S.lo.y : S.hi.y) * n.y +
+                                             (n.z > 0.0 ? S.lo.z : S.hi.z) * n.z;
+                        if (against < pad && cone_meets_box(S, cands[i].H)) {
+                            C.push_back(i);
+                            break;
+                        }
+                    }
+                }
+                // The blockers.
+                Vec3 gens[8];
+                for (int c8 = 0; c8 < 8; ++c8) {
+                    const Vec3 b{(c8 & 1) ? B.hi.x : B.lo.x, (c8 & 2) ? B.hi.y : B.lo.y,
+                                 (c8 & 4) ? B.hi.z : B.lo.z};
+                    gens[c8] = b.x * T[0] + b.y * T[1] + b.z * T[2];
+                }
+                std::vector<char> hidden(C.size(), 0);
+                for (std::size_t a = 0; a < C.size(); ++a) {
+                    const FaceInfo& G = all[cands[C[a]].index];
+                    const UnifiedCell& gc = carrier_.cell(G.cell);
+                    const FaceGeometry& gf = gc.geometry.faces[static_cast<std::size_t>(G.face)];
+                    bool total = true;
+                    for (const Vec3& g : gens) {
+                        total = total && dot(g, G.normal) < -pad;
+                    }
+                    for (const Vec3& p : pw) {
+                        total = total && dot(p - G.point, G.normal) > pad * piece_extent;
+                    }
+                    for (std::size_t j = 0; total && j < pw.size(); ++j) {
+                        for (const Vec3& g : gens) {
+                            const Real t = dot(G.point - pw[j], G.normal) / dot(g, G.normal);
+                            const Vec2 st = gf.coords(gc.placement.to_local(pw[j] + t * g));
+                            if (!(inside_margin(gf.polygon, st) > pad)) {
+                                total = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!total) {
+                        continue;
+                    }
+                    for (std::size_t b2 = 0; b2 < C.size(); ++b2) {
+                        if (b2 == a) {
+                            continue;
+                        }
+                        const FaceInfo& F = all[cands[C[b2]].index];
+                        Real reach = 0.0;
+                        for (const Vec3& X : F.verts) {
+                            reach = std::max(reach, length(X - G.point));
+                        }
+                        bool behind = true;
+                        for (const Vec3& X : F.verts) {
+                            behind = behind && dot(X - G.point, G.normal) <= pad * reach;
+                        }
+                        if (behind) {
+                            hidden[b2] = 1;
+                        }
+                    }
+                }
+                std::vector<std::pair<int, int>>& list =
+                    lists[static_cast<std::size_t>(faces.entry(static_cast<int>(pi), SIDE_OUT, k))];
+                for (std::size_t a = 0; a < C.size(); ++a) {
+                    if (!hidden[a]) {
+                        const FaceInfo& F = all[cands[C[a]].index];
+                        list.push_back({F.cell, F.face});
+                    }
+                }
+                std::sort(list.begin(), list.end());
+            }
         }
-        for (std::size_t g = 0; g < entries; ++g) {
-            first_[g + 1] += first_[g];
+        first_.assign(kind_.size() + 1, 0);
+        for (std::size_t g = 0; g < kind_.size(); ++g) {
+            first_[g + 1] = first_[g] + lists[g].size();
+            faces_.insert(faces_.end(), lists[g].begin(), lists[g].end());
         }
     }
 
@@ -153,6 +411,8 @@ namespace bolt {
         constexpr Real INF = std::numeric_limits<Real>::infinity();
         Real best = INF;
         std::uint64_t best_rank = 0;
+        bool near_miss = false;
+        Real nearest_miss = INF;
         NextCell hit;
         for (const std::pair<int, int>* it = begin; it != end; ++it) {
             n.faces_tested += 1;
@@ -169,7 +429,14 @@ namespace bolt {
             const FaceGeometry& g_face = cell.geometry.faces[static_cast<std::size_t>(it->second)];
             const Vec3 point = line.point + t * line.direction;
             const Vec2 st = g_face.coords(cell.placement.to_local(point));
-            if (inside_margin(g_face.polygon, st) < 0.0) {
+            const Real margin = inside_margin(g_face.polygon, st);
+            if (margin < 0.0) {
+                // A line that misses a listed face by no more than rounding may have met
+                // it in the live search: that one is asked.
+                if (margin >= -numerics().channel_pad) {
+                    near_miss = true;
+                    nearest_miss = std::min(nearest_miss, t);
+                }
                 continue;
             }
             const std::uint64_t rank = keyed_rank(line.key, it->first);
@@ -179,8 +446,14 @@ namespace bolt {
                 hit = {it->first, it->second, st, point, t};
             }
         }
-        if (hit.cell >= 0) {
+        if (hit.cell >= 0 && !(nearest_miss < hit.distance)) {
             return hit;
+        }
+        if (!near_miss) {
+            // The list holds every face the bundle's lines can meet first: a line that
+            // meets none of them meets no region.
+            n.stored_sink += 1;
+            return {};
         }
         n.fallbacks += 1;
         return live(line, &n);
