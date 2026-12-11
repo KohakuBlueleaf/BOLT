@@ -1466,6 +1466,74 @@ medium's numbers that the path tracer and any later cell kind ask.
 - **Scene.** `fog`: scene 1's room and a block of fog standing on the floor under the
   lamp, its own region (`sigma` 1.2, `alpha` 0.8, `g` 0.3), seen from the room's camera.
 
+#### The medium as a kind of cell of the front end
+
+The medium kind (`frontend/medium/`) holds a convex region filled with the medium of the
+paragraphs above and has one method that makes its unified cell (5.1). It takes the law from
+`material/medium.hpp` (the flight, the transmittance, the phase function and its sampler, the
+half-power solid angle of its lobe) and writes no formula of the law itself.
+
+- **Geometry.** The region's faces with their own axes, polygons and position grid (a count
+  `n` along the longest edge), the cell's `K`; nothing is blocked (the medium is no opaque
+  content). The cell's own frame has the region's centre as origin and the world's axes.
+- **The ray part.** A line that enters through a face, starts inside, or leaves an event of
+  the cell flies the distance the law draws for its own key, its start and its direction
+  (the exponential law again for every answer: by its lack of memory the draws of the
+  cells and answers a line passes are the free flight of the whole line). If the flight
+  ends before the region's face the answer is an EVENT at that point: no row (the medium is
+  a rays-only cell), the handle holds the point and the direction the line arrived along
+  (the point in three words, the direction as the octahedral map of the sphere in the
+  fourth, each coordinate a signed 32-bit number: a unit vector's error is below `1e-9`),
+  and the value `Le` times the line's weight where the medium emits; otherwise it is a
+  PASS with the weight of the line (the chance of that is the transmittance, which is why
+  the pass carries no factor). `kernel` toward a direction or a point is `alpha p(cos)` with
+  the density `p(cos)` (the law's own, per steradian) and the segment that leaves the cell;
+  `transmit` of a whole segment is the law's transmittance over the length of the part that
+  lies in the region (the planes of its faces clip the segment, however far outside it
+  starts or ends).
+- **Which line is the field-law line.** The formulation (6.4) calls a lobe sharp when its
+  half-power solid angle is below a direction bin, `2 pi / K^2` for a cell of `K x K`
+  squares; the half-power solid angle of the Henyey-Greenstein lobe, from the law, is
+  `2 pi (1 - c)` with `c` the cosine at which `p` falls to half its peak (`4 pi` while it
+  never does: `|g|` below 0.119). A lobe wider than a square (the isotropic phase function,
+  `g = 0.3` at `K = 4`: 3.0 against 0.39) is smooth and an event has `n = 0` lines: the
+  field-law line (`i = 0`) is the phase function drawn about the arrival direction, with
+  weight `alpha` and density `p`, and the kernel is given: what the connection stands for is
+  that line, so its emission is counted by the connection and not again by the line. A
+  lobe narrower than a square (`g = 0.9` at `K = 4`: 0.02; `g = -0.9`, a backward lobe, the
+  same) is a sharp event: the whole phase function is one ray line (`n = 1`, `i = 0`, the
+  same draw, weight `alpha`, density `p`), the field-law line (`i = 1`) carries nothing,
+  and no kernel is given (a connection would count again what the ray line meets). The
+  rule is the formulation's and sits in the cell: the back end sees only `lines` and a
+  kernel present or absent. A sharp lobe puts all scattered light into the KEPT block (the
+  lobe keeps its direction through the cell), a smooth one only the unscattered passage;
+  what scattered goes to the MIXED block.
+- **The field part** is the framework's builder on the ray part: the cell declares that it
+  gives the rays only, with `costs.max_event_lines` 1 for a sharp lobe and 0 for a smooth one.
+- **Emission.** Where the medium emits (`Le` above 0) the value at an event is its emission
+  and the cell has no source: the light the medium emits is met by lines (a collision),
+  never put into the field and never drawn by a connection. A volume emitter in the source
+  (lines starting at points of the volume, a lattice over three numbers, and a source
+  `toward` in a volume measure) is not built.
+- **Cases settled.** The draw of a flight is keyed by the line's key and its own start and
+  direction, so that lines that carry one key (the probes of `legal()`) still draw their
+  own flights. A line that starts on a face of the region and a line that leaves an event
+  are the same question. The handle's direction is quantised (above); the point is exact.
+- **Identities** (`check_medium_cell`, `check_medium_law`): `legal()` on a thin, a default
+  and a thick medium (optical depth 0.2, 1.8, 5 across the box), an isotropic one, a
+  forward- and a backward-peaked one and a box with a corner cut off; the share of lines
+  that pass is `exp(-sigma chord)` by the region's own planes; `transmit` of whole
+  segments against a count of points inside; the cosines the event draws, binned, against
+  the integral of the kernel's density (the law's density for a sharp lobe); the field
+  part of the builder, 12 builds apart, against light particles walked analog in the
+  region (the share leaving through each face, apart for what never scattered and what
+  scattered: the standard error of a block is the spread of the builds, measured and not
+  computed from the lines' number) and the KEPT block against the closed
+  form, the mean of `exp(-sigma chord)` where the exit is that face; the emission a line
+  meets against its closed form. Through the room, the rays-only picture against the
+  path tracer's, and through the whole chain at `e = 0`, `0.02` and `inf` against the
+  rays-only picture: `apps/frontend/medium/fog_kind.cpp`.
+
 ### The surface model (a material's law)
 
 The ray end (the control, the particles and the scenes with their reference pictures) holds

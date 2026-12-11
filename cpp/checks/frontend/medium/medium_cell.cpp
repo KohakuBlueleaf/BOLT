@@ -480,8 +480,8 @@ namespace {
 
     // R builds of the framework's builder, each with its own stream (its own jitter of
     // every lattice): the mean of each share and its standard error from the builds'
-    // own spread (the lattices of positions are shared by a piece's columns, so the
-    // lines of a block are not independent and the spread is measured, not computed).
+    // own spread (the lines of a block are not independent draws of one chance, so the
+    // spread is measured and not computed from the number of lines).
     struct Averaged {
         std::vector<Real> kept, mixed, kept_se, mixed_se;
         BuiltFieldPart last;

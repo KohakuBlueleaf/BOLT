@@ -1,0 +1,64 @@
+// The room of the hand-written arrangements with a block of fog of the medium kind in it
+// (a medium box [1.25, 2.75] x [0, 1.5] x [1.75, 3.25] under the lamp), and the scene of
+// the earlier path tracer with the same medium: what the medium kind's pictures are held
+// against. Shared by the check and the programs of frontend/medium.
+#pragma once
+
+#include "bolt/frontend/handmade/arrangements.hpp"
+#include "bolt/frontend/handmade/box.hpp"
+#include "bolt/frontend/medium/medium_cell.hpp"
+#include "bolt/scene/scenes.hpp"
+
+namespace fog_room {
+
+    using namespace bolt;
+
+    struct Fog {
+        Real sigma = 1.2;
+        Colour albedo{0.8, 0.8, 0.8};
+        Real g = 0.3;
+    };
+
+    inline Region region() {
+        return {"fog",
+                {2.0, 0.75, 2.5},
+                {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, Vec3{0.0, 0.0, 1.0}},
+                {0.75, 0.75, 0.75}};
+    }
+
+    inline Medium medium(const Fog& fog) {
+        Medium m;
+        m.extinction = fog.sigma;
+        m.albedo = fog.albedo;
+        m.g = fog.g;
+        return m;
+    }
+
+    // The arrangement `room` (the hand-written room, its lamp, its camera) and the fog
+    // cell as the last cell.
+    inline Arrangement arrangement(const Fog& fog, int width, int height,
+                                   const ArrangementCounts& counts, bool with_fog = true) {
+        Arrangement a = make_arrangement("room", width, height, counts);
+        if (!with_fog) {
+            return a;
+        }
+        HandmadeCell h;
+        h.cell = MediumCell(region(), medium(fog)).unified(counts.n, counts.K);
+        h.entries = box_entries(h.cell.geometry);
+        a.cells.push_back(std::move(h));
+        return a;
+    }
+
+    // The scene fog of the earlier path tracer with the same medium.
+    inline Scene scene(const Fog& fog, int width, int height, bool with_fog = true) {
+        if (!with_fog) {
+            return scene_by_name("room", width, height);
+        }
+        Scene s = scene_by_name("fog", width, height);
+        s.media[0].extinction = fog.sigma;
+        s.media[0].albedo = fog.albedo;
+        s.media[0].g = fog.g;
+        return s;
+    }
+
+}  // namespace fog_room
