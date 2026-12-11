@@ -214,6 +214,8 @@ namespace bolt {
     // square a rule's points can fall exactly there), the two or four squares that meet
     // there, equally, so that rounding decides nothing.
     std::vector<std::pair<int, Real>> squares_holding(const Frame& f, Vec3 w, int K);
+    // The same into `out` (room for 4): the number of squares, with no allocation.
+    int squares_holding_into(const Frame& f, Vec3 w, int K, std::pair<int, Real>* out);
 
     // The direction part of the hand-over across a shared part (section 3.2, Q): out of the
     // face of side a (a_to_b) or of side b, element [k' + K_r^2 k] the share of square k of the

@@ -105,6 +105,51 @@ namespace bolt {
             }
         };
 
+        // The area of the convex `there` inside the convex counter-clockwise `poly`: with no
+        // clipping when every vertex of `there` lies inside all of poly's edges (it is
+        // `there`'s own area) or all lie outside one (none); otherwise the intersection.
+        Real overlap_area(const Polygon& there, Real there_area, const Polygon& poly) {
+            bool cuts = false;
+            const std::size_t n = poly.size();
+            for (std::size_t i = 0; i < n; ++i) {
+                const HalfPlane h = left_of(poly[i], poly[(i + 1) % n]);
+                Real lo = INFINITY, hi = -INFINITY;
+                for (const Vec2 v : there) {
+                    const Real f = h.value(v);
+                    lo = std::min(lo, f);
+                    hi = std::max(hi, f);
+                }
+                if (hi < 0.0) {
+                    return 0.0;
+                }
+                cuts = cuts || lo < 0.0;
+            }
+            if (!cuts) {
+                return there_area;
+            }
+            // `there` clipped by each edge in turn (Sutherland-Hodgman) in two buffers kept
+            // by the thread: the same polygon as intersect_convex without its copies.
+            static thread_local Polygon from, into;
+            from.assign(there.begin(), there.end());
+            for (std::size_t i = 0; i < n && from.size() >= 3; ++i) {
+                const HalfPlane h = left_of(poly[i], poly[(i + 1) % n]);
+                into.clear();
+                const std::size_t m = from.size();
+                for (std::size_t k = 0; k < m; ++k) {
+                    const Vec2 a = from[k], b = from[(k + 1) % m];
+                    const Real fa = h.value(a), fb = h.value(b);
+                    if (fa >= 0.0) {
+                        into.push_back(a);
+                    }
+                    if ((fa >= 0.0) != (fb >= 0.0)) {
+                        into.push_back(a + (fa / (fa - fb)) * (b - a));
+                    }
+                }
+                std::swap(from, into);
+            }
+            return from.size() >= 3 ? std::max<Real>(0.0, signed_area(from)) : 0.0;
+        }
+
         struct Receiver {
             int cell, face;
             Polygon shadow;  // the face projected along d onto the emitting plane
@@ -240,14 +285,18 @@ namespace bolt {
         // box's subtree is left when their bounding box misses the piece's.
         auto meets = [&](Vec3 lo, Vec3 hi) {
             Vec2 a{INFINITY, INFINITY}, b{-INFINITY, -INFINITY};
+            Real ahead = -INFINITY;
             for (int c = 0; c < 8; ++c) {
                 const Vec3 x{(c & 1) ? hi.x : lo.x, (c & 2) ? hi.y : lo.y, (c & 4) ? hi.z : lo.z};
                 const Real back = dot(x - at3, ne) / dne;
+                ahead = std::max(ahead, back);
                 const Vec2 st = pe.coords(x - back * d);
                 a = {std::min(a.x, st.x), std::min(a.y, st.y)};
                 b = {std::max(b.x, st.x), std::max(b.y, st.y)};
             }
-            return a.x <= phi.x && plo.x <= b.x && a.y <= phi.y && plo.y <= b.y;
+            // A box that lies wholly at or behind the emitting plane along d holds no
+            // receiver (its faces' depth is not above 0).
+            return ahead > 0.0 && a.x <= phi.x && plo.x <= b.x && a.y <= phi.y && plo.y <= b.y;
         };
         static thread_local std::vector<int> stack;
         stack.assign(1, 0);
@@ -318,7 +367,8 @@ namespace bolt {
         const Vec3 at3 = pe.point(at);
         // The receivers: every face of every other region that d enters, among the regions
         // whose shadow can meet the piece (the index's candidates, in increasing index).
-        std::vector<Receiver> rec;
+        static thread_local std::vector<Receiver> rec;
+        rec.clear();
         static thread_local std::vector<int> near;
         index.candidates(pe, at3, ne, dne, d, plo, phi, &near);
         for (const int c : near) {
@@ -334,13 +384,15 @@ namespace bolt {
                 }
                 // The receiving face's polygon (a box's face: its rectangle's corners)
                 // carried along d onto the emitting plane.
-                Polygon shadow;
+                static thread_local Polygon shadow;
+                shadow.clear();
+                Real ahead = -INFINITY;
                 auto carry_corner = [&](Vec3 x) {
                     const Real back = dot(x - at3, ne) / dne;
+                    ahead = std::max(ahead, back);
                     shadow.push_back(pe.coords(x - back * d));
                 };
                 if (itf.regions[c].is_box()) {
-                    shadow.reserve(4);
                     for (const Vec2 st : {Vec2{0, 0}, Vec2{1, 0}, Vec2{1, 1}, Vec2{0, 1}}) {
                         carry_corner(rf.point(st));
                     }
@@ -349,7 +401,14 @@ namespace bolt {
                         carry_corner(x);
                     }
                 }
-                shadow = counter_clockwise(std::move(shadow));
+                // The face lies wholly at or behind the emitting plane along d: its depth is
+                // not above 0 anywhere on its shadow.
+                if (!(ahead > 0.0)) {
+                    continue;
+                }
+                if (signed_area(shadow) < 0.0) {
+                    std::reverse(shadow.begin(), shadow.end());
+                }
                 if (!overlap(shadow, plo, phi)) {
                     continue;
                 }
@@ -364,13 +423,14 @@ namespace bolt {
                 }
                 Vec2 lo, hi;
                 bounds(shadow, lo, hi);
-                rec.push_back({c, f, std::move(shadow), lo, hi, depth});
+                rec.push_back({c, f, shadow, lo, hi, depth});
             }
         }
         // The partition: each receiver takes the fragments' parts inside its shadow, in front
         // of the emitting plane and nearer than their present owner (cut along the line where
         // the two planes meet), whatever the order of the receivers.
-        std::vector<Fragment> frags;
+        static thread_local std::vector<Fragment> frags, next;
+        frags.clear();
         for (const Polygon& p : piece.polygons) {
             frags.push_back({p, -1});
         }
@@ -384,7 +444,7 @@ namespace bolt {
             if (!front.always) {
                 base.push_back(front.h);
             }
-            std::vector<Fragment> next;
+            next.clear();
             for (Fragment& fr : frags) {
                 if (!overlap(fr.poly, rv.lo, rv.hi)) {
                     next.push_back(std::move(fr));
@@ -403,8 +463,18 @@ namespace bolt {
                     if (s.never) {
                         skip = true;
                     } else if (!s.always) {
-                        nearer_plane = s.h;
-                        nearer_cut = true;
+                        // The fragment is convex: where this receiver is nearer than the
+                        // owner nowhere at its vertices, it is nearer nowhere in it.
+                        bool nearer_somewhere = false;
+                        for (const Vec2 v : fr.poly) {
+                            nearer_somewhere = nearer_somewhere || nearer(v) > 0.0;
+                        }
+                        if (nearer_somewhere) {
+                            nearer_plane = s.h;
+                            nearer_cut = true;
+                        } else {
+                            skip = true;
+                        }
                     }
                 }
                 if (skip) {
@@ -423,7 +493,7 @@ namespace bolt {
                     next.push_back({std::move(inside), r});
                 }
             }
-            frags = std::move(next);
+            std::swap(frags, next);
         }
         out.receivers = static_cast<long>(rec.size());
         {
@@ -496,7 +566,7 @@ namespace bolt {
                         }
                         Real a = 0.0, own = 0.0;
                         for (const Polygon& poly : rp.polygons) {
-                            a += area(intersect_convex(there, poly));
+                            a += overlap_area(there, there_area, poly);
                             own += area(poly);
                         }
                         // Under 1e-12 of the smaller of the two: they touch along an edge,
@@ -653,13 +723,25 @@ namespace bolt {
 
         SquareWeights square_weights(const Frame& fr, int Kr,
                                      const std::vector<std::pair<Vec3, Real>>& dirs) {
-            Sums sum;
+            // Dense by square, the directions' values added in their order.
+            const std::size_t squares = static_cast<std::size_t>(Kr) * Kr;
+            std::vector<Real> sum(squares, 0.0);
+            std::vector<char> hit(squares, 0);
+            std::pair<int, Real> held[4];
             for (const auto& [d, ds] : dirs) {
-                for (const auto& [sq, sw] : squares_holding(fr, d, Kr)) {
-                    sum.add(sq, ds * sw);
+                const int n = squares_holding_into(fr, d, Kr, held);
+                for (int i = 0; i < n; ++i) {
+                    sum[static_cast<std::size_t>(held[i].first)] += ds * held[i].second;
+                    hit[static_cast<std::size_t>(held[i].first)] = 1;
                 }
             }
-            return sum.done();
+            SquareWeights out;
+            for (std::size_t q = 0; q < squares; ++q) {
+                if (hit[q]) {
+                    out.emplace_back(static_cast<int>(q), sum[q]);
+                }
+            }
+            return out;
         }
 
         // The weights by receiving face (cell, face), made when a landing first needs them.
