@@ -29,9 +29,10 @@
 //             c at metallic 0, so f_d = (1 - metallic) (f(metallic 0, c) - f(metallic 0,
 //             c = 0)).
 // A point with a shading normal (vertex normals or a normal map, 13.4, 13.7) takes its law (the
-// base law, the clear coat) in the frame of that normal, and every line's weight and the kernel
-// are multiplied by 13.4's min(1, q(wo) / q(wi)) (material/shaded_surface.hpp): 0 for a direction
-// either surface closes. A transmitting surface does not read shading normals.
+// base law, the clear coat) in the frame of that normal, as the mapped facet of a microsurface of
+// two facets (material/shaded_surface.hpp): a line is the base law's draw from the direction the
+// first facet seen shows, followed through the geometry (its weight the base's or 0), the kernel
+// the law's F cos_g. A transmitting surface does not read shading normals.
 // The event writes no row: the distribution of what leaves a surface inside a region over
 // the region's faces is the cell's whole walk, which only its lines realise (5.1: an
 // event may write no row; the field-law line is then the realisation of the row).
@@ -41,6 +42,7 @@
 
 #include "region_content.hpp"
 #include "bolt/material/clearcoat.hpp"
+#include "bolt/material/shaded_surface.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
@@ -108,6 +110,8 @@ namespace bolt {
             // one (a smooth triangle, a normal map: 13.4, 13.7; `shaded`), else `side`.
             bool shaded = false;
             Frame law;
+            // The two facets of such a point (13.4).
+            SurfaceFacets facets;
         };
 
         // The handle of an event at `point` of piece `piece` (the cell's frame), the

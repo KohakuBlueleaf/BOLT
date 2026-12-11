@@ -2605,86 +2605,122 @@ A surface point may carry a SHADING normal `n_s` besides the geometric one `n_g`
 (a triangle's `normal`: `n_s = normalize(w_0 n_0 + w_1 n_1 + w_2 n_2)`, `w` the barycentric weights; a
 mesh gets them from `smooth_shade`, the average of the area-weighted face normals around a vertex within
 a crease angle of the face) or from a normal map (13.7, which carries the interpolated normal through the
-texture). A flat triangle with no map has none and its behaviour is unchanged to the bit. This section is
-the LAW of such a surface: the one law of every shaded surface, whatever gave the normal.
+texture). A flat triangle with no map has none and its behaviour is unchanged to the bit. This section
+says what such a surface IS, then its law: one law for every shaded surface, whatever gave the normal. It
+is written to be implemented from alone (`material/shaded_surface`).
 
-**What the geometry decides and what the law takes.** The geometric normal decides the side (front or
-back, inside or outside), the hits and every offset-free rule of the earlier sections. The law takes ONE
-shading normal for the point, the same for every direction (so that it is a function of the two directions
-alone): `n_s` turned to the side of `n_g`, the one facing the line (`n_s . n_g >= 0`). With `wo` toward the
-viewer and `wi` toward the light, both above `n_g`, and `q(w) = (n_s . w) / (n_g . w)` for a direction
-above both surfaces (0 for a direction below either: it has no `q`):
+**What the geometry decides.** The geometric normal decides the side (front or back, inside or outside),
+the hits and every offset-free rule of the earlier sections: all directions below are directions above
+`n_g`, the one facing the line, and a direction at or below it has no law. The shading normal is `n_s`
+turned to that side (`n_s . n_g >= 0`), ONE for the point, the same for every direction.
 
-- `F(wo, wi) = f_b(wo, wi) min(q(wo), q(wi))` where both `q` are positive, else 0; `f_b` the base law
-  (Lambert `rho / pi`, the metallic-roughness law of 13.1, the clear coat's layering of 13.6) evaluated in
-  the frame of `n_s` (the base laws are called, not rewritten); the flux that leaves per unit of geometric
-  area is `F cos_g(wi)` against the light's, `cos_g = n_g . w`.
+**What the surface is: two facets.** With `c = n_s . n_g` (the cosine of the tilt `tau`): if `n_s = n_g`
+exactly the surface is FLAT and the law is the base law's, bit for bit; if `c <= 0` the mapped facet has no
+extent and the law is 0 (the line is absorbed). Otherwise let `t` be the unit part of `n_s` across `n_g`
+(the direction the normal leans toward) and `H = tan tau`. The surface is a sawtooth periodic along `t` (a
+period of unit horizontal extent, the third direction `y` along the teeth), made of
+- the MAPPED facet `M`: normal `n_s`, the base law (a Lambert or metallic-roughness surface, with the
+  clear coat if it has one), sloping down toward `t` from height 0 at its top (`x = 0`) to `-H` at its foot
+  (`x = 1`): area `1/c`, projected area on the geometric surface 1;
+- the COMPLEMENTARY facet `C`, a vertical wall at the foot of `M` from `-H` up to 0: normal `-t` (perpendicular
+  to `n_g`, in the plane of `n_g` and `n_s`, opposite the tilt), area `H`, a perfect MIRROR (it reflects all
+  and keeps nothing).
+The area vectors sum to `n_g` (`M`: `H t + n_g`; the wall: `-H t`), so the mean normal is the geometric one
+and the total projected area is 1. For a direction `w` above `n_g` write `w_t = w . t`, `w_n = n_g . w`,
+`q(w) = (n_s . w) / w_n` (0 where `n_s . w <= 0`) and, for `w_t < 0`, `r(w) = w_n / |w_t|`.
 
-**Why this law.** A path tracer's habit takes the base law's cosine against the shading normal:
-`f_b cos_s(wi)` per `cos_g(wi) dwi` of the light's flux, that is `F_1(wo, wi) = f_b q(wi)`. It is not
-reciprocal: its adjoint is `f_b q(wo)`, and what the light's end receives, `integral F_1 cos_g(wo) dwo =
-q(wi) integral f_b cos_g(wo) dwo`, exceeds the base law's albedo wherever `q(wi) > 1` (a surface that
-leans toward the light creates light seen from the light). A law that the back end can solve must be
-reciprocal and create no light from either end; the largest `F` that is symmetric and below both `f_b
-q(wi)` and `f_b q(wo)` (the law and its adjoint) is `f_b min(q(wo), q(wi))`. It follows:
-- it is reciprocal (`f_b` is, `min` is symmetric);
-- `F cos_g(wi) <= f_b cos_s(wi)` pointwise, so the albedo of the geometric flux at `wo` is at most the
-  base law's albedo at `cos_s(wo)` (at most 1, or the tables' 2e-3, 13.1): no light is created. What the
-  `min` takes is the loss, measured below;
-- light never crosses the geometric surface by the shading normal's sign, and never the shading surface by
-  the geometric one's: a direction above one and below the other has no `q`, `F = 0`, the line is absorbed
-  and a kernel toward it is 0 (13.4's old rule of the dropped direction, restated symmetrically: it is a
-  property of the pair, not of the lobe's side). A viewer below the shading horizon (above the geometric
-  surface) sees nothing and sends nothing: the old bend of the diffuse normal toward such a viewer and the
-  raising of the glossy one are a function of the viewer alone and make the law non-reciprocal; they are
-  not part of this law;
-- `n_s = n_g` gives `q = 1`, `F = f_b` and the draw of the base law, bit for bit (a point with no shading
-  normal, or whose map leaves the normal as it was, is taken as unshaded and costs nothing).
+**What a direction sees.** The visible part of `M` from `w` is an interval `[0, v]` of its points: for `w_t
+>= 0` the wall faces away and the next tooth's wall top hides the foot, `v = w_n / (w_n + H w_t) = c / q`;
+for `w_t < 0` the whole facet is visible where it faces `w` (`q > 0`), `v = 1`. The wall is visible only from
+`w_t < 0`, its top part `min(H, r)`. The shares (the projected areas of the visible parts over the
+projected area of the surface) are `s_M = min(1, q / c)` for the mapped facet and `s_C = 1 - s_M = min(1, H /
+r)` for the wall, and sum to 1 for every direction above `n_g` (a viewer below the shading horizon,
+`q = 0`, sees only the wall).
 
-**The draw and its bound.** The base law's own draw in the shading frame (Lambert: the cosine about `n_s`;
-the metallic-roughness law: 13.1's mixture), its direction and its density `p` unchanged; the weight is the
-base's `f_b cos_s / p` times `min(1, q(wo) / q(wi))` (0 where either `q` is 0): `F cos_g / p`. So the weight
-is at most the base draw's: `rho` for a Lambert surface, `rough_weight_bound` (13.1) at `cos_s(wo)` for the
-metallic-roughness law, `B_b(cos_s(wo)) / (1 - k / 2) + 2` for a clear coat (13.6): the bound of the base
-stands. A kernel is the base's `f_b cos_s(w)` times the same factor.
+**The images of a direction.** The mapped facet sees a direction `w` by up to two IMAGES `a`, each with its
+`q(a)` and its interval `X(a)` of the facet's points:
+- `w` itself where `q(w) > 0`: `X = [0, v(w)]`;
+- where `w_t < 0`, its MIRROR IMAGE `m(w) = w - 2 w_t t` (the direction the wall shows): `q(m(w)) = c (H + r) / r`
+  and `X = [r / (r + H), min(1, 2 r / (r + H))]`: a point `x` of `M` sends a ray toward `m(w)` that meets
+  the wall below its top iff `x >= r / (r + H)` and at a height the wall shows to `w` iff `x <= 2 r / (r + H)`
+  (the wall height is `-H x + (1 - x) r` from the ray; a unit of wall height is `(H + r) / r` of `x`).
 
-**The loss, measured** (check `shaded_law`; a white Lambert base, `rho` 0.999; the albedo of the geometric
-flux at a viewer; the shading normal tilted by `tau` from the geometric one; viewer at a polar angle from the
-geometric normal, toward the tilt T, away A):
+**The law.** The paths of one reflection by the mapped facet, with a mirror reflection by the wall before it
+and after it where the geometry gives one: `M` alone, wall then `M`, `M` then wall, wall `M` wall. With `f_b(a, b)`
+the base law (in the frame of `n_s`, 13.1, 13.6) at two directions above the mapped facet:
+- `F(wo, wi) = (1 / c) sum over a in images(wo), b in images(wi) of f_b(a, b) q(a) q(b) |X(a) cap X(b)|`,
+  the flux that leaves per unit of geometric area being `F cos_g(wi)` against the light's, `cos_g = n_g . w`.
+(Each term is the radiance the viewer averages over the projected area it sees of the facet, `|X|` the
+length of the points of `M` that are lit through one image and seen through the other, times the base law at
+the directions the facet itself meets; for `M` alone, `F = f_b q(wo) q(wi) min(v_o, v_i) / c`; the other
+three terms are the same with a mirror image in place of one or both directions.) It follows:
+- it is RECIPROCAL (the sum is symmetric in the pair; `f_b` is);
+- NO LIGHT IS CREATED: the draw below gives each path the base draw's weight or 0, so the albedo at a viewer
+  is at most the base law's albedo at the direction the base is drawn from (at most 1, or the tables' 2e-3, 13.1);
+- light never crosses the geometric surface: every path lies above `n_g`; a viewer below the shading
+  horizon (above the geometric surface) sees the wall and is lit by it;
+- `n_s = n_g` is the base law, bit for bit: the wall has zero area (no mirror image: `H = 0` gives the interval
+  `[1, 1]`) and `F = f_b`.
+WHAT IS NOT SUMMED: the paths of two or more reflections by the mapped facet (`M` then wall then `M` again,
+...): each carries the base law's albedo once more (`rho^2` for a Lambert surface) and is the part the law
+loses (measured below: a white base under a mirror wall loses nothing in the full sawtooth).
 
-| tau | T 0 | T 40 | T 70 | A 40 | A 70 | across 40 | mean over viewers |
+**The draw and its bound.** The base law's own draw, from the direction the first facet shows. `facet_start(wo, u)`
+chooses an image `a` of `wo` with the probability `q(a) |X(a)| / c` (its visible share: `s_M`, `s_C`), a point `x`
+uniform in `X(a)`, and the base law is drawn from `a` (its `u`, its lobe number: Lambert the cosine about `n_s`,
+13.1's mixture, the clear coat's lobe, the field-law line's cosine) giving a direction `d` and its weight `w_b`.
+`facet_exit` follows `d` from the point `x`: if `d_t <= 0` it leaves clear, the light is `d`; if `d_t > 0` with
+`r = d_n / d_t` (the light is lost if `d_n <= 0`) it leaves clear when `x <= r / (r + H)` (light `d`), reaches
+the wall below its top and at a height the light has when `x <= min(1, 2 r / (r + H))` (light `m(d)`, the wall
+reflecting it up), and otherwise reflects a second time by the mapped facet (not a path of the law: weight 0). The
+weight is `w_b` for a path of the law and 0 otherwise, so it is at most the base draw's bound `B_b`
+(`rho` for Lambert, `rough_weight_bound` of 13.1 at the cosine of the direction the base is drawn from, its
+largest over the two images; `B_b / (1 - k/2) + 2` under a coat, 13.6); the density of the light's direction is
+`(1 / c) sum over a, b of q(a) p_b(a, b) |X(a) cap X(b)|`, `p_b` the base draw's density. The estimator is
+unbiased for `F cos_g` because `P(a) / |X(a)| = q(a) / c` and `q(b) cos_g(wi) = cos_s(b)`.
+
+**The cell.** The triangle kind takes this law at a point with a shading normal (a smooth triangle, a normal
+map): every line is the base law's draw from the facet's direction, followed by `facet_exit` (its weight the
+base's or 0, its direction `d` or `m(d)`, one keyed number a line for the facet), and the kernel is `F cos_g` of
+the base's smooth part (a surface's field-law part: Lambert's `rho / pi`, the metallic-roughness law's diffuse
+base, each times the clear coat's attenuation at the base's directions). A transmitting surface (13.2, 13.3) is
+not read: its event is the unshaded one for vertex normals and a normal map on it is refused by name; its law
+would need the wall to refract as well as reflect and the glass below the surface to be a medium of its own.
+
+**The loss, measured** (check `shaded_law`: a white Lambert base, `rho` 0.999; the albedo of the geometric flux
+at a viewer, the law by quadrature; viewer at a polar angle from the geometric normal, toward the tilt T,
+away A, across X). Beside it the earlier law of this section (the base law times `min(q(wo), q(wi))`, the
+largest law of one facet): earlier in brackets.
+
+| tau | T 0 | T 40 | T 70 | A 40 | A 70 | X 40 | mean over viewers |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 0.999 | 0.999 | 0.999 | 0.999 | 0.999 | 0.999 | 0.999 |
-| 10 | 0.905 | 0.951 | 0.976 | 0.805 | 0.500 | 0.905 | 0.863 |
-| 25 | 0.741 | 0.854 | 0.915 | 0.500 | 0 | 0.741 | 0.667 |
-| 45 | 0.500 | 0.688 | 0.790 | 0.095 | 0 | 0.500 | 0.437 |
-| 70 | 0.201 | 0.452 | 0.588 | 0 | 0 | 0.201 | 0.220 |
+| 10 | 0.984 (0.905) | 0.986 (0.951) | 0.988 (0.976) | 0.982 (0.805) | 0.980 (0.500) | 0.984 (0.905) | 0.984 (0.863) |
+| 25 | 0.905 (0.741) | 0.925 (0.854) | 0.938 (0.915) | 0.886 (0.500) | 0.892 (0) | 0.905 (0.741) | 0.907 (0.667) |
+| 45 | 0.706 (0.500) | 0.789 (0.688) | 0.826 (0.790) | 0.624 (0.095) | 0.755 (0) | 0.706 (0.500) | 0.722 (0.437) |
+| 70 | 0.342 (0.201) | 0.562 (0.452) | 0.631 (0.588) | 0.341 (0) | 0.545 (0) | 0.342 (0.201) | 0.426 (0.220) |
 
-(the mean is the plate's albedo in a uniform radiance, the cosine-weighted mean over the viewers). It is
-the price of a symmetric law that cannot create light for any base: a viewer or a light on the side the
-shading normal leans away from is the one that loses. The albedo never exceeds the base's (largest excess
-+1e-6, the quadrature's).
+(the mean is the plate's albedo in a uniform radiance, the cosine-weighted mean over the viewer's directions). The
+loss to leading order in the tilt is `sin^2(tau) / 2` at a viewer along the normal (1.5 % at 10 degrees, 9.4 % at
+25: the earlier law's was `sin(tau) / 2`). An independent ray tracer of the sawtooth (a Lambert mapped facet, the
+mirror wall, `check shaded_law`) gives with at most one reflection by the mapped facet the law's albedo to
+within 2e-3 at every entry of the table (its walks' standard error 1e-3; 28 viewers), and with any number of reflections 0.996 to 0.999: the
+whole of the loss is the paths not summed.
 
-**The same in the cell.** The triangle kind takes this law at a point with a shading normal (a smooth
-triangle, a normal map): its lines (the base law's, the coat's lobe, the field-law line) are drawn in the
-shading frame and their weights, and the kernel, multiplied by `min(1, q(wo) / q(wi))`. A smooth or
-mapped transmitting surface (13.2, 13.3) is not read: its event is the unshaded one for vertex normals and
-a normal map on it is refused by name.
+**The reference end.** The path tracer's control (`earlier/`) and its checks (`shading_law`, `shading_control`,
+the shaded furnace) state an earlier reading of this section (the bend, the raising and the dropped
+direction by the lobe's side) and are re-derived from this one by their own worker; until then the cells
+and the reference disagree on shaded surfaces, by design. `material/shading.*` is that reading's and is
+deleted with it.
 
 **Identities (checks `shaded_law`, `unified_kind`).**
-- the law: reciprocity to rounding over 11520 pairs (5 tilts, 4 bases; 3e-15); the albedo at most the
-  base's; the draws' mean weight is the albedo of the response (4 standard errors); no weight above the
-  base draw's bound (largest ratio 1.0000); a draw below either surface has weight 0; `n_s = n_g` gives the
-  base's f, density and draw bit for bit; the two-sided closed directions and a viewer below the shading
-  horizon give 0;
-- the cell: every row of `legal()` holds, reciprocity included, for a plate with a tilted map, a plate with
-  four tilts, the same at scale 0 and the kit's `normal_plate`; the kernel and the field-law line are the
-  law's pointwise.
-
-**The reference end.** The path tracer's control (`earlier/`) and its checks (`shading_law`,
-`shading_control`, the shaded furnace) state the earlier reading of this section (the bend, the raising and
-the dropped direction by the lobe's side) and are re-derived from this one by their own worker; until then
-the cells and the reference disagree on shaded surfaces, by design.
+- the law: reciprocity to rounding over 11520 pairs (4e-15; 5 tilts, 4 bases); the albedo equals the ray
+  tracer's walks of one reflection and is at most those of any number; the draws' mean weight is the albedo of
+  the response (4 standard errors); no weight above the base draw's bound (largest ratio 1.0000); the integral of
+  the density is the share of draws that are paths of the law and its second moments are the draws'; `n_s = n_g`
+  gives the base's f, density and draw bit for bit;
+- the cell: every row of `legal()` holds, reciprocity included, for a plate with a tilted map, a plate with four
+  tilts, the same at scale 0, the kit's `normal_plate` and the smooth-shaded `shading_normals`; the kernel and
+  the field-law line are the law's pointwise.
 
 **Scenes.** `shading_normals`: a coarse smooth-shaded ball (12 x 24 facets), a smooth-shaded cylinder (24
 sides) and a smooth-shaded rough ball in the room, and `shading_normals_flat`, the same meshes with their flat
@@ -2814,10 +2850,10 @@ no frame) leaves the event as it was, bit for bit.
 
 **What follows (13.4).** `n_map` is the point's shading normal `n_s` of 13.4 (a back-side hit takes the
 front's perturbed normal; 13.4 turns it to the side the line meets, which is glTF's flip of `N`, `T` and
-`B`): the law of a shaded surface is that section's, the base law in the frame of `n_map` times `min(q(wo),
-q(wi))`. What a map can do to energy: nothing is made (the albedo is at most the base law's, whatever the
-map) and what it costs is that `min` and the closed directions, measured in 13.4's table: a map tilted by
-29.9 degrees takes a white Lambert plate to 0.684 for a viewer along the geometric normal.
+`B`): the law of a shaded surface is that section's, the surface of two facets. What a map can do to energy:
+nothing is made (the albedo is at most the base law's, whatever the map) and what it costs is the paths
+of two or more reflections that the law does not sum, measured in 13.4's table: a map tilted by 29.9 degrees
+takes a white Lambert plate to 0.867 for a viewer along the geometric normal.
 
 **In the triangle kind.** Where the material has a normal texture the event reads `n_map` at its point
 (the texel by the barycentric `uv`, the vertex normals and tangents by the barycentrics of the parent
@@ -2833,7 +2869,7 @@ with no map on a flat triangle is as before; a map on a transmitting surface is 
 - the cell (`mapped_furnace`: a lossless Lambert plate with one texel tilted 29.9 degrees; `mapped_plate`:
   four tilts; `mapped_flat`: scale 0): every row of `legal()` holds, reciprocity included (0 failing in
   `legal_scene`); the kernel is 13.4's `f cos_g` over 40000 directions to 1e-12, the field-law line its
-  draw (direction and weight), and the draws' mean weight (0.68445) equals the kernel's flux (0.68439)
+  draw (direction and weight), and the draws' mean weight (0.86688) equals the kernel's flux (0.86704)
   with the viewer along the geometric normal.
 
 **Scenes.** `mapped_plate`: a screen of the room under its lamp with a 2 x 2 map (tilts toward +x, -x, +y,

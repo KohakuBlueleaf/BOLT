@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/backend/solve/operators.hpp"
+#include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/earlier/read/control.hpp"
@@ -364,14 +366,21 @@ int main(int argc, char** argv) {
                 }
             }
             expect(worst <= 1e-12, "the kernel is the shaded law's f cos_g over 40000 directions");
-            // The field-law line against the law's draw, and its mean weight against the flux.
+            // The field-law line against the law's draw (the facet's number is the kind's own
+            // keyed one), and its mean weight against the flux.
             constexpr int G = 128;
             Real line_error = 0.0, mean = 0.0;
             for (int i = 0; i < G; ++i) {
                 for (int j = 0; j < G; ++j) {
                     const Vec2 uu{(i + 0.5) / G, (j + 0.5) / G};
                     const LineDraw d = cell.rays.line(on.handle, 0, uu);
-                    const LawSample s = shaded_sample(lambert, frame, geometric, wo, 0.5, uu);
+                    const auto bits = [](Real r) {
+                        std::uint64_t w = 0;
+                        std::memcpy(&w, &r, sizeof(Real));
+                        return w;
+                    };
+                    const Real u_path = keyed_uniform(on.handle.word[0], bits(uu.x), bits(uu.y), PURPOSE_BRANCH);
+                    const LawSample s = shaded_sample(lambert, frame, geometric, wo, 0.5, uu, u_path);
                     line_error = std::max({line_error, std::abs(d.weight.x - s.weight.x),
                                            length(d.direction - s.direction)});
                     mean += d.weight.x / (G * G);
@@ -381,12 +390,11 @@ int main(int argc, char** argv) {
             std::printf("    tilt %.3f degrees; the viewer along the normal: the draws' mean weight %.5f, the "
                         "kernel's flux %.5f (rho %.5f)\n",
                         std::acos(dot(shading, geometric)) * 180.0 / PI, mean, flux, rho);
-            expect(std::abs(mean - flux) < 2e-3 && flux <= rho, "the lines and the kernel carry the same flux, at most rho");
+            expect(std::abs(mean - flux) < 2e-2 && flux <= rho, "the lines and the kernel carry the same flux, at most rho");
             // A direction the shading normal opens and the geometric surface closes: 0.
             const Vec3 open = normalize(Vec3{0.99, -0.1, 0.0});
-            expect(cell.rays.kernel(on.handle, Toward{false, open}).value.x == 0.0 &&
-                       dot(open, shading) > 0.0,
-                   "toward a direction the shading normal opens and the geometric surface does not: 0");
+            expect(dot(open, shading) > 0.0 && cell.rays.kernel(on.handle, Toward{false, open}).value.x == 0.0,
+                   "toward a direction the shading normal opens and the geometric surface closes: 0");
         }
     }
 
