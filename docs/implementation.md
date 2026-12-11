@@ -238,161 +238,114 @@ plane (exact polygons from slicing the meshes), taken on the side of the cell th
 A surface that lies in the plane does not block: it is content at distance 0 (section 2).
 The open support of a part is the part minus its blocked set.
 
-**Position bins.** Each cell cuts each of its faces by a grid of its own, `n_u x n_v` cells in
-the face's own two axes (counts, not lengths). A cell is given ONE count `n`. The side of its
-grid cells is `s = (the largest extent of any of its faces along either of that face's axes)
-/ n`; a face's grid lies over the bounding rectangle of its polygon in its own two axes, with
-`max(1, round(extent / s))` cells along each. So the grid cells are as near to squares as
-counts allow and of one size over all the cell's faces, whichever way the cell is turned and
-whatever its shape; for a box this is `max(1, round(n * extent / largest extent))` along each
-of its three axes, the rule it had. Grid cells are clipped by the face's polygon like by any
-part. A **position piece** is one CONNECTED
-component of the intersection of one grid cell with one part's open support. A piece never
-spans two parts, and never two pieces of surface that do not touch: where another region's
-face lies across a face (a wall standing on a floor, a wall between two rooms meeting the side
-wall), the grid cells it crosses are cut by it into separate pieces, one on each side. A bin
-that held both sides would hand the light of one room to the other: a leak that no stage
-after it can undo. Two polygons of a grid cell's share belong to one piece when they share
-an edge of positive length. A piece whose area is
-below `1e-12` of its grid cell's area does not exist; its area belongs to no entry and is
-reported.
+**Bins.** A face's position bins are its **pieces**; a piece is a place of the face over which
+the cell's operator and the light that crosses it are held as one number. Three rules say what
+a piece is (they hold for every cell, whatever it is made of), and three say how a cell sizes
+its pieces (each cell by its own count, nothing of the scene's).
 
-**Cut by the planes of the cells that touch a face.** A cell that touches a face brings the
-planes of its own faces to it. Where such a plane crosses the face, the two sides of the
-crossing see different things: one side looks at that cell's face, the other past it. Light
-on the two sides is different light, and the hand-over and the empty space's table are exact
-only for light that is uniform over the piece that sends it: a piece that held both sides
-would send one mean from every point of it, and light would be carried to where it cannot
-go. So no piece lies on both sides of such a crossing:
+### Mandatory rules: what a piece is
+
+**M1. A piece is one connected component of one grid cell of its cell's face with one part's
+open support.** So a piece is never larger than the face, never spans two parts (two
+neighbours), and never spans two pieces of surface that do not touch: a bin that held both
+would hand the light of one place to another that it cannot reach, a leak that no stage after
+the interface can undo. Grid cells are clipped by the face's polygon like by any part; two
+polygons of a grid cell's share belong to one piece when they share an edge of positive
+length. A piece whose area is below `1e-12` of its grid cell's area does not exist; its area
+belongs to no entry and is reported.
+
+**M2. No piece lies on both sides of the plane of a touching cell along that cell's contact.**
+A cell that touches a face brings the planes of its own faces to it. Where such a plane
+crosses the face, the two sides of the crossing see different things (one side looks at that
+cell's face, the other past it), and the hand-over and the empty space's table are exact only
+for light that is uniform over the piece that sends it: a piece that held both sides would
+send one mean from every point of it. So:
 - the crossing of one plane with the face is a line; the contacts of ALL cells whose faces
   lie in that plane are taken together along it;
 - the line cuts from its first contact to its last, the openings between contacts included:
   a door or a slit between two stretches of wall in one plane is an opening IN that plane,
   and the floor under it is cut at both of the wall's faces like the floor beside it;
 - beyond the last contact the line cuts nothing;
-- in every grid cell that the cut stretch meets over a positive length, the grid cell's
-  share is divided by the whole line, and its shares on the two sides belong to different
-  pieces, those of shared parts too.
-- What counts as such a plane: a plane of a touching cell that runs ALONG that cell's
-  contact (two of the contact's corners lie on it), whatever its angle to the face; a plane
-  that crosses the face away from every contact cuts nothing. Contacts on one line are
-  merged whichever side their cells are on. A line that lies in the face's own boundary cuts
-  nothing. Each face is cut in its own grid by its own touching cells.
-- So around the foot of a box on a floor the exposed floor of a grid cell that holds a
-  corner of the foot is three pieces: the part facing one side of the box, the part facing
-  the other, and the corner that faces neither.
-This is a statement about cells and faces and holds whichever way the scene is turned. It
-was missing: pieces reached from a doorway into the room, and the partitions' far faces
-received 3 to 12 % too much light at any count of bins, 5 % of a dark room's picture.
+- in every grid cell that the cut stretch meets over a positive length, the grid cell's share
+  is divided by the whole line, and its shares on the two sides belong to different pieces,
+  those of shared parts too;
+- the plane is a plane of a touching cell that runs ALONG that cell's contact (two of the
+  contact's corners lie on it), whatever its angle to the face; a plane that crosses the face
+  away from every contact cuts nothing; contacts on one line are merged whichever side their
+  cells are on; a line that lies in the face's own boundary cuts nothing; each face is cut in
+  its own grid by its own touching cells;
+- around the foot of a box on a floor the exposed floor of a grid cell that holds a corner of
+  the foot is three pieces: the part facing one side of the box, the part facing the other,
+  and the corner that faces neither.
+The rule is a statement about cells and faces and holds whichever way the scene is turned.
 
-**Common pieces on a shared part.** A part shared by two cells `c` and `c'` has the SAME
-position pieces on both sides: a piece is one connected component of (a leaf of `c`'s face)
-and (a leaf of `c'`'s face) and the part's open support, cut by the lines of both faces (a
-line of one face cuts the cells of the other that its stretch meets, as it cuts its own); the
-two cells' cuts of the part are refined into one. It is the same kind of rule as that a piece
-never spans two parts or the two sides of a cut line: a bin is where a light is one number, and
-two cells that name the same rays by two partitions make a number of one of them the mean of
-the other's. What stays each cell's own: its counts `n` and `K`, its leaves on its exposed
-parts, its direction squares and axes (the direction proportion `Q` of 3.2 is untouched). The
-cell with the coarser leaves is given more pieces on that part (a leaf of `c` is held as
-several pieces, those of the finer cell inside it); no merging by a length; a leaf pair that
-meets in a share under `1e-12` of the smaller leaf's area gives no piece, on either side.
-- **Why (numerical).** With two partitions the position hand-over is `P = R A`, `A` the
-  average of the sender's flux density over its own piece and `R` the prolongation onto the
-  receiver's pieces: for a flux density `f` on the part the receiver's piece `j` is given
-  `area(j)` times the mean of `f` over the sender's piece `i` that holds `j`, so its error is
-  `area(j) (mean_i f - mean_j f)`: zero only where `f` is uniform over `i`, and an operator of
-  norm 1 whatever the size of the pieces (halving both partitions halves a first difference
-  inside `i` but not the fraction of the light it misplaces where the light has a structure
-  inside `i`: a caustic, a shadow, a contact). With one partition `P = I`, and the term is
-  exactly zero; what remains is each cell's own operator at the common pieces. Nothing in it is
-  a length, an orientation or an entity, and it is the same whichever of the two cells is the
-  larger.
-- **Consequences.** A cell's pieces on a shared part depend on its neighbour's cuts: two cells
-  of equal content (one operator, shared by the builder's key) share it only where their pieces
-  are equal (the key holds the pieces, bit for bit). Everything after the interface sees pieces
-  as polygons with areas, as before; the two sides of a common piece have one area. Where the
-  leaves of the two cells do not align the common pieces may be thin: they are pieces like any
-  other. A cell given by a host with its own bins and no leaves to add is the limit: its
-  neighbour's pieces are cut to its own, and the hand-over across the part is the identity as
-  everywhere.
-- The rule is the interface's: a shared part always has one set of pieces; the hand-over across a
-  common piece is the identity in position, exactly (the value 1, and the direction proportion `Q`).
-- **The same set of polygons however it is made.** The pieces of a shared part are the same
-  polygons whichever cell is taken first and however the scene and each cell are placed (a rigid
-  motion moves nothing). A piece is held in a canonical form that no rounding can change: a vertex
-  within `canonical_collinear` of the line through its neighbours (a distance, a fraction of the
-  polygon's extent: an angle at a short edge is rounding) is left out, a vertex within
-  `canonical_vertex_merge` of another is that one, and the polygons of a piece and the pieces of
-  a leaf are ordered by their centroids (two pieces cut from one cell by a line through a corner
-  share their first vertex, which no order can rest on). The two sides of a piece are matched by
-  their overlap, not by their order, and have one area.
+**M3. A part shared by two cells has ONE set of pieces.** Each piece is one connected component
+of (a grid cell of `c`'s face) and (a grid cell of `c'`'s face) and the part's open support, cut
+by the lines of both faces (M2: a line of one face cuts the cells of the other that its stretch
+meets, as it cuts its own); the position hand-over across the part is the identity (3.2).
+Two cells that name the same rays by two partitions make the number of one of them the mean of
+the other's: with two partitions the position hand-over is `P = R A`, `A` the average of the
+sender's flux density over its own piece and `R` the prolongation onto the receiver's pieces,
+so its error at the receiver's piece `j` is `area(j) (mean_i f - mean_j f)`, zero only where the
+density `f` is uniform over the sender's piece `i` and an operator of norm 1 whatever the size
+of the pieces; with one partition `P = I` and the term is exactly zero. It is the same
+kind of rule as M1 and M2, holds whichever of the two cells is the larger, and contains no
+length. Consequences:
+- The cell with the coarser grid is given more pieces on that part (a grid cell of `c` is held
+  as several pieces, those of the finer cell inside it); where the grids do not align the pieces
+  may be thin: they are pieces like any other, with no merging by a length; a share of two grid
+  cells under `1e-12` of the smaller one's area gives no piece, on either side.
+- A cell's pieces on a shared part depend on its neighbour's grid: two cells of equal content
+  (one operator, shared by the builder's key) share it only where their pieces are equal (the
+  key holds the pieces, bit for bit).
+- A cell given by a host with its own bins is the limit: its neighbour's pieces are cut to
+  its own, and the hand-over across the part is the identity as everywhere.
+- The set of polygons is the same whichever cell is taken first and however the scene and each
+  cell are placed: a piece is held in a canonical form that no rounding can change (a vertex
+  within `canonical_collinear` of the line through its neighbours, a distance and a fraction of
+  the polygon's extent, is left out; a vertex within `canonical_vertex_merge` of another is that
+  one; the polygons of a piece and the pieces of a grid cell are ordered by their centroids),
+  and the two sides of a piece are matched by their overlap, not by their order, and have one
+  area.
 
-**What the rule leaves** (`solve_truth` against the particles, K 4, 4 M lamp lines, the tally 32
-batches of 262144 particles: a face's error near 0.002; w is the flux-weighted systematic
-deviation of the model from the tally, the tally's error taken off; row (c) is the transport
-alone on the tally's own out-flux, row (d) the solve). The transport row by pieces is at the
-noise of the tally (0.012 to 0.018). The row by faces cannot depend on the partition, because the
-hand-over conserves each part's flux (the proportions of an out-entry sum to 1, the identity
-included), so a face's sum over the shared parts is the same with any partition: the rule moves
-flux among the pieces of a face, not out of it. What remains of a named face is not the
-hand-over: the decomposition puts it on the cells' own operators (room_glass's panel, row (b))
-and on the empty space's table (a face that has no shared part: steps' (6,4) and (6,1)). Where
-no part is shared between cells of different grids, or where the light has no structure in the
-sender's piece (room, mirror_wall, three_rooms: the slabs' contacts), the added pieces are the
-contacts' strips cut by the neighbour's grid; they carry a smooth flux. A piece count is paid on
-every shared part (the pieces of both cells' cuts together); the table's values and the
-hand-over's values are the pairs of overlapping pieces, which are the common pieces.
-On 15 scenes at n 8 and K 4 a field part is shared by cells of equal content only in room_twice
-(9 distinct parts for 10 cells); mirror_wall and room_gallery have 14 for 14 cells and 16 for 16;
-the pieces under 1e-3 of their leaf's area are none, except two in room_gallery, every solve
-converges in 17 to 23 rounds and the ledgers close to 1e-13. The shared parts are not cut alike
-at the default counts (a cell's grid is its n over its own largest face, so cells of different
-size do not align); the aligned case is the check's twin boxes.
+### Automatic rules: how a cell sizes its bins
 
-**Direction squares.** The directions through a face are cut into `K x K` squares by the
-concentric map of the unit square onto the unit disc: a direction `w` has the disc point
-`(w . u, w . v)`, with `u, v` the unit vectors of the FACE'S OWN two axes (section 3.1), and
-every square has the same projected solid angle `mu = pi / K^2`. The squares are the cell's
-own, as its position grid is: they turn with the cell, so a cell's tables do not depend on
-where the cell stands or how it is turned (EQV). Directions into the cell and out of it use
-the same axes; the reverse of a direction is in the square mirrored through the centre.
+**A1. The grid is made from one count `n` a cell.** Each cell cuts each of its faces by a grid
+of `n_u x n_v` grid cells in the face's own two axes (counts, not lengths). The side of its grid
+cells is `s = (the largest extent of any of its faces along either of that face's axes) / n`;
+a face's grid lies over the bounding rectangle of its polygon in its own two axes, with
+`max(1, round(extent / s))` cells along each. So the grid cells are as near to squares as counts
+allow and of one size over all the cell's faces, whichever way the cell is turned and whatever
+its shape (for a box: `max(1, round(n * extent / largest extent))` along each of its three
+axes), and a smaller cell has smaller bins.
 
-**Each cell has its own counts.** `n` (positions) and `K` (directions) are a cell's own
-numbers: the run gives defaults, a region may carry its own, and nothing in the interface,
-the hand-over or the empty space's table assumes that two cells share them. A slab whose
-surface lies in its face needs few direction squares (its out-light is the same in every
-direction); a region with free space around its content (a ball in its box) needs more,
-because light that crosses it keeps its direction only to a square's width. Across a shared
-part the direction proportion `Q` (3.2) maps the squares of one cell's `K` to the other's;
-the empty space's table lands each direction in the receiving cell's own squares. A
-direction of the sending cell's rule that falls on an interior boundary of the receiving
-cell's squares (within 1e-12; it happens between aligned faces when the receiving `K` is a
-multiple of the sending rule's count) is shared equally by the two or four squares that meet
-there: rounding decides nothing.
+**A2. The directions through a face are `K x K` squares of equal projected solid angle.** The
+squares are the concentric map of the unit square onto the unit disc: a direction `w` has the
+disc point `(w . u, w . v)`, with `u, v` the unit vectors of the FACE'S OWN two axes (3.1), and
+every square has `mu = pi / K^2`. They turn with the cell, so a cell's tables do not depend on
+where the cell stands or how it is turned (EQV); directions into the cell and out of it use the
+same axes, and the reverse of a direction is in the square mirrored through the centre.
 
-**A face's grid may be refined (the mechanism).** A grid cell of a face may be split into
-2 x 2 equal cells in the face's own axes, and those again: the face's grid is then a set of
-LEAVES, a quadtree over each cell of the grid that `n` gives. Everything above holds with
-"leaf" for "grid cell": a position piece is one connected component of a leaf with one
-part's open support, and the planes of touching cells cut the leaves their stretch meets.
-Nothing after the interface knows the tree: the hand-over, the empty space's table, the
-field form, the solve and the read see pieces, polygons with their areas, as they do now. A
-piece's neighbours (for the first difference of 6.2) are the pieces of the same part that
-share an edge of positive length with it, whatever their sizes; the interface gives them.
-A split is a ratio (a half of a leaf's side), so a refined grid is as scale invariant and as
-much the cell's own as the uniform one. Which leaves are split is each cell's own choice by
-its own light, never a criterion or a budget of the scene; with no leaf split the products
-are those of the uniform grid, to the bit. What refinement buys is lines: the boundary
-between rays and field moves nearer to a reader where the pieces are small (section 7); it
-is never what makes a picture right.
-Cases: a cut line through leaves of two sizes divides each leaf its stretch meets, at that
-leaf's own size, by the whole line; the lattice of the empty space's table is a piece's own
-(`q x q` a square whatever the piece's size); a leaf's share below `1e-12` of the leaf's
-area is dropped and reported, as a grid cell's is; a leaf that holds no piece stays a leaf
-and may be split; a request to split a leaf that is not a current leaf is refused. A cell
-whose every leaf is split once is the cell at twice the count, exactly.
+**A3. `n` and `K` are each cell's own.** The run gives defaults and a region may carry its own;
+nothing in the interface, the hand-over or the empty space's table assumes that two cells share
+them. A slab whose surface lies in its face needs few direction squares (its out-light is the
+same in every direction); a region with free space around its content (a ball in its box) needs
+more, because light that crosses it keeps its direction only to a square's width. Across a
+shared part the direction proportion `Q` (3.2) maps the squares of one cell's `K` to the
+other's; the empty space's table lands each direction in the receiving cell's own squares. A
+direction of the sending cell's rule that falls on an interior boundary of the receiving cell's
+squares (within 1e-12) is shared equally by the two or four squares that meet there: rounding
+decides nothing.
 
+### What stays each cell's own
+
+Its counts `n` and `K`, its grid on every face (on the exposed parts nothing but A1 and M1, M2
+decides it), its direction squares and axes, the direction proportion `Q` of its shared parts,
+and its operator at the pieces. The interface gives the cell its pieces; nothing after the
+interface knows how they were cut: the hand-over, the empty space's table, the field form, the
+solve and the read see pieces, polygons with their areas. A piece's neighbours (for the first
+difference of 6.2) are the pieces of the same part that share an edge of positive length with it,
+whatever their sizes; the interface gives them.
 
 **Entries.** An entry is (cell, face, position piece, direction square, in or out). Its
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
@@ -409,8 +362,8 @@ normal `n`. Nothing in the frame refers to the world's axes.
 The out-light of cell `c` through a shared part is the in-light of the other cell `c'`: the
 same rays. Each cell names them by its own position pieces and its own squares, so the
 hand-over is the product of a position part and a direction part:
-- **position**: flux of piece `i` of `c` goes to the piece `j` of `c'` that is the same piece (section 3,
-  common pieces: the twin), the proportion is 1;
+- **position**: flux of piece `i` of `c` goes to the piece `j` of `c'` that is the same piece (M3: the
+  twin), the proportion is 1;
 - **direction** (the `Q` of the formulation): the two faces' axes differ by an isometry `S` of
   the plane (`disc' = S disc`); flux of square `k` of `c` goes to the squares `k'` of `c'` in
   the proportions `mu(k and S^-1 k') / mu`. It is computed by a lattice of `m x m` midpoints
@@ -418,8 +371,8 @@ hand-over is the product of a position part and a direction part:
   that holds its image, so a column sums to 1 exactly. When `S` is one of the eight symmetries
   of the square the result is a permutation, and it must come out as one exactly.
 The value for (piece `j`, square `k'`) from (piece `i`, square `k`) is the product of the two
-proportions; the proportions of one out-entry sum to 1. When both cells cut the part alike
-and their axes agree the hand-over is the identity. No light crosses from a shared part to
+proportions; the proportions of one out-entry sum to 1. When the two faces' axes agree and
+the two `K` are equal the hand-over is the identity. No light crosses from a shared part to
 the exposed part or back: they are different parts.
 
 ## 4. The empty space: its table by geometry
@@ -567,7 +520,7 @@ as a whole keeps both and is only solved again, and one operator may be placed m
 
 **Geometry.** The region (a convex polyhedron: its faces, each a planar convex polygon with
 the outward normal and the face's own two axes) and the cell's own bins on every face: its
-position grid (the counts or the leaves of section 3), its one count `K` of direction squares
+position grid (the counts of section 3), its one count `K` of direction squares
 (a cell's, not a face's), and its **blocked set** (where the face lies inside the cell's own opaque content: only the
 cell can know). The back end's assembly (section 3: what touches what, the cut along the
 planes of touching cells, the connected pieces) uses these and the placements and nothing
