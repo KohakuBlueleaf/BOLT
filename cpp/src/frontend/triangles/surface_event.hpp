@@ -36,6 +36,7 @@
 #pragma once
 
 #include "region_content.hpp"
+#include "bolt/material/clearcoat.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
@@ -53,14 +54,14 @@ namespace bolt {
         // The number n of ray lines of an event of this kind.
         int ray_line_count(SurfaceKind kind);
 
-        // The lines of an event of a material (the order: the base's ray lines, the straight
-        // line of a partly covered surface, the field-law line): `base` ray lines
-        // (ray_line_count), the straight line where the material has it, `n` in all (the
-        // field-law line is the n-th).
+        // The lines of an event of a material (the order: the base's ray lines, the clear
+        // coat's lobe, the straight line of a partly covered surface, the field-law line):
+        // `base` ray lines (ray_line_count), the coat's lobe and the straight line where the
+        // material has them, `n` in all (the field-law line is the n-th).
         struct LineLayout {
             int base = 0;
-            bool straight = false;
-            int straight_index = -1, n = 0;
+            bool coat = false, straight = false;
+            int coat_index = -1, straight_index = -1, n = 0;
         };
         LineLayout line_layout(const Material& material);
         // The number of ray lines an event of that material has.
@@ -97,6 +98,8 @@ namespace bolt {
             // line's weight 1 - a, and the layout of the event's lines.
             Real cover = 1.0, pass = 0.0;
             LineLayout layout;
+            // The clear coat at the point (13.6).
+            Coat coat;
         };
 
         // The handle of an event at `point` of piece `piece` (the cell's frame), the

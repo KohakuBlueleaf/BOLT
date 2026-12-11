@@ -29,9 +29,12 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/lamp/particle_tally.hpp"
+#include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/geometry/region.hpp"
+#include "bolt/material/clearcoat.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "common/triangle_scenes.hpp"
 
@@ -162,7 +165,7 @@ int main(int argc, char** argv) {
     }
     for (const Triangle& t : scene.triangles) {
         const Material& tm = scene.materials[static_cast<std::size_t>(t.material)];
-        if (tm.transmission > 0.0 || tm.opacity.partial()) {
+        if (tm.transmission > 0.0 || tm.opacity.partial() || tm.coat.present()) {
             // The region that holds the triangle (its centroid strictly inside).
             const Vec3 centroid = (1.0 / 3.0) * (t.p[0] + t.p[1] + t.p[2]);
             for (std::size_t r = 0; r < scene.regions.size() && r < holds_glass.size(); ++r) {
@@ -267,6 +270,98 @@ int main(int argc, char** argv) {
                 "%.2f, beyond 3 errors %d; total flux over total measure %.6f\n",
                 held, std::sqrt(sum_dev2 / sum_measure), std::sqrt(rms_z / std::max(1, held)),
                 beyond, sum_flux / sum_measure);
+    // A clear-coated surface (13.6) is lossy by the law's own albedo A(mu): a point of it leaves
+    // (in the mean of the three channels, as the tally's flux) the radiance e + A(mu) L toward a viewer at cosine mu (e + r L = L: the surfaces' e is
+    // (1 - r) L), so R / L = e_m / L + A(mu) (e_m the material's own emission, 0 for a metallic-roughness one). The truth with no cell: the ball is a sphere (the
+    // region's inscribed one); the lines that leave its region's face f, taken by the invariant
+    // measure (a point of the face uniform, a direction by cosine), are followed BACKWARD against
+    // the sphere: one that meets it carries R / L (the law's albedo from its own sampler's mean
+    // weight at the cosine of the meeting), any other 1. The flux over the measure of the out
+    // side of the face is the mean of that, held against the tally's.
+    for (const Material& m : scene.materials) {
+        if (!m.coat.present() || m.transmission > 0.0) {
+            continue;
+        }
+        const Coat coat{m.coat.factor, m.coat.roughness};
+        const Frame up{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        constexpr int COSINES = 32, DRAWS = 200000;
+        std::vector<Real> albedo(COSINES);
+        for (int k = 0; k < COSINES; ++k) {
+            const Real mu = (k + 0.5) / COSINES;
+            const Vec3 wo{Real(std::sqrt(1.0 - mu * mu)), 0.0, mu};
+            Real sum = 0.0;
+            for (long d = 0; d < DRAWS; ++d) {
+                sum += mean3(coated_sample(m, coat, up, wo, keyed_uniform(31, d, k, 1),
+                                           keyed_uniform(31, d, k, 2),
+                                           {keyed_uniform(31, d, k, 3), keyed_uniform(31, d, k, 4)})
+                                 .weight);
+            }
+            albedo[static_cast<std::size_t>(k)] = sum / DRAWS;
+        }
+        // The radiance the lines of the room carry into the region: L less what the lossy surface
+        // takes out of the furnace (measured: the in-faces' flux over their measure).
+        Real in_flux = 0.0, in_measure = 0.0;
+        for (const Row& row : rows) {
+            if (row.in) {
+                in_flux += row.flux;
+                in_measure += faces[row.face].measure;
+            }
+        }
+        const Real lambda = in_measure > 0.0 ? in_flux / in_measure : Real(1.0);
+        const auto ratio_at = [&](Real mu) {
+            const Real x = std::clamp<Real>(mu * COSINES - 0.5, 0.0, COSINES - 1.0);
+            const int i = std::min(COSINES - 2, static_cast<int>(x));
+            const Real t = x - i;
+            const Real a = (1.0 - t) * albedo[static_cast<std::size_t>(i)] +
+                           t * albedo[static_cast<std::size_t>(i) + 1];
+            return mean3(m.emitted) / radiance + lambda * a;
+        };
+        for (std::size_t r = 0; r < scene.regions.size() && r < holds_glass.size(); ++r) {
+            const Region& reg = scene.regions[r];
+            if (!holds_glass[r] || !(std::abs(reg.half.x - reg.half.y) < 1e-9)) {
+                continue;
+            }
+            const Real radius = reg.half.x;
+            for (int f = 0; f < reg.face_count(); ++f) {
+                const RegionFace rf = reg.face(f);
+                const Frame fr = rf.frame();
+                Real mean = 0.0, sq = 0.0;
+                constexpr int LINES = 400000;
+                for (long k = 0; k < LINES; ++k) {
+                    const Vec3 p = rf.point({keyed_uniform(41, k, f, 1), keyed_uniform(41, k, f, 2)});
+                    const Vec3 d = square_direction(fr, {keyed_uniform(41, k, f, 3), keyed_uniform(41, k, f, 4)});
+                    // Backward: the sphere's first meeting of the line from p along -d.
+                    const Vec3 o = p - reg.centre;
+                    const Real b = dot(o, -1.0 * d), c = dot(o, o) - radius * radius;
+                    const Real disc = b * b - c;
+                    Real ratio = lambda;
+                    if (disc > 0.0 && c > 0.0 && -b - std::sqrt(disc) > 0.0) {
+                        const Real t = -b - std::sqrt(disc);
+                        const Vec3 hit = o - t * d;
+                        ratio = ratio_at(std::clamp<Real>(dot((1.0 / radius) * hit, d), 0.0, 1.0));
+                    }
+                    mean += ratio;
+                    sq += ratio * ratio;
+                }
+                mean /= LINES;
+                const Real se = std::sqrt(std::max<Real>(0.0, sq / LINES - mean * mean) / LINES);
+                const auto it = at.find({static_cast<int>(r), f});
+                if (it == at.end()) {
+                    continue;
+                }
+                for (const Row& row : rows) {
+                    if (row.face == it->second && !row.in) {
+                        const Real tally = 1.0 + row.deviation;
+                        const Real err = std::hypot(row.error / faces[row.face].measure, se);
+                        std::printf("  coated ball's region, face %d out: flux / measure %.4f (error %.4f), "
+                                    "the cell-free sphere's %.4f (error %.4f): %+.1f errors\n",
+                                    f, tally, row.error / faces[row.face].measure, mean, se,
+                                    (tally - mean) / err);
+                    }
+                }
+            }
+        }
+    }
     std::printf("largest by z (cell, face, side: flux / measure - 1, error, z):\n");
     for (int k = 0; k < std::min<int>(top, static_cast<int>(rows.size())); ++k) {
         const Row& r = rows[static_cast<std::size_t>(k)];

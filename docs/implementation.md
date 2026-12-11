@@ -2659,3 +2659,57 @@ there (no event). A shadow segment that crosses the surface is multiplied by `1 
 where the surface is opaque). The field part is the framework's: the straight light is KEPT.
 The coverage `a` is a function of the point met (the texture at the point), never drawn: no
 number is spent on it.
+
+### 13.6 The clear coat (KHR_materials_clearcoat)
+
+**The material.** A surface of any of the laws of this document with a clear coat: a dielectric
+layer of index 1.5 over it, of `factor` `k` and `roughness` `r_c` in [0, 1] (each a factor times
+the red or green channel of its texture: the extension's two textures), `k = 0` no coat. The
+coat's normal is the surface's.
+
+**The law.** With `f_b(wo, wi)` the base surface's response (Lambert's `rho / pi`, or the law of
+13.1), `h = normalize(wo + wi)`, `F_c(x) = 0.04 + 0.96 (1 - x)^5` and the coat's own GGX of `alpha_c =
+max(r_c^2, alpha_min)` (13.1's distribution, visibility and masking), the extension layers the coat
+over the base as
+
+    f_ext(wo, wi) = f_b(wo, wi) (1 - k F_c(wo.h)) + k F_c(wo.h) D_c V_c
+
+the coat's specular lobe times its factor, and the base beneath it attenuated by what the coat
+reflects at the half vector. It is reciprocal, but it CREATES LIGHT at grazing: the attenuation is
+the Fresnel term of the half vector, not the coat's albedo toward the viewer, so a white Lambert
+base under a coat of `k = 1` and roughness 0.3 has the albedo 1.325 at the cosine 0.05 (measured,
+`check_clearcoat_law`). A cell with a column above 1 is not a legal operator (5.1), so this
+document's law replaces the attenuation by the largest one that is symmetric in the two directions
+and cannot create light:
+
+    f(wo, wi) = f_b(wo, wi) (1 - k max(E_c(mu_o), E_c(mu_i))) + k F_c(wo.h) D_c V_c
+
+with `mu` the cosines against the normal and `E_c(mu) = 0.04 A1 + 0.96 A5` the albedo of the coat's
+single-scattering lobe for `k = 1` (the tables of 13.1 at the coat's roughness: `A1` the GGX
+lobe's albedo for `F = 1`, `A5` the same weighted by `(1 - x)^5`). Why this is the one: the albedo is
+`A_b (1 - k E_c(mu_o)) + k E_c(mu_o)` at most, for ANY base of albedo `A_b <= 1`, because an
+attenuation that is symmetric and must not exceed `1 - k E_c(mu_o)` for every `wi` is at most `1 - k
+max(E_c(mu_o), E_c(mu_i))`; the sum is at most 1. Reciprocal (symmetric in `wo, wi`); linear in the
+base; `k = 0` is the base. What it loses: the single-scattering coat loses what its microfacets
+shadow (the albedo of the coat's lobe is `E_c`, not `F`), and the base is attenuated by the larger
+of the two albedos, so a white Lambert base under a coat of `k = 1` shows the albedo 0.952 at normal
+incidence (coat roughness 0.05; 0.966 at 0.3) and 0.9999 at most at any angle (measured: the white bases of
+the check, every roughness; the tables' own error, 2e-3, is the bound of the check).
+
+**Drawing.** The law's own draw (the one the checks hold to the density): the coat's visible normal
+reflected with probability `k / 2`, the base's own draw otherwise; weight `f cos / p`, `p` the
+mixture's density `(k / 2) p_c + (1 - k / 2) p_b`. Its weight is bounded by `w_b / (1 - k / 2) + 2`,
+`w_b = f_b cos / p_b` at the direction drawn (1 for a Lambert base at most; the metallic-roughness
+law's own weight otherwise, which has a tail of its own at grazing, 2.7 measured at the cosines of
+the check): the base's part is at most `w_b / (1 - k / 2)` because the attenuation is at most 1,
+the coat's part is `k F_c G2 / G1 / (k / 2) <= 2`. Measured: the largest weight over its bound
+0.57 in every case (a half million draws at six cosines).
+
+**Its kind of event.** The two forms of the law (docs 5.4, the rule of the rough metal's lobe):
+the coat's lobe is a RAY line: the coat's visible normal reflected, weight `k F_c(x) G2 / G1`
+(at most `k`, 0 below the surface), no kernel of its own; the base beneath keeps its own lines
+(the Lambert field-law line, the rough metal's ray line and its field-law line), each weight
+times `1 - k F_c(x)` at the direction the line was drawn along, and the base's kernel (a Lambert
+surface's, the rough metal's diffuse base) times the same factor toward its direction. The two
+forms sum to the law. The coat lobe is a ray line whatever its width: the kind has no width
+rule for a lobe (the medium kind has one for its phase function, 13).

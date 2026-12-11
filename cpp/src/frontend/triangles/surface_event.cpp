@@ -124,9 +124,18 @@ namespace bolt {
 
         LineLayout line_layout(const Material& m) {
             LineLayout l;
-            l.base = ray_line_count(surface_kind(m));
+            const SurfaceKind kind = surface_kind(m);
+            if (m.coat.present() && kind != SurfaceKind::LAMBERT && kind != SurfaceKind::ROUGH) {
+                throw std::invalid_argument(
+                    "a clear coat over a mirror or a dielectric is not built");
+            }
+            l.base = ray_line_count(kind);
+            l.coat = m.coat.present();
             l.straight = m.opacity.partial();
             int next = l.base;
+            if (l.coat) {
+                l.coat_index = next++;
+            }
             if (l.straight) {
                 l.straight_index = next++;
             }
@@ -145,6 +154,27 @@ namespace bolt {
                 const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
                 const Vec2 b = barycentric(t.p, point + origin);
                 return (1.0 - b.x - b.y) * t.uv[0] + b.x * t.uv[1] + b.y * t.uv[2];
+            }
+
+            // The clear coat of a material at a point: its factor and roughness, each times
+            // its texture's channel there.
+            Coat coat_of(const Scene& scene, const Material& m, const Piece& pc, Vec3 origin,
+                         Vec3 point) {
+                Coat c{m.coat.factor, m.coat.roughness};
+                if (m.coat.factor_texture >= 0 || m.coat.roughness_texture >= 0) {
+                    const Vec2 uv = uv_at(scene, pc, origin, point);
+                    if (m.coat.factor_texture >= 0) {
+                        c.factor *= texture_channel(
+                            scene.textures[static_cast<std::size_t>(m.coat.factor_texture)], uv,
+                            Channel::RED);
+                    }
+                    if (m.coat.roughness_texture >= 0) {
+                        c.roughness *= texture_channel(
+                            scene.textures[static_cast<std::size_t>(m.coat.roughness_texture)],
+                            uv, Channel::GREEN);
+                    }
+                }
+                return c;
             }
 
         }  // namespace
@@ -230,6 +260,10 @@ namespace bolt {
                               !transmits(s.kind);
             s.cover = dead ? 0.0 : cover;
             s.pass = s.layout.straight ? 1.0 - cover : 0.0;
+            if (s.layout.coat) {
+                s.coat = coat_of(scene, scene.materials[static_cast<std::size_t>(pc.material)], pc,
+                                 content.origin(), s.point);
+            }
             return s;
         }
 
@@ -329,6 +363,8 @@ namespace bolt {
 
         LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
             const LineLayout& L = s.layout;
+            const Vec3 n = s.side.m;
+            const Vec3 wo = -1.0 * s.along;
             if (L.straight && i == L.straight_index) {
                 // The pass: the line goes on, untouched, with the share the surface leaves.
                 LineDraw d;
@@ -338,8 +374,21 @@ namespace bolt {
                 d.density = 1.0;
                 return d;
             }
+            if (L.coat && i == L.coat_index) {
+                LineDraw d;
+                d.origin = s.point;
+                const LawSample draw = coat_lobe_sample(s.coat, s.side, wo, u);
+                d.direction = draw.direction;
+                d.density = draw.pdf;
+                d.weight = s.cover * draw.weight;
+                return d;
+            }
             LineDraw d = own_line(s, handle, i == L.n ? L.base : i, u);
-            d.weight = s.cover * d.weight;
+            Real scale = s.cover;
+            if (L.coat && dot(d.direction, n) > 0.0) {
+                scale *= coat_attenuation(s.coat, dot(wo, n), dot(d.direction, n));
+            }
+            d.weight = scale * d.weight;
             return d;
         }
 
@@ -349,7 +398,10 @@ namespace bolt {
             const Vec3 p = s.point;
             const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
             const Real cosine = dot(w, s.side.m);
-            const Real scale = s.cover;
+            Real scale = s.cover;
+            if (s.layout.coat && cosine > 0.0) {
+                scale *= coat_attenuation(s.coat, dot(-1.0 * s.along, s.side.m), cosine);
+            }
             if (cosine > 0.0) {
                 switch (s.kind) {
                     case SurfaceKind::LAMBERT:

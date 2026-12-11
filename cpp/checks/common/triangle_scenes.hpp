@@ -2,7 +2,8 @@
 // frontend/triangles (legal_scene, furnace_faces, solve_truth): the room with a partly covered
 // screen under its lamp (alpha blended, alpha masked by a texture's alpha), the same in a
 // furnace (every surface emits and reflects alike, so a covered and an empty part leave the
-// field as it is).
+// field as it is), and a ball in the room whose surface has a clear coat over a diffuse base,
+// a plastic and a metal (and the furnace's).
 #pragma once
 
 #include <cmath>
@@ -18,7 +19,9 @@ namespace triangle_scenes {
 
     inline std::vector<std::string> names() {
         return {"opacity_blend",      "opacity_mask",       "opacity_one_sided",   "opacity_opaque",   "opacity_clear",   "opacity_full",
-                "opacity_furnace",    "opacity_mask_furnace"};
+                "opacity_furnace",    "opacity_mask_furnace", "coat_diffuse_ball",
+                "coat_plastic_ball",  "coat_metal_ball",    "coat_furnace",
+                "coat_metal_furnace"};
     }
 
     // The ball of radius r (a closed mesh, one-sided, outward) centred at c, its tight region.
@@ -116,6 +119,29 @@ namespace triangle_scenes {
             const bool one_sided = name == "opacity_one_sided";
             add_screen(s, "screen", 2.4, 1.0, 3.0, 1.5, 3.5, screen_material, !one_sided,
                        mask ? 4.0 : 1.0);
+        } else if (name.rfind("coat", 0) == 0) {
+            Material m;
+            if (furnace) {
+                m = furnace_surface(s);
+            }
+            if (name == "coat_metal_ball" || name == "coat_metal_furnace") {
+                m.rho = {0.9, 0.7, 0.3};
+                m.emitted = {};  // a metallic-roughness surface does not emit (13.1)
+                m.gltf = true;
+                m.metallic = 1.0;
+                m.roughness = 0.3;
+            } else if (name == "coat_plastic_ball") {
+                m.rho = {0.7, 0.15, 0.1};
+                m.gltf = true;
+                m.metallic = 0.0;
+                m.roughness = 0.5;
+            } else if (!furnace) {
+                m.rho = {0.7, 0.2, 0.15};
+            }
+            m.coat.factor = 1.0;
+            m.coat.roughness = 0.1;
+            s.materials.push_back(m);
+            add_sphere(s, "ball", {2.0, 0.5, 2.5}, 0.5, static_cast<int>(s.materials.size()) - 1);
         }
         return s;
     }
