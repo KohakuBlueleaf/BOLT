@@ -198,12 +198,10 @@ namespace bolt {
             d.weight = {total, total, total};
             return d;
         };
-        r.kernel = [radius](const Handle& hd, const Toward& to) {
+        r.kernel = [box, radius](const Handle& hd, const Toward& to) {
             const Incident e = unpack_event(hd);
             KernelValue k;
-            k.leaving.origin = radius * e.n;
-            k.leaving.direction =
-                to.is_point ? normalize(to.where - k.leaving.origin) : to.where;
+            k.leaving = leaving_segment(*box, radius * e.n, to);
             return k;
         };
         // A connection does not pass the ball: blocked when the segment has a positive
@@ -351,7 +349,10 @@ namespace bolt {
             k.leaving.st = ev.st;
             return k;
         };
-        r.transmit = [](const LineSegment&) { return Colour{1.0, 1.0, 1.0}; };
+        // The surface blocks a segment that crosses its face (as the diffuse slab's).
+        r.transmit = [box](const LineSegment& s) {
+            return visibility_of(crosses_surface(*box, s));
+        };
         h.cell.rays = r;
         // The field part: the lobe's part and the free passage by the builder (the
         // twin, whose Lambert line has weight 0), the Lambert part of the surface's
@@ -463,20 +464,17 @@ namespace bolt {
             d.density = 1.0 / (4.0 * PI);
             return d;
         };
-        r.kernel = [albedo, point_of](const Handle& hd, const Toward& to) {
+        r.kernel = [box, albedo, point_of](const Handle& hd, const Toward& to) {
             KernelValue k;
-            k.leaving.origin = point_of(hd);
-            k.leaving.direction =
-                to.is_point ? normalize(to.where - k.leaving.origin) : to.where;
-            if (to.is_point) {
-                k.leaving.length = length(to.where - k.leaving.origin);
-            }
+            k.leaving = leaving_segment(*box, point_of(hd), to);
             k.value = (1.0 / (4.0 * PI)) * albedo;
             k.density = 1.0 / (4.0 * PI);
             return k;
         };
-        r.transmit = [sigma](const LineSegment& s) {
-            const Real t = std::exp(-sigma * s.length);
+        // The segment is the whole connection (from the event to its target, in the
+        // box's frame): only the length inside the box scatters (0 inside: 1).
+        r.transmit = [box, sigma](const LineSegment& s) {
+            const Real t = std::exp(-sigma * inside_length(*box, s));
             return Colour{t, t, t};
         };
         return h;

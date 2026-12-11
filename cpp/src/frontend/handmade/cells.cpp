@@ -16,68 +16,6 @@ namespace bolt {
 
         using namespace detail;
 
-        // Whether the surface in the face `box.face` blocks a straight segment (a
-        // connection is a visibility question): it does when the segment crosses the
-        // face's plane strictly, its end points on the two sides, at a point of the
-        // face. A segment that ends on the plane, starts on it or lies in it is not
-        // crossing it: it reaches the surface or leaves it, which is not passing it. A
-        // segment of infinite length crosses when it starts on one side and goes toward
-        // the other.
-        bool crosses_surface(const Box& b, const LineSegment& s) {
-            const FaceGeometry& f = b.surface();
-            const Real d0 = dot(s.origin - f.origin, b.normal);
-            const Real dn = dot(s.direction, b.normal);
-            const Real inf = std::numeric_limits<Real>::infinity();
-            const Real d1 =
-                std::isinf(s.length) ? (dn > 0.0 ? inf : -inf) : d0 + s.length * dn;
-            if (!(d0 * d1 < 0.0)) {
-                return false;
-            }
-            const Real t = -d0 / dn;
-            const Vec2 st = f.coords(s.origin + t * s.direction);
-            Vec2 lo, hi;
-            bounds(f.polygon, lo, hi);
-            return st.x >= lo.x && st.x <= hi.x && st.y >= lo.y && st.y <= hi.y;
-        }
-
-        // Whether a segment passes through the box's open interior (the body of a black
-        // cell blocks it): the segment clipped by the faces' planes has a positive
-        // length whose midpoint lies strictly inside. A segment that only ends on a
-        // face, or runs in its plane, does not.
-        bool crosses_body(const Box& b, const LineSegment& s) {
-            Real t0 = 0.0, t1 = s.length;
-            for (const FaceGeometry& f : b.geometry.faces) {
-                const Vec3 m = f.normal();
-                const Real d0 = dot(s.origin - f.origin, m), dn = dot(s.direction, m);
-                if (dn == 0.0) {
-                    if (d0 >= 0.0) {
-                        return false;
-                    }
-                    continue;
-                }
-                const Real t = -d0 / dn;
-                if (dn > 0.0) {
-                    t1 = std::min(t1, t);
-                } else {
-                    t0 = std::max(t0, t);
-                }
-            }
-            if (!(t1 > t0)) {
-                return false;
-            }
-            const Real mid = std::isinf(t1) ? t0 + 1.0 : 0.5 * (t0 + t1);
-            for (const FaceGeometry& f : b.geometry.faces) {
-                if (!(dot(s.origin + mid * s.direction - f.origin, f.normal()) < 0.0)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        Colour visibility_of(bool blocked) {
-            return blocked ? Colour{} : Colour{1.0, 1.0, 1.0};
-        }
-
         RayPart diffuse_rays(std::shared_ptr<const Box> box, Colour rho, int product,
                              bool with_row) {
             RayPart r;

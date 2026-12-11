@@ -151,7 +151,9 @@ namespace bolt {
         // The density with which the cell's own law would have drawn that direction
         // (solid angle).
         Real density = 0.0;
-        // The segment that leaves the cell: what a connection needs.
+        // The whole connection's segment from the event, in the cell's frame (to the
+        // target point, infinite for a direction), with the face and place where it
+        // leaves the cell.
         LineSegment leaving;
     };
 
@@ -163,7 +165,11 @@ namespace bolt {
         std::function<LineDraw(const Handle&, int i, Vec2 u)> line;
         // The response at an event toward a direction or a point.
         std::function<KernelValue(const Handle&, const Toward&)> kernel;
-        // The transmittance of a straight segment inside the cell, a channel each.
+        // The transmittance of a straight segment, a channel each: the segment is the
+        // WHOLE connection (from the event to its target, in this cell's frame, with
+        // where it leaves the cell), however far outside the cell it starts or ends,
+        // and the cell takes only what its own content does to the part of it that lies
+        // in the cell.
         std::function<Colour(const LineSegment&)> transmit;
 
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.

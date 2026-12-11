@@ -656,6 +656,25 @@ int main(int argc, char** argv) {
                "(two routes)");
     }
 
+    // The glossy slab's surface blocks a whole segment that crosses its face.
+    {
+        HandmadeCell gs = glossy_slab(HALF, N, K, SURFACE, {0.5, 0.4, 0.3},
+                                      {0.3, 0.3, 0.3}, 100.0, fine);
+        const Real top = gs.cell.geometry.faces[SURFACE].origin.z;
+        const auto V = [&](Vec3 from, Vec3 to) {
+            LineSegment g;
+            g.origin = from;
+            g.direction = normalize(to - from);
+            g.length = length(to - from);
+            return gs.cell.rays.transmit(g).x;
+        };
+        expect(V({0.1, 0.2, top + 1.0}, {0.1, 0.2, 0.0}) == 0.0 &&
+                   V({-2.0, 0.0, 0.0}, {2.0, 0.0, 0.0}) == 1.0 &&
+                   V({0.1, 0.2, top + 1.0}, {0.1, 0.2, top}) == 1.0,
+               "the glossy slab's transmit: across the surface 0, through the box 1, "
+               "ending on it 1");
+    }
+
     // --- the scattering box ---
     std::printf("the scattering box\n");
     {
@@ -683,6 +702,29 @@ int main(int argc, char** argv) {
                    near(sc.cell.rays.transmit(seg).x, p, numerics().check_legal_round),
                "the line that passes is the transmittance exp(-sigma length); transmit "
                "agrees");
+        // transmit is given the WHOLE connection, however far outside the box it starts
+        // or ends: only the part inside scatters.
+        const auto T = [&](Vec3 from, Vec3 to) {
+            LineSegment g;
+            g.origin = from;
+            g.direction = normalize(to - from);
+            g.length = length(to - from);
+            return sc.cell.rays.transmit(g).x;
+        };
+        LineSegment infinite{{0.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, 0.0, -1, {}};
+        infinite.length = std::numeric_limits<Real>::infinity();
+        const Real tol = numerics().check_legal_round;
+        expect(
+            near(T({0.0, 0.0, -5.0}, {0.0, 0.0, 5.0}), std::exp(-2.0 * sigma), tol) &&
+                near(T({0.0, 0.0, -5.0}, {0.0, 0.0, 0.5}), std::exp(-1.5 * sigma),
+                     tol) &&
+                near(T({0.0, 0.0, 0.0}, {0.0, 0.0, 5.0}), std::exp(-1.0 * sigma),
+                     tol) &&
+                near(sc.cell.rays.transmit(infinite).x, std::exp(-sigma), tol) &&
+                T({5.0, 0.0, -5.0}, {5.0, 0.0, 5.0}) == 1.0 &&
+                T({0.0, 0.0, 1.0}, {0.0, 0.0, 5.0}) == 1.0,
+            "transmit of a whole connection: through the box exp(-sigma chord), ending "
+            "inside the part inside, missing it or only touching it 1");
         // A line starting inside: an event, an empty row, no line of its own, the
         // isotropic draw.
         Line in;

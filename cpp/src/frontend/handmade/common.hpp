@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -306,6 +307,94 @@ namespace bolt {
                 *field_rays = counts;
             }
             return part;
+        }
+
+        // Whether the surface in the face `box.face` blocks a straight segment (a
+        // connection is a visibility question): it does when the segment crosses the
+        // face's plane strictly, its end points on the two sides, at a point of the
+        // face. A segment that ends on the plane, starts on it or lies in it is not
+        // crossing it: it reaches the surface or leaves it, which is not passing it. A
+        // segment of infinite length crosses when it starts on one side and goes toward
+        // the other.
+        inline bool crosses_surface(const Box& b, const LineSegment& s) {
+            const FaceGeometry& f = b.surface();
+            const Real d0 = dot(s.origin - f.origin, b.normal);
+            const Real dn = dot(s.direction, b.normal);
+            const Real inf = std::numeric_limits<Real>::infinity();
+            const Real d1 =
+                std::isinf(s.length) ? (dn > 0.0 ? inf : -inf) : d0 + s.length * dn;
+            if (!(d0 * d1 < 0.0)) {
+                return false;
+            }
+            const Real t = -d0 / dn;
+            const Vec2 st = f.coords(s.origin + t * s.direction);
+            Vec2 lo, hi;
+            bounds(f.polygon, lo, hi);
+            return st.x >= lo.x && st.x <= hi.x && st.y >= lo.y && st.y <= hi.y;
+        }
+
+        // The length of a segment inside the box's open interior: the whole segment
+        // (from an event to its target, in the cell's frame, however far outside the
+        // box it starts or ends) clipped by the faces' planes. 0 for a segment that
+        // only ends on a face, runs in its plane or misses the box.
+        inline Real inside_length(const Box& b, const LineSegment& s) {
+            Real t0 = 0.0, t1 = s.length;
+            for (const FaceGeometry& f : b.geometry.faces) {
+                const Vec3 m = f.normal();
+                const Real d0 = dot(s.origin - f.origin, m), dn = dot(s.direction, m);
+                if (dn == 0.0) {
+                    if (d0 >= 0.0) {
+                        return 0.0;
+                    }
+                    continue;
+                }
+                const Real t = -d0 / dn;
+                if (dn > 0.0) {
+                    t1 = std::min(t1, t);
+                } else {
+                    t0 = std::max(t0, t);
+                }
+            }
+            if (!(t1 > t0)) {
+                return 0.0;
+            }
+            const Real mid = 0.5 * (t0 + t1);
+            for (const FaceGeometry& f : b.geometry.faces) {
+                if (!(dot(s.origin + mid * s.direction - f.origin, f.normal()) < 0.0)) {
+                    return 0.0;
+                }
+            }
+            return t1 - t0;
+        }
+
+        // Whether a segment passes through the box's open interior (the body of a black
+        // cell blocks it).
+        inline bool crosses_body(const Box& b, const LineSegment& s) {
+            return inside_length(b, s) > 0.0;
+        }
+
+        inline Colour visibility_of(bool blocked) {
+            return blocked ? Colour{} : Colour{1.0, 1.0, 1.0};
+        }
+
+        // The segment a kernel gives for a connection (specification 5.1): from the
+        // event's point along the direction, its whole length (to the target point;
+        // infinite for a direction), and where it leaves the cell (face and
+        // coordinates; face -1 if it leaves by none).
+        inline LineSegment leaving_segment(const Box& b, Vec3 origin,
+                                           const Toward& to) {
+            LineSegment s;
+            s.origin = origin;
+            s.direction = to.is_point ? normalize(to.where - origin) : to.where;
+            if (to.is_point) {
+                s.length = length(to.where - origin);
+            }
+            RayExit x;
+            if (ray_exit(b.geometry, origin, s.direction, x)) {
+                s.face = x.face;
+                s.st = x.st;
+            }
+            return s;
         }
 
     }  // namespace detail
