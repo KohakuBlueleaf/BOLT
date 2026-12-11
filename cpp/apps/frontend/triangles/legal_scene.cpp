@@ -10,8 +10,9 @@
 // positions and directions), events (the builder's cut; 0 takes the scene's walk cut), se
 // (the standard errors a sampled quantity may stand from its truth), only (a cell number:
 // only that cell), recheck (1: a failing cell is run again with the builder's lines
-// quadrupled, to say whether a row falls with them), finer (1: also a field part built at
-// twice the lines held to the builder), width, height (the scene's picture).
+// quadrupled, to say whether a row falls with them), finer (1: also the part against a build
+// at 4x the lines, the noise measured, and the sampled column sums at both), width, height
+// (the scene's picture).
 // Prints, by cell: its pieces and entries, the builder's lines and the answers asked of the
 // ray part, each row's worst value against its bound, pass or fail, the time; the cells of
 // equal content and entries are built and run once and say which cell they equal.
@@ -22,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <unordered_map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -52,16 +54,97 @@ namespace {
         return c;
     }
 
+    // The table of a built field part as (row, column) -> value, a channel each.
+    using Table = std::unordered_map<std::uint64_t, Colour>;
+
+    Table table_of(const BuiltFieldPart& built) {
+        Table t;
+        const SparseBlock s = summed_table(built.part);
+        for (std::size_t k = 0; k < s.vals.size(); ++k) {
+            const std::uint64_t key = (static_cast<std::uint64_t>(s.rows[k]) << 32) |
+                                      static_cast<std::uint32_t>(s.cols[k]);
+            Colour& v = t[key];
+            v = v + s.vals[k];
+        }
+        return t;
+    }
+
+    // The sum over the union of the two tables' entries, and over the three channels, of the
+    // squared difference.
+    Real squared_difference(const Table& a, const Table& b) {
+        Real sum = 0.0;
+        for (const auto& [k, v] : a) {
+            const auto it = b.find(k);
+            const Colour d = it == b.end() ? v : v - it->second;
+            sum += d.x * d.x + d.y * d.y + d.z * d.z;
+        }
+        for (const auto& [k, v] : b) {
+            if (a.find(k) == a.end()) {
+                sum += v.x * v.x + v.y * v.y + v.z * v.z;
+            }
+        }
+        return sum;
+    }
+
+    // The columns of a built part: the largest column sum (of any channel) and how many
+    // columns exceed 1 in some channel.
+    // `over` counts the columns above 1; `beyond` those above 1 plus the metallic-roughness
+    // law's own table allowance (numerics' check_rough_tables: the law's albedo may stand that
+    // far above 1, so a column of the true operator may), which is the excess that must fall
+    // with the lines.
+    struct Columns {
+        Real largest = 0.0;
+        long over = 0, beyond = 0, count = 0;
+    };
+
+    Columns columns_of(const BuiltFieldPart& built, int in_count) {
+        std::vector<Colour> sum(static_cast<std::size_t>(in_count));
+        const SparseBlock s = summed_table(built.part);
+        for (std::size_t k = 0; k < s.vals.size(); ++k) {
+            Colour& c = sum[static_cast<std::size_t>(s.cols[k])];
+            c = c + s.vals[k];
+        }
+        Columns out;
+        out.count = in_count;
+        for (const Colour& c : sum) {
+            const Real m = std::max({c.x, c.y, c.z});
+            out.largest = std::max(out.largest, m);
+            out.over += m > 1.0 ? 1 : 0;
+            out.beyond += m > 1.0 + numerics().check_rough_tables ? 1 : 0;
+        }
+        return out;
+    }
+
+    // What the field part is held to besides legal()'s rows (the program's own): the part
+    // against a build at MORE lines. The difference of the two is the builder's noise and
+    // nothing else if the part is converged, and the noise is MEASURED, not assumed: the sum of
+    // squares of (this part - a build at k times the lines) over the sum of squares of (two
+    // independent builds at this part's counts). Pure noise gives (1 + 1/k) / 2 (the part's
+    // variance and the finer build's over twice one build's); `excess` is the measured ratio
+    // over that: near 1, the difference is the builder's own noise; above, something in the
+    // part that more lines change.
+    struct Convergence {
+        Real ratio = 0.0, expected = 0.0, excess = 0.0;
+        Columns base, fine;
+        bool ok = false;
+    };
+
+    bool falling(const Convergence& v) {
+        return v.fine.beyond <= v.base.beyond &&
+               v.fine.largest <= v.base.largest + numerics().check_legal_round;
+    }
+
     struct Run {
         LegalReport report;
-        // The cell given a field part built at twice the positions and directions (another
-        // stream) and held to the builder at the run's counts: the field part against the
-        // ray part, both parts together (the row both_parts, on a cell that gives both).
-        LegalRow against_finer;
-        bool has_finer = false;
+        Convergence convergence;
+        bool has_convergence = false;
         long lines = 0, answers = 0;
         Real seconds = 0.0;
     };
+
+    // The excess above which the part is not held converged: the ratio of two sums of squares
+    // over many thousands of entries is within a few percent of its noise value.
+    constexpr Real MOST_EXCESS = 1.15;
 
     Run run_legal(const UnifiedCell& cell, const CellEntries& entries,
                   const FieldBuildCounts& build, Real standard_errors, bool finer) {
@@ -75,28 +158,30 @@ namespace {
         r.report = legal(wrapped, entries, o);
         r.seconds = seconds_since(t0);
         r.answers = n->load();
-        // The lines the builder walks for this cell (the same counts and stream).
-        r.lines = build_field_part(cell, entries, build).total_rays;
+        const BuiltFieldPart part = build_field_part(cell, entries, build);
+        r.lines = part.total_rays;
         if (finer) {
-            FieldBuildCounts fine = build;
-            fine.l_p = 2 * build.l_p;
-            fine.l_d = 2 * build.l_d;
-            fine.stream = build.stream + 1000;
-            const BuiltFieldPart built = build_field_part(cell, entries, fine);
-            UnifiedCell both = cell;
-            both.field = built.part;
-            both.declaration.gives = Gives::BOTH;
-            LegalOptions b;
-            b.build = build;
-            b.standard_errors = standard_errors;
-            b.field_rays = built.rays;
-            b.column_se = built.column_se;
-            for (const LegalRow& row : legal(both, entries, b).rows) {
-                if (row.name == "both_parts") {
-                    r.against_finer = row;
-                    r.has_finer = true;
-                }
-            }
+            FieldBuildCounts more = build, other = build, third = build;
+            more.l_p = 2 * build.l_p;
+            more.l_d = 2 * build.l_d;
+            more.stream = build.stream + 1000;
+            other.stream = build.stream + 2000;
+            third.stream = build.stream + 3000;
+            const BuiltFieldPart fine = build_field_part(cell, entries, more);
+            const Table a = table_of(part), b = table_of(fine);
+            const Table c = table_of(build_field_part(cell, entries, other));
+            const Table d = table_of(build_field_part(cell, entries, third));
+            Convergence& v = r.convergence;
+            const Real two_builds = squared_difference(c, d);
+            v.ratio = two_builds > 0.0 ? squared_difference(a, b) / two_builds : 0.0;
+            const Real k = static_cast<Real>(more.l_p) * more.l_p * more.l_d * more.l_d /
+                           (static_cast<Real>(build.l_p) * build.l_p * build.l_d * build.l_d);
+            v.expected = 0.5 * (1.0 + 1.0 / k);
+            v.excess = v.ratio / v.expected;
+            v.base = columns_of(part, entries.in_count());
+            v.fine = columns_of(fine, entries.in_count());
+            v.ok = v.excess <= MOST_EXCESS;
+            r.has_convergence = true;
         }
         return r;
     }
@@ -106,15 +191,26 @@ namespace {
             std::printf("%s%-20s %-5s worst %-11.4g bound %-11.4g\n", indent,
                         row.name.c_str(), row.ok ? "ok" : "FAILS", row.worst, row.bound);
         }
-        if (r.has_finer) {
-            std::printf("%s%-20s %-5s worst %-11.4g bound %-11.4g (a field part built at "
-                        "twice the lines, held to the builder)\n",
-                        indent, "field_vs_builder", r.against_finer.ok ? "ok" : "FAILS",
-                        r.against_finer.worst, r.against_finer.bound);
+        if (r.has_convergence) {
+            const Convergence& v = r.convergence;
+            std::printf("%s%-20s %-5s ratio %-8.4g noise-only %-8.4g excess %-8.4g (the part "
+                        "against a build at 4x the lines, over two builds at its counts, "
+                        "measured)\n",
+                        indent, "converged", v.ok ? "ok" : "FAILS", v.ratio, v.expected,
+                        v.excess);
+            const bool falls = falling(v);
+            std::printf("%s%-20s %-5s largest %.4f, %ld of %ld above 1, %ld above 1 + the law's "
+                        "table allowance; at 4x the lines largest %.4f, %ld above 1, %ld beyond%s\n",
+                        indent, "column_sums_sampled", falls ? "ok" : "NOT FALLING",
+                        v.base.largest, v.base.over, v.base.count, v.base.beyond,
+                        v.fine.largest, v.fine.over, v.fine.beyond,
+                        falls ? "" : " (a sampled column above 1 must fall)");
         }
     }
     bool legal_all(const Run& r) {
-        return r.report.ok() && (!r.has_finer || r.against_finer.ok);
+        return r.report.ok() &&
+               (!r.has_convergence ||
+                (r.convergence.ok && falling(r.convergence)));
     }
 
 }  // namespace
