@@ -75,14 +75,22 @@ namespace bolt {
 
     // What decides that two cells have the same field part: the words of their content
     // id (Declaration::content; a cell with content 0 is its own, by its address), the
-    // counts, the cell's K, every face's origin, axes, hand, polygon, grid and blocked
-    // set, and every piece's face, grid cell, leaf, polygons and area, each bit for
-    // bit. The placement, the neighbours and the source do not enter: they do not
-    // change a field part.
+    // counts, the cell's K, every face's hand, grid and leaves, and every piece's face,
+    // grid cell and leaf, EXACTLY (integers); and, up to a rounding allowance, the
+    // cell's own-frame geometry: every face's origin and axes, the polygons of the
+    // faces, the blocked sets and the pieces, and the pieces' areas. A moved or turned
+    // cell has the same operator in its own frame, but its own-frame numbers may differ
+    // in the last place (a turned cell's pieces are computed through the turn): two
+    // numbers are the same when they differ by at most numerics().field_key_same times
+    // the scale they are in (the cell's scale, the largest edge of a face, for a
+    // length; the face's own extent in its coordinates for a polygon's; the cell's
+    // scale squared for an area), never by a length. Two cells that differ by more (a
+    // hundred times the allowance) are apart. The placement, the neighbours and the
+    // source do not enter: they do not change a field part. `==` is this comparison.
     struct FieldKey {
         std::vector<std::uint64_t> words;
-        bool operator==(const FieldKey&) const = default;
-        auto operator<=>(const FieldKey&) const = default;
+        std::vector<Real> values, tolerances;
+        bool operator==(const FieldKey& other) const;
     };
     FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries,
                        const FieldBuildCounts& counts);
@@ -99,7 +107,12 @@ namespace bolt {
         long lines = 0, answers = 0, line_draws = 0;
 
     private:
-        std::map<FieldKey, std::shared_ptr<const BuiltFieldPart>> built_;
+        // By the key's exact words; the keys that share them are compared within the
+        // allowance.
+        std::map<
+            std::vector<std::uint64_t>,
+            std::vector<std::pair<FieldKey, std::shared_ptr<const BuiltFieldPart>>>>
+            built_;
     };
 
 }  // namespace bolt

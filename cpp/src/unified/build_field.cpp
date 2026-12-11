@@ -395,34 +395,50 @@ namespace bolt {
         return built;
     }
 
+    bool FieldKey::operator==(const FieldKey& other) const {
+        if (words != other.words || values.size() != other.values.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const Real allowed = std::max(tolerances[i], other.tolerances[i]);
+            if (!(std::abs(values[i] - other.values[i]) <= allowed)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     namespace {
 
-        // The words of a key.
-        class Words {
+        // The parts of a key: exact words and numbers with the allowance they are
+        // compared within.
+        class Parts {
         public:
-            std::vector<std::uint64_t> out;
-            void put(std::uint64_t w) { out.push_back(w); }
-            void put(int i) { out.push_back(static_cast<std::uint64_t>(i)); }
-            void put(Real r) {
-                std::uint64_t w = 0;
-                std::memcpy(&w, &r, sizeof(Real));
-                out.push_back(w);
+            FieldKey key;
+            // The scales: lengths of the cell, and of the face the numbers are in.
+            Real cell_scale = 1.0, face_scale = 1.0;
+
+            void exact(std::uint64_t w) { key.words.push_back(w); }
+            void exact(int i) { key.words.push_back(static_cast<std::uint64_t>(i)); }
+            void number(Real r, Real scale) {
+                key.values.push_back(r);
+                key.tolerances.push_back(numerics().field_key_same * scale);
             }
-            void put(Vec3 v) {
-                put(v.x);
-                put(v.y);
-                put(v.z);
+            void length(Vec3 v) {
+                number(v.x, cell_scale);
+                number(v.y, cell_scale);
+                number(v.z, cell_scale);
             }
-            void put(Vec2 v) {
-                put(v.x);
-                put(v.y);
+            void coordinates(Vec2 v) {
+                number(v.x, face_scale);
+                number(v.y, face_scale);
             }
-            void put(const ConvexSet& s) {
-                put(static_cast<int>(s.size()));
+            void coordinates(const ConvexSet& s) {
+                exact(static_cast<int>(s.size()));
                 for (const Polygon& poly : s) {
-                    put(static_cast<int>(poly.size()));
+                    exact(static_cast<int>(poly.size()));
                     for (const Vec2& v : poly) {
-                        put(v);
+                        coordinates(v);
                     }
                 }
             }
@@ -432,65 +448,85 @@ namespace bolt {
 
     FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries,
                        const FieldBuildCounts& counts) {
-        Words w;
-        w.put(
+        Parts w;
+        w.exact(
             cell.declaration.content != 0
                 ? cell.declaration.content
                 : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&cell)));
-        w.put(counts.l_p);
-        w.put(counts.l_d);
-        w.put(counts.max_events);
-        w.put(counts.stream);
-        w.put(cell.geometry.K);
-        w.put(static_cast<int>(cell.geometry.faces.size()));
+        w.exact(counts.l_p);
+        w.exact(counts.l_d);
+        w.exact(counts.max_events);
+        w.exact(counts.stream);
+        w.exact(cell.geometry.K);
+        w.exact(static_cast<int>(cell.geometry.faces.size()));
+        // The cell's scale: its longest face axis.
+        Real cell_scale = 0.0;
         for (const FaceGeometry& f : cell.geometry.faces) {
-            w.put(f.origin);
-            w.put(f.eu);
-            w.put(f.ev);
-            w.put(f.hand);
+            cell_scale = std::max({cell_scale, length(f.eu), length(f.ev)});
+        }
+        w.cell_scale = std::max(cell_scale, numerics().region_scale_floor);
+        // The extent of each face's polygon in its coordinates (a face's polygon,
+        // blocked sets and pieces are numbers in them).
+        std::vector<Real> extent;
+        for (const FaceGeometry& f : cell.geometry.faces) {
+            Vec2 lo, hi;
+            bounds(f.polygon, lo, hi);
+            extent.push_back(std::max({std::abs(lo.x), std::abs(lo.y), std::abs(hi.x),
+                                       std::abs(hi.y), numerics().region_scale_floor}));
+        }
+        for (std::size_t fi = 0; fi < cell.geometry.faces.size(); ++fi) {
+            const FaceGeometry& f = cell.geometry.faces[fi];
+            w.face_scale = extent[fi];
+            w.length(f.origin);
+            w.length(f.eu);
+            w.length(f.ev);
+            w.exact(f.hand);
             ConvexSet one;
             one.push_back(f.polygon);
-            w.put(one);
-            w.put(f.grid.nu);
-            w.put(f.grid.nv);
-            w.put(static_cast<int>(f.grid.leaves.size()));
+            w.coordinates(one);
+            w.exact(f.grid.nu);
+            w.exact(f.grid.nv);
+            w.exact(static_cast<int>(f.grid.leaves.size()));
             for (const auto& cellLeaves : f.grid.leaves) {
-                w.put(static_cast<int>(cellLeaves.size()));
+                w.exact(static_cast<int>(cellLeaves.size()));
                 for (const GridLeaf& l : cellLeaves) {
-                    w.put(l.level);
-                    w.put(l.x);
-                    w.put(l.y);
+                    w.exact(l.level);
+                    w.exact(l.x);
+                    w.exact(l.y);
                 }
             }
-            w.put(f.blocked);
+            w.coordinates(f.blocked);
         }
-        w.put(static_cast<int>(entries.pieces.size()));
+        w.exact(static_cast<int>(entries.pieces.size()));
         for (const EntryPiece& pc : entries.pieces) {
-            w.put(pc.face);
-            w.put(pc.iu);
-            w.put(pc.iv);
-            w.put(pc.leaf.level);
-            w.put(pc.leaf.x);
-            w.put(pc.leaf.y);
-            w.put(pc.polygons);
-            w.put(pc.area);
+            w.exact(pc.face);
+            w.exact(pc.iu);
+            w.exact(pc.iv);
+            w.exact(pc.leaf.level);
+            w.exact(pc.leaf.x);
+            w.exact(pc.leaf.y);
+            w.face_scale = extent[static_cast<std::size_t>(pc.face)];
+            w.coordinates(pc.polygons);
+            w.number(pc.area, w.cell_scale * w.cell_scale);
         }
-        return {std::move(w.out)};
+        return std::move(w.key);
     }
 
     std::shared_ptr<const BuiltFieldPart>
     FieldCache::get(const UnifiedCell& cell, const CellEntries& entries,
                     const FieldBuildCounts& counts) {
-        const FieldKey key = field_key(cell, entries, counts);
-        const auto it = built_.find(key);
-        if (it != built_.end()) {
-            ++hits;
-            return it->second;
+        FieldKey key = field_key(cell, entries, counts);
+        auto& bucket = built_[key.words];
+        for (const auto& [other, part] : bucket) {
+            if (other == key) {
+                ++hits;
+                return part;
+            }
         }
         ++misses;
         auto made = std::make_shared<const BuiltFieldPart>(
             build_field_part(cell, entries, counts));
-        built_.emplace(key, made);
+        bucket.emplace_back(std::move(key), made);
         lines += made->total_rays;
         answers += made->total_answers;
         line_draws += made->total_line_draws;

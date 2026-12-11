@@ -324,6 +324,10 @@ namespace bolt {
         // whose inner product is at most this of the product of their lengths, or whose
         // lengths' product is at most this of the matrix's squared norm.
         Real svd_orthogonal;
+        // The builder's cache takes two cells for one operator when their own-frame
+        // numbers (lengths relative to the cell's scale, polygon coordinates relative to
+        // their face's extent, areas to the scale squared) differ by at most this.
+        Real field_key_same;
         // Rounding: the carried walk takes a pass for one that keeps the line's direction
         // (the length of the difference of the two unit directions, absolute).
         Real carry_pass_straight;

@@ -139,6 +139,7 @@ namespace {
         {"check_dpos_linear", "1e-12"},
         {"check_legal_round", "1e-12"},
         {"svd_orthogonal", "1e-14"},
+        {"field_key_same", "1e-12"},
         {"carry_pass_straight", "1e-12"},
         {"check_carry_ledger", "1e-9"},
         {"check_operator_columns", "1e-12"},

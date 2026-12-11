@@ -199,6 +199,62 @@ int main(int argc, char** argv) {
             "a cell with no content id is its own key");
     }
 
+    // --- the key of a turned equal cell ---
+    std::printf("the builder's key: the same operator in another place, turned, or off "
+                "by rounding\n");
+    {
+        // A cell and its copy whose own-frame numbers are moved by a relative `delta`
+        // (the last place or so of what a turn through the world does to them).
+        const auto moved = [&](HandmadeCell h, Real delta) {
+            const Real k = 1.0 + delta;
+            for (FaceGeometry& f : h.cell.geometry.faces) {
+                f.origin = k * f.origin;
+                f.eu = k * f.eu;
+                f.ev = k * f.ev;
+                for (Vec2& v : f.polygon) {
+                    v = {k * v.x, k * v.y};
+                }
+            }
+            for (EntryPiece& p : h.entries.pieces) {
+                for (Polygon& poly : p.polygons) {
+                    for (Vec2& v : poly) {
+                        v = {k * v.x, k * v.y};
+                    }
+                }
+                p.area = k * k * p.area;
+            }
+            return h;
+        };
+        const Real allowance = numerics().field_key_same;
+        const FieldBuildCounts c = counts(BUILD_LP, BUILD_LD, 1);
+        const HandmadeCell base =
+            diffuse_slab(half, n, K, surface, rho, SlabParts::RAYS_ONLY, passage);
+        HandmadeCell translated = base;
+        translated.cell.placement.origin = {3.0, 4.0, 5.0};
+        const HandmadeCell turned = moved(base, 0.01 * allowance);
+        const HandmadeCell apart = moved(base, 100.0 * allowance);
+        FieldCache cache;
+        const auto first = cache.get(base.cell, base.entries, c);
+        const auto second = cache.get(translated.cell, translated.entries, c);
+        const auto third = cache.get(turned.cell, turned.entries, c);
+        const auto fourth = cache.get(apart.cell, apart.entries, c);
+        std::printf(
+            "  four requests: a cell, its translated copy, a copy off by 0.01 x the "
+            "allowance (a turn's rounding), a copy off by 100 x the allowance: %ld "
+            "builds, "
+            "%ld hits\n",
+            cache.misses, cache.hits);
+        expect(first == second && first == third,
+               "translated and rounding-turned copies share one build");
+        expect(first != fourth && cache.misses == 2 && cache.hits == 2,
+               "a copy 100 times the allowance off is built apart");
+        expect(!(field_key(base.cell, base.entries, c) ==
+                 field_key(apart.cell, apart.entries, c)) &&
+                   field_key(base.cell, base.entries, c) ==
+                       field_key(turned.cell, turned.entries, c),
+               "the key says the same: equal within the allowance, apart beyond it");
+    }
+
     // --- the locator ---
     {
         const EntryLocator loc(rays.cell.geometry, rays.entries);
