@@ -105,7 +105,8 @@ namespace bolt {
         }
         if (general) {
             I4 box;
-            F8 planes, rects, corners;
+            F8 planes, rects, corners, own_v;
+            bool any_own_v = false;
             I4 corner_start{0};
             for (const Region& r : itf.regions) {
                 box.push_back(r.is_box() ? 1 : 0);
@@ -115,6 +116,9 @@ namespace bolt {
                     for (const Vec3 v : {pl.normal, pl.point, fr.t1}) {
                         planes.insert(planes.end(), {v.x, v.y, v.z});
                     }
+                    const bool own = !r.is_box() && r.planes[static_cast<std::size_t>(f)].own_v;
+                    any_own_v = any_own_v || own;
+                    own_v.insert(own_v.end(), {own ? Real(1.0) : Real(0.0), fr.t2.x, fr.t2.y, fr.t2.z});
                     const RegionFace rf = r.face(f);
                     for (const Vec3 v : {rf.origin, rf.eu, rf.ev, rf.normal}) {
                         rects.insert(rects.end(), {v.x, v.y, v.z});
@@ -131,6 +135,11 @@ namespace bolt {
             write_npy(d + "region_is_box.npy", box);
             write_npy(d + "face_plane.npy", planes, {NF, 3, 3});
             write_npy(d + "face_rectangle.npy", rects, {NF, 4, 3});
+            // The second axis of the faces that were given one (a left-handed face), written
+            // only when there is one: (1, v) a face that has it, (0, ...) the others.
+            if (any_own_v) {
+                write_npy(d + "face_own_v.npy", own_v, {NF, 4});
+            }
             write_npy(d + "face_corner_start.npy", corner_start);
             write_npy(d + "face_corners.npy", corners, {corners.size() / 3, 3});
         }
@@ -330,6 +339,10 @@ namespace bolt {
             const I4 cstart = read_npy_i4(d + "face_corner_start.npy");
             const F8 corners = read_npy_f8(d + "face_corners.npy");
             auto v3 = [](const F8& a, std::size_t i) { return Vec3{a[i], a[i + 1], a[i + 2]}; };
+            F8 own_v;
+            if (std::filesystem::exists(d + "face_own_v.npy")) {
+                own_v = read_npy_f8(d + "face_own_v.npy");
+            }
             for (size_t r = 0; r < R; ++r) {
                 if (box[r] != 0) {
                     continue;
@@ -337,7 +350,10 @@ namespace bolt {
                 Region& g = itf.regions[r];
                 for (int f = start[r]; f < start[r + 1]; ++f) {
                     const std::size_t p = 9 * static_cast<std::size_t>(f);
-                    g.planes.push_back({v3(planes, p), v3(planes, p + 3), v3(planes, p + 6)});
+                    const std::size_t w = 4 * static_cast<std::size_t>(f);
+                    const bool own = !own_v.empty() && own_v[w] != 0.0;
+                    g.planes.push_back({v3(planes, p), v3(planes, p + 3), v3(planes, p + 6), own,
+                                        own ? v3(own_v, w + 1) : Vec3{}});
                     const std::size_t q = 12 * static_cast<std::size_t>(f);
                     g.rectangles.push_back(
                         {v3(rects, q), v3(rects, q + 3), v3(rects, q + 6), v3(rects, q + 9)});

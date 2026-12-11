@@ -120,32 +120,6 @@ namespace bolt {
             piece_entry_start.push_back(piece_entry_start.back() + count);
             entry_piece_of.insert(entry_piece_of.end(), count, static_cast<int>(p));
         }
-        // Each cell's own numbering (AssembledEntries): its pieces face by face, in the order of
-        // the interface's pieces within a face.
-        cell_entries.assign(regions.size(), {});
-        std::vector<std::vector<std::vector<int>>> by_face(regions.size());
-        for (size_t c = 0; c < regions.size(); ++c) {
-            by_face[c].assign(face_count(static_cast<int>(c)), {});
-        }
-        for (size_t p = 0; p < pieces.size(); ++p) {
-            by_face[pieces[p].cell][pieces[p].face].push_back(static_cast<int>(p));
-        }
-        for (size_t c = 0; c < regions.size(); ++c) {
-            AssembledEntries& ce = cell_entries[c];
-            const int KK = squares_of(static_cast<int>(c));
-            ce.K = cell_K[c];
-            for (const std::vector<int>& face : by_face[c]) {
-                ce.face_first.push_back(static_cast<int>(ce.pieces.size()));
-                ce.pieces.insert(ce.pieces.end(), face.begin(), face.end());
-            }
-            ce.face_first.push_back(static_cast<int>(ce.pieces.size()));
-            for (const int p : ce.pieces) {
-                for (int k = 0; k < KK; ++k) {
-                    ce.in_global.push_back(entry(p, SIDE_IN, k));
-                    ce.out_global.push_back(entry(p, SIDE_OUT, k));
-                }
-            }
-        }
     }
 
     Real Interface::leaf_area(int piece) const {
@@ -181,7 +155,8 @@ namespace bolt {
             out.axis[a] = pose.direction(r.axis[a]);
         }
         for (RegionPlane& p : out.planes) {
-            p = {pose.direction(p.normal), pose.point(p.point), pose.direction(p.u)};
+            p = {pose.direction(p.normal), pose.point(p.point), pose.direction(p.u), p.own_v,
+                 p.own_v ? pose.direction(p.v) : p.v};
         }
         for (std::vector<Vec3>& poly : out.polygons) {
             for (Vec3& v : poly) {
@@ -201,8 +176,22 @@ namespace bolt {
         const int R = static_cast<int>(cells.size());
         for (int c = 0; c < R; ++c) {
             const AssemblyCell& cell = cells[c];
-            if (cell.n <= 0 || cell.K <= 0) {
-                throw std::invalid_argument("assembly: a cell's counts n and K must be positive");
+            if (cell.K <= 0 || (cell.grid_counts.empty() && cell.n <= 0)) {
+                throw std::invalid_argument("assembly: a cell's counts n (or its grid) and K "
+                                            "must be positive");
+            }
+            if (!cell.face_polygons.empty() &&
+                static_cast<int>(cell.face_polygons.size()) != cell.region.face_count()) {
+                throw std::invalid_argument("assembly: a polygon for every face or none");
+            }
+            if (!cell.grid_counts.empty()) {
+                bool all = static_cast<int>(cell.grid_counts.size()) == cell.region.face_count();
+                for (const std::array<int, 2>& g : cell.grid_counts) {
+                    all = all && g[0] > 0 && g[1] > 0;
+                }
+                if (!all) {
+                    throw std::invalid_argument("assembly: a positive grid for every face");
+                }
             }
             if (!cell.blocked.empty() &&
                 static_cast<int>(cell.blocked.size()) != cell.region.face_count()) {
@@ -223,7 +212,12 @@ namespace bolt {
         itf.grid.assign(NF, {});
         for (int c = 0; c < R; ++c) {
             const Region& r = itf.regions[c];
-            if (r.is_box()) {
+            if (!cells[c].grid_counts.empty()) {
+                for (int f = 0; f < itf.face_count(c); ++f) {
+                    itf.face_nu[itf.face_index(c, f)] = cells[c].grid_counts[f][0];
+                    itf.face_nv[itf.face_index(c, f)] = cells[c].grid_counts[f][1];
+                }
+            } else if (r.is_box()) {
                 const std::array<int, 3> axis = axis_counts(r, itf.cell_n[c]);
                 for (int f = 0; f < itf.face_count(c); ++f) {
                     // Face f's own axes are axis[(a + 1) % 3] (s) and axis[(a + 2) % 3] (t).
@@ -294,6 +288,11 @@ namespace bolt {
             list.insert(pos, children.begin(), children.end());
         }
 
+        // A face's polygon in its (s, t): the cell's own, or the region's.
+        auto polygon_of = [&](int c, int f) {
+            return cells[c].face_polygons.empty() ? face_polygon_st(itf.regions[c], f)
+                                                  : cells[c].face_polygons[f];
+        };
         // Shared parts: coplanar faces of opposite normals, their polygons intersected. The
         // candidates are found by plane: faces sorted by their offset along a canonical
         // sign of their normal, each tested only against faces of the other sign within a
@@ -354,11 +353,11 @@ namespace bolt {
                 }
                 // The two faces' polygons intersected, in face a's (s, t).
                 Polygon b;
-                for (const Vec2 st : face_polygon_st(itf.regions[c2], g)) {
+                for (const Vec2 st : polygon_of(c2, g)) {
                     b.push_back(pa.coords(fb.point(st)));
                 }
                 Polygon shared =
-                    intersect_convex(face_polygon_st(itf.regions[c], f), counter_clockwise(b));
+                    intersect_convex(polygon_of(c, f), counter_clockwise(b));
                 if (area(shared) <= numerics().shared_part_area) {
                     continue;
                 }
@@ -380,7 +379,7 @@ namespace bolt {
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < itf.face_count(c); ++f) {
                 const PlaneCoords pc = itf.plane(c, f);
-                ConvexSet rest{face_polygon_st(itf.regions[c], f)};
+                ConvexSet rest{polygon_of(c, f)};
                 const std::vector<int> own = itf.face_parts[itf.face_index(c, f)];
                 for (const int k : own) {
                     itf.counts.shared_scanned += 1;

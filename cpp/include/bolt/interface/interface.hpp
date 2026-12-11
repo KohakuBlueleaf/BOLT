@@ -72,22 +72,6 @@ namespace bolt {
         Vec2 a, b;
     };
 
-    // What the assembly gives a cell back (docs/implementation.md 5.1): its final pieces a
-    // face, grouped (the K x K squares of one piece, in or out, are one group), and its own
-    // numbering of entries with the map to the interface's numbering.
-    struct AssembledEntries {
-        int K = 0;
-        // The cell's pieces (interface piece indices), face by face and in the interface's
-        // order within a face; `face_first[f]` is the index in `pieces` of face f's first
-        // piece, one more at the end.
-        std::vector<int> pieces, face_first;
-        // The cell's own numbering of in-entries and of out-entries: the group of
-        // pieces[i] is the entries i K^2 ... (i + 1) K^2 - 1, square k at i K^2 + k.
-        // `in_global[e]` and `out_global[e]` are the interface's entry of the cell's entry e.
-        std::vector<int> in_global, out_global;
-        int group_count() const { return static_cast<int>(pieces.size()); }
-    };
-
     struct Interface {
         // The run's defaults. A cell's own counts are n_of(cell) and K_of(cell); n and K
         // here are the default only (kept for callers not yet moved to K_of).
@@ -121,9 +105,6 @@ namespace bolt {
         // For face index and base cell (iu + n_u * iv): its leaves, in depth-first order
         // (children (0, 0), (1, 0), (0, 1), (1, 1)); one leaf (0, 0, 0) where nothing was split.
         std::vector<std::vector<std::vector<Leaf>>> leaves;
-
-        // By cell: what the assembly gives it back (number_entries makes it).
-        std::vector<AssembledEntries> cell_entries;
 
         // By cell: the index of its first face (its faces follow; one more at the end, the
         // number of faces): cell * 6 + face while every region is a box.
@@ -193,7 +174,14 @@ namespace bolt {
     struct AssemblyCell {
         Region region;
         AssemblyPose pose;
+        // n > 0 gives every face its grid by the rule of section 3 (the largest extent of
+        // any face over n); a cell that gives its grid as counts instead gives, by face,
+        // the grid cells (n_u, n_v) along its two axes in `grid_counts` and has n = 0.
         int n = 0, K = 0;
+        std::vector<std::array<int, 2>> grid_counts;
+        // By face: the face's polygon in its own (s, t), counter-clockwise, as the cell
+        // gives it; empty: the region's (face_polygon_st).
+        std::vector<Polygon> face_polygons;
         // By face: where the face lies inside the cell's own opaque content, as convex
         // polygons in the face's (s, t), within the face's polygon; empty for none.
         std::vector<ConvexSet> blocked;

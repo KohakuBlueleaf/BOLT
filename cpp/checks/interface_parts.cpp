@@ -921,53 +921,6 @@ namespace {
                                   build_interface(configs::placed_cells(world)), 1.0);
     }
 
-    // What the assembly gives each cell back (AssembledEntries): its pieces face by face, its own
-    // numbering of in-entries and of out-entries, and the map to the interface's. Every
-    // interface entry is some cell's in-entry or out-entry once; the entry the map names is
-    // the piece's, the side's and the square's. Returns the number of faults.
-    int cell_entries_hold(const Interface& itf) {
-        int bad = 0;
-        std::vector<int> seen(itf.entry_count(), 0);
-        if (itf.cell_entries.size() != itf.regions.size()) {
-            return 1;
-        }
-        for (std::size_t c = 0; c < itf.cell_entries.size(); ++c) {
-            const AssembledEntries& ce = itf.cell_entries[c];
-            const int KK = itf.squares_of(static_cast<int>(c));
-            bad += ce.K != itf.K_of(static_cast<int>(c)) ? 1 : 0;
-            bad += static_cast<int>(ce.face_first.size()) !=
-                           itf.face_count(static_cast<int>(c)) + 1
-                       ? 1
-                       : 0;
-            bad += ce.in_global.size() != ce.pieces.size() * KK ||
-                           ce.out_global.size() != ce.pieces.size() * KK
-                       ? 1
-                       : 0;
-            if (bad > 0) {
-                return bad;
-            }
-            for (int f = 0; f < itf.face_count(static_cast<int>(c)); ++f) {
-                for (int i = ce.face_first[f]; i < ce.face_first[f + 1]; ++i) {
-                    const PositionPiece& p = itf.pieces[ce.pieces[i]];
-                    bad += (p.cell != static_cast<int>(c) || p.face != f) ? 1 : 0;
-                    for (int k = 0; k < KK; ++k) {
-                        const int in = ce.in_global[i * KK + k], out = ce.out_global[i * KK + k];
-                        bad += (in != itf.entry(ce.pieces[i], SIDE_IN, k) ||
-                                out != itf.entry(ce.pieces[i], SIDE_OUT, k))
-                                   ? 1
-                                   : 0;
-                        seen[in] += 1;
-                        seen[out] += 1;
-                    }
-                }
-            }
-        }
-        for (const int s : seen) {
-            bad += s != 1 ? 1 : 0;
-        }
-        return bad;
-    }
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1001,24 +954,20 @@ int main(int argc, char** argv) {
     }
     // The assembly takes cells, not a scene: every cell its own frame and its own rigid
     // placement gives the scene's pieces and hand-over (boxes, regions of planes and the
-    // turned region of wall_box); and what it gives each cell back is consistent.
+    // turned region of wall_box).
     for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box", "prism", "ramp",
                              "sphere_tight"}) {
         const Scene s = scene_by_name(name, 4, 4);
         const Real m = compare_placed(s, 8, 4);
-        const int entries = cell_entries_hold(build_interface(s, 8, 4));
-        std::printf("  %-14s each cell in its own frame and placed: worst difference %.2e; cell "
-                    "entries (pieces by face, numbering, map) faults %d\n", name, m, entries);
+        std::printf("  %-14s each cell in its own frame and placed: worst difference %.2e\n",
+                    name, m);
         moved = std::max<Real>(moved, m);
-        t.failures += entries;
     }
     for (const Scene& s : configs::all()) {
         const Real m = compare_placed(s, 4, 3);
-        const int entries = cell_entries_hold(build_interface(s, 4, 3));
-        std::printf("  %-14s each cell in its own frame and placed: worst difference %.2e; cell "
-                    "entries faults %d\n", s.name.c_str(), m, entries);
+        std::printf("  %-14s each cell in its own frame and placed: worst difference %.2e\n",
+                    s.name.c_str(), m);
         moved = std::max<Real>(moved, m);
-        t.failures += entries;
     }
     // Each cell its own counts: scene box with the box at K 8 and the slabs at K 2, and the
     // reverse; scene sphere with the ball's box at n 8, K 8 and the slabs at n 16, K 4.
@@ -1040,7 +989,6 @@ int main(int argc, char** argv) {
             std::printf("  mixed: scene %s, region %s n %d K %d, the others n %d K %d\n",
                         run.scene, run.special, run.own.n, run.own.K, run.rest.n, run.rest.K);
             check(s, 8, 4, t, false, true, counts);
-            t.failures += cell_entries_hold(build_interface(s, 8, 4, counts));
             const Real m = compare_moved(s, 8, 4, counts);
             std::printf("  %-14s mixed, scaled by 10, turned by 37 degrees, moved: worst "
                         "relative piece area and |hand-over value| difference %.2e\n",

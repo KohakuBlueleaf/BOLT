@@ -26,9 +26,13 @@ namespace bolt {
 
     // One face of a general region (docs/implementation.md 1.1): its plane (an outward
     // unit normal and a point of it) and its own first axis u, a unit vector in the
-    // plane; the second is v = normal x u.
+    // plane; the second is v = normal x u, or, where `own_v` is set, the face's own
+    // second axis `v` as a cell gave it (a unit vector in the plane; it may be the
+    // opposite of normal x u: the face is left-handed).
     struct RegionPlane {
         Vec3 normal, point, u;
+        bool own_v = false;
+        Vec3 v{};
     };
 
     // A convex region. The first kind is an oriented box (a centre, three orthonormal
@@ -113,7 +117,7 @@ namespace bolt {
             return face(f).frame();
         }
         const RegionPlane& p = planes[static_cast<std::size_t>(f)];
-        return {p.u, cross(p.normal, p.u), p.normal};
+        return {p.u, p.own_v ? p.v : cross(p.normal, p.u), p.normal};
     }
 
 }  // namespace bolt

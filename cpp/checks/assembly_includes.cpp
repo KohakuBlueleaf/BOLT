@@ -1,6 +1,6 @@
 // Check (docs/implementation.md 5, the back end's first stage): the faces' assembly and the
 // empty space's table read no scene and no cell of the front end. No source file of
-// interface/ or empty/ (include/ and src/) includes a header of scene/ or cells/, directly
+// interface/, empty/ or assembly/ (include/ and src/) includes a header of scene/ or cells/, directly
 // or through the headers it includes.
 #include <cstdio>
 #include <filesystem>
@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     const fs::path root = BOLT_SOURCE_DIR;
     const std::regex quoted("^\\s*#\\s*include\\s*\"(bolt/[^\"]+)\"");
     long files = 0, reached = 0, faults = 0;
-    for (const char* folder : {"interface", "empty"}) {
+    for (const char* folder : {"interface", "empty", "assembly"}) {
         std::vector<fs::path> todo;
         for (const char* top : {"include/bolt", "src"}) {
             for (const auto& entry : fs::directory_iterator(root / top / folder)) {
@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
         }
     }
     const bool ok = files > 0 && faults == 0;
-    std::printf("files of interface/ and empty/: %ld, includes followed: %ld, reaching scene/ or "
+    std::printf("files of interface/, empty/ and assembly/: %ld, includes followed: %ld, reaching scene/ or "
                 "cells/: %ld  %s\n", files, reached, faults, ok ? "ok" : "FAIL");
     return ok ? 0 : 1;
 }
