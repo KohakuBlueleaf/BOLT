@@ -1,0 +1,78 @@
+// An event of the triangle kind: a line met a surface of the region (private to
+// frontend/triangles). The handle names the surface met and the line's arrival; the
+// surface's law (material/) gives the event's lines and its kernel.
+//
+// The split of a surface's response (docs/implementation.md 5.1; one event, n ray lines
+// and the field-law line i = n):
+//   Lambert   n = 0. The field-law line is the whole response: the cosine draw about the
+//             side met, weight rho; the kernel is rho cos / pi.
+//   mirror    n = 1. The ray line is the reflected direction, weight rho; the field-law
+//             line has weight 0; the kernel is 0 (a sharp surface is no connection's).
+//   metallic-roughness (material/gltf.hpp). The law's diffuse base, the dielectric
+//             layer's coupling, (1 - metallic) c g, is its smooth part, the field-law
+//             line: the cosine draw with weight pi f_d, f_d the diffuse base, and the
+//             kernel f_d cos. Every other term of the law (the single-scattering
+//             specular, the multiple scattering) is the ray line: the law's own mixture
+//             draw with weight (f - f_d) cos / p. The sum of the two forms is the law.
+//             f_d is made of the law itself: the law is linear in `metallic` and its
+//             diffuse base is linear in the base colour c with nothing else depending on
+//             c at metallic 0, so f_d = (1 - metallic) (f(metallic 0, c) - f(metallic 0,
+//             c = 0)).
+// The event writes no row: the distribution of what leaves a surface inside a region over
+// the region's faces is the cell's whole walk, which only its lines realise (5.1: an
+// event may write no row; the field-law line is then the realisation of the row).
+// An event's kernel is the field-law line's part only: the ray lines count the emission
+// they meet (the classical rule), so the connection must not.
+#pragma once
+
+#include "region_content.hpp"
+#include "bolt/scene/types.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        enum class SurfaceKind { LAMBERT, MIRROR, ROUGH };
+
+        SurfaceKind surface_kind(const Material& m);
+        // The number n of ray lines of an event of this kind.
+        int ray_line_count(SurfaceKind kind);
+
+        // The surface an event met, decoded from its handle.
+        struct MetSurface {
+            int piece = -1;
+            bool back = false;
+            // The point in the cell's frame and the unit direction the line arrived
+            // along.
+            Vec3 point{}, along{};
+            // The triangle's front frame and the frame of the side met (m faces the
+            // line).
+            Frame front, side;
+            // The scene's material with rho the base colour at the point.
+            Material material;
+            SurfaceKind kind = SurfaceKind::LAMBERT;
+        };
+
+        // The handle of an event at `point` of piece `piece` (the cell's frame), the
+        // line having arrived along the unit direction `along`: the piece and the side,
+        // the point's two barycentric coordinates in the piece, and the arrival's two
+        // components in the triangle's tangent plane as 32-bit fixed point (the third
+        // follows from the side met).
+        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point,
+                            Vec3 along);
+        // The piece a handle names.
+        int piece_of(const Handle& handle);
+        MetSurface met_surface(const Scene& scene, const RegionContent& content,
+                               const Handle& handle);
+
+        // The i-th line of the event (i < n a ray line, i = n the field-law line).
+        LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i,
+                              Vec2 u);
+        // The field-law part of the response toward a direction or a point, and the
+        // segment that leaves the cell.
+        KernelValue surface_kernel(const MetSurface& surface,
+                                   const RegionContent& content, const Toward& to);
+
+    }  // namespace detail
+
+}  // namespace bolt

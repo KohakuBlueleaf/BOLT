@@ -104,6 +104,11 @@ namespace bolt {
 
     int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d,
                            int skip_plane, Real* t) const {
+        return nearest(pieces, o, d, skip_plane, -1, t);
+    }
+
+    int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a,
+                           int skip_b, Real* t) const {
         if (nodes_.empty()) {
             return -1;
         }
@@ -125,7 +130,7 @@ namespace bolt {
             for (int k = n.first; k < n.first + n.count; ++k) {
                 const int i = members_[static_cast<std::size_t>(k)];
                 const Piece& pc = pieces[static_cast<std::size_t>(i)];
-                if (pc.plane == skip_plane) {
+                if (pc.plane == skip_a || pc.plane == skip_b) {
                     continue;
                 }
                 Real ti;

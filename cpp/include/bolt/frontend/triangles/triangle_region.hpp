@@ -1,0 +1,56 @@
+// The kind of cell made of triangles (docs/implementation.md 5.1): one region of a
+// scene, the triangles it owns and their materials, with ONE method that produces a
+// UnifiedCell. The tree over its pieces and its tracing are private to it.
+//
+// What the unified cell answers, by the surfaces' laws (material/) and nothing of the
+// kind's own:
+//   geometry     the region's faces, its own bins (position count n, direction count K),
+//                and what its content blocks on each face (the closed meshes' cross
+//                section);
+//   ray part     a line entering by a face passes or meets a surface; an event has
+//                the emission seen (the event's value), n ray lines and the field-law
+//                line (surface_event.hpp in src/: the split of Lambert, mirror and the
+//                metallic-roughness law), the kernel and its leaving segment, no row;
+//                transmit is blocked by any surface the segment strictly crosses;
+//   field part   not given: the framework's builder makes it from the ray part
+//                (declaration: rays only; cells of equal content build once);
+//   source       the emissive pieces (region_emitters.hpp in src/);
+//   abilities    the content is triangles (lent), the source is analytic.
+// The cell's frame is the world translated to the region's centre.
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "bolt/frontend/triangles/ownership.hpp"
+#include "bolt/geometry/polygon.hpp"
+#include "bolt/scene/types.hpp"
+#include "bolt/unified/unified_cell.hpp"
+
+namespace bolt {
+
+    class TriangleRegion {
+    public:
+        // Region `region` of `scene` (which outlives every cell made); `pieces` the
+        // pieces it owns (own_scene, in the world); `n` and `K` the cell's bins;
+        // `blocked` by face the cross-section of the closed meshes (blocked_sets);
+        // `plane_tolerance` the length within which a point lies on a surface's plane
+        // (numerics' plane_group_distance of the scene's size). Throws
+        // std::invalid_argument for a count below 1.
+        TriangleRegion(std::shared_ptr<const Scene> scene, int region,
+                       const std::vector<Piece>& pieces, int n, int K,
+                       std::vector<ConvexSet> blocked, Real plane_tolerance);
+
+        // The unified cell. Its closures share the region's content with this object
+        // and with every other cell made from it.
+        UnifiedCell unified_cell() const;
+
+        int piece_count() const;
+        int emitter_count() const;
+
+    private:
+        struct Parts;
+        std::shared_ptr<const Parts> parts_;
+    };
+
+}  // namespace bolt

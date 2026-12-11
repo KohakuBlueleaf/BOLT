@@ -19,6 +19,10 @@ namespace bolt {
         // plane skip_plane: its index, or -1; *t becomes its distance.
         int nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_plane,
                     Real* t) const;
+        // The same skipping two planes (-1: none): a segment that starts on one surface
+        // and ends on another meets neither.
+        int nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a,
+                    int skip_b, Real* t) const;
 
     private:
         struct Node {

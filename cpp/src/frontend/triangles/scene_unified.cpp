@@ -1,0 +1,102 @@
+#include "bolt/frontend/triangles/scene_unified.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+
+#include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
+#include "bolt/frontend/handmade/empty_space.hpp"
+#include "bolt/frontend/triangles/blocked.hpp"
+#include "bolt/frontend/triangles/ownership.hpp"
+#include "bolt/frontend/triangles/triangle_region.hpp"
+#include "bolt/geometry/slice.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        // The scene's largest coordinate: what the tolerance of "a point lies on a surface's
+        // plane" is taken against (as the ownership's plane groups take it).
+        Real scene_size(const Scene& scene) {
+            Real size = 0.0;
+            for (const Triangle& t : scene.triangles) {
+                for (const Vec3& p : t.p) {
+                    size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
+                }
+            }
+            return size;
+        }
+
+        // The sphere that holds every region: the centre of their corners' bounding box
+        // and the distance to its far corner.
+        void bounding_sphere(const Scene& scene, Vec3* centre, Real* radius) {
+            const Real inf = std::numeric_limits<Real>::infinity();
+            Vec3 lo{inf, inf, inf}, hi{-inf, -inf, -inf};
+            for (const Region& r : scene.regions) {
+                for (int f = 0; f < r.face_count(); ++f) {
+                    for (const Vec3& p : r.polygon(f)) {
+                        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                    }
+                }
+            }
+            if (scene.regions.empty()) {
+                lo = hi = Vec3{};
+            }
+            *centre = 0.5 * (lo + hi);
+            *radius = 0.5 * length(hi - lo);
+        }
+
+    }  // namespace
+
+    UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
+                               const std::vector<CellCounts>& counts) {
+        if (!scene->media.empty()) {
+            throw std::invalid_argument("the cell side of a medium is not built yet");
+        }
+        const Ownership own = own_scene(*scene);
+        const MeshIndex meshes = mesh_index(scene->triangles);
+        const Real tolerance = numerics().plane_group_distance * scene_size(*scene);
+        UnifiedScene out;
+        for (std::size_t c = 0; c < scene->regions.size(); ++c) {
+            const Region& r = scene->regions[c];
+            const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
+            const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
+            const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
+            const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n,
+                                        cell_K, blocked_sets(meshes, r), tolerance);
+            out.cells.push_back(region.unified_cell());
+            out.pieces.push_back(region.piece_count());
+            out.emitters.push_back(region.emitter_count());
+        }
+        for (const Real a : own.dropped_area) {
+            out.dropped_area += a;
+        }
+        Vec3 centre{};
+        Real radius = 0.0;
+        bounding_sphere(*scene, &centre, &radius);
+        std::optional<Colour> environment;
+        if (scene->environment.x > 0.0 || scene->environment.y > 0.0 ||
+            scene->environment.z > 0.0) {
+            environment = scene->environment;
+        }
+        out.cells.push_back(empty_space(centre, radius, std::nullopt, environment).cell);
+        out.camera = carry_camera(scene->camera);
+        return out;
+    }
+
+    CarryCamera carry_camera(const Camera& camera) {
+        CarryCamera c;
+        c.position = camera.eye;
+        c.forward = camera.forward;
+        c.up = camera.up;
+        c.fov_x_degrees = 2.0 * std::atan(camera.tan_half_x) * 180.0 / PI;
+        c.width = camera.width;
+        c.height = camera.height;
+        return c;
+    }
+
+}  // namespace bolt

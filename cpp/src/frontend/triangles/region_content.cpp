@@ -1,0 +1,230 @@
+#include "region_content.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "bolt/frontend/triangles/primitive.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        namespace {
+
+            std::vector<Piece> localised(const std::vector<Piece>& world, Vec3 origin) {
+                std::vector<Piece> out = world;
+                for (Piece& pc : out) {
+                    for (Vec3& p : pc.p) {
+                        p = p - origin;
+                    }
+                }
+                return out;
+            }
+
+            std::vector<int> inner_pieces(const std::vector<Piece>& pieces) {
+                std::vector<int> inner;
+                for (std::size_t i = 0; i < pieces.size(); ++i) {
+                    if (pieces[i].face < 0) {
+                        inner.push_back(static_cast<int>(i));
+                    }
+                }
+                return inner;
+            }
+
+            Meeting absorbed(Real distance) {
+                Meeting m;
+                m.kind = Meeting::Kind::ABSORBED;
+                m.distance = distance;
+                return m;
+            }
+
+        }  // namespace
+
+        RegionContent::RegionContent(const std::vector<Piece>& world_pieces, Vec3 origin,
+                                     CellGeometry geometry, Real plane_tolerance)
+            : pieces_(localised(world_pieces, origin)),
+              origin_(origin),
+              geometry_(std::move(geometry)),
+              tolerance_(plane_tolerance),
+              in_face_(geometry_.faces.size()),
+              tree_(pieces_, inner_pieces(pieces_)) {
+            for (std::size_t i = 0; i < pieces_.size(); ++i) {
+                if (pieces_[i].face >= 0) {
+                    in_face_[static_cast<std::size_t>(pieces_[i].face)].push_back(
+                        static_cast<int>(i));
+                }
+            }
+        }
+
+        bool RegionContent::on_plane(const Piece& pc, Vec3 x) const {
+            return std::abs(dot(pc.frame.m, x - pc.p[0])) <= tolerance_;
+        }
+
+        Meeting RegionContent::march(Vec3 o, Vec3 d, int skip_plane) const {
+            RayExit ex;
+            if (!ray_exit(geometry_, o, d, ex)) {
+                return absorbed(0.0);
+            }
+            const Real to_exit = std::max<Real>(0.0, ex.distance);
+            Real best = to_exit;
+            const int hit = tree_.nearest(pieces_, o, d, skip_plane, &best);
+            if (hit >= 0) {
+                const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
+                const bool back = dot(d, pc.frame.m) > 0.0;
+                if (back && !pc.two_sided) {
+                    return absorbed(best);
+                }
+                Meeting m;
+                m.kind = Meeting::Kind::SURFACE;
+                m.distance = best;
+                m.piece = hit;
+                m.back = back;
+                m.point = o + best * d;
+                return m;
+            }
+            // At the exit, a surface lying in that face is met from behind.
+            for (const int i : in_face_[static_cast<std::size_t>(ex.face)]) {
+                const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+                if (point_in_triangle_2d(ex.st, pc.st)) {
+                    if (!pc.two_sided) {
+                        return absorbed(to_exit);
+                    }
+                    Meeting m;
+                    m.kind = Meeting::Kind::SURFACE;
+                    m.distance = to_exit;
+                    m.piece = i;
+                    m.back = true;
+                    m.face = ex.face;
+                    m.st = ex.st;
+                    m.point = ex.point;
+                    return m;
+                }
+            }
+            Meeting m;
+            m.kind = Meeting::Kind::EXIT;
+            m.distance = to_exit;
+            m.face = ex.face;
+            m.st = ex.st;
+            m.point = ex.point;
+            return m;
+        }
+
+        Meeting RegionContent::enter(int face, Vec2 st, Vec3 d) const {
+            const FaceGeometry& fg = geometry_.faces[static_cast<std::size_t>(face)];
+            const Vec3 q = fg.point(st);
+            for (const int i : in_face_[static_cast<std::size_t>(face)]) {
+                if (point_in_triangle_2d(st, pieces_[static_cast<std::size_t>(i)].st)) {
+                    Meeting m;
+                    m.kind = Meeting::Kind::SURFACE;
+                    m.distance = 0.0;
+                    m.piece = i;
+                    m.back = false;
+                    m.face = face;
+                    m.st = st;
+                    m.point = q;
+                    return m;
+                }
+            }
+            return march(q, d, -1);
+        }
+
+        Meeting RegionContent::leave(int piece, Vec3 from, Vec3 d) const {
+            const Piece& pc = pieces_[static_cast<std::size_t>(piece)];
+            if (pc.face >= 0) {
+                // A surface in a face looks out of the region: a line leaving it along d
+                // above the surface leaves by that face at once; below it, it is into
+                // matter and absorbed.
+                const FaceGeometry& fg = geometry_.faces[static_cast<std::size_t>(pc.face)];
+                if (dot(d, fg.normal()) > 0.0) {
+                    Meeting m;
+                    m.kind = Meeting::Kind::EXIT;
+                    m.distance = 0.0;
+                    m.face = pc.face;
+                    m.st = fg.coords(from);
+                    m.point = from;
+                    return m;
+                }
+                return absorbed(0.0);
+            }
+            return march(from, d, pc.plane);
+        }
+
+        Meeting RegionContent::start(Vec3 o, Vec3 d) const {
+            return march(o, d, -1);
+        }
+
+        bool RegionContent::blocks(const LineSegment& s) const {
+            const Vec3 o = s.origin, d = s.direction;
+            const bool finite = std::isfinite(s.length);
+            const Vec3 end = finite ? o + s.length * d : o;
+            // The part of the line inside the region, by its planes: it enters at t_in
+            // (the last plane it goes into) and leaves at t_out (the first it goes out
+            // of).
+            constexpr Real inf = std::numeric_limits<Real>::infinity();
+            Real t_in = -inf, t_out = inf;
+            int f_in = -1, f_out = -1;
+            for (std::size_t f = 0; f < geometry_.faces.size(); ++f) {
+                const FaceGeometry& fg = geometry_.faces[f];
+                const Vec3 m = fg.normal();
+                const Real dn = dot(d, m), num = dot(fg.origin - o, m);
+                if (dn < 0.0) {
+                    const Real t = num / dn;
+                    if (t > t_in) {
+                        t_in = t;
+                        f_in = static_cast<int>(f);
+                    }
+                } else if (dn > 0.0) {
+                    const Real t = num / dn;
+                    if (t < t_out) {
+                        t_out = t;
+                        f_out = static_cast<int>(f);
+                    }
+                } else if (num < 0.0) {
+                    return false;
+                }
+            }
+            if (!(t_in < t_out) || t_in >= s.length || t_out <= 0.0) {
+                return false;
+            }
+            // A surface that lies in a face: its front is met entering by it, its back
+            // leaving by it; a surface whose plane holds the segment's start or end is
+            // the one it starts or ends on.
+            const auto holds = [&](int face, Real t) {
+                const Vec2 st = geometry_.faces[static_cast<std::size_t>(face)].coords(o + t * d);
+                for (const int i : in_face_[static_cast<std::size_t>(face)]) {
+                    const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+                    if (point_in_triangle_2d(st, pc.st) && !on_plane(pc, o) &&
+                        !(finite && on_plane(pc, end))) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (t_in > 0.0 && holds(f_in, t_in)) {
+                return true;
+            }
+            if (t_out < s.length && holds(f_out, t_out)) {
+                return true;
+            }
+            // The other surfaces strictly between the start and the end (or the exit).
+            const Real limit = std::min(s.length, t_out);
+            int skip_a = -1, skip_b = -1;
+            for (int round = 0; round < 3; ++round) {
+                Real t = limit;
+                const int hit = tree_.nearest(pieces_, o, d, skip_a, skip_b, &t);
+                if (hit < 0) {
+                    return false;
+                }
+                const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
+                if (round == 2 || !(on_plane(pc, o) || (finite && on_plane(pc, end)))) {
+                    return true;
+                }
+                (skip_a < 0 ? skip_a : skip_b) = pc.plane;
+            }
+            return false;
+        }
+
+    }  // namespace detail
+
+}  // namespace bolt

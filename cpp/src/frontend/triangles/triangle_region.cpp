@@ -1,0 +1,231 @@
+#include "bolt/frontend/triangles/triangle_region.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+
+#include "region_content.hpp"
+#include "region_emitters.hpp"
+#include "surface_event.hpp"
+#include "bolt/core/keyed.hpp"
+#include "bolt/geometry/region.hpp"
+#include "bolt/material/gltf.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        using namespace detail;
+
+        // The region as unified geometry in the cell's frame: each face its rectangle (the
+        // region's own, origin and axes), its polygon, its grid by the rule of section 3
+        // (one side for the whole cell: the largest extent of any face along either of its
+        // axes over n; max(1, round(extent / side)) cells along each) and its blocked set.
+        CellGeometry region_geometry(const Region& region, Vec3 origin, int n, int K,
+                                     std::vector<ConvexSet> blocked) {
+            CellGeometry g;
+            g.K = K;
+            Real largest = 0.0;
+            for (int f = 0; f < region.face_count(); ++f) {
+                const RegionFace rf = region.face(f);
+                largest = std::max({largest, length(rf.eu), length(rf.ev)});
+            }
+            const Real side = largest / static_cast<Real>(n);
+            for (int f = 0; f < region.face_count(); ++f) {
+                const RegionFace rf = region.face(f);
+                FaceGeometry fg;
+                fg.origin = rf.origin - origin;
+                fg.eu = rf.eu;
+                fg.ev = rf.ev;
+                fg.hand = dot(cross(rf.eu, rf.ev), rf.normal) >= 0.0 ? 1 : -1;
+                fg.polygon = face_polygon_st(region, f);
+                fg.grid.nu = std::max(1, static_cast<int>(std::lround(length(rf.eu) / side)));
+                fg.grid.nv = std::max(1, static_cast<int>(std::lround(length(rf.ev) / side)));
+                fg.blocked = std::move(blocked[static_cast<std::size_t>(f)]);
+                g.faces.push_back(std::move(fg));
+            }
+            return g;
+        }
+
+        std::uint64_t bits(Real r) {
+            std::uint64_t w = 0;
+            std::memcpy(&w, &r, sizeof(Real));
+            return w;
+        }
+
+        // Equal for regions whose pieces and materials are equal in their own frames: what
+        // the field part's cache shares a build by (a hash of every number that decides
+        // the ray part).
+        std::uint64_t content_id(const Scene& scene, const RegionContent& content) {
+            std::uint64_t h = mix64(0x7472692d6b696e64ULL);
+            const auto add = [&h](std::uint64_t w) { h = mix64(h ^ w); };
+            const auto add_vec = [&](Vec3 v) {
+                add(bits(v.x));
+                add(bits(v.y));
+                add(bits(v.z));
+            };
+            for (const Piece& pc : content.pieces()) {
+                for (const Vec3& p : pc.p) {
+                    add_vec(p);
+                }
+                add(static_cast<std::uint64_t>(pc.face + 1));
+                add(pc.two_sided ? 1 : 0);
+                if (pc.face >= 0) {
+                    for (const Vec2& s : pc.st) {
+                        add(bits(s.x));
+                        add(bits(s.y));
+                    }
+                }
+                const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+                add_vec(m.rho);
+                add_vec(m.emitted);
+                add((m.mirror ? 1 : 0) | (m.gltf ? 2 : 0));
+                add(bits(m.metallic));
+                add(bits(m.roughness));
+                add(static_cast<std::uint64_t>(m.base_texture + 1));
+                if (m.base_texture >= 0) {
+                    // The colour depends on where the piece lies in its parent.
+                    const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
+                    for (int k = 0; k < 3; ++k) {
+                        add_vec(t.p[static_cast<std::size_t>(k)] - content.origin());
+                        add(bits(t.uv[static_cast<std::size_t>(k)].x));
+                        add(bits(t.uv[static_cast<std::size_t>(k)].y));
+                    }
+                }
+            }
+            return h == 0 ? 1 : h;
+        }
+
+    }  // namespace
+
+    struct TriangleRegion::Parts {
+        std::shared_ptr<const Scene> scene;
+        RegionContent content;
+        std::shared_ptr<const EmitterSet> emitters;
+        std::uint64_t id = 0;
+
+        Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin,
+              CellGeometry geometry, Real tolerance)
+            : scene(std::move(s)),
+              content(pieces, origin, std::move(geometry), tolerance),
+              emitters(std::make_shared<const EmitterSet>(*scene, content)),
+              id(content_id(*scene, content)) {}
+
+        // The first meeting of the line and what the cell answers to it.
+        Answer answer(const Line& line) const {
+            Meeting m;
+            switch (line.start) {
+                case Line::Start::ENTER:
+                    m = content.enter(line.face, line.st, line.direction);
+                    break;
+                case Line::Start::LEAVE:
+                    m = content.leave(piece_of(line.handle), line.origin, line.direction);
+                    break;
+                case Line::Start::INSIDE:
+                    m = content.start(line.origin, line.direction);
+                    break;
+            }
+            Answer a;
+            a.distance = m.distance;
+            switch (m.kind) {
+                case Meeting::Kind::ABSORBED:
+                    a.kind = Answer::Kind::ENDED;
+                    return a;
+                case Meeting::Kind::EXIT:
+                    a.kind = Answer::Kind::PASS;
+                    a.face = m.face;
+                    a.st = m.st;
+                    a.point = m.point;
+                    a.direction = line.direction;
+                    a.weight = line.weight;
+                    return a;
+                case Meeting::Kind::SURFACE:
+                    break;
+            }
+            const Piece& pc = content.pieces()[static_cast<std::size_t>(m.piece)];
+            const Material& mat = scene->materials[static_cast<std::size_t>(pc.material)];
+            a.kind = Answer::Kind::EVENT;
+            a.point = m.point;
+            a.handle = pack_surface(pc, m.piece, m.back, m.point, line.direction);
+            a.lines = ray_line_count(surface_kind(mat));
+            if (mat.emitted.x > 0.0 || mat.emitted.y > 0.0 || mat.emitted.z > 0.0) {
+                a.value = line.weight * mat.emitted;
+            }
+            const Frame side = side_frame(pc.frame, m.back);
+            a.visibility = {m.point, side.m, side.m, m.back ? -1 : 1,
+                            static_cast<std::uint64_t>(m.piece)};
+            return a;
+        }
+    };
+
+    TriangleRegion::TriangleRegion(std::shared_ptr<const Scene> scene, int region,
+                                   const std::vector<Piece>& pieces, int n, int K,
+                                   std::vector<ConvexSet> blocked, Real plane_tolerance) {
+        if (n < 1 || K < 1) {
+            throw std::invalid_argument("TriangleRegion: n and K are counts of 1 or more");
+        }
+        const Region& r = scene->regions.at(static_cast<std::size_t>(region));
+        if (blocked.size() != static_cast<std::size_t>(r.face_count())) {
+            throw std::invalid_argument("TriangleRegion: a blocked set a face");
+        }
+        const Vec3 origin = r.centre;
+        parts_ = std::make_shared<const Parts>(
+            scene, pieces, origin, region_geometry(r, origin, n, K, std::move(blocked)),
+            plane_tolerance);
+    }
+
+    int TriangleRegion::piece_count() const {
+        return static_cast<int>(parts_->content.pieces().size());
+    }
+
+    int TriangleRegion::emitter_count() const {
+        return static_cast<int>(parts_->emitters->list().size());
+    }
+
+    UnifiedCell TriangleRegion::unified_cell() const {
+        const std::shared_ptr<const Parts> p = parts_;
+        UnifiedCell c;
+        c.placement.origin = p->content.origin();
+        c.geometry = p->content.geometry();
+
+        c.abilities.set(Ability::LENDS_TRIANGLES);
+        for (std::size_t i = 0; i < p->content.pieces().size(); ++i) {
+            const Piece& pc = p->content.pieces()[i];
+            c.abilities.triangles.push_back(
+                {pc.p, pc.two_sided, static_cast<std::uint64_t>(i)});
+        }
+        if (!p->emitters->empty()) {
+            c.abilities.set(Ability::ANALYTIC_SOURCE);
+            p->emitters->describe(&c.abilities);
+            c.source = p->emitters->source(p->emitters);
+        }
+
+        c.rays.answer = [p](const Line& line, Receiver&) { return p->answer(line); };
+        c.rays.line = [p](const Handle& h, int i, Vec2 u) {
+            return surface_line(met_surface(*p->scene, p->content, h), h, i, u);
+        };
+        c.rays.kernel = [p](const Handle& h, const Toward& to) {
+            return surface_kernel(met_surface(*p->scene, p->content, h), p->content, to);
+        };
+        c.rays.transmit = [p](const LineSegment& s) {
+            return p->content.blocks(s) ? Colour{} : Colour{1.0, 1.0, 1.0};
+        };
+
+        c.declaration.content = p->id;
+        c.declaration.gives = Gives::RAYS_ONLY;
+        c.declaration.premise =
+            "the field part is the framework's builder's, from the ray part";
+        bool sharp = false;
+        for (const Piece& pc : p->content.pieces()) {
+            sharp = sharp || surface_kind(p->scene->materials[static_cast<std::size_t>(
+                                 pc.material)]) != SurfaceKind::LAMBERT;
+        }
+        // An event: its ray line (a sharp or rough surface has one) and the field-law
+        // line; it writes no row.
+        c.declaration.costs.max_event_lines = sharp ? 2 : 1;
+        c.declaration.costs.max_row_entries = 0;
+        return c;
+    }
+
+}  // namespace bolt

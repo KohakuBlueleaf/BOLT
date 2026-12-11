@@ -600,6 +600,63 @@ conditional, the point uniform in the pixel's solid angle) and the density are o
 same pixels. A line that is connected (its last event took the unreflected light by connection)
 does not count an environment at the sink, and a delta source is counted by connection only.
 
+### 5.4 The first kind on the unified cell (`frontend/triangles/triangle_region.hpp`)
+
+One region of a scene, the triangles it owns (ownership, 2) and their materials; one method
+produces the unified cell. The cell's frame is the world translated to the region's centre
+(a rigid placement: a region moved as a whole is only solved again); its geometry is the
+region's faces (the rectangle and polygon of each face, its own axes, the grid of section 3
+by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-section).
+
+- **The tracing** (private to the kind: a tree over the pieces that lie in no face). A line
+  that enters by a face at a point a surface lying in that face holds meets its front at
+  distance 0; otherwise, and for a line that starts inside or leaves an event, the first
+  surface for `t > 0` strictly is met, the plane of the surface it leaves left out (no ray is
+  moved off a surface); a line that reaches a face holding such a surface from inside meets its
+  back; the back of a one-sided surface absorbs (`ENDED`). A line that leaves an event of a
+  surface lying in a face leaves by that face at once. Nothing else is a pass.
+- **The event** (`EVENT`): the handle names the piece, the side met, the point (two
+  barycentric coordinates) and the arrival (two components in the triangle's plane as 32-bit
+  fixed point); `value` is the emission seen (weight times the material's emitted radiance, on
+  the side met); the visibility record is the point, the normal of the side and the piece. The
+  event writes **no row**: what leaves a surface inside a region, over the region's faces, is
+  the cell's whole walk, which only its lines realise (5.1: the field-law line is then the
+  realisation of the row; the lamp side follows it). The surface's law gives the lines, by the
+  functions of `material/`:
+  - *Lambert*: `n = 0`; the field-law line is the cosine draw about the side met, weight
+    `rho`; the kernel is `rho cos / pi`.
+  - *mirror*: `n = 1`; the ray line is the reflected direction, weight `rho`; the field-law line
+    has weight 0; the kernel is 0.
+  - *metallic-roughness* (13.1): `n = 1`. The smooth part of the law is its diffuse base (the
+    dielectric layer's coupling, `f_d`); every other term (the single-scattering specular, the
+    multiple scattering) is the sharp part. The field-law line is the cosine draw with weight
+    `pi f_d`, and the kernel is `f_d cos`; the ray line is the law's own mixture draw with
+    weight `(f - f_d) cos / p`. The two forms sum to the law. `f_d` is made of the law itself:
+    `f` is linear in `metallic`, and at `metallic = 0` the only term that depends on the base
+    colour `c` is the diffuse base, linear in `c`, so `f_d = (1 - metallic) (f(metallic = 0, c)
+    - f(metallic = 0, c = 0))`.
+  The kernel is the field-law line's part only: the ray lines count the emission they meet
+  (the classical rule of 11), so a connection must not count it too. The base colour is the
+  scene's (`base_colour`: the texture at the point).
+- **The kernel's segment** leaves the cell by the face the line reaches, unless the target lies
+  strictly inside the region. **`transmit`** is blocked by a surface the segment strictly
+  crosses; a surface whose plane holds the segment's start or its end is the one it starts or
+  ends on, and does not block; a surface lying in a face blocks where the segment enters (its
+  front) or leaves (its back) by that face.
+- **The source**: the emissive pieces with a smooth (Lambert) law, the front side. `emit` draws
+  an emitter by its power, a point on it uniform in area and a direction with density `cos /
+  pi`; weight power over (lines times the emitter's share). A piece in a face starts on it; any
+  other leaves its own surface (start `LEAVE`, the handle of the emitter's event). `toward`
+  draws an emitter by its power and a point uniform in the solid angle it subtends at the
+  point (solid-angle measure: bounded however close the emitter is), density 0 where the point
+  is not in front. A mirror that emits is met by lines only (11): its emission is the value of
+  its event, it is no source.
+- **The field part** is not given: the framework's builder makes it from the ray part
+  (declaration: rays only; the content id is a hash of every number that decides the ray part,
+  so regions of equal content and geometry are built once). No closed form is made.
+- **Not here**: a medium, a two-sided surface lying in a face, a two-sided emitter's back as
+  a source, a mirror emitter seen by a connected line, a rough surface that emits.
+
 ## 6. The solve (CARRY)
 
 (CARRY) has two carriers: `y0`, the light that has met no surface since it was emitted, and
