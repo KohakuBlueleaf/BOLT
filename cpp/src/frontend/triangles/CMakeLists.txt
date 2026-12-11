@@ -20,9 +20,6 @@ bolt_app(frontend/triangles legal_scene bolt_frontend_triangles bolt_backend_ass
 bolt_app(frontend/triangles furnace_faces bolt_frontend_triangles bolt_backend_lamp
          bolt_backend_carry bolt_backend_assembly)
 
-bolt_app(frontend/triangles light_face bolt_frontend_triangles bolt_backend_assembly
-         bolt_backend_carry bolt_backend_solve bolt_backend_lamp bolt_unified)
-
 # The programs that take the kind's own scenes (checks/common/triangle_scenes.hpp).
 foreach(T ${BOLT_TYPES})
     target_include_directories(legal_scene_${T} PRIVATE ${BOLT_ROOT}/checks)
