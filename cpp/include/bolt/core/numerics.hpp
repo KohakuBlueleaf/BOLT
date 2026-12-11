@@ -19,6 +19,12 @@ namespace bolt {
         // A walk is cut at the least N with rho_max^N at most this (the
         // weight lost, relative to 1).
         Real walk_cut_weight;
+        // The builder's walk inside a cell is cut at a line whose largest channel is at
+        // most this of the weight it started with (the weight cut is booked, in the
+        // cell's ledger: no light is created). It is a quality knob like the builder's
+        // counts: the light it takes is at most this share of an in-entry's light a
+        // chain, far inside the noise of the lines the column is made of.
+        Real builder_cut_weight;
         // A chain of sharp events is cut at the least N with k_max^N at
         // most this (the weight lost, relative to 1).
         Real sharp_chain_cut_weight;

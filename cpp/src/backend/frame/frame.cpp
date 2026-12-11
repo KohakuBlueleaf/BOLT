@@ -110,7 +110,11 @@ namespace bolt {
             row.seconds = seconds;
             row.note = "pieces " + std::to_string(scene.faces.pieces.size()) +
                        ", hand-over values " + std::to_string(scene.handover.vals.size()) +
-                       ", table values " + std::to_string(scene.table.G.vals.size());
+                       ", table values " + std::to_string(scene.table.G.vals.size()) +
+                       ", table directions " + std::to_string(scene.table.counts.directions) +
+                       " (strata " + std::to_string(scene.table.counts.strata) +
+                       "), receivers " + std::to_string(scene.table.counts.receivers) +
+                       ", splits " + std::to_string(scene.table.counts.splits);
             return row;
         }
 

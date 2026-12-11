@@ -22,6 +22,7 @@ namespace bolt {
         // Every member and its written default (what each guards: numerics.hpp).
         const Entry ENTRIES[] = {
             {"walk_cut_weight", &Numerics::walk_cut_weight, 1e-9},
+            {"builder_cut_weight", &Numerics::builder_cut_weight, 1e-4},
             {"sharp_chain_cut_weight", &Numerics::sharp_chain_cut_weight, 1e-9},
             {"rough_alpha_min", &Numerics::rough_alpha_min, 1e-4},
             {"region_unit_length", &Numerics::region_unit_length, 1e-12},

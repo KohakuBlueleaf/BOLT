@@ -727,17 +727,34 @@ int main(int argc, char** argv) {
                 out_blocks.push_back(j);
             }
         }
-        const auto landing = [&](const std::vector<int>& in_entries) {
-            std::vector<Colour> x(unknowns, Colour{});
-            for (const int e : in_entries) {
-                x[static_cast<std::size_t>(e)] = D[static_cast<std::size_t>(e)];
+        // What F' lands on each out-face from in-entries of one cell (the application of the
+        // cell alone and of G's rows of those in-entries: `apply`'s, whose x is zero elsewhere).
+        std::vector<int> out_block_of(unknowns, -1);
+        for (std::size_t k = 0; k < out_blocks.size(); ++k) {
+            for (const int e : blocks[out_blocks[k]].entries) {
+                out_block_of[static_cast<std::size_t>(e)] = static_cast<int>(k);
             }
-            const std::vector<Colour> y = apply(ops, scene, x, FORMAT_ALL, rel);
+        }
+        std::vector<Colour> x_buf(unknowns, Colour{}), y_buf(unknowns, Colour{});
+        std::vector<int> touched;
+        const auto landing = [&](const std::vector<int>& in_entries, int cell) {
+            for (const int e : in_entries) {
+                x_buf[static_cast<std::size_t>(e)] = D[static_cast<std::size_t>(e)];
+            }
+            apply_from_cell(ops, scene, static_cast<std::size_t>(cell), x_buf, y_buf, touched,
+                            FORMAT_ALL, rel);
+            std::sort(touched.begin(), touched.end());
+            touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
             std::vector<Real> out(out_blocks.size(), 0.0);
-            for (std::size_t k = 0; k < out_blocks.size(); ++k) {
-                for (const int e : blocks[out_blocks[k]].entries) {
-                    out[k] += mean3(y[static_cast<std::size_t>(e)]);
+            for (const int t : touched) {
+                const int k = out_block_of[static_cast<std::size_t>(t)];
+                if (k >= 0) {
+                    out[static_cast<std::size_t>(k)] += mean3(y_buf[static_cast<std::size_t>(t)]);
                 }
+                y_buf[static_cast<std::size_t>(t)] = Colour{};
+            }
+            for (const int e : in_entries) {
+                x_buf[static_cast<std::size_t>(e)] = Colour{};
             }
             return out;
         };
@@ -788,7 +805,7 @@ int main(int argc, char** argv) {
         std::vector<std::vector<Real>> face_landing(in_faces.size());
         t0 = Clock::now();
         for (std::size_t i = 0; i < in_faces.size(); ++i) {
-            face_landing[i] = landing(blocks[in_faces[i]].entries);
+            face_landing[i] = landing(blocks[in_faces[i]].entries, blocks[in_faces[i]].cell);
         }
         std::printf("  (%zu in-faces applied, %.1f s)\n", in_faces.size(), seconds_since(t0));
         for (const std::size_t k : targets) {
@@ -835,7 +852,7 @@ int main(int argc, char** argv) {
                 for (std::size_t j = 0; j < blocks.size(); ++j) {
                     if (blocks[j].kind == 3 && blocks[j].cell == sb.cell && blocks[j].face == sb.face) {
                         pj.push_back(j);
-                        pl.push_back(landing(blocks[j].entries));
+                        pl.push_back(landing(blocks[j].entries, blocks[j].cell));
                         pc.push_back({std::fabs(pl.back()[k]), pj.size() - 1});
                     }
                 }

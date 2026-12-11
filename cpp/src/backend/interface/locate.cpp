@@ -71,22 +71,26 @@ namespace bolt {
 
     std::vector<std::pair<int, Real>> squares_holding(const Frame& f, Vec3 w, int K) {
         const Vec2 t = disc_to_square({dot(w, f.t1), dot(w, f.t2)});
-        auto cells = [K](Real x) {
+        // The squares an axis coordinate falls in: two when it lies within square_boundary
+        // of an inner boundary, else one.
+        auto cells = [K](Real x, int* out) {
             const Real y = x * K, r = std::round(y);
             if (r > 0.0 && r < K && std::fabs(y - r) <= numerics().square_boundary * K) {
-                return std::vector<int>{static_cast<int>(r) - 1, static_cast<int>(r)};
+                out[0] = static_cast<int>(r) - 1;
+                out[1] = static_cast<int>(r);
+                return 2;
             }
-            return std::vector<int>{interval_of(x, K)};
+            out[0] = interval_of(x, K);
+            return 1;
         };
-        const std::vector<int> us = cells(t.x), vs = cells(t.y);
-        if (us.size() == 1 && vs.size() == 1) {
-            return {{face_square_of(f, w, K), 1.0}};
-        }
-        const Real share = 1.0 / static_cast<Real>(us.size() * vs.size());
+        int us[2], vs[2];
+        const int nu = cells(t.x, us), nv = cells(t.y, vs);
+        const Real share = 1.0 / static_cast<Real>(nu * nv);
         std::vector<std::pair<int, Real>> out;
-        for (const int v : vs) {
-            for (const int u : us) {
-                out.push_back({u + K * v, share});
+        out.reserve(static_cast<std::size_t>(nu * nv));
+        for (int j = 0; j < nv; ++j) {
+            for (int i = 0; i < nu; ++i) {
+                out.push_back({us[i] + K * vs[j], share});
             }
         }
         return out;

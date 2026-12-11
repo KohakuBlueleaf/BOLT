@@ -22,6 +22,8 @@ namespace bolt {
         // 1).
         constexpr std::uint64_t PURPOSE_POSITION_U = 11, PURPOSE_POSITION_V = 12;
         constexpr std::uint64_t PURPOSE_SQUARE_U = 13, PURPOSE_SQUARE_V = 14;
+        // The draw of the one line an event takes (see walk).
+        constexpr std::uint64_t PURPOSE_ONE_LINE = 15;
 
         class Discard : public Receiver {
         public:
@@ -79,18 +81,27 @@ namespace bolt {
             // The line has gone through a field-law line (i = n of an event) at least
             // once: what it brings to an out-entry is mixed.
             bool mixed = false;
+            // The line was not the heaviest of an event of its chain: at its next event it
+            // takes ONE of the event's lines.
+            bool one_line = false;
         };
 
         // The walk of one starting line through the cell's ray part: to a pass
-        // (deposited at its out-entry), an end, an emitter, or the cut. An event's
-        // lines are all followed: the ray part's own n and the field part's one line (i
-        // = n) drawn by the cell's law with numbers keyed by the line.
+        // (deposited at its out-entry), an end, an emitter, or the cut. An event gives
+        // the ray part's own n lines and the field part's one line (i = n) drawn by the
+        // cell's law with numbers keyed by the line. A line that was the heaviest of its
+        // event's lines goes on by all of them (the heaviest as itself, the others as
+        // lines that take one at their next event); any other takes ONE of them at its
+        // event, drawn in proportion to their weights (the largest channel) and carrying
+        // their sum, so that no light is created or cut and a chain stays one line long
+        // (the lamp side's follower takes the same rule: docs/implementation.md 6.5).
         void walk(const RayPart& rays, const EntryLocator& locator, const Line& start,
                   int max_events, Column& kept, Column& mixed, Fate& fate) {
             Discard row;
-            const Real floor = numerics().walk_cut_weight * largest(start.weight);
+            const Real floor = numerics().builder_cut_weight * largest(start.weight);
             std::vector<Pending> stack;
             stack.push_back({start, 0});
+            std::vector<Pending> children;
             while (!stack.empty()) {
                 const Pending cur = stack.back();
                 stack.pop_back();
@@ -113,9 +124,9 @@ namespace bolt {
                     fate.absorbed = fate.absorbed + cur.line.weight;
                     break;
                 case Answer::Kind::EVENT: {
-                    Colour total{};
+                    children.clear();
+                    const std::uint64_t e = static_cast<std::uint64_t>(cur.events);
                     for (int i = 0; i <= a.lines; ++i) {
-                        const std::uint64_t e = static_cast<std::uint64_t>(cur.events);
                         const std::uint64_t key = mix64(cur.line.key ^ (e << 20) ^ i);
                         ++fate.draws;
                         const LineDraw d =
@@ -123,24 +134,65 @@ namespace bolt {
                                       {keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
                                        keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)});
                         const Colour w = cur.line.weight * d.weight;
-                        total = total + w;
-                        if (largest(w) <= floor || cur.events + 1 >= max_events) {
-                            fate.cut = fate.cut + w;
+                        if (!(largest(w) > 0.0)) {
                             continue;
                         }
-                        Line next;
-                        next.start = Line::Start::LEAVE;
-                        next.carries = cur.line.carries;
-                        next.handle = a.handle;
-                        next.origin = d.origin;
-                        next.direction = d.direction;
-                        next.weight = w;
-                        next.channel = cur.line.channel;
-                        next.key = key;
-                        stack.push_back(
-                            {next, cur.events + 1, cur.mixed || i == a.lines});
+                        Pending next;
+                        next.line.start = Line::Start::LEAVE;
+                        next.line.carries = cur.line.carries;
+                        next.line.handle = a.handle;
+                        next.line.origin = d.origin;
+                        next.line.direction = d.direction;
+                        next.line.weight = w;
+                        next.line.channel = cur.line.channel;
+                        next.line.key = key;
+                        next.events = cur.events + 1;
+                        next.mixed = cur.mixed || i == a.lines;
+                        children.push_back(std::move(next));
                     }
-                    fate.absorbed = fate.absorbed + (cur.line.weight - total);
+                    if (children.size() > 1) {
+                        if (cur.one_line) {
+                            Real sum = 0.0;
+                            for (const Pending& c : children) {
+                                sum += largest(c.line.weight);
+                            }
+                            Real u = sum * keyed_uniform(mix64(cur.line.key ^ (e << 20)), 0, 0,
+                                                         PURPOSE_ONE_LINE);
+                            std::size_t k = 0;
+                            for (; k + 1 < children.size(); ++k) {
+                                if (u < largest(children[k].line.weight)) {
+                                    break;
+                                }
+                                u -= largest(children[k].line.weight);
+                            }
+                            Pending one = std::move(children[k]);
+                            one.line.weight =
+                                (sum / largest(one.line.weight)) * one.line.weight;
+                            children.clear();
+                            children.push_back(std::move(one));
+                        } else {
+                            std::size_t heaviest = 0;
+                            for (std::size_t k = 1; k < children.size(); ++k) {
+                                if (largest(children[k].line.weight) >
+                                    largest(children[heaviest].line.weight)) {
+                                    heaviest = k;
+                                }
+                            }
+                            for (std::size_t k = 0; k < children.size(); ++k) {
+                                children[k].one_line = k != heaviest;
+                            }
+                        }
+                    }
+                    Colour carried{};
+                    for (Pending& c : children) {
+                        carried = carried + c.line.weight;
+                        if (largest(c.line.weight) <= floor || c.events >= max_events) {
+                            fate.cut = fate.cut + c.line.weight;
+                            continue;
+                        }
+                        stack.push_back(std::move(c));
+                    }
+                    fate.absorbed = fate.absorbed + (cur.line.weight - carried);
                     break;
                 }
                 }

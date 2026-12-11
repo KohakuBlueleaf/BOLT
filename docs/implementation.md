@@ -734,7 +734,18 @@ it with a density, for next-event estimation and for the source. This is everyth
 normal with density `cos / pi`, the weight is multiplied by `rho`, and the ray is followed by
 the same question, until it exits or is absorbed. No Russian roulette; a walk is cut after `N`
 events, `N` the least number with `rho_max^N <= 1e-9` for the scene's largest albedo (64 at
-0.72, 128 at 0.85), and the cut weight is reported (it must be below 1e-9 of the total).
+0.72, 128 at 0.85), and the cut weight is reported (it must be below 1e-9 of the total). The
+BUILDER's walk is cut by its weight at `builder_cut_weight` = 1e-4 (a quality knob, as the line
+count is): a line whose largest channel is at most that of the weight it started with is cut and
+its weight booked as `cut` in the cell's ledger, so at most 1e-4 of an in-entry's light is taken
+by a chain, far inside the noise of the 18 lines a column is made of (the arithmetic of 5.2); a
+walk to 1e-9 costs `log(1e-9) / log(1e-4)`, 2.25 times the events of a chain, and as many again in
+the number of chains a tree of glass events makes.
+An event that leaves several lines (a smooth dielectric's two ray lines beside the field-law
+line) is followed by 6.5's rule: a line goes on by all of them only along its heaviest chain, and
+any other line takes ONE of them, drawn in proportion to their weights and carrying their sum;
+nothing is cut or absorbed for it, so the mean is the tree's and a line's chain stays one line
+long where the tree of a glass body had hundreds of branches.
 
 **The field form** (FIELD) `F_c = P_h M_c P_h`: every in-entry is covered by rays, uniform in
 its measure, pushed through the cell's own walk; where a ray exits, its weight is added to the

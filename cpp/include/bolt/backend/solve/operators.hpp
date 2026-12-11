@@ -91,6 +91,15 @@ namespace bolt {
                               const std::vector<Colour>& x, unsigned formats = FORMAT_ALL,
                               const EntryRelation* relation = nullptr);
 
+    // `apply` of an x that is nonzero only on one cell's in-entries, at the cost of that
+    // cell: y (x.size() places, zero before the call) takes the cell's blocks on x and G's
+    // rows of the cell's in-entries; the places written are put in `touched`, for the
+    // caller to read and to zero again. The result is `apply`'s, to rounding.
+    void apply_from_cell(const Operators& ops, const AssembledScene& scene, std::size_t cell,
+                         const std::vector<Colour>& x, std::vector<Colour>& y,
+                         std::vector<int>& touched, unsigned formats = FORMAT_ALL,
+                         const EntryRelation* relation = nullptr);
+
     // The same without G: the cells' blocks only (the chosen cells' KEPT blocks skipped);
     // what the ledger needs to count each cell's own output.
     std::vector<Colour> apply_blocks(const Operators& ops, const AssembledScene& scene,

@@ -262,6 +262,44 @@ namespace bolt {
         return y;
     }
 
+    void apply_from_cell(const Operators& ops, const AssembledScene& scene, std::size_t cell,
+                         const std::vector<Colour>& x, std::vector<Colour>& y,
+                         std::vector<int>& touched, unsigned formats,
+                         const EntryRelation* relation) {
+        const EntryNumbering& num = scene.numbering;
+        if (x.size() != static_cast<std::size_t>(num.unknown_count) || y.size() != x.size() ||
+            cell >= ops.parts.size()) {
+            throw std::invalid_argument("apply_from_cell: x and y have unknown_count places "
+                                        "and the cell is one of the operators'");
+        }
+        touched.clear();
+        if (!ops.parts[cell]) {
+            return;
+        }
+        apply_cell(*ops.parts[cell], num, cell, x, y, formats,
+                   relation && relation->chosen(cell));
+        for (const int e : num.out_global[cell]) {
+            touched.push_back(e);
+        }
+        for (std::size_t k = 0; k < ops.parts[cell]->sets.size(); ++k) {
+            const int first = num.private_first[cell][k];
+            for (int i = 0; i < ops.parts[cell]->sets[k].count; ++i) {
+                touched.push_back(first + i);
+            }
+        }
+        if (relation && (formats & FORMAT_SPARSE)) {
+            for (const int g : num.in_global[cell]) {
+                for (int k = relation->row_start[static_cast<std::size_t>(g)];
+                     k < relation->row_start[static_cast<std::size_t>(g) + 1]; ++k) {
+                    const std::size_t o = static_cast<std::size_t>(relation->row_out[static_cast<std::size_t>(k)]);
+                    y[o] = y[o] + relation->row_weight[static_cast<std::size_t>(k)] *
+                                      x[static_cast<std::size_t>(g)];
+                    touched.push_back(static_cast<int>(o));
+                }
+            }
+        }
+    }
+
     namespace {
 
         // The cost of the blocks that are applied (those a relation replaces left out).

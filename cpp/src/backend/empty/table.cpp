@@ -34,23 +34,76 @@ namespace bolt {
             return {false, false, {f.grad, f.at - (f.value / g2) * f.grad}};
         }
 
-        // The polygon cut by half-planes: the part inside all, and the convex pieces of the
-        // rest (each outside one half-plane and inside those before it).
-        void split(const Polygon& p, const std::vector<HalfPlane>& hs, Polygon& inside,
-                   std::vector<Polygon>& outside) {
+        // The polygon cut by the half-planes `hs` and then by `extra` (when not null): the
+        // part inside all, and the convex pieces of the rest (each outside one half-plane
+        // and inside those before it). A half-plane that holds the whole polygon or none of
+        // it cuts nothing and copies nothing.
+        void split(const Polygon& p, const std::vector<HalfPlane>& hs, const HalfPlane* extra,
+                   Polygon& inside, std::vector<Polygon>& outside) {
             Polygon rest = p;
-            for (const HalfPlane& h : hs) {
+            bool tidied = false;
+            const std::size_t count = hs.size() + (extra != nullptr ? 1 : 0);
+            for (std::size_t k = 0; k < count; ++k) {
+                const HalfPlane& h = k < hs.size() ? hs[k] : *extra;
+                Real lo = INFINITY, hi = -INFINITY;
+                for (const Vec2 v : rest) {
+                    const Real f = h.value(v);
+                    lo = std::min(lo, f);
+                    hi = std::max(hi, f);
+                }
+                if (lo >= 0.0) {
+                    if (!tidied) {
+                        rest = tidy(std::move(rest));
+                        tidied = true;
+                        if (rest.empty()) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                if (hi < 0.0) {
+                    Polygon out = tidy(std::move(rest));
+                    if (signed_area(out) > 0.0) {
+                        outside.push_back(std::move(out));
+                    }
+                    rest.clear();
+                    break;
+                }
                 Polygon out = clip(rest, h.flipped());
                 if (signed_area(out) > 0.0) {
                     outside.push_back(std::move(out));
                 }
                 rest = clip(rest, h);
+                tidied = true;
                 if (rest.empty()) {
                     break;
                 }
             }
             inside = signed_area(rest) > 0.0 ? std::move(rest) : Polygon{};
         }
+
+        // Sums by key: the values are appended and summed by key at the end (ascending
+        // key; each key's values in the order they were added), with no node a value.
+        struct Sums {
+            std::vector<std::pair<int, Real>> items;
+            void add(int key, Real value) { items.emplace_back(key, value); }
+            std::vector<std::pair<int, Real>> done() {
+                std::stable_sort(items.begin(), items.end(),
+                                 [](const std::pair<int, Real>& x, const std::pair<int, Real>& y) {
+                                     return x.first < y.first;
+                                 });
+                std::vector<std::pair<int, Real>> out;
+                for (std::size_t i = 0; i < items.size();) {
+                    const int key = items[i].first;
+                    Real sum = items[i].second;
+                    for (++i; i < items.size() && items[i].first == key; ++i) {
+                        sum += items[i].second;
+                    }
+                    out.emplace_back(key, sum);
+                }
+                return out;
+            }
+        };
 
         struct Receiver {
             int cell, face;
@@ -196,7 +249,8 @@ namespace bolt {
             }
             return a.x <= phi.x && plo.x <= b.x && a.y <= phi.y && plo.y <= b.y;
         };
-        std::vector<int> stack{0};
+        static thread_local std::vector<int> stack;
+        stack.assign(1, 0);
         while (!stack.empty()) {
             const Node& node = nodes_[stack.back()];
             stack.pop_back();
@@ -265,7 +319,7 @@ namespace bolt {
         // The receivers: every face of every other region that d enters, among the regions
         // whose shadow can meet the piece (the index's candidates, in increasing index).
         std::vector<Receiver> rec;
-        std::vector<int> near;
+        static thread_local std::vector<int> near;
         index.candidates(pe, at3, ne, dne, d, plo, phi, &near);
         for (const int c : near) {
             if (c == piece.cell) {
@@ -280,18 +334,20 @@ namespace bolt {
                 }
                 // The receiving face's polygon (a box's face: its rectangle's corners)
                 // carried along d onto the emitting plane.
-                std::vector<Vec3> corners;
-                if (itf.regions[c].is_box()) {
-                    for (const Vec2 st : {Vec2{0, 0}, Vec2{1, 0}, Vec2{1, 1}, Vec2{0, 1}}) {
-                        corners.push_back(rf.point(st));
-                    }
-                } else {
-                    corners = itf.regions[c].polygon(f);
-                }
                 Polygon shadow;
-                for (const Vec3 x : corners) {
+                auto carry_corner = [&](Vec3 x) {
                     const Real back = dot(x - at3, ne) / dne;
                     shadow.push_back(pe.coords(x - back * d));
+                };
+                if (itf.regions[c].is_box()) {
+                    shadow.reserve(4);
+                    for (const Vec2 st : {Vec2{0, 0}, Vec2{1, 0}, Vec2{1, 1}, Vec2{0, 1}}) {
+                        carry_corner(rf.point(st));
+                    }
+                } else {
+                    for (const Vec3 x : itf.regions[c].polygon(f)) {
+                        carry_corner(x);
+                    }
                 }
                 shadow = counter_clockwise(std::move(shadow));
                 if (!overlap(shadow, plo, phi)) {
@@ -330,7 +386,12 @@ namespace bolt {
             }
             std::vector<Fragment> next;
             for (Fragment& fr : frags) {
-                std::vector<HalfPlane> hs = base;
+                if (!overlap(fr.poly, rv.lo, rv.hi)) {
+                    next.push_back(std::move(fr));
+                    continue;
+                }
+                HalfPlane nearer_plane;
+                bool nearer_cut = false;
                 bool skip = false;
                 if (fr.owner >= 0) {
                     const Affine& o = rec[fr.owner].depth;
@@ -342,17 +403,18 @@ namespace bolt {
                     if (s.never) {
                         skip = true;
                     } else if (!s.always) {
-                        hs.push_back(s.h);
+                        nearer_plane = s.h;
+                        nearer_cut = true;
                     }
                 }
-                if (skip || !overlap(fr.poly, rv.lo, rv.hi)) {
+                if (skip) {
                     next.push_back(std::move(fr));
                     continue;
                 }
                 Polygon inside;
                 std::vector<Polygon> outside;
                 out.splits += 1;
-                split(fr.poly, hs, inside, outside);
+                split(fr.poly, base, nearer_cut ? &nearer_plane : nullptr, inside, outside);
                 out.splits_idle += inside.empty() ? 1 : 0;
                 for (Polygon& o : outside) {
                     next.push_back({std::move(o), fr.owner});
@@ -376,7 +438,9 @@ namespace bolt {
             }
         }
         // Each owned fragment carried to its receiving face and divided by its pieces.
-        std::map<int, Real> shares;
+        Sums shares;
+        std::vector<std::vector<std::pair<int, Real>>> squares_of(rec.size());
+        std::vector<char> squares_made(rec.size(), 0);
         for (const Fragment& fr : frags) {
             const Real share = area(fr.poly) / piece_area;
             if (fr.owner < 0) {
@@ -409,9 +473,13 @@ namespace bolt {
             const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
             Real landed = 0.0;
             const auto& grid = itf.grid[fi];
-            const std::vector<std::pair<int, Real>> squares =
-                squares_holding(itf.regions[rv.cell].frame(rv.face), d,
-                                  itf.K_of(rv.cell));
+            // The squares of the receiving face that d falls in (once a receiver).
+            if (!squares_made[fr.owner]) {
+                squares_of[fr.owner] = squares_holding(
+                    itf.regions[rv.cell].frame(rv.face), d, itf.K_of(rv.cell));
+                squares_made[fr.owner] = 1;
+            }
+            const std::vector<std::pair<int, Real>>& squares = squares_of[fr.owner];
             for (int iv = v0; iv <= v1; ++iv) {
                 for (int iu = u0; iu <= u1; ++iu) {
                     for (const int pid : grid[iu + nu * iv]) {
@@ -438,16 +506,16 @@ namespace bolt {
                         }
                         landed += a;
                         for (const auto& [square, w] : squares) {
-                            shares[itf.entry(pid, SIDE_IN, square)] += w * share * (a / there_area);
+                            shares.add(itf.entry(pid, SIDE_IN, square), w * share * (a / there_area));
                         }
                     }
                 }
             }
             out.lost += share * (1.0 - landed / there_area);
         }
-        for (const auto& [e, s] : shares) {
+        for (const auto& [e, sum] : shares.done()) {
             out.entries.push_back(e);
-            out.shares.push_back(s);
+            out.shares.push_back(sum);
         }
         return out;
     }
@@ -574,6 +642,46 @@ namespace bolt {
 
     }  // namespace
 
+    namespace {
+
+        // The squares a set of directions falls in on one receiving face, with the sum of
+        // the directions' weights in each: sum over d of weight(d) x share(d, square), by
+        // square (ascending). It depends on the face (its frame and K) and on the
+        // directions only, so one landing computes it once for every piece it lands on
+        // the face.
+        using SquareWeights = std::vector<std::pair<int, Real>>;
+
+        SquareWeights square_weights(const Frame& fr, int Kr,
+                                     const std::vector<std::pair<Vec3, Real>>& dirs) {
+            Sums sum;
+            for (const auto& [d, ds] : dirs) {
+                for (const auto& [sq, sw] : squares_holding(fr, d, Kr)) {
+                    sum.add(sq, ds * sw);
+                }
+            }
+            return sum.done();
+        }
+
+        // The weights by receiving face (cell, face), made when a landing first needs them.
+        struct FaceWeights {
+            std::map<std::pair<int, int>, SquareWeights> by_face;
+
+            const SquareWeights& of(const Interface& itf, const PositionPiece& r,
+                                    const std::vector<std::pair<Vec3, Real>>& dirs) {
+                const auto key = std::make_pair(r.cell, r.face);
+                auto it = by_face.find(key);
+                if (it == by_face.end()) {
+                    it = by_face
+                             .emplace(key, square_weights(itf.regions[r.cell].frame(r.face),
+                                                          itf.K_of(r.cell), dirs))
+                             .first;
+                }
+                return it->second;
+            }
+        };
+
+    }  // namespace
+
     EmptyTable empty_table(const Interface& itf, int q, int s, Real c) {
         if (s < 1) {
             throw std::invalid_argument("empty_table: s must be at least 1");
@@ -621,7 +729,7 @@ namespace bolt {
             const int N = K * q;
             for (int k = 0; k < K * K; ++k) {
                 const int ku = k % K, kv = k / K;
-                std::map<int, Real> column;
+                Sums column;
                 Real sink = 0.0, lost = 0.0;
                 std::vector<Vec3> sub(static_cast<std::size_t>(s) * s);
                 for (int b = 0; b < q; ++b) {
@@ -740,17 +848,13 @@ namespace bolt {
                                         }
                                     }
                                 }
+                                FaceWeights weights;
                                 for (size_t i = 0; i < ls.entries.size(); ++i) {
                                     const int rp = itf.entry_piece(ls.entries[i]);
                                     const PositionPiece& r = itf.pieces[rp];
-                                    const Frame fr = itf.regions[r.cell].frame(r.face);
-                                    const int Kr = itf.K_of(r.cell);
-                                    for (const auto& [dsub, ds] : dirs) {
-                                        for (const auto& [sq, sw] :
-                                             squares_holding(fr, dsub, Kr)) {
-                                            column[itf.entry(rp, SIDE_IN, sq)] +=
-                                                w * st.weight * ds * sw * ls.shares[i];
-                                        }
+                                    for (const auto& [sq, sw] : weights.of(itf, r, dirs)) {
+                                        column.add(itf.entry(rp, SIDE_IN, sq),
+                                                   w * st.weight * sw * ls.shares[i]);
                                     }
                                 }
                                 sink += w * st.weight * ls.sink;
@@ -760,7 +864,7 @@ namespace bolt {
                         }
                         if (s == 1) {
                             for (size_t i = 0; i < l.entries.size(); ++i) {
-                                column[l.entries[i]] += w * l.shares[i];
+                                column.add(l.entries[i], w * l.shares[i]);
                             }
                         } else {
                             // The sub-directions of the sub-square this direction stands
@@ -773,16 +877,16 @@ namespace bolt {
                                 }
                             }
                             const Real ws = w / static_cast<Real>(s * s);
+                            std::vector<std::pair<Vec3, Real>> dirs;
+                            for (const Vec3 dsub : sub) {
+                                dirs.push_back({dsub, 1.0});
+                            }
+                            FaceWeights weights;
                             for (size_t i = 0; i < l.entries.size(); ++i) {
                                 const int rp = itf.entry_piece(l.entries[i]);
                                 const PositionPiece& r = itf.pieces[rp];
-                                const Frame fr = itf.regions[r.cell].frame(r.face);
-                                const int Kr = itf.K_of(r.cell);
-                                for (const Vec3 dsub : sub) {
-                                    for (const auto& [sq, sw] : squares_holding(fr, dsub, Kr)) {
-                                        column[itf.entry(rp, SIDE_IN, sq)] +=
-                                            ws * sw * l.shares[i];
-                                    }
+                                for (const auto& [sq, sw] : weights.of(itf, r, dirs)) {
+                                    column.add(itf.entry(rp, SIDE_IN, sq), ws * sw * l.shares[i]);
                                 }
                             }
                         }
@@ -793,7 +897,7 @@ namespace bolt {
                 const int col = itf.entry(p, SIDE_OUT, k);
                 t.sink[col] = sink;
                 t.lost[col] = lost;
-                for (const auto& [row, v] : column) {
+                for (const auto& [row, v] : column.done()) {
                     by_piece[p].rows.push_back(row);
                     by_piece[p].cols.push_back(col);
                     by_piece[p].vals.push_back(v);
