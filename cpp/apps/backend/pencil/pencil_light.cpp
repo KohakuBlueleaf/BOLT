@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
                 bool a = false, resolved = false;
                 if (reaches) {
                     const Visible v =
-                        visible_exact(raster, carrier, P, h.cell, k, &counts);
+                        visible_exact(raster, carrier, P, h.cell, k, &counts, &h.key);
                     a = v.transmittance.x > 0.5;
                     resolved = v.resolved;
                     leaks += (!v.resolved && a != b) ? 1 : 0;
@@ -161,20 +161,12 @@ int main(int argc, char** argv) {
             "nothing or were absorbed): lit by look-up with resolve %ld, by the "
             "general "
             "path %ld; the map answered SEEN %ld, HIDDEN %ld, UNSURE %ld (share %.4e, "
-            "times size %.3f; uncovered %ld, too many planes %ld, partial cover %ld, a "
-            "cell "
-            "that does not lend across %ld, origin on the plane %ld); sure answers "
-            "that "
-            "differ from the general path (leaks) %ld; the look-up with resolve "
-            "differs "
-            "from the general path at %ld points\n",
+            "times size %.3f; %s); sure answers that differ from the general path "
+            "(leaks) %ld; the look-up with resolve differs from the general path at "
+            "%ld "
+            "points\n",
             counts.asked, skipped, lit_exact, lit_general, counts.seen, counts.hidden,
-            counts.unsure, share, share * n,
-            counts.by_reason[static_cast<int>(Unsure::UNCOVERED)],
-            counts.by_reason[static_cast<int>(Unsure::MANY_PLANES)],
-            counts.by_reason[static_cast<int>(Unsure::PARTIAL)],
-            counts.by_reason[static_cast<int>(Unsure::UNLENT)],
-            counts.by_reason[static_cast<int>(Unsure::ON_PLANE)], leaks, differ);
+            counts.unsure, share, share * n, counts.reasons().c_str(), leaks, differ);
         std::printf(
             "cost of the %ld look-ups: the map made once by raster (%ld triangles "
             "submitted, %ld lattice points tested, %ld covered) + %ld look-ups with no "

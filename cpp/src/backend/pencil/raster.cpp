@@ -20,6 +20,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "realisations.hpp"
+#include "surfaces.hpp"
 
 namespace bolt {
 
@@ -47,6 +48,13 @@ namespace bolt {
             int cell = -1;
             std::uint64_t key = 0;
             bool two_sided = false;
+            // The side of its plane the origin (or the direction) is on, +1 or -1, or 0
+            // for a triangle edge-on to it; the surface (connected same-facing
+            // component) it belongs to; and which of its edges are a boundary or a
+            // silhouette.
+            signed char facing = 0;
+            int comp = -1;
+            std::uint8_t cut = 0;
             // The lattice points whose lines can meet it (inclusive).
             int i0 = 0, i1 = -1, j0 = 0, j1 = -1;
             bool valid = false;
@@ -103,6 +111,7 @@ namespace bolt {
                     return s;
                 }
                 s.sign = s.n0 > 0.0 ? 1.0 : -1.0;
+                s.facing = s.n0 > 0.0 ? 1 : -1;
             } else {
                 s.s0 = dot(s.normal, v.forward);
                 s.n0 = dot(s.normal, rel[0]);
@@ -112,6 +121,7 @@ namespace bolt {
                     return s;
                 }
                 s.sign = s.s0 > 0.0 ? 1.0 : -1.0;
+                s.facing = s.s0 > 0.0 ? 1 : -1;
             }
             for (int k = 0; k < 3; ++k) {
                 const int m = (k + 1) % 3;
@@ -229,14 +239,107 @@ namespace bolt {
             p.covered = covers;
         }
 
+        // Bounds on the distance along the lines through the cell (a +- half_a, b +-
+        // half_b) at which they meet the triangle's plane: never narrower than the
+        // truth. Where the plane is not met ahead by every corner line, (0, infinity).
+        void cell_bounds(const PencilView& v, const Setup& s, Real a, Real b,
+                         Real half_a, Real half_b, Real* nearest, Real* farthest) {
+            constexpr Real inf = std::numeric_limits<Real>::infinity();
+            *nearest = 0.0;
+            *farthest = inf;
+            const Real as[4] = {a - half_a, a + half_a, a + half_a, a - half_a};
+            const Real bs[4] = {b - half_b, b - half_b, b + half_b, b + half_b};
+            if (v.kind == PencilKind::PARALLEL) {
+                Real lo = inf, hi = -inf;
+                for (int c = 0; c < 4; ++c) {
+                    const Real t = (s.n0 - as[c] * s.nx - bs[c] * s.ny) / s.s0;
+                    if (!(t > 0.0)) {
+                        return;
+                    }
+                    lo = std::min(lo, t);
+                    hi = std::max(hi, t);
+                }
+                *nearest = lo;
+                *farthest = hi;
+                return;
+            }
+            // The meeting points as vectors from the origin: (n0 / S) D.
+            Vec3 x[4];
+            Real hi = 0.0;
+            for (int c = 0; c < 4; ++c) {
+                const Real denominator = s.s0 + as[c] * s.sx + bs[c] * s.sy;
+                if (!(s.sign * denominator > 0.0)) {
+                    return;
+                }
+                x[c] = (s.n0 / denominator) * (v.forward + as[c] * v.ax + bs[c] * v.ay);
+                hi = std::max(hi, length(x[c]));
+            }
+            // The nearest point of the quadrangle to the origin: the foot of the plane
+            // if its direction lies in the cell, else the nearest point of its sides.
+            const Real h = std::abs(s.n0) / length(s.normal);
+            const Vec3 u = (s.n0 > 0.0 ? 1.0 : -1.0) * s.unit;
+            const Real along = dot(u, v.forward);
+            Real lo = inf;
+            if (along > 0.0) {
+                const Real fa = dot(u, v.ax) / (along * dot(v.ax, v.ax));
+                const Real fb = dot(u, v.ay) / (along * dot(v.ay, v.ay));
+                if (std::abs(fa - a) <= half_a && std::abs(fb - b) <= half_b) {
+                    lo = h;
+                }
+            }
+            for (int c = 0; c < 4 && !(lo == h); ++c) {
+                const Vec3& p = x[c];
+                const Vec3 d = x[(c + 1) % 4] - p;
+                const Real dd = dot(d, d);
+                const Real t =
+                    dd > 0.0 ? std::clamp<Real>(-dot(p, d) / dd, 0.0, 1.0) : 0.0;
+                lo = std::min(lo, length(p + t * d));
+            }
+            *nearest = lo;
+            *farthest = hi;
+        }
+
+        // The cell's group of the component (made if there is room).
+        PencilCell::Group* group_for(PencilCell* cell, int comp) {
+            for (int k = 0; k < cell->groups; ++k) {
+                if (cell->group[k].component == comp) {
+                    return &cell->group[k];
+                }
+            }
+            if (cell->groups >= PENCIL_CELL_GROUPS) {
+                cell->group_overflow = true;
+                return nullptr;
+            }
+            PencilCell::Group* g = &cell->group[cell->groups++];
+            g->component = comp;
+            return g;
+        }
+
         void rasterise_view(const PencilView& v, const std::vector<Flat>& flat,
-                            std::vector<PencilHit>* hits,
-                            std::vector<PencilCell>* cells, PencilCounts* counts) {
+                            const Adjacency& adjacency, std::vector<PencilHit>* hits,
+                            std::vector<PencilCell>* cells, std::vector<int>* component,
+                            PencilCounts* counts) {
             const bool perspective = v.kind == PencilKind::PERSPECTIVE;
             std::vector<Setup> setups(flat.size());
 #pragma omp parallel for schedule(static)
             for (std::size_t t = 0; t < flat.size(); ++t) {
                 setups[t] = make_setup(v, flat[t]);
+            }
+            // The surfaces this pencil sees: the triangles joined across the edges they
+            // share when they face alike.
+            {
+                std::vector<signed char> facing(flat.size());
+                for (std::size_t t = 0; t < flat.size(); ++t) {
+                    facing[t] = setups[t].facing;
+                }
+                std::vector<std::uint8_t> cut;
+                long found = 0;
+                *component = components(adjacency, facing, &cut, &found);
+                counts->components += found;
+                for (std::size_t t = 0; t < flat.size(); ++t) {
+                    setups[t].comp = (*component)[t];
+                    setups[t].cut = cut[t];
+                }
             }
             const int bands = (v.height + BAND_ROWS - 1) / BAND_ROWS;
             std::vector<std::vector<int>> binned(static_cast<std::size_t>(bands));
@@ -281,28 +384,48 @@ namespace bolt {
                         for (int i = s.i0; i <= s.i1; ++i) {
                             tested += 1;
                             const Real a = A[static_cast<std::size_t>(i)];
-                            Real e[3];
+                            Real e[3], reach[3], slack[3];
                             // The cell: does the triangle overlap it (some line through
                             // the cell meets the triangle: a bound that never misses),
                             // and does it cover its four corners.
                             bool overlaps = true, covers = true;
                             for (int k = 0; k < 3; ++k) {
                                 e[k] = s.e0[k] + a * s.ex[k] + b * s.ey[k];
-                                const Real reach = std::abs(s.ex[k]) * half_a +
-                                                   std::abs(s.ey[k]) * half_b;
-                                const Real slack =
+                                reach[k] = std::abs(s.ex[k]) * half_a +
+                                           std::abs(s.ey[k]) * half_b;
+                                slack[k] =
                                     round * (std::abs(s.e0[k]) + std::abs(s.ex[k]) +
                                              std::abs(s.ey[k]));
-                                overlaps =
-                                    overlaps && s.sign * e[k] + reach + slack >= 0.0;
-                                covers = covers && s.sign * e[k] - reach > slack;
+                                overlaps = overlaps &&
+                                           s.sign * e[k] + reach[k] + slack[k] >= 0.0;
+                                covers = covers && s.sign * e[k] - reach[k] > slack[k];
                             }
+                            PencilCell::Group* group = nullptr;
                             if (overlaps) {
                                 PencilCell& cell =
                                     (*cells)[static_cast<std::size_t>(j) *
                                                  static_cast<std::size_t>(v.width) +
                                              static_cast<std::size_t>(i)];
                                 put_in_cell(&cell, s, covers, round);
+                                group = group_for(&cell, s.comp);
+                                if (group != nullptr) {
+                                    // An edge of the surface that is a boundary or a
+                                    // silhouette crosses the cell: the line of its
+                                    // plane through the origin passes within the cell's
+                                    // reach.
+                                    for (int k = 0; k < 3; ++k) {
+                                        if (((s.cut >> k) & 1u) != 0 &&
+                                            std::abs(e[k]) <= reach[k] + slack[k]) {
+                                            group->open = true;
+                                        }
+                                    }
+                                    Real nearest, farthest;
+                                    cell_bounds(v, s, a, b, half_a, half_b, &nearest,
+                                                &farthest);
+                                    group->nearest = std::min(group->nearest, nearest);
+                                    group->farthest =
+                                        std::max(group->farthest, farthest);
+                                }
                             }
                             bool inside = true;
                             for (int k = 0; k < 3 && inside; ++k) {
@@ -329,6 +452,9 @@ namespace bolt {
                                 distance = t;
                             }
                             covered += 1;
+                            if (group != nullptr && group->sheets < 2) {
+                                group->sheets += 1;
+                            }
                             PencilHit& best =
                                 (*hits)[static_cast<std::size_t>(j) *
                                             static_cast<std::size_t>(v.width) +
@@ -389,6 +515,17 @@ namespace bolt {
             }
         }
 
+        // The adjacency of the lent triangles, once.
+        std::vector<std::array<Vec3, 3>> triangles;
+        triangles.reserve(flat.size());
+        for (std::size_t t = 0; t < flat.size(); ++t) {
+            triangles.push_back(flat[t].w);
+            map.triangle_index[{flat[t].cell, flat[t].key}] = static_cast<int>(t);
+        }
+        const Adjacency adjacency = build_adjacency(triangles);
+        total.edges_looked_up += adjacency.edges;
+        total.edges_shared += adjacency.shared;
+
         for (std::size_t w = 0; w < pencil.views.size(); ++w) {
             const PencilView& v = pencil.views[w];
             map.origin_cell.push_back(
@@ -397,7 +534,9 @@ namespace bolt {
                                   static_cast<std::size_t>(v.height));
             map.cells.emplace_back(static_cast<std::size_t>(v.width) *
                                    static_cast<std::size_t>(v.height));
-            rasterise_view(v, flat, &map.hits[w], &map.cells[w], &total);
+            map.component.emplace_back();
+            rasterise_view(v, flat, adjacency, &map.hits[w], &map.cells[w],
+                           &map.component[w], &total);
 
             // The cells that hold content and do not lend: answered by lines for the
             // lattice lines that cross their regions, merged by distance.

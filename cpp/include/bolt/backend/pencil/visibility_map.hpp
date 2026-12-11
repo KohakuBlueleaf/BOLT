@@ -12,7 +12,9 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <unordered_map>
 #include <vector>
 
 #include "bolt/backend/carry/carrier.hpp"
@@ -61,6 +63,11 @@ namespace bolt {
         // BY RASTER, the cells that do not lend: lattice lines that crossed such a
         // region, and the answers asked of those cells.
         long merged_lines = 0, merged_answers = 0;
+        // BY RASTER, the surfaces: the directed edges of the lent triangles looked up
+        // for a neighbour (once a map: the adjacency of the lent cells), those that two
+        // triangles share exactly with opposite directions, and the connected
+        // same-facing components found (summed over the views: once a view).
+        long edges_looked_up = 0, edges_shared = 0, components = 0;
 
         void add(const PencilCounts& other);
     };
@@ -68,6 +75,26 @@ namespace bolt {
     // The planes that the lent triangles overlapping a lattice cell lie in, kept up to
     // this many (a capacity: a cell with more says so and the look-up cannot say).
     constexpr int PENCIL_CELL_PLANES = 8;
+
+    // The surfaces (connected same-facing components) kept for a lattice cell, up to
+    // this many.
+    constexpr int PENCIL_CELL_GROUPS = 6;
+
+    // A lent triangle: its cell and the cell's key of it.
+    struct PencilTriangleId {
+        int cell = -1;
+        std::uint64_t key = 0;
+        bool operator==(const PencilTriangleId& o) const {
+            return cell == o.cell && key == o.key;
+        }
+    };
+    struct PencilTriangleIdHash {
+        std::size_t operator()(const PencilTriangleId& t) const {
+            return static_cast<std::size_t>(
+                (static_cast<std::uint64_t>(t.cell) + 1) * 0x9e3779b97f4a7c15ULL ^
+                (t.key * 0xbf58476d1ce4e5b9ULL + (t.key >> 29)));
+        }
+    };
 
     // What the raster knows of everything that lent triangles put in one lattice CELL
     // (the rectangle of the lattice coordinates (a, b) +- (1 / width, 1 / height) about
@@ -87,6 +114,30 @@ namespace bolt {
         // More planes overlap the cell than it keeps.
         bool overflow = false;
         Plane plane[PENCIL_CELL_PLANES];
+
+        // One SURFACE that reaches the cell: the triangles of one connected component
+        // (joined across the edges two lent triangles share exactly, cut at a boundary
+        // edge and at a silhouette edge, an edge whose two triangles face the origin
+        // differently), seen from the pencil.
+        struct Group {
+            // The component's number in PencilMap::component (the first triangle's).
+            int component = -1;
+            // An edge of the component that is a boundary or a silhouette crosses the
+            // cell (a bound that never misses): the surface does not cover it.
+            bool open = false;
+            // The lines through the cell meet the surface this many times (the centre's
+            // line: 0, 1, or 2 for two or more): with no such edge across the cell, the
+            // surface covers it that many times over.
+            std::uint8_t sheets = 0;
+            // Bounds on the distance along the lines through the cell at which they
+            // meet the planes of its triangles (never narrower than the truth).
+            Real nearest = std::numeric_limits<Real>::infinity();
+            Real farthest = 0.0;
+        };
+        std::uint8_t groups = 0;
+        // More surfaces reach the cell than it keeps.
+        bool group_overflow = false;
+        Group group[PENCIL_CELL_GROUPS];
     };
 
     struct PencilMap {
@@ -98,6 +149,16 @@ namespace bolt {
         // raster only (empty for a map by lines, which knows only the lines of the
         // lattice points).
         std::vector<std::vector<PencilCell>> cells;
+        // By view, by lent triangle (in the order of the carrier's cells and their
+        // lent triangles), the number of its component: the same-facing surface it is
+        // part of (see PencilCell::Group); -1 for a triangle edge-on to the origin.
+        std::vector<std::vector<int>> component;
+        // The number of a lent triangle in that order.
+        std::unordered_map<PencilTriangleId, int, PencilTriangleIdHash> triangle_index;
+        int triangle_of(int cell, std::uint64_t key) const {
+            const auto it = triangle_index.find({cell, key});
+            return it == triangle_index.end() ? -1 : it->second;
+        }
         // By view (PERSPECTIVE): the cell that holds the origin strictly, or -1.
         std::vector<int> origin_cell;
         // The cells that hold content and do not lend (a segment through one of them is

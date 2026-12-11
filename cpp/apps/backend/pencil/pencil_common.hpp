@@ -174,6 +174,11 @@ namespace bolt {
             by_raster.lattice_points, by_raster.triangles_submitted,
             by_raster.triangles_set_aside, by_raster.points_tested,
             by_raster.points_covered, by_raster.merged_lines, by_raster.merged_answers);
+        std::printf("  surfaces by raster: edges looked up for a neighbour %ld (once a "
+                    "map), shared exactly with opposite directions %ld, same-facing "
+                    "components found %ld (once a view)\n",
+                    by_raster.edges_looked_up, by_raster.edges_shared,
+                    by_raster.components);
     }
 
 }  // namespace bolt

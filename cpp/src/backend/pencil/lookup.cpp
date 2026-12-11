@@ -41,7 +41,82 @@ namespace bolt {
 
     }  // namespace
 
-    LookupResult lookup(const PencilMap& map, Vec3 point) {
+    const char* unsure_name(Unsure why) {
+        switch (why) {
+            case Unsure::NOT:
+                return "none";
+            case Unsure::UNCOVERED:
+                return "uncovered";
+            case Unsure::NO_CELLS:
+                return "no cells";
+            case Unsure::UNLENT:
+                return "a cell that does not lend across";
+            case Unsure::MANY_PLANES:
+                return "too many planes or surfaces";
+            case Unsure::PARTIAL:
+                return "partial cover";
+            case Unsure::ON_PLANE:
+                return "origin on the plane";
+            case Unsure::SURFACE_EDGE:
+                return "silhouette or boundary across the cell";
+            case Unsure::SURFACE_FOLD:
+                return "own surface folded";
+            case Unsure::SURFACE_OTHER:
+                return "another surface may stand between";
+            case Unsure::NO_OWN:
+                return "own triangle not given";
+        }
+        return "";
+    }
+
+    namespace {
+
+        // The rule by surface (see lookup.hpp): `own` the component of the point's
+        // triangle or -1, `distance` the point's distance.
+        Sight by_surface(const PencilCell& c, int own, Real distance, Unsure* why) {
+            *why = Unsure::NO_OWN;
+            if (c.group_overflow) {
+                *why = Unsure::MANY_PLANES;
+                return Sight::UNSURE;
+            }
+            const Real slack = numerics().pencil_distance_round * distance;
+            bool own_found = false, own_single = false, own_open = false,
+                 may_stand = false;
+            for (int k = 0; k < c.groups; ++k) {
+                const PencilCell::Group& g = c.group[k];
+                if (g.component == own) {
+                    own_found = true;
+                    own_open = g.open;
+                    own_single = !g.open && g.sheets == 1;
+                    continue;
+                }
+                if (g.nearest >= distance - slack) {
+                    continue;
+                }
+                if (!g.open && g.sheets >= 1 && g.farthest < distance - slack) {
+                    *why = Unsure::NOT;
+                    return Sight::HIDDEN;
+                }
+                may_stand = true;
+            }
+            if (!own_found) {
+                return Sight::UNSURE;
+            }
+            if (!own_single) {
+                *why = own_open ? Unsure::SURFACE_EDGE : Unsure::SURFACE_FOLD;
+                return Sight::UNSURE;
+            }
+            if (may_stand) {
+                *why = Unsure::SURFACE_OTHER;
+                return Sight::UNSURE;
+            }
+            *why = Unsure::NOT;
+            return Sight::SEEN;
+        }
+
+    }  // namespace
+
+    LookupResult lookup(const PencilMap& map, Vec3 point, const PencilTriangleId* own) {
         LookupResult r;
         for (std::size_t w = 0; w < map.pencil.views.size(); ++w) {
             const PencilView& v = map.pencil.views[w];
@@ -61,7 +136,23 @@ namespace bolt {
                                                    static_cast<std::size_t>(v.width) +
                                                static_cast<std::size_t>(r.i)];
             if (c.overflow) {
+                // The planes do not tell; the surfaces may.
+                Unsure why;
+                int component = -1;
+                if (own != nullptr) {
+                    const int t = map.triangle_of(own->cell, own->key);
+                    if (t >= 0 && !map.component.empty()) {
+                        component = map.component[w][static_cast<std::size_t>(t)];
+                    }
+                }
+                const Sight by = by_surface(c, component, distance, &why);
                 r.why = Unsure::MANY_PLANES;
+                if (by != Sight::UNSURE) {
+                    r.sight = by;
+                    r.why = Unsure::NOT;
+                } else if (own != nullptr) {
+                    r.why = why;
+                }
                 return r;
             }
             // Each plane that overlaps the cell is either behind the point (the segment
@@ -98,6 +189,25 @@ namespace bolt {
             if (may_block) {
                 r.sight = Sight::UNSURE;
                 r.why = Unsure::PARTIAL;
+            }
+            if (r.sight != Sight::UNSURE) {
+                return r;
+            }
+            // The rule by surface, with the point's own component where it is known.
+            int component = -1;
+            if (own != nullptr) {
+                const int t = map.triangle_of(own->cell, own->key);
+                if (t >= 0 && !map.component.empty()) {
+                    component = map.component[w][static_cast<std::size_t>(t)];
+                }
+            }
+            Unsure why;
+            const Sight by = by_surface(c, component, distance, &why);
+            if (by != Sight::UNSURE) {
+                r.sight = by;
+                r.why = Unsure::NOT;
+            } else if (own != nullptr) {
+                r.why = why;
             }
             return r;
         }
@@ -159,8 +269,9 @@ namespace bolt {
         return segment_transmittance(carrier, cell, seg, target, target_cell, key);
     }
 
-    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point) {
-        LookupResult r = lookup(map, point);
+    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point,
+                         const PencilTriangleId* own) {
+        LookupResult r = lookup(map, point, own);
         if (r.sight == Sight::UNSURE) {
             return r;
         }
@@ -175,6 +286,18 @@ namespace bolt {
         return r;
     }
 
+    std::string PencilLookupCounts::reasons() const {
+        std::string out;
+        for (int k = 0; k < UNSURE_KINDS; ++k) {
+            if (by_reason[k] > 0) {
+                out += (out.empty() ? "" : ", ") +
+                       std::string(unsure_name(static_cast<Unsure>(k))) + " " +
+                       std::to_string(by_reason[k]);
+            }
+        }
+        return out.empty() ? "none" : out;
+    }
+
     void PencilLookupCounts::add(const PencilLookupCounts& o) {
         asked += o.asked;
         seen += o.seen;
@@ -186,8 +309,11 @@ namespace bolt {
     }
 
     Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point,
-                          int cell, std::uint64_t key, PencilLookupCounts* counts) {
-        const LookupResult r = visible(map, carrier, point);
+                          int cell, std::uint64_t key, PencilLookupCounts* counts,
+                          const std::uint64_t* triangle_key) {
+        const PencilTriangleId id{cell, triangle_key != nullptr ? *triangle_key : 0};
+        const LookupResult r =
+            visible(map, carrier, point, triangle_key != nullptr ? &id : nullptr);
         Visible out;
         out.sight = r.sight;
         out.why = r.why;

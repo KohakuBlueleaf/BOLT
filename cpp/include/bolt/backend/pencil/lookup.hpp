@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "bolt/backend/pencil/visibility_map.hpp"
 
@@ -35,8 +36,19 @@ namespace bolt {
         PARTIAL,
         // The origin lies in the plane of a triangle that reaches the cell.
         ON_PLANE,
+        // The point's own surface is cut in the cell by a boundary or a silhouette edge
+        // (it does not cover the cell).
+        SURFACE_EDGE,
+        // The point's own surface is met more than once by the lines through the cell
+        // (it folds over itself as seen from the pencil).
+        SURFACE_FOLD,
+        // Another surface may stand between the origin and the point.
+        SURFACE_OTHER,
+        // The point's triangle is not known or not among the cell's surfaces.
+        NO_OWN,
     };
-    constexpr int UNSURE_KINDS = 7;
+    constexpr int UNSURE_KINDS = 11;
+    const char* unsure_name(Unsure why);
 
     // What the look-up of the map says of a point.
     struct LookupResult {
@@ -50,19 +62,32 @@ namespace bolt {
         int i = 0, j = 0;
     };
 
-    // The look-up of the point's lattice cell (PencilCell), which holds every plane of
-    // lent triangles that any line through it can meet. For each plane: if the point is
-    // not behind it (the origin's side holds the point; on the plane counts as in
-    // front: the point is on that surface) the segment from the origin to the point
-    // does not cross the plane and the plane does not matter; if the point is behind it
-    // the segment crosses it, and it is blocked when one triangle of the plane covers
-    // the whole cell (every line through the cell crosses it), possibly blocked when
-    // none does. HIDDEN: some plane surely blocks. UNSURE: none does, one may. SEEN: no
-    // plane is crossed, so no lent triangle stands between. The answers SEEN and HIDDEN
-    // are those of the general path (the exactness the check measures); the premise is
-    // that a cell of the kind that lends answers a line with the first of its lent
-    // triangles it meets.
-    LookupResult lookup(const PencilMap& map, Vec3 point);
+    // The look-up of the point's lattice cell (PencilCell), which holds every plane and
+    // every surface of lent triangles that any line through it can meet.
+    //
+    // By PLANE: for each plane: if the point is not behind it (the origin's side holds
+    // the point; on the plane counts as in front: the point is on that surface) the
+    // segment from the origin to the point does not cross the plane and it does not
+    // matter; if the point is behind it the segment crosses it, and it is blocked when
+    // one triangle of the plane covers the whole cell, possibly blocked when none does.
+    //
+    // By SURFACE (the point's triangle given by `own`): a surface (connected
+    // same-facing component of the lent triangles, cut at boundary and silhouette
+    // edges) that no cut edge crosses in the cell covers the whole cell as many times
+    // as the lines through it meet it (`sheets`); a connected patch that faces the
+    // origin, has no silhouette across the cell and is met once there maps one to one
+    // onto the lines through the cell, so the line to a point of it meets it first at
+    // that point. The point is SEEN when its own surface is of that kind in the cell
+    // and every other surface is wholly beyond it (its nearest bound is not less than
+    // the point's distance), HIDDEN when another surface that covers the cell is wholly
+    // nearer than the point (its farthest bound is less), UNSURE otherwise.
+    //
+    // The two rules are each sound: the answer is the first of them that is SEEN or
+    // HIDDEN. The premise is that a cell of the kind that lends answers a line with the
+    // first of its lent triangles it meets, and that the triangles that share an edge
+    // share its two corners exactly.
+    LookupResult lookup(const PencilMap& map, Vec3 point,
+                        const PencilTriangleId* own = nullptr);
 
     // The point of the pencil's lattice plane (or the origin) the segment from `point`
     // runs to: the origin of a PERSPECTIVE view, the foot of the line through `point`
@@ -83,7 +108,8 @@ namespace bolt {
     // The map's answer for a point, with the carrier: the look-up, or UNSURE (UNLENT)
     // when the segment from the point to the origin crosses a cell that holds content
     // and does not lend (the map carries their list; they are tested by their regions).
-    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point);
+    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point,
+                         const PencilTriangleId* own = nullptr);
 
     // What was asked, answered by the map and resolved by a line (the lines of the
     // resolve are the cost of the look-ups).
@@ -92,6 +118,9 @@ namespace bolt {
         // The UNSURE points by reason (Unsure; the entry NOT is 0).
         long by_reason[UNSURE_KINDS] = {};
         void add(const PencilLookupCounts& other);
+        // The UNSURE points by reason, as "reason N, reason N" (the reasons with none
+        // left out).
+        std::string reasons() const;
     };
 
     // The exact visibility of `point`, a point of cell `cell`, from the pencil: the
@@ -106,7 +135,12 @@ namespace bolt {
         bool resolved = false;
         bool covered = false;
     };
+    //
+    // `triangle_key` is the point's own triangle in `cell` (the cell's key of what the
+    // point lies on: the Visibility record's key), if it is known: it lets the look-up
+    // identify the point's surface.
     Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point,
-                          int cell, std::uint64_t key, PencilLookupCounts* counts);
+                          int cell, std::uint64_t key, PencilLookupCounts* counts,
+                          const std::uint64_t* triangle_key = nullptr);
 
 }  // namespace bolt

@@ -13,11 +13,11 @@
 // (c) The edge share falls with the lattice: its share of the lattice times the
 //     lattice's width does not grow from the smallest lattice to the largest.
 // (d) THE LOOK-UP: points sampled on the surfaces of `steps`, `slit`, `two_boxes`,
-//     `room` with a glass ball and `rough_row`, seen from a point light by the map by
-//     raster at cube sizes 32, 64 and 128: SEEN, HIDDEN or UNSURE; no answer that is
-//     not UNSURE differs from the general path (the segment's transmittance through the
-//     cells); the UNSURE points resolved by a line give the exact answer on every
-//     point; the share that is UNSURE (the cost) does not grow with the size.
+//     `room` with a glass ball, `sphere` and `rough_row`, seen from a point light by
+//     the map by raster at cube sizes 32, 64 and 128: SEEN, HIDDEN or UNSURE; no answer
+//     that is not UNSURE differs from the general path (the segment's transmittance
+//     through the cells); the UNSURE points resolved by a line give the exact answer on
+//     every point; the share that is UNSURE (the cost) does not grow with the size.
 //
 // Usage: check_pencil_map
 #include <algorithm>
@@ -279,11 +279,9 @@ namespace {
             const char* scene;
             bool glass;
             int points;
-        } cases[] = {{"steps", false, 40000},
-                     {"slit", false, 40000},
-                     {"two_boxes", false, 40000},
-                     {"room", true, 40000},
-                     {"rough_row", false, 20000}};
+        } cases[] = {{"steps", false, 40000},     {"slit", false, 40000},
+                     {"two_boxes", false, 40000}, {"room", true, 40000},
+                     {"sphere", false, 40000},    {"rough_row", false, 20000}};
         const int sizes[] = {32, 64, 128};
         for (const auto& k : cases) {
             const auto s = make_pencil_scene(k.scene, 64, 40, k.glass);
@@ -300,8 +298,8 @@ namespace {
                 long leaks = 0, wrong_exact = 0, hidden_truth = 0;
                 for (std::size_t n = 0; n < samples.size(); ++n) {
                     const Sample& x = samples[n];
-                    const Visible v =
-                        visible_exact(map, *s->carrier, x.point, x.cell, n, &counts);
+                    const Visible v = visible_exact(map, *s->carrier, x.point, x.cell,
+                                                    n, &counts, &x.key);
                     const Colour truth = general_transmittance(
                         *s->carrier, x.cell, x.point, light, light_cell, n);
                     const bool exact = v.transmittance.x > 0.5, b = truth.x > 0.5;
@@ -311,20 +309,13 @@ namespace {
                 }
                 const Real share =
                     static_cast<Real>(counts.unsure) / static_cast<Real>(counts.asked);
-                std::printf(
-                    "    cube %3d: SEEN %ld, HIDDEN %ld (%ld hidden by the "
-                    "general path), UNSURE %ld (share %.4e, times size %.3f: "
-                    "uncovered %ld, many planes %ld, partial %ld, unlent %ld, on "
-                    "plane %ld); sure answers that are wrong %ld, exact answers "
-                    "that are wrong %ld\n",
-                    size, counts.seen, counts.hidden, hidden_truth, counts.unsure,
-                    share, share * size,
-                    counts.by_reason[static_cast<int>(Unsure::UNCOVERED)],
-                    counts.by_reason[static_cast<int>(Unsure::MANY_PLANES)],
-                    counts.by_reason[static_cast<int>(Unsure::PARTIAL)],
-                    counts.by_reason[static_cast<int>(Unsure::UNLENT)],
-                    counts.by_reason[static_cast<int>(Unsure::ON_PLANE)], leaks,
-                    wrong_exact);
+                std::printf("    cube %3d: SEEN %ld, HIDDEN %ld (%ld hidden by the "
+                            "general path), UNSURE %ld (share %.4e, times size %.3f: "
+                            "%s); sure answers that are wrong %ld, exact answers that "
+                            "are wrong %ld\n",
+                            size, counts.seen, counts.hidden, hidden_truth,
+                            counts.unsure, share, share * size,
+                            counts.reasons().c_str(), leaks, wrong_exact);
                 verdict("no sure answer differs from the general path", leaks == 0);
                 verdict("the look-up with its resolve is the general path's",
                         wrong_exact == 0);

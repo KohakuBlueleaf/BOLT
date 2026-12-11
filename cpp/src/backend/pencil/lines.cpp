@@ -80,6 +80,9 @@ namespace bolt {
         points_covered += o.points_covered;
         merged_lines += o.merged_lines;
         merged_answers += o.merged_answers;
+        edges_looked_up += o.edges_looked_up;
+        edges_shared += o.edges_shared;
+        components += o.components;
     }
 
     bool lends_triangles(const UnifiedCell& cell) {
