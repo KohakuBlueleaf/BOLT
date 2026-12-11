@@ -29,21 +29,23 @@ namespace bolt {
         Real transmission = 0.0, ior = 1.5, thickness = 0.0;
         Real attenuation_distance = 0.0;  // 0: infinite (the specification's default)
         Colour attenuation_colour{1.0, 1.0, 1.0};
-        // The texture slots the material names (baseColorTexture, ...), by slot name.
+        // The glTF texture of baseColorTexture (texCoord 0, no KHR_texture_transform),
+        // or -1.
+        int base_texture = -1;
+        // The texture slots the material names and the scene cannot hold (by slot name;
+        // an extension by "extension:NAME"), refused where a triangle uses the material.
         std::vector<std::string> textures;
     };
 
     // What a glTF file gave besides the Scene: the materials' factors (materials[k]
     // belongs to Scene::materials[k]; a material the file leaves out of a primitive is
-    // the specification's default, appended last), each scene triangle's corners' UV
-    // (TEXCOORD_0; zero where the primitive has none) and normals (NORMAL, transformed
-    // to the world; the flat normal where it has none), and the load report.
+    // the specification's default, appended last), each scene triangle's corners'
+    // normals (NORMAL, transformed to the world; the flat normal where it has none), and
+    // the load report. The corners' UV (TEXCOORD_0) are in Scene::triangles.
     struct GltfScene {
         Scene scene;
         std::vector<GltfMaterial> materials;
-        std::vector<std::array<Vec2, 3>> uv;
         std::vector<std::array<Vec3, 3>> normals;
-        std::vector<bool> has_uv;
         std::string report;
     };
 

@@ -10,7 +10,7 @@
 namespace bolt {
 
     // The names of the kit's scenes: mat_diffuse, contact_stage, cell_contact, cell_turned,
-    // cell_motion_a and _b, cell_motion_free_a and _b, env_constant, cell_medium, blog_mirror,
+    // cell_motion_a and _b, cell_motion_free_a and _b, env_constant, cell_medium, tex_base, blog_mirror,
     // blog_bleed, blog_nextroom, blog_swap_room, blog_readout_room.
     std::vector<std::string> kit_scene_names();
 

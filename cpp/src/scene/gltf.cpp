@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "bolt/core/squares.hpp"
+#include "bolt/io/image.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "gltf_document.hpp"
 
@@ -135,6 +136,8 @@ namespace bolt {
             void read_materials();
             void apply_overrides(const RegionFile& rf);
             void map_materials();
+            int scene_texture(int index, std::vector<std::string>& why);
+            std::map<int, int> texture_of_;
             void walk(int node, const Mat& parent, int depth);
             void add_mesh(int mesh, const Mat& world, int node);
             void add_primitive(const Json& prim, const Mat& world, int mesh, int node);
@@ -159,7 +162,19 @@ namespace bolt {
                     }
                     m.metallic = pbr->number_or("metallicFactor", 1.0);
                     m.roughness = pbr->number_or("roughnessFactor", 1.0);
-                    if (pbr->has("baseColorTexture")) m.textures.push_back("baseColorTexture");
+                    if (const Json* bt = pbr->find("baseColorTexture")) {
+                        m.base_texture = static_cast<int>(bt->integer_or("index", -1));
+                        if (bt->integer_or("texCoord", 0) != 0) {
+                            m.textures.push_back("baseColorTexture with texCoord " +
+                                                 std::to_string(bt->integer_or("texCoord", 0)));
+                        }
+                        if (const Json* ex = bt->find("extensions")) {
+                            for (const auto& [name, e] : ex->members) {
+                                (void)e;
+                                m.textures.push_back("baseColorTexture with " + name);
+                            }
+                        }
+                    }
                     if (pbr->has("metallicRoughnessTexture"))
                         m.textures.push_back("metallicRoughnessTexture");
                 }
@@ -276,11 +291,31 @@ namespace bolt {
                                   std::to_string(m.roughness) +
                                   " (a surface that is no Lambert and no mirror)");
                 }
+                // The largest base colour a channel takes: the factor times the largest texel
+                // of a textured surface.
+                std::array<Real, 3> largest{made.rho.x, made.rho.y, made.rho.z};
+                if (m.base_texture >= 0 && triangles_of_[k] > 0) {
+                    made.base_texture = scene_texture(m.base_texture, why);
+                    if (made.base_texture >= 0) {
+                        const Image& im =
+                            out_.scene.textures[static_cast<std::size_t>(made.base_texture)].image;
+                        for (std::size_t c = 0; c < 3; ++c) {
+                            int top = 0;
+                            for (int y = 0; y < im.height; ++y) {
+                                for (int x = 0; x < im.width; ++x) {
+                                    top = std::max<int>(
+                                        top, im.at(x, y, static_cast<int>(im.channels < 3 ? 0 : c)));
+                                }
+                            }
+                            largest[c] *= srgb_to_linear(top);
+                        }
+                    }
+                }
                 for (int c = 0; c < 3; ++c) {
-                    const Real v = made.rho[c];
+                    const Real v = largest[static_cast<std::size_t>(c)];
                     if (!(v >= 0.0 && v < 1.0)) {
-                        why.push_back("base colour channel " + std::to_string(c) + " is " +
-                                      std::to_string(v) + ", not in [0, 1)");
+                        why.push_back("base colour channel " + std::to_string(c) +
+                                      " reaches " + std::to_string(v) + ", not in [0, 1)");
                     }
                 }
                 made.emitted = m.emissive_strength * m.emissive;
@@ -308,6 +343,67 @@ namespace bolt {
                          "): occlusionTexture read, not used");
                 }
             }
+        }
+
+        // The scene's texture made of glTF texture `index` (its image decoded, its
+        // sampler's wraps and magnification filter), or -1 with the reason in `why`.
+        int Loader::scene_texture(int index, std::vector<std::string>& why) {
+            const auto cached = texture_of_.find(index);
+            if (cached != texture_of_.end()) {
+                return cached->second;
+            }
+            const Json* textures = doc_.root().find("textures");
+            if (textures == nullptr || index < 0 ||
+                static_cast<std::size_t>(index) >= textures->items.size()) {
+                why.push_back("texture " + std::to_string(index) + " does not exist");
+                return -1;
+            }
+            const Json& t = textures->items[static_cast<std::size_t>(index)];
+            const Json* source = t.find("source");
+            const Json* images = doc_.root().find("images");
+            if (source == nullptr || images == nullptr ||
+                static_cast<std::size_t>(source->number) >= images->items.size()) {
+                why.push_back("texture " + std::to_string(index) +
+                              " has no image of a format the file's `source` gives");
+                return -1;
+            }
+            const Json& im = images->items[static_cast<std::size_t>(source->number)];
+            Texture out;
+            try {
+                std::string bytes;
+                if (const Json* uri = im.find("uri")) {
+                    bytes = doc_.uri_bytes(uri->text);
+                } else if (const Json* view = im.find("bufferView")) {
+                    bytes = doc_.view_bytes(static_cast<int>(view->number));
+                } else {
+                    throw std::invalid_argument("image: no uri and no bufferView");
+                }
+                out.image = decode_image(bytes);
+            } catch (const std::invalid_argument& e) {
+                why.push_back("texture " + std::to_string(index) + " image " +
+                              std::to_string(static_cast<int>(source->number)) + ": " +
+                              e.what());
+                return -1;
+            }
+            if (const Json* sampler = t.find("sampler")) {
+                const Json& sj =
+                    doc_.root().at("samplers").items.at(static_cast<std::size_t>(sampler->number));
+                auto wrap = [](long mode) {
+                    return mode == 33071 ? Wrap::CLAMP : mode == 33648 ? Wrap::MIRROR : Wrap::REPEAT;
+                };
+                out.wrap_u = wrap(sj.integer_or("wrapS", 10497));
+                out.wrap_v = wrap(sj.integer_or("wrapT", 10497));
+                out.nearest = sj.integer_or("magFilter", 9729) == 9728;
+            }
+            out_.scene.textures.push_back(std::move(out));
+            const int made = static_cast<int>(out_.scene.textures.size()) - 1;
+            texture_of_[index] = made;
+            note("texture " + std::to_string(index) + ": " +
+                 std::to_string(out_.scene.textures.back().image.width) + " x " +
+                 std::to_string(out_.scene.textures.back().image.height) + ", " +
+                 std::to_string(out_.scene.textures.back().image.channels) +
+                 " channels; bilinear at the image's own resolution, no mip levels");
+            return made;
         }
 
         int Loader::default_material() {
@@ -446,12 +542,16 @@ namespace bolt {
                 refuse(where + ": material " + std::to_string(material) + " does not exist");
                 return;
             }
+            if (out_.materials[static_cast<std::size_t>(material)].base_texture >= 0 &&
+                !has_uv) {
+                refuse(where + ": a textured material on a primitive without TEXCOORD_0");
+                return;
+            }
             const bool flip = determinant(world) < 0.0;
             const bool two_sided = out_.materials[static_cast<std::size_t>(material)].double_sided;
 
             // The triangles in the world, the winding kept as the file means it.
             std::vector<Triangle> made;
-            std::vector<std::array<Vec2, 3>> made_uv;
             std::vector<std::array<Vec3, 3>> made_nor;
             std::vector<std::array<std::uint32_t, 3>> kept;
             for (const auto& t : tris) {
@@ -481,7 +581,6 @@ namespace bolt {
                 tri.p = p;
                 tri.material = material;
                 tri.two_sided = two_sided;
-                made.push_back(tri);
                 kept.push_back(c);
                 std::array<Vec2, 3> u{};
                 std::array<Vec3, 3> n;
@@ -497,7 +596,8 @@ namespace bolt {
                                                            nor.values[3 * v + 2]})
                                 : flat;
                 }
-                made_uv.push_back(u);
+                tri.uv = u;
+                made.push_back(tri);
                 made_nor.push_back(n);
             }
 
@@ -543,9 +643,7 @@ namespace bolt {
                 static_cast<int>(made.size());
             for (std::size_t k = 0; k < made.size(); ++k) {
                 out_.scene.triangles.push_back(made[k]);
-                out_.uv.push_back(made_uv[k]);
                 out_.normals.push_back(made_nor[k]);
-                out_.has_uv.push_back(has_uv);
             }
             ++instances_;
         }

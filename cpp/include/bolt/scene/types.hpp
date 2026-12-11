@@ -12,6 +12,7 @@
 #include "bolt/core/frame.hpp"
 #include "bolt/core/vec.hpp"
 #include "bolt/geometry/convex_region.hpp"
+#include "bolt/scene/texture.hpp"
 
 namespace bolt {
 
@@ -25,6 +26,10 @@ namespace bolt {
         Colour rho;
         Colour emitted;
         bool mirror = false;
+        // The scene's texture (Scene::textures) multiplying rho over the surface, or -1:
+        // the base colour of a point is rho times the texture's linear colour there
+        // (scene/base_colour.hpp).
+        int base_texture = -1;
     };
 
     // A triangle; its front side is the side its counter-clockwise normal looks out of.
@@ -35,6 +40,9 @@ namespace bolt {
         // The closed mesh the triangle belongs to, or -1: the inside of a closed mesh
         // is opaque.
         int mesh = -1;
+        // The texture coordinates of the three corners (glTF's: (0, 0) the image's upper
+        // left); read where the material has a texture.
+        std::array<Vec2, 3> uv{};
     };
 
     // A pinhole camera: pixel (i, j) of width x height looks along
@@ -63,6 +71,8 @@ namespace bolt {
         std::string name;
         std::vector<Material> materials;
         std::vector<Triangle> triangles;
+        // The textures the materials name (Material::base_texture).
+        std::vector<Texture> textures;
         std::vector<Region> regions;
         // The media, each filling a region of its own (docs/implementation.md 13).
         std::vector<Medium> media;

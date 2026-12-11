@@ -23,8 +23,10 @@
 #include "bolt/frontend/triangles/make_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/earlier/read/world.hpp"
+#include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/gltf.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "png_encoder.hpp"
 
 using namespace bolt;
 
@@ -115,7 +117,9 @@ namespace {
         bool quarter_turn = false;   // the box turned by a quaternion of a quarter
         Real lamp_base = 0.5;        // the lamp's base colour (1: refused)
         Real box_metallic = 0.0;     // 0.5: refused
-        bool texture = false;        // the box's base colour a texture: refused
+        // The floor's base colour a texture: "" none, "ok", "texcoord1", "transform" (an
+        // extension on the texture), "white" (a texel of 255: rho would reach 1).
+        std::string texture;
         std::string override_line;   // a line of the regions file
         std::string form = "bin";    // bin, uri, glb
     };
@@ -174,12 +178,47 @@ namespace {
         add_accessors(floor_mesh(), 1);  // accessors 0, 1
         add_accessors(box_mesh(), 2);    // accessors 2, 3
         add_accessors(lamp_mesh(), 1);   // accessors 4, 5
+        if (!o.texture.empty()) {
+            // accessor 6: the floor's UV, VEC2 float.
+            std::string uvb;
+            for (const Real v : {0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0}) {
+                put(uvb, binary32(v), 4);
+            }
+            while (bin.size() % 4 != 0) {
+                bin += '\0';
+            }
+            views += ",{\"buffer\":0,\"byteOffset\":" + std::to_string(bin.size()) +
+                     ",\"byteLength\":" + std::to_string(uvb.size()) + "}";
+            bin += uvb;
+            accessors += ",{\"bufferView\":" + std::to_string(view_count++) +
+                         ",\"componentType\":5126,\"count\":4,\"type\":\"VEC2\"}";
+        }
 
         const Real s = std::sqrt(0.5);
         const std::string rot = o.quarter_turn ? "[0," + number(s) + ",0," + number(s) + "]"
                                                : "[0,1,0,0]";
-        const std::string box_texture =
-            o.texture ? ",\"baseColorTexture\":{\"index\":0}" : "";
+        // The floor's texture: a 2 x 2 PNG (codes below 255 unless "white"), UV on the
+        // floor's corners, a sampler clamping in u, repeating in v, magnified nearest.
+        std::string floor_texture, texture_json;
+        if (!o.texture.empty()) {
+            std::vector<std::uint8_t> pix;
+            for (int k = 0; k < 12; ++k) {
+                pix.push_back(static_cast<std::uint8_t>(o.texture == "white" ? 255 : 30 + 17 * k));
+            }
+            texture_json = ",\"textures\":[{\"sampler\":0,\"source\":0}],"
+                           "\"images\":[{\"uri\":\"data:image/png;base64," +
+                           base64(bolt_check::png(2, 2, 2, 3, pix)) +
+                           "\"}],\"samplers\":[{\"wrapS\":33071,\"wrapT\":10497,"
+                           "\"magFilter\":9728}]";
+            floor_texture = std::string(",\"baseColorTexture\":{\"index\":0") +
+                            (o.texture == "texcoord1" ? ",\"texCoord\":1" : "") +
+                            (o.texture == "transform"
+                                 ? ",\"extensions\":{\"KHR_texture_transform\":{\"scale\":[2,2]}}"
+                                 : "") +
+                            "}";
+        }
+        const std::string floor_factor = o.texture.empty() ? "0.5,0.5,0.5,1" : "1,1,1,1";
+        const std::string floor_uv = o.texture.empty() ? "" : ",\"TEXCOORD_0\":6";
         std::string json =
             "{\"asset\":{\"version\":\"2.0\"},"
             "\"extensionsUsed\":[\"KHR_materials_emissive_strength\"],"
@@ -195,20 +234,19 @@ namespace {
             "\"cameras\":[{\"type\":\"perspective\",\"perspective\":{\"yfov\":" +
             number(YFOV) + ",\"znear\":0.1,\"aspectRatio\":3}}],"
             "\"meshes\":["
-            "{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"material\":0}]},"
+            "{\"primitives\":[{\"attributes\":{\"POSITION\":0" + floor_uv + "},\"indices\":1,\"material\":0}]},"
             "{\"primitives\":[{\"attributes\":{\"POSITION\":2},\"indices\":3,\"material\":1}]},"
             "{\"primitives\":[{\"attributes\":{\"POSITION\":4},\"indices\":5,\"material\":2}]}],"
             "\"materials\":["
-            "{\"name\":\"floor\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,0.5,0.5,1],"
-            "\"metallicFactor\":0,\"roughnessFactor\":1}},"
+            "{\"name\":\"floor\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[" + floor_factor +
+            "],\"metallicFactor\":0,\"roughnessFactor\":1" + floor_texture + "}},"
             "{\"name\":\"box\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.75,0.25,0.125,1],"
-            "\"metallicFactor\":" + number(o.box_metallic) + ",\"roughnessFactor\":1" +
-            box_texture + "}},"
+            "\"metallicFactor\":" + number(o.box_metallic) + ",\"roughnessFactor\":1}},"
             "{\"name\":\"lamp\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[" +
             number(o.lamp_base) + "," + number(o.lamp_base) + "," + number(o.lamp_base) +
             ",1],\"metallicFactor\":0,\"roughnessFactor\":1},\"emissiveFactor\":[1,1,1],"
-            "\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":8}}}],"
-            "\"bufferViews\":[" + views + "],\"accessors\":[" + accessors + "],"
+            "\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":8}}}]" +
+            texture_json + ",\"bufferViews\":[" + views + "],\"accessors\":[" + accessors + "],"
             "\"buffers\":[{\"byteLength\":" + std::to_string(bin.size());
         std::string path;
         if (o.form == "glb") {
@@ -430,10 +468,37 @@ int main(int argc, char** argv) {
         mixed.box_metallic = 0.5;
         verdict("a metallic of 0.5 is refused",
                 refused(write_scene(dir.string(), "mixed", mixed), "metallic"));
-        Options tex;
-        tex.texture = true;
-        verdict("a texture is refused by its slot",
-                refused(write_scene(dir.string(), "tex", tex), "baseColorTexture"));
+        for (const auto& [mode, part] :
+             {std::pair<const char*, const char*>{"texcoord1", "baseColorTexture with texCoord 1"},
+              {"transform", "baseColorTexture with KHR_texture_transform"},
+              {"white", "reaches"}}) {
+            Options tex;
+            tex.texture = mode;
+            verdict((std::string("a texture refused by name: ") + mode).c_str(),
+                    refused(write_scene(dir.string(), std::string("tex_") + mode, tex), part));
+        }
+        {
+            // A texture the scene holds: the image decoded, the sampler read, the UV on
+            // the triangles, base_colour the factor times the texel.
+            Options tex;
+            tex.texture = "ok";
+            const GltfScene g = load_gltf(write_scene(dir.string(), "tex_ok", tex), WIDTH, HEIGHT);
+            const bool held = g.scene.textures.size() == 1 && g.scene.materials[0].base_texture == 0 &&
+                              g.scene.textures[0].image.width == 2 &&
+                              g.scene.textures[0].wrap_u == Wrap::CLAMP &&
+                              g.scene.textures[0].wrap_v == Wrap::REPEAT && g.scene.textures[0].nearest;
+            verdict("a texture is read: image, sampler", held);
+            const Triangle& t0 = g.scene.triangles[0];
+            verdict("TEXCOORD_0 is on the triangles' corners",
+                    t0.uv[0].x == 0.0 && t0.uv[0].y == 0.0 && t0.uv[1].x == 0.0 &&
+                        t0.uv[1].y == 1.0 && t0.uv[2].x == 1.0 && t0.uv[2].y == 1.0);
+            // At corner 2 of triangle 0, uv (1, 1): u clamps to texel 1, v = 1 repeats to row 0:
+            // texel (1, 0), bytes 3 to 5 of the image, codes 30 + 17 k.
+            const Colour c = base_colour(g.scene, 0, {0.0, 0.0, 1.0});
+            verdict("base_colour at a corner is the texel",
+                    c.x == srgb_to_linear(30 + 17 * 3) && c.y == srgb_to_linear(30 + 17 * 4) &&
+                        c.z == srgb_to_linear(30 + 17 * 5));
+        }
         Options bad;
         bad.override_line = "material nothing roughness 0";
         verdict("an override of a missing material is refused",

@@ -120,6 +120,9 @@ namespace bolt {
         // Check gltf_scene: a vertex a glTF file's quaternion rotation gives
         // equals the hand-built one (relative to the scene's extent).
         Real check_gltf_vertices;
+        // Check image_decode: a texture look-up equals the colour the formula gives
+        // (absolute, in linear colour).
+        Real check_texture_lookup;
         // Check polyhedra: a corner on its plane and a normal unit (relative
         // to the region's scale, absolute for a normal).
         Real check_polyhedra_plane;

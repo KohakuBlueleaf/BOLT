@@ -72,6 +72,7 @@ namespace {
         {"check_emitters", "1e-12"},
         {"check_ownership_area", "1e-12"},
         {"check_gltf_vertices", "1e-12"},
+        {"check_texture_lookup", "1e-12"},
         {"check_polyhedra_plane", "1e-12"},
         {"check_polyhedra_area", "1e-12"},
         {"check_solid_angle_outside", "1e-12"},

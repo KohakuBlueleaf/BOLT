@@ -34,6 +34,7 @@ check_visits_empty = 0.000345266983
 check_emitters = 0.000345266983
 check_ownership_area = 0.000345266983
 check_gltf_vertices = 0.000345266983
+check_texture_lookup = 0.000345266983
 check_polyhedra_plane = 0.000345266983
 check_polyhedra_area = 0.000345266983
 check_solid_angle_outside = 0.000345266983

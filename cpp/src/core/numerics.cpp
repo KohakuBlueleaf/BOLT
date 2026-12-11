@@ -56,6 +56,7 @@ namespace bolt {
             {"check_emitters", &Numerics::check_emitters, 1e-12},
             {"check_ownership_area", &Numerics::check_ownership_area, 1e-12},
             {"check_gltf_vertices", &Numerics::check_gltf_vertices, 1e-12},
+            {"check_texture_lookup", &Numerics::check_texture_lookup, 1e-12},
             {"check_polyhedra_plane", &Numerics::check_polyhedra_plane, 1e-12},
             {"check_polyhedra_area", &Numerics::check_polyhedra_area, 1e-12},
             {"check_solid_angle_outside", &Numerics::check_solid_angle_outside, 1e-12},

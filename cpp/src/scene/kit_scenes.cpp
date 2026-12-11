@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 #include "bolt/core/squares.hpp"
@@ -43,33 +44,67 @@ namespace bolt {
                             false});
             }
 
-            // The rectangle corner + a ea + b eb as two triangles looking along `front`.
-            void quad(Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material, int mesh) {
+            // The texture t, and a diffuse surface of base colour `factor` x its texel.
+            int texture(Texture t) {
+                scene.textures.push_back(std::move(t));
+                return static_cast<int>(scene.textures.size()) - 1;
+            }
+            int diffuse_textured(Rgb factor, int texture) {
+                return add({{factor.r, factor.g, factor.b}, {}, false, texture});
+            }
+
+            // The rectangle corner + a ea + b eb as two triangles looking along `front`;
+            // uv: the texture coordinates of corner, corner + ea, corner + ea + eb,
+            // corner + eb.
+            void quad(Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material, int mesh,
+                      std::array<Vec2, 4> uv = {}) {
                 if (dot(cross(ea, eb), front) < 0.0) {
                     std::swap(ea, eb);
+                    std::swap(uv[1], uv[3]);
                 }
                 const Vec3 p0 = corner, p1 = corner + ea, p2 = corner + ea + eb,
                            p3 = corner + eb;
-                scene.triangles.push_back({{p0, p1, p2}, material, false, mesh});
-                scene.triangles.push_back({{p0, p2, p3}, material, false, mesh});
+                scene.triangles.push_back(
+                    {{p0, p1, p2}, material, false, mesh, {uv[0], uv[1], uv[2]}});
+                scene.triangles.push_back(
+                    {{p0, p2, p3}, material, false, mesh, {uv[0], uv[2], uv[3]}});
             }
 
             // A closed box (outward normals) of the oriented box; no region.
-            void solid(Vec3 centre, std::array<Vec3, 3> axis, Vec3 half, int material) {
+            // With uv_per_metre > 0 (an axis-aligned box) a face's coordinates are its
+            // own two axes' positions (axis (a + 1) % 3 for u, (a + 2) % 3 for v, from
+            // `uv_origin`) times uv_per_metre.
+            void solid(Vec3 centre, std::array<Vec3, 3> axis, Vec3 half, int material,
+                       Real uv_per_metre = 0.0, Vec3 uv_origin = {}) {
                 const Region r{"", centre, axis, half};
                 const int mesh = meshes++;
                 for (int f = 0; f < Region::FACES; ++f) {
                     const RegionFace face = r.face(f);
-                    quad(face.origin, face.eu, face.ev, face.normal, material, mesh);
+                    std::array<Vec2, 4> uv{};
+                    if (uv_per_metre > 0.0) {
+                        const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
+                        const Vec3 corner[4] = {face.origin, face.origin + face.eu,
+                                                face.origin + face.eu + face.ev,
+                                                face.origin + face.ev};
+                        for (int k = 0; k < 4; ++k) {
+                            uv[static_cast<std::size_t>(k)] = {
+                                (corner[k][b] - uv_origin[b]) * uv_per_metre,
+                                (corner[k][c] - uv_origin[c]) * uv_per_metre};
+                        }
+                    }
+                    quad(face.origin, face.eu, face.ev, face.normal, material, mesh, uv);
                 }
             }
-            void solid(Vec3 lo, Vec3 hi, int material) {
-                solid(0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo), material);
+            void solid(Vec3 lo, Vec3 hi, int material, Real uv_per_metre = 0.0,
+                       Vec3 uv_origin = {}) {
+                solid(0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo), material, uv_per_metre,
+                      uv_origin);
             }
 
             // A slab: a closed box that is its own region.
-            void slab(const std::string& name, Vec3 lo, Vec3 hi, int material) {
-                solid(lo, hi, material);
+            void slab(const std::string& name, Vec3 lo, Vec3 hi, int material,
+                      Real uv_per_metre = 0.0) {
+                solid(lo, hi, material, uv_per_metre);
                 region(name, lo, hi);
             }
 
@@ -79,7 +114,9 @@ namespace bolt {
 
             // The tessellated ball (96 x 192, as the repository's own balls), a closed
             // mesh.
-            void ball(Vec3 c, Real r, int material) {
+            // With `textured`, the coordinates are the longitude (u, from the +x axis
+            // towards +z) and the colatitude (v, 0 at the top).
+            void ball(Vec3 c, Real r, int material, bool textured = false) {
                 const int mesh = meshes++;
                 constexpr int n_lat = 96, n_lon = 192;
                 auto ring = [&](int i, int j) {
@@ -88,22 +125,34 @@ namespace bolt {
                                     -r * std::sin(th) * std::sin(ph)};
                 };
                 const Vec3 top = c + Vec3{0.0, r, 0.0}, bottom = c - Vec3{0.0, r, 0.0};
+                // The coordinates of ring i at step j: the longitude runs the way z does.
+                auto at = [&](int i, int j) {
+                    return textured ? Vec2{static_cast<Real>(n_lon - j) / n_lon,
+                                           static_cast<Real>(i) / n_lat}
+                                    : Vec2{};
+                };
                 for (int j = 0; j < n_lon; ++j) {
-                    push({top, ring(1, j), ring(1, j + 1)}, material, mesh);
+                    push({top, ring(1, j), ring(1, j + 1)}, material, mesh,
+                         {at(0, j), at(1, j), at(1, j + 1)});
                     push({bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, material,
-                         mesh);
+                         mesh, {at(n_lat, j), at(n_lat - 1, j + 1), at(n_lat - 1, j)});
                     for (int i = 1; i < n_lat - 1; ++i) {
                         const Vec3 a = ring(i, j), b = ring(i, j + 1),
                                    cc = ring(i + 1, j + 1), d = ring(i + 1, j);
-                        push({a, d, cc}, material, mesh);
-                        push({a, cc, b}, material, mesh);
+                        push({a, d, cc}, material, mesh,
+                             {at(i, j), at(i + 1, j), at(i + 1, j + 1)});
+                        push({a, cc, b}, material, mesh,
+                             {at(i, j), at(i + 1, j + 1), at(i, j + 1)});
                     }
                 }
             }
 
             // The capped cylinder of radius r from y0 to y1 about the axis through
             // (cx, cz), 96 segments, a closed mesh.
-            void drum(Real cx, Real cz, Real r, Real y0, Real y1, int material) {
+            // With `textured`: u the angle (the way z runs), v the distance along the
+            // profile bottom centre, bottom rim, top rim, top centre, over its length.
+            void drum(Real cx, Real cz, Real r, Real y0, Real y1, int material,
+                      bool textured = false) {
                 const int mesh = meshes++;
                 constexpr int n = 96;
                 auto rim = [&](int j, Real y) {
@@ -111,11 +160,19 @@ namespace bolt {
                     return Vec3{cx + r * std::cos(ph), y, cz - r * std::sin(ph)};
                 };
                 const Vec3 bottom{cx, y0, cz}, top{cx, y1, cz};
+                const Real total = 2.0 * r + (y1 - y0), v1 = r / total, v2 = (r + y1 - y0) / total;
+                auto at = [&](int j, Real v) {
+                    return textured ? Vec2{static_cast<Real>(n - j) / n, v} : Vec2{};
+                };
                 for (int j = 0; j < n; ++j) {
-                    push({top, rim(j, y1), rim(j + 1, y1)}, material, mesh);
-                    push({bottom, rim(j + 1, y0), rim(j, y0)}, material, mesh);
-                    push({rim(j, y0), rim(j + 1, y1), rim(j, y1)}, material, mesh);
-                    push({rim(j, y0), rim(j + 1, y0), rim(j + 1, y1)}, material, mesh);
+                    push({top, rim(j, y1), rim(j + 1, y1)}, material, mesh,
+                         {at(j, 1.0), at(j, v2), at(j + 1, v2)});
+                    push({bottom, rim(j + 1, y0), rim(j, y0)}, material, mesh,
+                         {at(j, 0.0), at(j + 1, v1), at(j, v1)});
+                    push({rim(j, y0), rim(j + 1, y1), rim(j, y1)}, material, mesh,
+                         {at(j, v1), at(j + 1, v2), at(j, v2)});
+                    push({rim(j, y0), rim(j + 1, y0), rim(j + 1, y1)}, material, mesh,
+                         {at(j, v1), at(j + 1, v1), at(j + 1, v2)});
                 }
             }
 
@@ -195,8 +252,9 @@ namespace bolt {
                 scene.materials.push_back(m);
                 return static_cast<int>(scene.materials.size()) - 1;
             }
-            void push(std::array<Vec3, 3> p, int material, int mesh) {
-                scene.triangles.push_back({p, material, false, mesh});
+            void push(std::array<Vec3, 3> p, int material, int mesh,
+                      std::array<Vec2, 3> uv = {}) {
+                scene.triangles.push_back({p, material, false, mesh, uv});
             }
         };
 
@@ -254,9 +312,12 @@ namespace bolt {
 
         // The stage of the feature scenes: interior x in [-1.5, 1.5], z from -1.5 (the
         // back wall) to the open front at 1.5, height 2.5; the floor slab reaches z = 2.2.
-        void stage(Kit& k, bool walls, bool light) {
+        // The floor's material is `floor` where given (a textured floor takes the
+        // coordinates 1 a metre).
+        void stage(Kit& k, bool walls, bool light, int floor = -1) {
             const int grey = k.diffuse({0.7, 0.7, 0.7});
-            k.slab("floor", {-1.6, -0.1, -1.6}, {1.6, 0.0, 2.2}, grey);
+            k.slab("floor", {-1.6, -0.1, -1.6}, {1.6, 0.0, 2.2}, floor >= 0 ? floor : grey,
+                   floor >= 0 ? 1.0 : 0.0);
             if (!walls) {
                 return;
             }
@@ -300,6 +361,110 @@ namespace bolt {
             Kit k("mat_diffuse");
             stage(k, true, true);
             trio(k);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // An sRGB 8-bit image of size x size, the linear colour at (u, v) from `colour`.
+        template <class F>
+        Texture image_of(int size, bool nearest, F colour) {
+            auto encode = [](Real linear) {
+                const Real v = std::min<Real>(1.0, std::max<Real>(0.0, linear));
+                const Real e = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+                return static_cast<std::uint8_t>(std::lround(e * 255.0));
+            };
+            Texture t;
+            t.image.width = t.image.height = size;
+            t.image.channels = 3;
+            t.nearest = nearest;
+            for (int y = 0; y < size; ++y) {
+                for (int x = 0; x < size; ++x) {
+                    const Rgb c = colour((x + 0.5) / size, (y + 0.5) / size);
+                    t.image.bytes.push_back(encode(c.r));
+                    t.image.bytes.push_back(encode(c.g));
+                    t.image.bytes.push_back(encode(c.b));
+                }
+            }
+            return t;
+        }
+
+        Rgb mix(Rgb a, Rgb b, Real t) {
+            return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
+        }
+
+        // Value noise in [0, 1) at a lattice point, and its smooth fractal sum.
+        Real hash01(int x, int y, int seed) {
+            std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u +
+                              static_cast<std::uint32_t>(y) * 668265263u +
+                              static_cast<std::uint32_t>(seed) * 2246822519u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= h >> 16;
+            return static_cast<Real>(h & 0xffffffu) / static_cast<Real>(0x1000000);
+        }
+        Real fractal(Real x, Real y, int octaves, int seed) {
+            Real sum = 0.0, amplitude = 0.5, norm = 0.0;
+            for (int o = 0; o < octaves; ++o) {
+                const int xi = static_cast<int>(std::floor(x)), yi = static_cast<int>(std::floor(y));
+                const Real tx = x - xi, ty = y - yi;
+                const Real fx = tx * tx * (3.0 - 2.0 * tx), fy = ty * ty * (3.0 - 2.0 * ty);
+                const Real a = hash01(xi, yi, seed + o), b = hash01(xi + 1, yi, seed + o),
+                           c = hash01(xi, yi + 1, seed + o), d = hash01(xi + 1, yi + 1, seed + o);
+                sum += amplitude * (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy);
+                norm += amplitude;
+                amplitude *= 0.5;
+                x *= 2.0;
+                y *= 2.0;
+            }
+            return sum / norm;
+        }
+
+        // The stage with the kit's four base-colour textures (their colours and scales as
+        // the kit gives them; the noise and the wood are this repository's own patterns,
+        // not the kit's): a checker floor, a striped box, a noise ball, a wood drum. The
+        // kit's wood drum is plastic of roughness 0.5: here a Lambert surface until that
+        // material is on main.
+        Scene tex_base(int w, int h) {
+            Kit k("tex_base");
+            // The kit's factor is 1 (the colour is the texel). The stages' validity check
+            // (cells/ownership.cpp refuse_invalid) still refuses a rho of 1 and does not
+            // take the product with the texture's largest texel, so the factor here is
+            // 0.99 until it does.
+            const Rgb one{0.99, 0.99, 0.99};
+            const int checker = k.texture(image_of(256, true, [](Real u, Real v) {
+                return (static_cast<int>(u * 8) + static_cast<int>(v * 8)) % 2 == 0
+                           ? Rgb{0.8, 0.8, 0.78} : Rgb{0.15, 0.15, 0.17};
+            }));
+            stage(k, true, true, k.diffuse_textured(one, checker));
+            const int stripes = k.texture(image_of(256, false, [](Real, Real v) {
+                return static_cast<int>(v * 6) % 2 == 0 ? Rgb{0.9, 0.85, 0.2} : Rgb{0.1, 0.1, 0.1};
+            }));
+            const int noise = k.texture(image_of(256, false, [](Real u, Real v) {
+                // Tiles: the four shifted copies of the noise blended across the cell.
+                const Real s = 6.0;
+                const Real n00 = fractal(u * s, v * s, 5, 3), n10 = fractal((u - 1) * s, v * s, 5, 3),
+                           n01 = fractal(u * s, (v - 1) * s, 5, 3),
+                           n11 = fractal((u - 1) * s, (v - 1) * s, 5, 3);
+                const Real n = (n00 * (1 - u) + n10 * u) * (1 - v) + (n01 * (1 - u) + n11 * u) * v;
+                return mix({0.1, 0.35, 0.1}, {0.85, 0.75, 0.5},
+                           std::min<Real>(1.0, std::max<Real>(0.0, (n - 0.3) / 0.4)));
+            }));
+            const int wood = k.texture(image_of(256, false, [](Real u, Real v) {
+                // Four planks along u, rings of a noisy grain along v.
+                const int plank = static_cast<int>(u * 4);
+                const Real grain = std::sin(2.0 * PI * (5.0 * v + 3.0 * fractal(u * 4.0, v * 3.0, 4, 4 + plank)));
+                const Real edge = std::fabs(u * 4.0 - plank - 0.5) > 0.47 ? 0.5 : 1.0;
+                return mix({0.3, 0.16, 0.07}, {0.62, 0.4, 0.2}, edge * (0.5 + 0.5 * grain));
+            }));
+            std::size_t first = k.mark();
+            k.solid({SLOT_X[0] - 0.25, 0.0, SLOT_Z - 0.25}, {SLOT_X[0] + 0.25, 0.5, SLOT_Z + 0.25},
+                    k.diffuse_textured(one, stripes), 2.0, {SLOT_X[0], 0.0, SLOT_Z});
+            k.object("striped_box", first, true);
+            first = k.mark();
+            k.ball({SLOT_X[1], 0.33, SLOT_Z}, 0.33, k.diffuse_textured(one, noise), true);
+            k.object("noise_ball", first, true);
+            first = k.mark();
+            k.drum(SLOT_X[2], SLOT_Z, 0.25, 0.0, 0.7, k.diffuse_textured(one, wood), true);
+            k.object("wood_drum", first, true);
             stage_camera(k, w, h);
             return k.scene;
         }
@@ -471,7 +636,7 @@ namespace bolt {
     std::vector<std::string> kit_scene_names() {
         return {"mat_diffuse",    "contact_stage",     "cell_contact",
                 "cell_turned",    "cell_motion_a",     "cell_motion_b",
-                "cell_motion_free_a", "cell_motion_free_b", "env_constant", "cell_medium",
+                "cell_motion_free_a", "cell_motion_free_b", "env_constant", "cell_medium", "tex_base",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
                 "blog_swap_room", "blog_readout_room"};
     }
@@ -487,6 +652,7 @@ namespace bolt {
             return cell_motion(name, 0.6, false, width, height);
         if (name == "cell_motion_free_b")
             return cell_motion(name, 0.6, true, width, height);
+        if (name == "tex_base") return tex_base(width, height);
         if (name == "cell_medium") return cell_medium(width, height);
         if (name == "env_constant") return env_constant(width, height);
         if (name == "blog_mirror") return blog_mirror(width, height);
