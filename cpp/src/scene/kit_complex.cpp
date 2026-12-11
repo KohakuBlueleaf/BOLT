@@ -535,6 +535,12 @@ namespace bolt {
         k.wall("left", vec(-2.5 - T2, 0.0, -2.0), vec(-2.5, H2, 2.0), 2, {}, brick, 0.5);
         k.wall("right", vec(2.5, 0.0, -2.0), vec(2.5 + T2, H2, 2.0), 2, {}, white);
 
+        // What is glass, emissive or cut out by a mask is set a millimetre off the surface it
+        // would touch (bottles on the bench and the shelf, the strip under the shelf, the pegboard
+        // off the wall): in exact contact the path tracer does not count a ray that leaves the
+        // surface at distance 0 into it.
+        constexpr Real GAP = 0.001;
+
         // The bench against the back wall, the tools on it.
         const TableParts bench = kit_detail::table(2.0, 0.8, 0.9, 0.05, 0.03);
         Builder::Asset bench_a;
@@ -557,7 +563,7 @@ namespace bolt {
         const int green_glass = m.glass({0.6, 0.85, 0.6}, {0.35, 0.8, 0.4}, 0.1);
         const Builder::Asset bottle_a = margin(one(bottle(0.28, 0.04, 128), green_glass), 0.005);
         for (int i = 0; i < 3; ++i) {
-            b.place(bottle_a, vec(-0.55 + 0.1 * i, top, -1.75), 0, "bottle_" + std::to_string(i));
+            b.place(bottle_a, vec(-0.55 + 0.1 * i, top + GAP, -1.75), 0, "bottle_" + std::to_string(i));
         }
 
         // The pegboard over the bench, cut out by the alpha of its texture.
@@ -567,7 +573,7 @@ namespace bolt {
         k.scene.materials[static_cast<std::size_t>(peg)].opacity.texture = holes.index;
         b.place(exact(one(box_shape(vec(-0.9, 0.0, 0.0), vec(0.9, 0.9, 0.012), 0.9), peg), vec(-0.9, 0.0, 0.0),
                       vec(0.9, 0.9, 0.012)),
-                vec(-0.6, 1.15, -2.0), 0, "pegboard");
+                vec(-0.6, 1.15, -2.0 + GAP), 0, "pegboard");
 
         // A wall shelf on the left wall with jars and bottles, a glowing strip under it.
         b.place(exact(one(box_shape(vec(0.0, 0.0, -0.8), vec(0.3, 0.03, 0.8), 1.0), oak), vec(0.0, 0.0, -0.8),
@@ -575,11 +581,11 @@ namespace bolt {
                 vec(-2.5, 1.5, 0.0), 0, "wall_shelf");
         b.place(exact(one(box_shape(vec(0.0, 0.0, -0.7), vec(0.03, 0.02, 0.7)), m.emissive({1.0, 0.75, 0.45}, 15.0)),
                       vec(0.0, 0.0, -0.7), vec(0.03, 0.02, 0.7)),
-                vec(-2.45, 1.48, 0.0), 0, "light_strip");
+                vec(-2.45, 1.48 - GAP, 0.0), 0, "light_strip");
         const Builder::Asset jar_a = margin(one(pot(0.06, 0.12, 128), m.coated({0.8, 0.75, 0.6}, 0.6, 0.05)), 0.005);
         for (int i = 0; i < 4; ++i) {
             b.place(jar_a, vec(-2.33, 1.53, -0.6 + 0.18 * i), 0, "jar_" + std::to_string(i));
-            b.place(bottle_a, vec(-2.33, 1.53, 0.15 + 0.12 * i), 0, "shelf_bottle_" + std::to_string(i));
+            b.place(bottle_a, vec(-2.33, 1.53 + GAP, 0.15 + 0.12 * i), 0, "shelf_bottle_" + std::to_string(i));
         }
 
         // Crates against the right wall: three in a row, two stacked on them.

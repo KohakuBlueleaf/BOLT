@@ -2074,7 +2074,7 @@ benches, two glass orbs on pedestals, the low sun and the sky map; 1.39 million 
 regions), workshop (a closed room, a bench with tools, a copper pot and green glass bottles with an
 attenuation colour, a pegboard of alphaMode MASK, a wall shelf with jars and bottles and a glowing
 strip, crates, two stools, a pendant, a spot light over the bench, an area lamp as the skylight; the
-brick walls carry a tile normal map) and blog_contract_room (the cell contract's toy room; the water is a closed body of
+brick walls carry a tile normal map; the glass bottles, the strip and the pegboard stand a millimetre off the surface they would touch) and blog_contract_room (the cell contract's toy room; the water is a closed body of
 glass of index 1.33 between the basin's boards whose top is a height surface of two sines, a
 64 x 64 grid with vertex normals from the height's gradient (`Kit::height_body`); the body floats a millimetre off the boards on every side, since glass in exact contact with a diffuse board is a contact the path tracer does not cross; left out: the
 fog cell that holds a cube, which the kit leaves out too). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
