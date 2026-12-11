@@ -17,7 +17,12 @@
 // item weighted by its flux), the tally's mean error beside it, the rms of z, and the
 // faces that carry most of the squared deviation. The items held are those the field says
 // the particles reach often enough (the model's own value times the particles per unit
-// power at least `minhits`: the choice carries none of the tally's noise).
+// power at least `minhits`: the choice carries none of the tally's noise). Under a row, m: the
+// sum over its faces of the face's share of the flux times its relative deviation (the share of
+// the light in a wrong face), and m_err, the tally's error summed the same way; under the rows
+// of out-flux also m_stay: the same sum with each face counted by the part of its flux that the
+// transport lands on a face (the sink's flux is out of the shares: the measure of a scene that
+// sends most of its light to the sink).
 //
 // Usage: solve_truth [--numerics=FILE] SCENE [key=value ...]
 //   SCENE: a name in extra_scenes() of solve_truth_scenes.hpp (a kind's own scenes: one entry
@@ -31,11 +36,13 @@
 // q, s (the assembly's lattices), lp, ld (the builder's), events, steps (the walks' cuts; 0
 // the scene's), lamp, lampd (the lamp end's lines and direction side), batches, particles
 // (the tally: batches and particles a batch), rounds (the solve's most), stream, minhits,
-// top (faces listed), cells=1 (the table by cell for rows b and c), field_sources=1 (the lamp end
+// top (faces listed), cells=1 (the table by cell for rows b and c), names=1 (the regions' names by
+// cell number), field_sources=1 (the lamp end
 // carries the sources that have both forms by their field form: no line is made for them, the
 // tally still draws their particles from the ray form; default 0: rays), targets=C:F;C:F (the
 // out-faces the decomposition is printed for; default the five farthest from the tally),
-// decomp=0 (no decomposition).
+// decomp=0 (no decomposition), sources=C:F (row (c) on that in-face by the out-pieces its light
+// comes from).
 // The solve is the frame's: a shared part has one set of pieces and the light every cell with a
 // ray part sends on unmixed goes by lines (the entry relation G). The tally's classes FIELD and
 // RAY follow the cells the frame chose (product::KEPT_CELLS); rows (b) and (d) hold G in place of
@@ -200,6 +207,9 @@ namespace {
             Real t = 0.0, m = 0.0, e = 0.0;
         };
         std::map<std::pair<int, int>, FaceItem> faces;
+        // By (cell, face) at the face level, where the side gives it: the share of the face's
+        // tally flux that the transport lands on an in-entry (the rest goes to the sink).
+        std::map<std::pair<int, int>, Real> face_stays;
         // The pieces: where on a face the model is far from the tally.
         struct PieceItem {
             int cell, face, iu, iv;
@@ -224,6 +234,9 @@ namespace {
         const std::vector<Real>* b_mean = nullptr;
         const std::vector<Real>* b_err = nullptr;
         bool out = true;
+        // By out-entry, the share the transport lands on in-entries (the hand-over's and the
+        // table's column sum); null: not asked.
+        const std::vector<Real>* stays = nullptr;
     };
 
     void accumulate(Row* row, const Side& s, const AssembledScene& scene,
@@ -273,6 +286,14 @@ namespace {
             }
             if (level == 0 && err > 0.0 && t > 0.0) {
                 row->faces[{b.cell, b.face}] = {t, model, err};
+                if (s.stays) {
+                    Real all = 0.0, staying = 0.0;
+                    for (const int e : b.entries) {
+                        all += (*s.t_mean)[static_cast<std::size_t>(e)];
+                        staying += (*s.t_mean)[static_cast<std::size_t>(e)] * (*s.stays)[static_cast<std::size_t>(e)];
+                    }
+                    row->face_stays[{b.cell, b.face}] = all > 0.0 ? staying / all : 0.0;
+                }
             }
             if (level == 1 && err > 0.0 && t > 0.0) {
                 row->pieces.push_back({b.cell, b.face, b.iu, b.iv, t, model, err});
@@ -307,6 +328,21 @@ namespace {
             std::printf("    m %.4f (the share of the light in a wrong face: sum of share x |deviation| over %zu faces), "
                         "m_err %.4f (the tally's error the same way)\n",
                         flux > 0.0 ? wrong / flux : 0.0, r.faces.size(), flux > 0.0 ? noise / flux : 0.0);
+            if (!r.face_stays.empty()) {
+                // The same sum with the sink's flux out of the shares: a face counts by the part
+                // of its flux that the transport lands on a face.
+                Real stay_flux = 0.0, stay_wrong = 0.0, stay_noise = 0.0;
+                for (const auto& kv : r.faces) {
+                    const Real share = r.face_stays.at(kv.first);
+                    stay_flux += share * kv.second.t;
+                    stay_wrong += share * std::fabs(kv.second.m - kv.second.t);
+                    stay_noise += share * kv.second.e;
+                }
+                std::printf("    m_stay %.4f (the same sum over the light that stays: each face by the part of its flux that "
+                            "lands on a face, the sink's out of the shares; %.4f of these faces' flux stays), m_stay_err %.4f\n",
+                            stay_flux > 0.0 ? stay_wrong / stay_flux : 0.0, flux > 0.0 ? stay_flux / flux : 0.0,
+                            stay_flux > 0.0 ? stay_noise / stay_flux : 0.0);
+            }
         }
         Real total = 0.0;
         for (const auto& kv : r.face_wd2) {
@@ -478,6 +514,13 @@ int main(int argc, char** argv) {
         regions = scene->regions.size();
         std::printf("scene %s: %zu regions, %zu triangles, %zu materials\n", name.c_str(),
                     scene->regions.size(), scene->triangles.size(), scene->materials.size());
+        if (key("names", 0) != 0) {
+            std::printf("regions (a cell's number is its region's; a box's face 2a is along -axis a, 2a + 1 along +axis a):");
+            for (std::size_t r = 0; r < scene->regions.size(); ++r) {
+                std::printf(" %zu %s", r, scene->regions[r].name.c_str());
+            }
+            std::printf("\n");
+        }
     }
     std::printf("counts: n %d, K %d, assembly m %d q %d s %d, builder lp %d ld %d, cuts %d events %d "
                 "steps, lamp %ld lines d %d, tally %d batches x %ld particles, solve %d rounds, "
@@ -657,6 +700,13 @@ int main(int argc, char** argv) {
             transport[e] += mean3(laid_in[e]);
         }
     }
+    // By out-entry, the share of its light that lands on an in-entry (the rest is the sink's).
+    std::vector<Real> stays(entries, 0.0);
+    for (const Triplets* t : {&scene.handover, &scene.table.G}) {
+        for (std::size_t i = 0; i < t->vals.size(); ++i) {
+            stays[static_cast<std::size_t>(t->cols[i])] += t->vals[i];
+        }
+    }
 
     Row ra, rb, rc, rd_out, rd_in;
     ra.name = "(a) lamp end: S, first exit";
@@ -664,13 +714,13 @@ int main(int argc, char** argv) {
     rc.name = "(c) transport alone";
     rd_out.name = "(d) solve: u, out-flux";
     rd_in.name = "(d) solve: in-field (xu + laid in), in-flux";
-    accumulate(&ra, {&s_vec, &first, &first_err, &s_vec, &s2_vec, &b_first, &b_first_err, true}, scene,
+    accumulate(&ra, {&s_vec, &first, &first_err, &s_vec, &s2_vec, &b_first, &b_first_err, true, &stays}, scene,
                blocks, min_hits, hit_scale);
-    accumulate(&rb, {&cell_pred, &after, &after_err, &u, &cell_pred2, &b_after, &b_after_err, true}, scene,
+    accumulate(&rb, {&cell_pred, &after, &after_err, &u, &cell_pred2, &b_after, &b_after_err, true, &stays}, scene,
                blocks, min_hits, hit_scale);
     accumulate(&rc, {&transport, &after, &after_err, &xu, nullptr, &b_after, &b_after_err, false}, scene,
                blocks, min_hits, hit_scale);
-    accumulate(&rd_out, {&u, &after, &after_err, &u, &u2, &b_after, &b_after_err, true}, scene, blocks,
+    accumulate(&rd_out, {&u, &after, &after_err, &u, &u2, &b_after, &b_after_err, true, &stays}, scene, blocks,
                min_hits, hit_scale);
     accumulate(&rd_in, {&xu, &after, &after_err, &xu, &xu2, &b_after, &b_after_err, false}, scene,
                blocks, min_hits, hit_scale);
@@ -682,6 +732,70 @@ int main(int argc, char** argv) {
                 "items held: the model's value reaches at least %.0f particles)\n", min_hits);
     for (const Row* r : {&ra, &rb, &rc, &rd_out, &rd_in}) {
         print_row(*r, top);
+    }
+    // sources=C:F: row (c) on the in-face F of cell C by where its light comes from: every
+    // out-piece the transport lands on that face, with the tally's FIELD out-flux of the piece
+    // and the share of it that lands there.
+    if (keys.count("sources")) {
+        int tc = -1, tf = -1;
+        if (std::sscanf(keys.at("sources").c_str(), "%d:%d", &tc, &tf) == 2) {
+            std::vector<char> target(entries, 0);
+            Real tally_in = 0.0, tally_in_err = 0.0, model_in = 0.0;
+            for (std::size_t j = 0; j < blocks.size(); ++j) {
+                if (blocks[j].kind == 1 && blocks[j].cell == tc && blocks[j].face == tf) {
+                    for (const int e : blocks[j].entries) {
+                        target[static_cast<std::size_t>(e)] = 1;
+                        model_in += transport[static_cast<std::size_t>(e)];
+                    }
+                    tally_in = b_after[j];
+                    tally_in_err = b_after_err[j];
+                }
+            }
+            std::vector<int> piece_of(entries, -1);
+            for (std::size_t j = 0; j < blocks.size(); ++j) {
+                if (blocks[j].kind == 2) {
+                    for (const int e : blocks[j].entries) {
+                        piece_of[static_cast<std::size_t>(e)] = static_cast<int>(j);
+                    }
+                }
+            }
+            std::vector<Real> lands(blocks.size(), 0.0), leaves(blocks.size(), 0.0);
+            for (const Triplets* t : {&scene.handover, &scene.table.G}) {
+                for (std::size_t i = 0; i < t->vals.size(); ++i) {
+                    const int j = piece_of[static_cast<std::size_t>(t->cols[i])];
+                    if (j >= 0 && target[static_cast<std::size_t>(t->rows[i])]) {
+                        lands[static_cast<std::size_t>(j)] += t->vals[i] * after[static_cast<std::size_t>(t->cols[i])];
+                    }
+                }
+            }
+            std::vector<std::pair<Real, std::size_t>> order;
+            Real whole = 0.0;
+            for (std::size_t j = 0; j < blocks.size(); ++j) {
+                if (blocks[j].kind == 2) {
+                    for (const int e : blocks[j].entries) {
+                        leaves[j] += after[static_cast<std::size_t>(e)];
+                    }
+                    if (lands[j] > 0.0) {
+                        order.push_back({lands[j], j});
+                        if (lands[j] >= 0.999 * leaves[j]) {
+                            whole += lands[j];
+                        }
+                    }
+                }
+            }
+            std::sort(order.rbegin(), order.rend());
+            std::printf("\nSOURCES of the in-face (%d,%d): the tally's in-flux %.6e (error %.1e), the transport of the tally's out-flux %.6e; "
+                        "of it %.6e from out-pieces whose whole flux lands on this face (the tally's own out-flux of those pieces: it must arrive)\n"
+                        "  (cell, face, grid cell iu iv: the piece's tally out-flux, the share of it that lands on the face, the share of the face's model in-flux):",
+                        tc, tf, tally_in, tally_in_err, model_in, whole);
+            for (std::size_t i = 0; i < order.size() && i < 60; ++i) {
+                const EntryBlock& bl = blocks[order[i].second];
+                std::printf(" (%d,%d: %d %d: %.3e, %.3f, %.3f)", bl.cell, bl.face, bl.iu, bl.iv, leaves[order[i].second],
+                            leaves[order[i].second] > 0.0 ? order[i].first / leaves[order[i].second] : 0.0,
+                            model_in > 0.0 ? order[i].first / model_in : 0.0);
+            }
+            std::printf("\n");
+        }
     }
     // WHERE ROW (d) COMES FROM, by one decomposition that presumes nothing. With F' = F without
     // the chosen cells' KEPT blocks plus G, the solve holds u_out = F'(in_field) + S and row (b)
