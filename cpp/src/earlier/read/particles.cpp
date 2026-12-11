@@ -13,6 +13,7 @@
 #include "bolt/frontend/triangles/primitive.hpp"
 #include "bolt/frontend/triangles/surface_law.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/geometry/region_index.hpp"
 #include "bolt/material/medium.hpp"
@@ -399,6 +400,9 @@ namespace bolt {
                                colour;
                         led.particles += 1;
                     }
+                    // The largest channel of the flux the particle starts with: the walk's
+                    // cut by weight is relative to it.
+                    const Real born = std::max({flux.x, flux.y, flux.z});
                     bool scattered = false, entered = source == Source::LAMPS;
                     // Sharp surfaces met since the last smoothing event (or the
                     // emission); a branch to follow from the last event instead of a
@@ -605,7 +609,11 @@ namespace bolt {
                         if (ended) {
                             break;  // dropped (13.4): its flux is booked as absorbed
                         }
-                        if (k + 1 == tr.cut()) {
+                        // The walk's cut (7): after the cut's events, and in a scene with
+                        // a surface answered by its law the moment the flux carried is at
+                        // most walk_cut_weight of the flux it started with.
+                        if (k + 1 == tr.cut() ||
+                            (tr.cuts_by_weight() && std::max({flux.x, flux.y, flux.z}) <= numerics().walk_cut_weight * born)) {
                             led.cut.add(flux);
                             if (next.region >= 0) {
                                 add(led.region_cut, next.region, flux);
