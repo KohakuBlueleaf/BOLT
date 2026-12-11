@@ -203,8 +203,8 @@ int main(int argc, char** argv) {
     }
     section_done("4b");
     // 4c. The strata across the rim (section 4), room at n 8 and n 16, K 4, q 16: the
-    // rows by position (rows of pieces from a face's edge) with the strata (c 1/4, 3
-    // rings), held under the bar at both counts, row 0 not growing from n 8 to n 16
+    // rows by position (rows of pieces from a face's edge) with the strata (c 1/4),
+    // held under the bar at both counts, row 0 not growing from n 8 to n 16
     // (the fault grows with finer bins); without the strata at n 8 only (the fault's
     // size); the columns; the samples at the cap of 16 printed.
     std::printf("rows by position, strata across the rim (R - 1 of the pieces in rows "

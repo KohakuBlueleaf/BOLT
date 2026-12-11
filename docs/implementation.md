@@ -451,10 +451,14 @@ It is computed by geometry, without a line:
   sender its landing is a band from the shared edge outwards, with more light farther out;
   the centre lays the whole band at one distance, the row of pieces by the edge loses and
   the next gains (measured at `q K = 64`, `n = 8`: -0.7 % and +0.3 %; at `n = 16`: -2 %; a
-  function of `q K` alone that changes sign as it shrinks). So a sample of the three rings of
-  sub-squares next to the rim is divided ACROSS the rim into `t` strata equal in `d_n`, each
-  with its exact share of the sub-square's projected solid angle and its node at its own
-  mean `d_n` (the centre's azimuth), and each is landed. `t` is the sample's own:
+  function of `q K` alone that changes sign as it shrinks). So a sub-square is divided ACROSS
+  `d_n` into `t` strata equal in `d_n`, each with its exact share of the sub-square's
+  projected solid angle and its node at its own mean `d_n` (the centre's azimuth), and each
+  is landed. Every sub-square of every square is tested, no ring count: the ones away from
+  the rim move little and stay the centre sample (a cut to the three outermost rings left
+  the fourth, whose landing moves by more than `c` of a piece, undivided: on `steps` the
+  model's rows at `q = 4` were 0.00083 against 0.00031 with every sub-square tested, at
+  `q = 8` 0.00039 against 0.00006). `t` is the sample's own:
   `t = ceil(m / c)`, at most 16, where `m` is how far the landing of the piece's centroid
   moves between the sub-square's inner and outer edges, over the square root of the area of
   the receiving piece (the largest over the pieces the centre's landing finds), and

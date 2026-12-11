@@ -509,19 +509,17 @@ namespace bolt {
 
     }  // namespace
 
-    EmptyTable empty_table(const Interface& itf, int q, int s, Real c, int rings) {
+    EmptyTable empty_table(const Interface& itf, int q, int s, Real c) {
         if (s < 1) {
             throw std::invalid_argument("empty_table: s must be at least 1");
         }
-        if (!(c >= 0.0) || rings < 0) {
-            throw std::invalid_argument(
-                "empty_table: c and rings must not be negative");
+        if (!(c >= 0.0)) {
+            throw std::invalid_argument("empty_table: c must not be negative");
         }
         EmptyTable t;
         t.q = q;
         t.s = s;
         t.c = c;
-        t.rings = c > 0.0 ? rings : 0;
         const int ne = itf.entry_count();
         t.sink.assign(ne, 0.0);
         t.lost.assign(ne, 0.0);
@@ -575,13 +573,12 @@ namespace bolt {
                         n.splits += l.splits;
                         n.splits_idle += l.splits_idle;
                         n.piece_tests += l.piece_tests;
-                        // Near the rim: t strata across it when the landing moves by
-                        // more than c of a receiving piece between the inner and outer
-                        // edges.
+                        // Across d_n: t strata when the landing moves by more than c of a
+                        // receiving piece between the sub-square's inner and outer edges
+                        // (every sub-square is tested; the rim's are the ones that move).
                         const int gu = ku * q + a, gv = kv * q + b;
-                        const int ring = std::min({gu, gv, N - 1 - gu, N - 1 - gv});
                         std::vector<Stratum> strata;
-                        if (c > 0.0 && ring < rings) {
+                        if (c > 0.0) {
                             const Real x0 = static_cast<Real>(gu) / N;
                             const Real x1 = static_cast<Real>(gu + 1) / N;
                             const Real y0 = static_cast<Real>(gv) / N;

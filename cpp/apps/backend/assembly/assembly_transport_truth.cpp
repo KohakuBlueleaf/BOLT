@@ -27,8 +27,8 @@
 // lattices), lines (lines for each out-entry), seed, top (pairs listed), focus (a list
 // cell:face,cell:face of in-faces whose senders are listed in full), fine=1 (the finer
 // levels), landface=cell:face (the table's partition for one direction at a time on a
-// face's pieces, against lines), c (the rim rule's c in thousandths, 0: no strata) and
-// rings (the table made again with that rule), rimface=cell:face (the rim sub-squares
+// face's pieces, against lines), c (the strata's c in thousandths, 0: no strata; the
+// table made again with it), rimface=cell:face (the rim sub-squares
 // of a face: what the table's rule does with them), rimtest=R:r (the outer R rings of
 // sub-squares refined to r x r), only (1: refine only those the table does not divide,
 // 2: only those it does), tally=PATH (the flux the particles carry out of every entry,
@@ -274,13 +274,11 @@ int main(int argc, char** argv) {
     UnifiedScene unified = unified_scene(scene, n, K);
     const AssembledScene as = assemble(unified.cells, hm, q, s);
     const Interface& itf = as.faces;
-    // The table as the assembly made it, or, with c (in thousandths) or rings given,
-    // made again with that rim rule (c = 0: no strata), to see what the rule does.
+    // The table as the assembly made it, or, with c (in thousandths) given, made again with
+    // that c (0: no strata), to see what the rule does.
     const EmptyTable table =
-        keys.count("c") || keys.count("rings")
-            ? empty_table(itf, q, s, static_cast<Real>(key("c", 250)) / 1000.0,
-                          static_cast<int>(key("rings", 3)))
-            : as.table;
+        keys.count("c") ? empty_table(itf, q, s, static_cast<Real>(key("c", 250)) / 1000.0)
+                        : as.table;
     const int E = itf.entry_count();
     const int F = itf.face_total();
     std::printf("scene %s: %zu cells, %d faces, %zu pieces, %d entries; n %d K %d hm "
@@ -751,7 +749,7 @@ int main(int argc, char** argv) {
                     c.at_cap);
         if (key("tabletime", 0) != 0) {
             const auto t1 = std::chrono::steady_clock::now();
-            const EmptyTable again = empty_table(itf, q, s, table.c, table.rings);
+            const EmptyTable again = empty_table(itf, q, s, table.c);
             std::printf("  table again: %.2f s (%ld values)\n",
                         std::chrono::duration<Real>(std::chrono::steady_clock::now() - t1).count(),
                         again.counts.values);
@@ -1542,6 +1540,63 @@ int main(int argc, char** argv) {
                         std::max<Real>(1.0, static_cast<Real>(samples)),
                     area_undivided / std::max<Real>(1e-300, area_all),
                     area_divided / std::max<Real>(1e-300, area_all));
+    }
+
+    // ---- 9. the ring scan (ringscan=1): over all the exposed pieces, by ring of the
+    // sub-squares (0 the outermost), how many have a receiver of the centre's landing whose
+    // plane an edge direction does not reach (the landing has no bound), by the pieces' area.
+    if (key("ringscan", 0) != 0) {
+        const ReceiverIndex index(itf);
+        const Real cc = static_cast<Real>(key("c", 250)) / 1000.0;
+        std::vector<Real> area_all(32, 0.0), area_unb(32, 0.0), area_div(32, 0.0);
+        std::vector<int> exposed;
+        for (int pid = 0; pid < static_cast<int>(itf.pieces.size()); ++pid) {
+            if (!itf.parts[static_cast<std::size_t>(itf.pieces[static_cast<std::size_t>(pid)].part)].shared) {
+                exposed.push_back(pid);
+            }
+        }
+        std::vector<std::vector<Real>> per(static_cast<std::size_t>(omp_get_max_threads()),
+                                           std::vector<Real>(96, 0.0));
+#pragma omp parallel for schedule(dynamic, 4)
+        for (int xi = 0; xi < static_cast<int>(exposed.size()); ++xi) {
+            const int pid = exposed[static_cast<std::size_t>(xi)];
+            const PositionPiece& pp = itf.pieces[static_cast<std::size_t>(pid)];
+            const Frame frame = itf.regions[static_cast<std::size_t>(pp.cell)].frame(pp.face);
+            const int Kc = itf.K_of(pp.cell);
+            const int N = Kc * q;
+            const Vec3 centroid = piece_centroid(itf, pp);
+            std::vector<Real>& mine = per[static_cast<std::size_t>(omp_get_thread_num())];
+            for (int gv = 0; gv < N; ++gv) {
+                for (int gu = 0; gu < N; ++gu) {
+                    const int ring = std::min({gu, gv, N - 1 - gu, N - 1 - gv});
+                    if (ring >= 32) {
+                        continue;
+                    }
+                    const StrataDecision dec = strata_decision(itf, index, pid, frame, centroid, gu, gv, N, cc);
+                    mine[static_cast<std::size_t>(ring)] += pp.area;
+                    if (dec.skipped > 0) {
+                        mine[32 + static_cast<std::size_t>(ring)] += pp.area;
+                    }
+                    if (dec.strata) {
+                        mine[64 + static_cast<std::size_t>(ring)] += pp.area;
+                    }
+                }
+            }
+        }
+        for (const auto& m : per) {
+            for (int r = 0; r < 32; ++r) {
+                area_all[static_cast<std::size_t>(r)] += m[static_cast<std::size_t>(r)];
+                area_unb[static_cast<std::size_t>(r)] += m[32 + static_cast<std::size_t>(r)];
+                area_div[static_cast<std::size_t>(r)] += m[64 + static_cast<std::size_t>(r)];
+            }
+        }
+        std::printf("\n9. RING SCAN (by the pieces' area; with the move of the rule as it is now: a receiver left out "
+                    "= the landing has no bound; divided = m above c):\n");
+        for (int r = 0; r < 32 && area_all[static_cast<std::size_t>(r)] > 0.0; ++r) {
+            std::printf("   ring %2d: unbounded %.4f, divided %.4f\n", r,
+                        area_unb[static_cast<std::size_t>(r)] / area_all[static_cast<std::size_t>(r)],
+                        area_div[static_cast<std::size_t>(r)] / area_all[static_cast<std::size_t>(r)]);
+        }
     }
     return 0;
 }

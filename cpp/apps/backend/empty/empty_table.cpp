@@ -1,6 +1,6 @@
-// empty_table SCENE n K q [OUT [s [c [rings]]]]: the empty space's table by geometry
+// empty_table SCENE n K q [OUT [s [c]]]: the empty space's table by geometry
 // with a q x q rule, an s x s rule of sub-directions for the receiving squares (s 8
-// when not given) and the strata across the rim (c 1/4 and 3 rings when not given;
+// when not given) and the strata across d_n (c 1/4 when not given;
 // c "off" or 0: none), from the interface in OUT/SCENE/n<n>_K<K>/interface alone,
 // written to .../empty_q<q> (OUT = the build's cpp/out when not given or given as -).
 #include <algorithm>
@@ -18,7 +18,7 @@ using namespace bolt;
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (argc < 5) {
-        std::fprintf(stderr, "usage: empty_table SCENE n K q [OUT [s [c [rings]]]]\n");
+        std::fprintf(stderr, "usage: empty_table SCENE n K q [OUT [s [c]]]\n");
         return 2;
     }
     const std::string name = argv[1];
@@ -29,12 +29,11 @@ int main(int argc, char** argv) {
                                    ? Real(0.0)
                                    : static_cast<Real>(std::stod(argv[7])))
                             : Real(0.25);
-    const int rings = argc > 8 ? std::stoi(argv[8]) : 3;
     const std::string base = out + "/" + name + "/n" + std::to_string(n) + "_K" + std::to_string(K);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = read_interface(base + "/interface");
     const auto t1 = std::chrono::steady_clock::now();
-    const EmptyTable t = empty_table(itf, q, s, c, rings);
+    const EmptyTable t = empty_table(itf, q, s, c);
     const auto t2 = std::chrono::steady_clock::now();
     const std::string dir = base + "/empty_q" + std::to_string(q);
     write_empty_table(t, itf, dir);

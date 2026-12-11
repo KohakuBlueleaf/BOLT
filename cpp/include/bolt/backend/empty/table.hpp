@@ -14,11 +14,9 @@ namespace bolt {
         // The s x s rule of sub-directions that divides a direction's weight among the
         // receiving squares (1: the square of the direction's centre).
         int s = 1;
-        // The strata across the rim (section 4): a sample of the `rings` rings next to
-        // the rim is divided into t = ceil(m / c) strata equal in d_n, at most 16;
-        // c = 0: none.
+        // The strata across d_n (section 4): a sub-square whose landing moves by m is
+        // divided into t = ceil(m / c) strata equal in d_n, at most 16; c = 0: none.
         Real c = 0.0;
-        int rings = 0;
         Triplets G;                // rows in-entries, columns out-entries on exposed parts
         std::vector<Real> sink;  // by entry: the share of an out-entry that meets nothing
         // By entry: the share that lands on a receiving face where it has no entry (a shared
@@ -47,17 +45,14 @@ namespace bolt {
     // divided among the receiving face's squares by an s x s rule of sub-directions over the
     // sub-square the direction stands for (section 4; s = 1: the centre's square alone, the
     // landing always the centre's).
-    // Near the rim (section 4): a sample of the `rings` rings of sub-squares next to
-    // the rim whose centroid landing moves by m (over the square root of the receiving
-    // piece's area) between the sub-square's inner and outer edges is divided
-    // across
-    // the rim into t = ceil(m / c) strata equal in d_n (at most 16; m infinite, so 16, where
-    // an edge direction does not reach a receiver's plane), each with its
-    // exact share and its node at its mean d_n at the centre's azimuth, each landed
-    // and attributed by the s x s rule over its own part of the sub-square. c = 0: no
-    // strata.
-    EmptyTable empty_table(const Interface& itf, int q, int s = 8, Real c = 0.25,
-                           int rings = 3);
+    // Across d_n (section 4): a sub-square whose centroid landing moves by m (over the
+    // square root of the receiving piece's area) between its inner and outer edges is
+    // divided into t = ceil(m / c) strata equal in d_n (at most 16; m infinite, so 16,
+    // where an edge direction does not reach a receiver's plane), each with its exact
+    // share and its node at its mean d_n at the centre's azimuth, each landed and
+    // attributed by the s x s rule over its own part of the sub-square. Every sub-square
+    // of every square is tested. c = 0: no strata.
+    EmptyTable empty_table(const Interface& itf, int q, int s = 8, Real c = 0.25);
 
     // The part of the computation for one out-piece and one direction d (d . normal > 0):
     // for each receiving in-entry, the share of the piece's area; and the shares to the
