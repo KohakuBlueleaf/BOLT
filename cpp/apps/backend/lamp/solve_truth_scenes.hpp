@@ -13,6 +13,7 @@
 
 #include "bolt/unified/unified_cell.hpp"
 #include "frontend/kinds_solve_scenes.hpp"
+#include "common/fog_room.hpp"
 
 namespace solve_truth {
 
@@ -40,6 +41,17 @@ namespace solve_truth {
     // of scene/scenes.hpp and of the kit (the triangle kind), then, with arrangement=1, the
     // hand-written arrangements. Example (one line):
     //   {"my_room", [](const SceneCounts& c) { MadeScene m; m.cells = my_cells(c.n, c.K); return m; }},
+    // The fog room (frontend/medium): the hand-written room with a block of medium under the
+    // lamp, by the medium's extinction, albedo 0.8 and mean cosine g.
+    inline SceneMaker fog_room_scene(bolt::Real sigma, bolt::Real g) {
+        return [sigma, g](const SceneCounts& c) {
+            MadeScene m;
+            m.cells = fog_room::cells({sigma, {0.8, 0.8, 0.8}, g}, c.n, c.K, c.lp, c.ld, c.stream);
+            m.note = "the fog room: sigma " + std::to_string(sigma) + ", g " + std::to_string(g);
+            return m;
+        };
+    }
+
     inline std::vector<std::pair<std::string, SceneMaker>> extra_scenes() {
         std::vector<std::pair<std::string, SceneMaker>> list;
         // The front end's kinds (checks/frontend/kinds_solve_scenes.hpp): the empty space with
@@ -54,6 +66,17 @@ namespace solve_truth {
                                 m.regions = m.cells.size() - 1;
                                 return m;
                             }});
+        }
+        // The fog room (checks/common/fog_room.hpp): the medium kind under the lamp.
+        for (auto& e : std::vector<std::pair<std::string, SceneMaker>>{{"fog_g0", fog_room_scene(1.2, 0.0)},
+                {"fog_g03", fog_room_scene(1.2, 0.3)},
+                {"fog_fwd05", fog_room_scene(1.2, 0.5)},
+                {"fog_back05", fog_room_scene(1.2, -0.5)},
+                {"fog_fwd08", fog_room_scene(1.2, 0.8)},
+                {"fog_back08", fog_room_scene(1.2, -0.8)},
+                {"fog_thin", fog_room_scene(0.2 / 1.5, 0.3)},
+                {"fog_thick", fog_room_scene(5.0 / 1.5, 0.3)}}) {
+            list.push_back(std::move(e));
         }
         return list;
     }

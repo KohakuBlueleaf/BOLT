@@ -49,6 +49,23 @@ namespace fog_room {
         return a;
     }
 
+    // The unified cells of the room with the fog (the cells in the arrangement's order,
+    // the fog last), for the programs that take cells: the cells' bins n and K and the
+    // builder's lp and ld (the counts of the slabs' own field parts).
+    inline std::vector<UnifiedCell> cells(const Fog& fog, int n, int K, int lp, int ld,
+                                          unsigned long long stream) {
+        ArrangementCounts counts;
+        counts.n = n;
+        counts.K = K;
+        counts.passage = {lp, ld, 4, stream};
+        Arrangement a = arrangement(fog, 8, 8, counts);
+        std::vector<UnifiedCell> out;
+        for (HandmadeCell& h : a.cells) {
+            out.push_back(std::move(h.cell));
+        }
+        return out;
+    }
+
     // The scene fog of the earlier path tracer with the same medium.
     inline Scene scene(const Fog& fog, int width, int height, bool with_fog = true) {
         if (!with_fog) {
