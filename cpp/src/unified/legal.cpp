@@ -428,6 +428,14 @@ namespace bolt {
                         entries.out_ref[static_cast<std::size_t>(o)].piece)]
                     .face;
             };
+            // The largest value of the table in the entries' measure (the scale of the
+            // absolute part of the allowance).
+            Real biggest = 0.0;
+            for (const auto& [rc, t] : g.in_out) {
+                biggest = std::max(
+                    biggest, entries.in_measure[static_cast<std::size_t>(rc.second)] *
+                                 largest(t));
+            }
             for (const auto& [rc, t] : g.in_out) {
                 const int o = rc.first, i = rc.second;
                 const EntryRef ri = entries.in_ref[static_cast<std::size_t>(i)];
@@ -448,8 +456,11 @@ namespace bolt {
                     const Real mean = Real(0.5) * (channel(a, c) + channel(b, c));
                     const Real sa = nu_i * noise(mean / nu_i, rays_of(i));
                     const Real sb = nu_o * noise(mean / nu_o, rays_of(orr));
+                    // A pair both of whose values are rounding of the table's largest
+                    // is equal: the allowance has an absolute part as well as the
+                    // relative.
                     const Real bound =
-                        allow * (channel(a, c) + channel(b, c)) +
+                        allow * (channel(a, c) + channel(b, c) + biggest) +
                         options.standard_errors * std::sqrt(sa * sa + sb * sb);
                     const Real dev = std::abs(channel(a, c) - channel(b, c));
                     if (dev > 0.0) {
@@ -524,6 +535,12 @@ namespace bolt {
             Blocks blocks[3];
             Real scale = 0.0;
             std::map<std::pair<int, int>, bool> seen;
+            Real biggest = 0.0;
+            for (const Table* t : {&g.in_out, &b.in_out}) {
+                for (const auto& [rc, v] : *t) {
+                    biggest = std::max(biggest, largest(v));
+                }
+            }
             const auto visit = [&](int o, int i) {
                 if (seen[{o, i}]) {
                     return;
@@ -535,7 +552,7 @@ namespace bolt {
                     const Real sy =
                         noise(channel(x, c), built.rays[static_cast<std::size_t>(i)]);
                     const Real bound =
-                        allow * (channel(x, c) + channel(y, c)) +
+                        allow * (channel(x, c) + channel(y, c) + biggest) +
                         options.standard_errors * std::sqrt(sx * sx + sy * sy);
                     const Real dev = std::abs(channel(x, c) - channel(y, c));
                     if (dev > 0.0) {

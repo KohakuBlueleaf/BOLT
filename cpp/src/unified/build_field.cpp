@@ -67,6 +67,9 @@ namespace bolt {
             Colour absorbed{}, cut{}, lost{};
             // The weight that reached an out-entry (kept and mixed together).
             Colour landed{};
+            // The calls the column's lines made of the ray part: answers (the segments:
+            // a line's way from one answer to the next) and line draws.
+            long answers = 0, draws = 0;
         };
 
         // One line of a walk and the events it has had.
@@ -92,6 +95,7 @@ namespace bolt {
                 const Pending cur = stack.back();
                 stack.pop_back();
                 const Answer a = rays.answer(cur.line, row);
+                ++fate.answers;
                 switch (a.kind) {
                 case Answer::Kind::PASS: {
                     const int out = locator.find(a.face, a.st, a.direction);
@@ -113,6 +117,7 @@ namespace bolt {
                     for (int i = 0; i <= a.lines; ++i) {
                         const std::uint64_t e = static_cast<std::uint64_t>(cur.events);
                         const std::uint64_t key = mix64(cur.line.key ^ (e << 20) ^ i);
+                        ++fate.draws;
                         const LineDraw d =
                             rays.line(a.handle, i,
                                       {keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
@@ -247,14 +252,15 @@ namespace bolt {
         built.losses.cut = built.losses.absorbed;
         built.losses.lost = built.losses.absorbed;
         built.rays.assign(static_cast<std::size_t>(n_in), 0);
+        built.answers.assign(static_cast<std::size_t>(n_in), 0);
         built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
         // By in-entry: the column of what arrived kept and of what arrived mixed.
         std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
             mixed_rows(static_cast<std::size_t>(n_in));
         std::vector<std::vector<Colour>> kept_vals(static_cast<std::size_t>(n_in)),
             mixed_vals(static_cast<std::size_t>(n_in));
-        long total_rays = 0;
-#pragma omp parallel reduction(+ : total_rays)
+        long total_rays = 0, total_answers = 0, total_draws = 0;
+#pragma omp parallel reduction(+ : total_rays, total_answers, total_draws)
         {
             Column kept(n_out), mixed(n_out);
 #pragma omp for schedule(dynamic, 1)
@@ -346,11 +352,16 @@ namespace bolt {
                         }
                         built.column_se[ce] = se;
                     }
+                    built.answers[ce] = fate.answers;
                     total_rays += static_cast<long>(ray);
+                    total_answers += fate.answers;
+                    total_draws += fate.draws;
                 }
             }
         }
         built.total_rays = total_rays;
+        built.total_answers = total_answers;
+        built.total_line_draws = total_draws;
         std::vector<int> group_of_column(static_cast<std::size_t>(n_in));
         for (int e = 0; e < n_in; ++e) {
             group_of_column[static_cast<std::size_t>(e)] =
@@ -480,6 +491,9 @@ namespace bolt {
         auto made = std::make_shared<const BuiltFieldPart>(
             build_field_part(cell, entries, counts));
         built_.emplace(key, made);
+        lines += made->total_rays;
+        answers += made->total_answers;
+        line_draws += made->total_line_draws;
         return made;
     }
 

@@ -372,6 +372,94 @@ int main(int argc, char** argv) {
                "a column above 1 beyond its allowance still fails");
     }
 
+    // --- a pair that is zero on one side and rounding on the other ---
+    std::printf("reciprocity: a rounding zero on one side of a pair\n");
+    {
+        // Six pieces (K = 1, one piece a face), every piece sending 0.1 to every other
+        // by a symmetric table: reciprocal. Then the pair (1 <- 0) and (0 <- 1) made
+        // one exactly 0 and the other 1e-17, then 0.05.
+        const CellGeometry g = box_geometry({1.0, 1.0, 1.0}, 1, 1);
+        const CellEntries e = box_entries(g);
+        const auto cell_with = [&](Real a, Real b) {
+            UnifiedCell c;
+            c.geometry = g;
+            c.declaration.gives = Gives::FIELD_ONLY;
+            std::vector<int> rows, cols, group;
+            std::vector<Colour> vals;
+            for (int p = 0; p < 6; ++p) {
+                group.push_back(p);
+                for (int q = 0; q < 6; ++q) {
+                    if (p == q) {
+                        continue;
+                    }
+                    Real v = 0.1;
+                    if (p == 0 && q == 1) {
+                        v = a;
+                    } else if (p == 1 && q == 0) {
+                        v = b;
+                    }
+                    rows.push_back(p);
+                    cols.push_back(q);
+                    vals.push_back({v, v, v});
+                }
+            }
+            Block block;
+            block.from = {SetKind::IN, 0};
+            block.to = {SetKind::OUT, 0};
+            block.payload = make_sparse_block(rows, cols, vals, group, 6);
+            c.field.blocks.push_back(std::move(block));
+            return c;
+        };
+        LegalOptions o;
+        o.standard_errors = STANDARD_ERRORS;
+        const LegalReport same = legal(cell_with(0.1, 0.1), e, o);
+        const LegalReport rounding = legal(cell_with(0.0, 1.0e-17), e, o);
+        const LegalReport one_sided = legal(cell_with(0.0, 0.05), e, o);
+        std::printf(
+            "    exact pair: reciprocity %s; 0 against 1e-17: %s (worst %.3g); 0 "
+            "against "
+            "0.05: %s\n",
+            row_ok(same, "reciprocity") ? "ok" : "FAILS",
+            row_ok(rounding, "reciprocity") ? "ok" : "FAILS",
+            [&] {
+                for (const LegalRow& r : rounding.rows) {
+                    if (r.name == "reciprocity") {
+                        return r.worst;
+                    }
+                }
+                return Real(0);
+            }(),
+            row_ok(one_sided, "reciprocity") ? "ok" : "FAILS");
+        expect(row_ok(same, "reciprocity") && row_ok(rounding, "reciprocity"),
+               "a pair of 0 and rounding size is equal, not infinitely far");
+        expect(!row_ok(one_sided, "reciprocity"), "a truly one-sided pair still fails");
+    }
+
+    // --- the glass ball's reciprocity against the builder's lines ---
+    std::printf("the glass ball: reciprocity worst ratio (1 = the allowance) by lines "
+                "and key\n");
+    {
+        const HandmadeCell ball = glass_ball({1.0, 1.0, 1.0}, 3, 4, 0.5, 1.5);
+        Real highest = 0.0;
+        for (const int l : {4, 8, 16}) {
+            std::printf("    %2d x %-2d lines:", l, l);
+            for (const std::uint64_t key : {17, 18, 19}) {
+                LegalOptions o = options_of(ball);
+                o.build = {l, l, WALK_EVENTS, key};
+                const LegalReport r = legal(ball.cell, ball.entries, o);
+                for (const LegalRow& row : r.rows) {
+                    if (row.name == "reciprocity") {
+                        std::printf(" %.3f", row.worst);
+                        highest = std::max(highest, row.worst);
+                    }
+                }
+            }
+            std::printf("\n");
+        }
+        expect(highest <= 1.0, "the glass ball's reciprocity stays below its allowance "
+                               "at 4, 8 and 16 lines");
+    }
+
     // --- (3) the cells made illegal on purpose ---
     std::printf(
         "legality: the cells made illegal on purpose (each must fail its row)\n");
