@@ -57,6 +57,8 @@ and its programs (`bolt_app`); a new area is added to the list of areas in
     cmake --build cpp/out/build -j 8
     ctest --test-dir cpp/out/build
 
+`ctest -LE long` is the default run and `ctest -L long` runs the long checks.
+
 Every program is built for both real types; `NAME --dtype=fp64|fp32 ...` (default `fp64`)
 runs the one asked for, and `--numerics=FILE` sets thresholds (`configs/numerics_fp32.txt` is
 an example to start from in single precision).
