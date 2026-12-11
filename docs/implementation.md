@@ -39,7 +39,7 @@ that is checked without looking at a picture. Speed is whatever that costs.
    of sizes and index maps) and can be run alone from the files of the stages before it.
 6. **Determinism.** A sampling pattern is a function of what it samples (the cell's key, the
    entry's index, the pixel) and of nothing else; two runs give identical bytes.
-7. **Nothing global reads a cell's content.** The stages outside `cells/` see regions, faces,
+7. **Nothing global reads a cell's content.** The stages outside `frontend/` see regions, faces,
    entries and the cell contract's answers. They test no triangle and read no material.
 
 ## 1. Scene
@@ -911,7 +911,7 @@ Three pictures are made of every scene, by one program:
 ### 7.1 The read on unified cells
 
 Section 7 gives the mathematics of the read; this is its form on unified cells (5.1). The
-read (`readout/`) sees a cell only as a unified cell: it never reads a triangle, a material or
+read (`backend/read/`) sees a cell only as a unified cell: it never reads a triangle, a material or
 an albedo, never asks what kind a cell is and never refuses a legal operator. It is given
 the assembly (the global numbering, each cell's entries) and the solve's solution (`u`,
 `xu`, `d_pos`, `d_dir` by entry, the cells' products), after `prepare_operators` has bound
@@ -1078,7 +1078,7 @@ Everything below is that sentence applied at each stage.
   a surface, and the cell answers exit, surface or absorbed. A sharp surface inside the cell is
   the cell's own matter: the cell follows the branch itself, multiplies the weight, counts the
   sharp event, and goes on, so that the "surface" it answers is always a SMOOTHING vertex. The
-  answer carries the weight and the count of sharp events passed. Nothing outside `cells/`
+  answer carries the weight and the count of sharp events passed. Nothing outside `frontend/`
   learns what a mirror is.
 - **Emission met by a line** is counted when the line has met no smoothing event yet, or has
   passed at least one sharp surface since its last smoothing event; otherwise it was already

@@ -1,0 +1,74 @@
+// The cells' operators on the assembly's entries (docs/implementation.md 6.4): each
+// cell's field part expressed on the entries the assembly gave it, and applied as one
+// operator F on the scene's unknowns. The solve sees nothing of a cell but its blocks.
+//
+// The unknowns are the assembly's (EntryNumbering): the global entries first, then each
+// cell's private unknowns. F reads the in-entries and the private unknowns and writes
+// the out-entries and the private unknowns; a vector by unknown has the in-entries' and
+// the out-entries' places in one array (a vector that is a field on the in-entries has
+// zeros on the out-entries, and the reverse).
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "bolt/backend/assembly/assemble.hpp"
+#include "bolt/unified/build_field.hpp"
+
+namespace bolt {
+
+    // The field parts of all cells of a scene.
+    struct Operators {
+        // By cell given: its field part on the assembly's entries (equal cells built by
+        // the framework share one); null for a cell with no region.
+        std::vector<std::shared_ptr<const FieldPart>> parts;
+        // By cell given: the builder's losses by the cell's in-entry (its own
+        // numbering); null where `express` made the part (the cell states no losses).
+        std::vector<std::shared_ptr<const FieldLosses>> losses;
+        // The framework's builder: cells it built, cells that took a built part from
+        // the cache, lines it walked (misses only).
+        long builds = 0, cache_hits = 0, lines = 0;
+        // Cells whose part `express` made.
+        long expressed = 0;
+    };
+
+    // For every cell with a region its field part on `scene`'s entries: the cell's
+    // `callbacks.express(entries)` when it is set, else the framework's builder through
+    // the ray part with `counts` (through one FieldCache: equal cells are built once).
+    // `express` is called EXACTLY ONCE a cell, with the cell's entries of the assembly,
+    // in the cells' order and never in parallel, before anything else uses the cell: it
+    // also rebinds the cell's own state to those entries (its ray part's rows then name
+    // them). So after prepare_operators every cell is bound to the assembly's entries
+    // (the lamp side and the read run after it), a cell object is bound to one
+    // CellEntries at a time, and cells that are copies of one another (they share that
+    // state) cannot both stay bound in one scene. A cell with `express` never goes
+    // through the cache; only the builder does.
+    // The part is also stored as the cell's `field`, and the private unknowns are then
+    // numbered (number_private_unknowns). Throws std::invalid_argument for a cell with a
+    // region and neither `express` nor a ray part, and for a block that does not go from
+    // IN or PRIVATE to OUT or PRIVATE (a block with a PRODUCT set is a read's row: kept,
+    // never applied here).
+    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
+                                const FieldBuildCounts& counts);
+
+    // The storage formats an `apply` takes, as bits of a mask (BlockFormat's order).
+    constexpr unsigned FORMAT_SPARSE = 1u, FORMAT_LOW_RANK = 2u, FORMAT_DENSE = 4u,
+                       FORMAT_APPLY = 8u, FORMAT_ALL = 15u;
+
+    // y = F x by unknown: every block of every cell applied, from its source set (IN or
+    // PRIVATE) of x to its destination set (OUT or PRIVATE) of y; the places of x on the
+    // out-entries are not read, y is zero on the in-entries. SPARSE and APPLY blocks are
+    // applied; a LOW_RANK or DENSE block throws std::logic_error ("... format not built
+    // yet"). `formats` selects the blocks whose format bit is set. Parallel over cells;
+    // an APPLY callback is called from one thread at a time for a cell and may be called
+    // from several for different cells. x must have unknown_count places (else
+    // std::invalid_argument).
+    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene,
+                              const std::vector<Colour>& x,
+                              unsigned formats = FORMAT_ALL);
+
+    // The number of values one application of F touches: the nonzeros of the SPARSE
+    // blocks (an APPLY block's cost is the cell's, not counted).
+    long apply_count(const Operators& ops);
+
+}  // namespace bolt

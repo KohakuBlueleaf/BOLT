@@ -1,0 +1,195 @@
+#include "bolt/frontend/handmade/arrangements.hpp"
+
+#include <stdexcept>
+
+#include "bolt/backend/carry/rays_from_field.hpp"
+#include "bolt/frontend/handmade/empty_space.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        // The room's interior is [0, W] x [0, H] x [0, D]; its walls are T thick (the
+        // scenes' own numbers).
+        constexpr Real W = 4.0, H = 3.0, D = 5.0, T = 0.2;
+
+        // The faces of a box: 2 a + 1 looks along +e_a, 2 a along -e_a.
+        constexpr int MINUS_X = 0, PLUS_X = 1, MINUS_Y = 2, PLUS_Y = 3, MINUS_Z = 4,
+                      PLUS_Z = 5;
+
+        const Colour FLOOR{0.60, 0.55, 0.50}, CEILING{0.70, 0.70, 0.70},
+            WALL_X0{0.65, 0.30, 0.25}, WALL_X1{0.30, 0.60, 0.35},
+            WALL_Z0{0.60, 0.60, 0.60}, WALL_Z1{0.55, 0.55, 0.62},
+            PANEL{0.5, 0.5, 0.5}, PANEL_LE{12.0, 11.0, 9.5},
+            MIRROR{0.82, 0.84, 0.86};
+
+        struct Builder {
+            const ArrangementCounts& counts;
+            SlabParts parts;
+            Arrangement* out;
+
+            // Places a cell of the box [lo, hi].
+            void place(HandmadeCell h, Vec3 lo, Vec3 hi) const {
+                h.cell.placement.origin = 0.5 * (lo + hi);
+                out->cells.push_back(std::move(h));
+            }
+            // The table's ray part for a cell that gives the field part only.
+            HandmadeCell tabled(HandmadeCell h) const {
+                if (parts == SlabParts::FIELD_ONLY) {
+                    h.cell.rays = rays_from_field(h.cell, h.entries);
+                }
+                return h;
+            }
+            void slab(Vec3 lo, Vec3 hi, int face, Colour rho) const {
+                const Vec3 half = 0.5 * (hi - lo);
+                place(tabled(diffuse_slab(half, counts.n, counts.K, face, rho, parts,
+                                          counts.passage)),
+                      lo, hi);
+            }
+            void mirror(Vec3 lo, Vec3 hi, int face, Colour k) const {
+                place(mirror_slab(0.5 * (hi - lo), counts.n, counts.K, face, k), lo,
+                      hi);
+            }
+            // The panel: a diffuse slab (albedo 0.5) that also emits PANEL_LE over its
+            // whole face: the source of the lamp cell of the same box, and the emission
+            // at its events (the radiance it gives a line that meets it).
+            void panel(Vec3 lo, Vec3 hi, int face) const {
+                const Vec3 half = 0.5 * (hi - lo);
+                const SlabParts panel_parts =
+                    parts == SlabParts::FIELD_ONLY ? SlabParts::BOTH : parts;
+                HandmadeCell h = diffuse_slab(half, counts.n, counts.K, face, PANEL,
+                                              panel_parts, counts.passage);
+                const HandmadeCell lamp_cell = lamp(half, counts.n, counts.K, face,
+                                                    {0.0, 0.0}, {1.0, 1.0}, PANEL_LE);
+                h.cell.source = lamp_cell.cell.source;
+                // The lamp reports `reachable` false for a point behind its face; the
+                // walk reads an unreachable source as a delta (a point light), so the
+                // panel gives no radiance there.
+                const auto toward = lamp_cell.cell.source.toward;
+                h.cell.source.toward = [toward](Vec3 x, Vec2 u) {
+                    SourceToward t = toward(x, u);
+                    if (!t.reachable) {
+                        t.radiance = Colour{};
+                    }
+                    return t;
+                };
+                h.cell.abilities.set(Ability::ANALYTIC_SOURCE);
+                h.cell.abilities.emitters = lamp_cell.cell.abilities.emitters;
+                h.cell.declaration.content = 0;
+                const RayPart base = h.cell.rays;
+                h.cell.rays.answer = [base](const Line& line, Receiver& row) {
+                    Answer a = base.answer(line, row);
+                    if (a.kind == Answer::Kind::EVENT) {
+                        a.value = line.weight * PANEL_LE;
+                    }
+                    return a;
+                };
+                place(std::move(h), lo, hi);
+            }
+
+            // The shell: floor, ceiling (four boxes about the panel [1.5, 2.5] x [2, 3]
+            // in x, z; the panel is the lamp, an ordinary ceiling box, or no ceiling at
+            // all), the side walls and the front wall; the back wall is `back`.
+            enum class Top { LAMP, PLAIN, OPEN };
+            void shell(Top top) const {
+                slab({-T, -T, -T}, {W + T, 0.0, D + T}, PLUS_Y, FLOOR);
+                if (top != Top::OPEN) {
+                    slab({-T, H, -T}, {W + T, H + T, 2.0}, MINUS_Y, CEILING);
+                    slab({-T, H, 3.0}, {W + T, H + T, D + T}, MINUS_Y, CEILING);
+                    slab({-T, H, 2.0}, {1.5, H + T, 3.0}, MINUS_Y, CEILING);
+                    slab({2.5, H, 2.0}, {W + T, H + T, 3.0}, MINUS_Y, CEILING);
+                }
+                if (top == Top::LAMP) {
+                    panel({1.5, H, 2.0}, {2.5, H + T, 3.0}, MINUS_Y);
+                } else if (top == Top::PLAIN) {
+                    slab({1.5, H, 2.0}, {2.5, H + T, 3.0}, MINUS_Y, CEILING);
+                }
+                slab({-T, 0.0, -T}, {0.0, H, D + T}, PLUS_X, WALL_X0);
+                slab({W, 0.0, -T}, {W + T, H, D + T}, MINUS_X, WALL_X1);
+                slab({0.0, 0.0, D}, {W, H, D + T}, MINUS_Z, WALL_Z1);
+            }
+            void back_wall() const {
+                slab({0.0, 0.0, -T}, {W, H, 0.0}, PLUS_Z, WALL_Z0);
+            }
+            // The back wall with the mirror [1, 3] x [0.6, 2.25] in its face.
+            void mirror_wall() const {
+                slab({0.0, 0.0, -T}, {W, 0.6, 0.0}, PLUS_Z, WALL_Z0);
+                slab({0.0, 2.25, -T}, {W, H, 0.0}, PLUS_Z, WALL_Z0);
+                slab({0.0, 0.6, -T}, {1.0, 2.25, 0.0}, PLUS_Z, WALL_Z0);
+                slab({3.0, 0.6, -T}, {W, 2.25, 0.0}, PLUS_Z, WALL_Z0);
+                mirror({1.0, 0.6, -T}, {3.0, 2.25, 0.0}, PLUS_Z, MIRROR);
+            }
+        };
+
+    }  // namespace
+
+    std::vector<const UnifiedCell*> Arrangement::pointers() const {
+        std::vector<const UnifiedCell*> p;
+        for (const HandmadeCell& h : cells) {
+            p.push_back(&h.cell);
+        }
+        return p;
+    }
+
+    Arrangement make_arrangement(const std::string& name, int width, int height,
+                                 const ArrangementCounts& counts) {
+        Arrangement a;
+        a.name = name;
+        SlabParts parts = SlabParts::BOTH;
+        if (name == "room_rays_only") {
+            parts = SlabParts::RAYS_ONLY;
+        } else if (name == "room_field_only") {
+            parts = SlabParts::FIELD_ONLY;
+        } else if (name != "room" && name != "mirror_wall" && name != "room_point" &&
+                   name != "room_env" && name != "slab_point" && name != "slab_env") {
+            throw std::invalid_argument("unknown arrangement: " + name);
+        }
+        const Builder b{counts, parts, &a};
+        // The scenes' camera: from (2, 1.6, 4.85) at (2, 0.9, 0), 70 degrees across.
+        a.camera.position = {2.0, 1.6, 4.85};
+        a.camera.forward = {0.0, 0.9 - 1.6, 0.0 - 4.85};
+        a.camera.up = {0.0, 1.0, 0.0};
+        a.camera.fov_x_degrees = 70.0;
+        if (name == "slab_point" || name == "slab_env") {
+            // One diffuse slab (its top face the surface) with a point light above it,
+            // or under a constant environment, seen from above.
+            b.slab({-3.0, -0.2, -3.0}, {3.0, 0.0, 3.0}, PLUS_Y, FLOOR);
+            if (name == "slab_point") {
+                const PointLight light{{0.5, 1.5, 0.3}, {4.0, 3.0, 2.0}};
+                a.cells.push_back(
+                    empty_space({0.0, 0.0, 0.0}, 20.0, light, std::nullopt));
+            } else {
+                a.cells.push_back(empty_space({0.0, 0.0, 0.0}, 20.0, std::nullopt,
+                                              Colour{0.8, 0.8, 0.8}));
+            }
+            a.camera.position = {0.0, 2.5, 3.5};
+            a.camera.forward = {0.0, -2.5, -3.5};
+            a.camera.fov_x_degrees = 60.0;
+        } else {
+            const Builder::Top top = name == "room_point" ? Builder::Top::PLAIN
+                                     : name == "room_env" ? Builder::Top::OPEN
+                                                          : Builder::Top::LAMP;
+            b.shell(top);
+            if (name == "mirror_wall") {
+                b.mirror_wall();
+            } else {
+                b.back_wall();
+            }
+            // The empty space, with a sphere that holds the room (centre and radius).
+            if (name == "room_point") {
+                // The lamp's place a little under the ceiling, its intensity the
+                // panel's power (pi Le) over 4 pi.
+                a.cells.push_back(empty_space(
+                    {2.0, 1.5, 2.5}, 10.0,
+                    PointLight{{2.0, 2.9, 2.5}, 0.25 * PANEL_LE}, std::nullopt));
+            } else if (name == "room_env") {
+                a.cells.push_back(empty_space({2.0, 1.5, 2.5}, 10.0, std::nullopt,
+                                              Colour{1.0, 1.0, 1.0}));
+            }
+        }
+        a.camera.width = width;
+        a.camera.height = height;
+        return a;
+    }
+
+}  // namespace bolt

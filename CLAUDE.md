@@ -20,18 +20,29 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   `--numerics=FILE`, with one written default under every type; no such literal in
   the code or the checks. No length is a parameter; tolerances are relative to what they
   guard. No ray is offset to get off a surface or through a face.
-- A stage outside `cells/` never tests a primitive or reads a material: it asks the cell.
+- A stage outside `frontend/` never tests a primitive or reads a material: it asks the cell.
 - Every stage writes its product to files and runs alone from the files before it.
 
 ## Code conventions
 
 - C++20, the standard library and OpenMP only. `snake_case` functions, variables and files,
   `PascalCase` types, `UPPER_CASE` constants; 88 columns, 4 spaces, braces always.
-- One responsibility a module; a folder holds about a dozen files at most. A header says
-  what a function computes in one to three lines, by the equation's name where there is one;
-  reasons and derivations go to `docs/`.
-- A check is a program under `cpp/checks/` that prints the numbers of its identity and
-  returns non-zero when it fails; it is registered in `cpp/CMakeLists.txt` with `bolt_check`.
+- Layout (`cpp/README.md` has the table): `include/bolt/<path>/` and `src/<path>/` mirror
+  each other, and checks and programs sit under the same path: `checks/<path>/NAME.cpp`,
+  `apps/<path>/NAME.cpp`. `core`, `geometry`, `io`, `material`, `scene` are the shared
+  base; `unified` is the boundary type; `frontend/<kind>/` a kind of cell each, producing
+  unified cells; `backend/<stage>/` the stages from unified cells to pixels, including
+  nothing of `frontend/`, `scene/`, `material/` or `earlier/` (`backend_includes`);
+  `earlier/` the earlier chain, removed later.
+- One responsibility a module; a folder holds about a dozen files at most. A file holds one
+  scoped thing and its name says what; content that should be separate is not coupled in
+  one file; there is no cap on a file's size. One cell, one check, one program a file.
+  Whoever adds to an area edits that area's build list (`cpp/src/<path>/CMakeLists.txt`)
+  only. A header says what a function computes in one to three lines, by the equation's
+  name where there is one; reasons and derivations go to `docs/`.
+- A check is a program under `cpp/checks/<path>/` that prints the numbers of its identity
+  and returns non-zero when it fails; it is registered in its area's build list with
+  `bolt_check`.
   An exact identity (a sum, a ledger, the same thing computed twice) says the bookkeeping is
   right, never that a stage is right: a stage's evidence is a comparison with an independent
   truth with its standard error, on the hand-written unified cells as well as on the front

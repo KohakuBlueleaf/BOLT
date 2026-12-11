@@ -10,6 +10,7 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(OpenMP REQUIRED)
+enable_testing()
 
 # The one real type (docs/implementation.md 0.1) is the user's choice at start-up: every
 # library is built twice from the same source, with the suffix _fp64 (BOLT_REAL=double)
@@ -19,165 +20,25 @@ set(BOLT_TYPES fp64 fp32)
 set(BOLT_REAL_fp64 double)
 set(BOLT_REAL_fp32 float)
 
-# The libraries and programs whose fp32 variant waits for the solve's sources to be
+# The modules and programs whose fp32 variant waits for the solve's sources to be
 # converted to Real (lamp_end, solve, refine, entry_errors still hold a double).
-set(BOLT_FP32_WAITS solve solve_field field_truth render_field refine_field)
+set(BOLT_FP32_WAITS earlier/solve solve_field field_truth render_field refine_field)
 
-# Appends _<type> to each name of a list.
-function(bolt_suffixed out type)
-    set(result "")
-    foreach(n ${ARGN})
-        list(APPEND result ${n}_${type})
-    endforeach()
-    set(${out} ${result} PARENT_SCOPE)
-endfunction()
+set(BOLT_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+include(cmake/bolt.cmake)
 
-# One static library a module (src/<module>/*.cpp), headers under include/bolt/<module>/;
-# its dependencies are named without a suffix.
-foreach(T ${BOLT_TYPES})
-    add_library(bolt_core_${T} STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core/numerics.cpp)
-    target_include_directories(bolt_core_${T} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_compile_definitions(bolt_core_${T} PUBLIC BOLT_REAL=${BOLT_REAL_${T}})
-endforeach()
-
-function(bolt_module name)
-    file(GLOB sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/${name}/*.cpp)
-    if(sources)
-        foreach(T ${BOLT_TYPES})
-            if(T STREQUAL fp32 AND name IN_LIST BOLT_FP32_WAITS)
-                continue()
-            endif()
-            bolt_suffixed(deps ${T} ${ARGN})
-            add_library(bolt_${name}_${T} STATIC ${sources})
-            target_link_libraries(bolt_${name}_${T} PUBLIC bolt_core_${T}
-                                  OpenMP::OpenMP_CXX ${deps})
-        endforeach()
+# The areas in dependency order. Each has its own build list, src/<area>/CMakeLists.txt,
+# which names its module, its checks (checks/<area>/) and its programs (apps/<area>/):
+# whoever adds a file, a check or a program to an area edits that area's list only. A
+# list that does not exist yet is skipped.
+foreach(area
+        core geometry io material scene unified   # the shared base
+        frontend/handmade frontend/triangles      # the front end: a kind of cell each
+        backend/interface backend/empty backend/assembly backend/carry
+        backend/solve backend/lamp backend/read   # the back end
+        backend                                   # the checks of the whole back end
+        earlier/field earlier/read earlier/solve) # the earlier chain, removed later
+    if(EXISTS ${BOLT_ROOT}/src/${area}/CMakeLists.txt)
+        include(src/${area}/CMakeLists.txt)
     endif()
-endfunction()
-
-# A check is one program that returns 0 when its identity holds.
-enable_testing()
-function(bolt_check name)
-    add_executable(check_${name} checks/${name}.cpp)
-    bolt_suffixed(deps fp64 ${ARGN})
-    target_link_libraries(check_${name} PRIVATE bolt_core_fp64 ${deps})
-    add_test(NAME ${name} COMMAND check_${name})
-endfunction()
-
-bolt_check(core_squares)
-
-# The modules (src/<module>/*.cpp).
-bolt_module(io)
-bolt_module(geometry)
-bolt_module(unified bolt_geometry)
-bolt_module(carry bolt_unified bolt_geometry)
-
-# The hand-written unified cells: operators by formulas on a box (depend on unified only).
-file(GLOB handmade_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/handmade/src/*.cpp)
-foreach(T ${BOLT_TYPES})
-    add_library(bolt_handmade_${T} STATIC ${handmade_sources})
-    target_include_directories(bolt_handmade_${T}
-                               PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/handmade/include)
-    target_link_libraries(bolt_handmade_${T} PUBLIC bolt_unified_${T} bolt_carry_${T})
 endforeach()
-bolt_module(scene)
-bolt_module(interface bolt_geometry bolt_io)
-bolt_module(empty bolt_interface)
-bolt_module(material)
-bolt_module(cells bolt_geometry bolt_scene bolt_interface)
-bolt_module(read bolt_cells bolt_material)
-bolt_module(assembly bolt_interface bolt_empty bolt_unified)
-bolt_module(fieldsolve bolt_assembly bolt_unified)
-bolt_module(lampside bolt_carry bolt_assembly bolt_unified)
-bolt_module(readout bolt_carry bolt_assembly bolt_fieldsolve bolt_unified)
-bolt_module(field bolt_interface bolt_cells bolt_io)
-bolt_module(solve bolt_field bolt_empty bolt_read)
-
-bolt_check(geometry_polygons bolt_geometry)
-bolt_check(unified_type bolt_unified)
-bolt_check(unified_legal bolt_handmade)
-bolt_check(unified_convergence bolt_handmade)
-bolt_check(handmade bolt_handmade)
-bolt_check(carry bolt_carry bolt_handmade bolt_read bolt_scene bolt_io)
-target_compile_definitions(check_carry PRIVATE
-                           BOLT_OUT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/out")
-bolt_check(scene_build bolt_scene)
-bolt_check(interface_parts bolt_interface bolt_scene bolt_empty bolt_cells)
-bolt_check(empty_table bolt_empty bolt_scene bolt_cells)
-bolt_check(ownership bolt_cells)
-bolt_check(emitters bolt_cells)
-bolt_check(solid_angle bolt_cells)
-bolt_check(traced_control bolt_read)
-bolt_check(invariance bolt_read)
-bolt_check(particles_ledger bolt_read)
-bolt_check(furnace bolt_read)
-bolt_check(direct_forms bolt_read)
-bolt_check(environment bolt_read)
-bolt_check(walk_cut bolt_read)
-bolt_check(plane_ties bolt_read)
-bolt_check(polyhedra bolt_read bolt_interface)
-bolt_check(particle_visits bolt_read)
-bolt_check(region_index bolt_geometry bolt_scene)
-bolt_check(gltf_scene bolt_read bolt_scene)
-bolt_check(mirrors bolt_read)
-bolt_check(medium bolt_read bolt_material bolt_scene)
-bolt_check(medium_law bolt_material)
-bolt_check(caustic bolt_read)
-bolt_check(sharp_contained)
-bolt_check(assembly_includes)
-bolt_check(assembly_scene bolt_assembly bolt_handmade)
-bolt_check(assembly_evidence bolt_assembly bolt_handmade bolt_scene bolt_cells)
-bolt_check(fieldsolve_operators bolt_fieldsolve bolt_handmade)
-bolt_check(lamp_side bolt_lampside bolt_fieldsolve bolt_handmade)
-bolt_check(fieldsolve_solve bolt_fieldsolve bolt_lampside bolt_carry bolt_handmade)
-bolt_check(readout bolt_readout bolt_fieldsolve bolt_carry bolt_assembly bolt_handmade bolt_io)
-bolt_check(numerics)
-target_compile_definitions(check_numerics PRIVATE
-                           BOLT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(check_assembly_includes PRIVATE
-                           BOLT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(check_sharp_contained PRIVATE
-                           BOLT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-bolt_check(field_form bolt_field bolt_scene)
-bolt_check(field_solve bolt_solve bolt_scene)
-bolt_check(lamp_end bolt_solve bolt_scene)
-bolt_check(field_read bolt_read bolt_solve bolt_scene)
-bolt_check(refine_field bolt_solve bolt_scene)
-
-# The programs, one a stage; they write under cpp/out/. Each is built for both types
-# (NAME.fp64, NAME.fp32) and NAME is the launcher (apps/launcher.cpp).
-function(bolt_app name)
-    foreach(T ${BOLT_TYPES})
-        if(T STREQUAL fp32 AND name IN_LIST BOLT_FP32_WAITS)
-            continue()
-        endif()
-        bolt_suffixed(deps ${T} ${ARGN})
-        add_executable(${name}_${T} apps/${name}.cpp)
-        set_target_properties(${name}_${T} PROPERTIES OUTPUT_NAME ${name}.${T})
-        target_link_libraries(${name}_${T} PRIVATE bolt_core_${T} ${deps})
-        target_compile_definitions(${name}_${T} PRIVATE
-                                   BOLT_OUT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/out")
-    endforeach()
-    add_executable(${name} apps/launcher.cpp)
-    target_compile_definitions(${name} PRIVATE BOLT_APP_NAME="${name}")
-    add_dependencies(${name} ${name}_fp64)
-    if(NOT name IN_LIST BOLT_FP32_WAITS)
-        add_dependencies(${name} ${name}_fp32)
-    endif()
-endfunction()
-bolt_app(render_control bolt_read bolt_io)
-bolt_app(render_traced bolt_read bolt_io)
-bolt_app(interface_dump bolt_interface bolt_scene bolt_cells)
-bolt_app(empty_table bolt_empty)
-bolt_app(field_build bolt_field bolt_scene)
-bolt_app(solve_field bolt_solve bolt_scene)
-bolt_app(field_truth bolt_solve bolt_scene)
-bolt_app(render_field bolt_read bolt_solve bolt_scene)
-bolt_app(refine_field bolt_solve bolt_scene)
-bolt_app(control_segments bolt_read bolt_scene)
-bolt_app(stage_times bolt_read bolt_scene)
-bolt_app(render_reference bolt_read bolt_io bolt_scene)
-bolt_app(render_reference_caustic bolt_read bolt_io bolt_scene)
-bolt_app(scale_counts bolt_empty bolt_scene bolt_cells)
-bolt_app(trace_handmade bolt_carry bolt_handmade bolt_io)
-bolt_app(render_unified bolt_readout bolt_fieldsolve bolt_carry bolt_assembly bolt_handmade bolt_io)

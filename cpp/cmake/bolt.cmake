@@ -1,0 +1,61 @@
+# The functions every build list uses. A module is a folder PATH (for example
+# backend/carry) holding include/bolt/PATH/ and src/PATH/; its libraries are named
+# bolt_<PATH with / as _>_<type>, and a dependency is named without the suffix.
+
+# Appends _<type> to each name of a list.
+function(bolt_suffixed out type)
+    set(result "")
+    foreach(n ${ARGN})
+        list(APPEND result ${n}_${type})
+    endforeach()
+    set(${out} ${result} PARENT_SCOPE)
+endfunction()
+
+# One static library a module (src/<PATH>/*.cpp), once for each real type.
+function(bolt_module path)
+    file(GLOB sources CONFIGURE_DEPENDS ${BOLT_ROOT}/src/${path}/*.cpp)
+    if(sources)
+        string(REPLACE "/" "_" id ${path})
+        foreach(T ${BOLT_TYPES})
+            if(T STREQUAL fp32 AND path IN_LIST BOLT_FP32_WAITS)
+                continue()
+            endif()
+            bolt_suffixed(deps ${T} ${ARGN})
+            add_library(bolt_${id}_${T} STATIC ${sources})
+            target_link_libraries(bolt_${id}_${T} PUBLIC bolt_core_${T}
+                                  OpenMP::OpenMP_CXX ${deps})
+        endforeach()
+    endif()
+endfunction()
+
+# A check is one program (checks/<PATH>/<name>.cpp, executable check_<name>, test <name>)
+# that returns 0 when its identity holds. checks/ is on its include path (common/...).
+function(bolt_check path name)
+    add_executable(check_${name} checks/${path}/${name}.cpp)
+    bolt_suffixed(deps fp64 ${ARGN})
+    target_include_directories(check_${name} PRIVATE ${BOLT_ROOT}/checks)
+    target_link_libraries(check_${name} PRIVATE bolt_core_fp64 ${deps})
+    add_test(NAME ${name} COMMAND check_${name})
+endfunction()
+
+# A program, one a stage (apps/<PATH>/<name>.cpp); it writes under cpp/out/. Built for
+# both types (<name>.fp64, <name>.fp32); <name> is the launcher (apps/common/launcher.cpp).
+function(bolt_app path name)
+    foreach(T ${BOLT_TYPES})
+        if(T STREQUAL fp32 AND name IN_LIST BOLT_FP32_WAITS)
+            continue()
+        endif()
+        bolt_suffixed(deps ${T} ${ARGN})
+        add_executable(${name}_${T} apps/${path}/${name}.cpp)
+        set_target_properties(${name}_${T} PROPERTIES OUTPUT_NAME ${name}.${T})
+        target_link_libraries(${name}_${T} PRIVATE bolt_core_${T} ${deps})
+        target_compile_definitions(${name}_${T} PRIVATE
+                                   BOLT_OUT_DIR="${BOLT_ROOT}/out")
+    endforeach()
+    add_executable(${name} apps/common/launcher.cpp)
+    target_compile_definitions(${name} PRIVATE BOLT_APP_NAME="${name}")
+    add_dependencies(${name} ${name}_fp64)
+    if(NOT name IN_LIST BOLT_FP32_WAITS)
+        add_dependencies(${name} ${name}_fp32)
+    endif()
+endfunction()

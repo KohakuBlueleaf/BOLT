@@ -1,0 +1,49 @@
+// The solve of the field on unified cells (docs/implementation.md 6, 6.1, 6.4):
+//
+//     u = T u + b,   T = F X,   b = S + F laid_in
+//
+// by unknown (the assembly's numbering): u holds the flux each out-entry sends on and
+// each private unknown's value; X puts H u (the hand-over and the empty space's table)
+// on the in-entries and lets the private values through; F is the cells' operators
+// (operators.hpp). S is the lamp side's: the light that left the cell of its first
+// meeting of a surface, on that cell's out-entries (and private unknowns); laid_in is
+// the flux the lamp side laid on the in-entries of cells with no ray part.
+#pragma once
+
+#include <vector>
+
+#include "bolt/backend/solve/coarse.hpp"
+#include "bolt/backend/solve/operators.hpp"
+#include "bolt/backend/solve/solution.hpp"
+
+namespace bolt {
+
+    // The coarse level of a solve: by the rule of the counts (6.1), none (the plain
+    // iteration: the reference), one unknown a face part, or the block size b (a power
+    // of two, b x b grid cells of a face part an unknown).
+    constexpr int COARSE_BY_COUNTS = -1, COARSE_NONE = -2;
+
+    struct SolveOptions {
+        // The most plain rounds: reaching it unconverged throws std::runtime_error. A
+        // count the caller gives; 0 is refused.
+        int max_rounds = 0;
+        // COARSE_BY_COUNTS, COARSE_NONE, COARSE_FACE (0) or a power of two.
+        int coarse_block = COARSE_BY_COUNTS;
+    };
+
+    // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|
+    // (the worst channel), numerics().solve_stop, before the correction. The coarse
+    // correction (6.1) u <- u' + P A_c^-1 R T (u' - u) follows when there is a coarse
+    // level. BEFORE_SOLVE callbacks of the cells run once before the loop (given their
+    // right-hand sides), AFTER_SOLVE once after it (given what they declared); their
+    // products are stored by cell and name, and a product a callback declared and did
+    // not make throws std::runtime_error. Callbacks run serially, cells in order, items
+    // by name. `S` and `laid_in` are by unknown (`laid_in` may be empty: none): S is
+    // zero on the in-entries and laid_in on the out-entries and private unknowns (else
+    // std::invalid_argument). Returns u, xu = H u, in_field = xu + laid_in, the ledger,
+    // the counts; d_pos and d_dir are left empty.
+    FieldSolution solve(const std::vector<UnifiedCell>& cells, const Operators& ops,
+                        const AssembledScene& scene, const std::vector<Colour>& S,
+                        const std::vector<Colour>& laid_in, const SolveOptions& options);
+
+}  // namespace bolt

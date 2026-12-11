@@ -8,25 +8,48 @@ realisation.
 
 ## The chain
 
-    scene -> ownership -> interface (faces, parts, bins, entries)
-          -> cells (ray form) -> field forms and the empty space's table
-          -> solve -> read (path tracing | traced | field)
+The program has three parts: a **front end**, the **unified cell** and a **back end**.
 
-| module | holds |
+    front end (one folder a kind of cell)      frontend/handmade, frontend/triangles
+          -> unified cell (the boundary type)  unified
+          -> back end (unified cells to pixels) backend/interface -> empty -> assembly
+                                                -> carry -> solve -> lamp -> read
+
+A kind of cell reads its own content (a formula, a mesh, ...) and produces a unified cell;
+the back end sees only unified cells and never includes the front end (checked by
+`backend_includes`). The earlier chain (`earlier/`: scene -> ownership -> interface ->
+cells -> field forms -> solve -> read: path tracing | traced | field) is still here beside
+the new back end and is removed when the new back end's first run-through passes.
+
+| folder | holds |
 | --- | --- |
-| `core` | vectors, the frame of a plane, the direction squares |
+| `core` | vectors, the frame of a plane, the direction squares, the numerics table |
 | `geometry` | polygons in a plane (clip, intersect, area, point in polygon), rays against triangles and regions |
-| `scene` | surfaces, materials, the camera, the regions; the scenes themselves |
-| `interface` | faces, parts, open supports, position pieces, entries, the hand-over across a shared part |
-| `cells` | the cell contract and the kinds of cell that answer it |
-| `empty` | the empty space's table by geometry |
-| `field` | a cell's field form and source from its ray form |
-| `solve` | the two linear systems and the ledger |
-| `read` | the camera: the control path tracer, the traced estimator, the field read |
 | `io` | arrays and pictures written to files |
+| `material` | the materials and the medium's law |
+| `scene` | surfaces, materials, the camera, the regions; the scenes themselves |
+| `unified` | the unified cell (the boundary type) and the framework's services on it |
+| `frontend/handmade` | the hand-written unified cells: operators by formulas on a box |
+| `frontend/triangles` | the cell contract and the kind of cell made of triangles |
+| `backend/interface` | faces, parts, open supports, position pieces, entries, the hand-over across a shared part |
+| `backend/empty` | the empty space's table by geometry |
+| `backend/assembly` | the assembled scene: cells' entries, global numbering, hand-over, table |
+| `backend/carry` | the carrier, the rays-only walk, the table-only ray part |
+| `backend/solve`, `backend/lamp`, `backend/read` | the solve of the field, the lamp's side, the read-out of the solved field |
+| `earlier/field`, `earlier/solve`, `earlier/read` | the earlier chain: a cell's field form, the two linear systems and the ledger, the camera (control, traced, field read) |
 
-A module is `include/bolt/<module>/` and `src/<module>/`; `apps/` holds the programs, one a
-stage; `checks/` holds one program an identity; `scenes/` the scene descriptions.
+A module is `include/bolt/<path>/` and `src/<path>/`; the two trees mirror each other.
+`apps/<path>/` holds the programs of that module, one a stage, `checks/<path>/` its
+checks, one program an identity (`checks/common/` and `apps/common/` hold what several
+share); `cmake/bolt.cmake` the build functions; `scenes/` the scene descriptions.
+
+Where things go: a new kind of cell is a folder `frontend/<kind>/` (it produces unified
+cells); a new
+stage of the back end is a folder `backend/<stage>/`, which includes `core`, `geometry`,
+`io`, `unified` and other back-end folders only. Each module has its own build list,
+`src/<path>/CMakeLists.txt`, naming the module (`bolt_module`), its checks (`bolt_check`)
+and its programs (`bolt_app`); a new area is added to the list of areas in
+`CMakeLists.txt`.
 
 ## Build and run
 
