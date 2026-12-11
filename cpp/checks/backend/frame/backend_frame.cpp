@@ -344,9 +344,9 @@ namespace {
         read.primary_lines = 24L * 24 * 2;
         read.seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         print_cost_table(stdout, r, &read);
-        expect(r.costs.size() == 6 && r.costs[0].name == "assembly" && r.costs[2].name == "lamp end" &&
-                   r.costs[3].name == "kept relation" && r.costs[4].name == "loop" &&
-                   r.costs[5].name == "differences",
+        expect(r.costs.size() == 7 && r.costs[0].name == "assembly" && r.costs[3].name == "lamp end" &&
+                   r.costs[4].name == "kept relation" && r.costs[5].name == "loop" &&
+                   r.costs[6].name == "differences",
                name + ": the cost rows are the stages in the order they ran");
     }
 

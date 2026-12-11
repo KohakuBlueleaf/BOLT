@@ -49,7 +49,7 @@ namespace bolt {
         };
         for (const StageCost& c : frame.costs) {
             const bool is_loop = c.name == "loop";
-            const bool frame_row = c.name == "assembly" || c.name == "builder";
+            const bool frame_row = c.name == "assembly" || c.name == "builder" || c.name == "channels";
             row(c, frame_row ? "bind" : is_loop ? "loop" : c.when == When::BEFORE_LOOP ? "before" : "after");
         }
         if (read) {

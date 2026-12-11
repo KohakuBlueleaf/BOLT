@@ -159,7 +159,20 @@ namespace bolt {
             }
             const Carrier& carrier =
                 r.products.make<Carrier>(product::CARRIER, Carrier(pointers), "frame");
-            r.products.make<Channels>(product::CHANNELS, Channels(carrier, r.scene()), "frame");
+            if (counts.on_begin) {
+                counts.on_begin("channels");
+            }
+            const auto t_channels = Clock::now();
+            const Channels& channels = r.products.make<Channels>(
+                product::CHANNELS, Channels(carrier, r.scene()), "frame");
+            StageCost made;
+            made.name = "channels";
+            made.entries = static_cast<long>(channels.bundles());
+            made.stored_values = static_cast<Real>(channels.listed_faces());
+            made.seconds = seconds_since(t_channels);
+            made.note = "bundles " + std::to_string(channels.bundles()) + ", listed faces " +
+                        std::to_string(channels.listed_faces());
+            r.costs.push_back(made);
             // The cells whose unmixed light goes by lines (the empty space never).
             std::vector<char> chosen(cells.size(), 0);
             for (std::size_t c = 0; c < cells.size(); ++c) {

@@ -1520,8 +1520,9 @@ function by which a line finds its next cell: the lamp side's carry, the entry r
 and the particle tally's lines (all the follower's) use it, and the read's ray part will use the
 same. The carrier's live search (the tree over the regions, the faces across a point) is private
 to it: it serves a line that has no bundle (it starts in the empty space, or no piece holds its
-point) and the fall-back above. The cost table's row: the faces tested a line over the steps,
-with how many steps were shared, listed, sink, without a bundle, fell back.
+point) and the fall-back above. The cost table has two rows for them: the making (bundles, listed faces, seconds, in the
+frame's own rows) and, under the rows of the stages that carry lines, the faces tested a line
+over the steps, with how many steps were shared, listed, sink, without a bundle, fell back.
 
 **Measured** (1,000,000 lines in random bundles against the live search, `room_glass`,
 `room_fog` (a box on the floor) and two rooms with a door, hand-written cells, n 6, K 4): 0
