@@ -389,14 +389,29 @@ namespace bolt {
 
         // 2. Column sums: every column of every set sums to at most 1 (the rest is
         // lost).
+        // A column made by lines is a sampled total: it is held to 1 plus its own
+        // sampling error (standard_errors times the error of its lines, from the
+        // column's own draws: a law whose sampler has weights above 1 sums above 1 in a
+        // sample while its albedo is below 1); a column that is a closed form, to
+        // rounding.
+        const std::vector<Colour>& se =
+            induced ? induced_part.column_se : options.column_se;
         Real excess = -std::numeric_limits<Real>::infinity();
         for (const auto& [k, s] : g.column_sum) {
-            excess = std::max(excess, Real(largest(s) - 1.0));
+            for (int c = 0; c < 3; ++c) {
+                Real allowance = 0.0;
+                if (std::get<0>(k) == static_cast<int>(SetKind::IN) && !se.empty()) {
+                    allowance =
+                        options.standard_errors *
+                        channel(se[static_cast<std::size_t>(std::get<2>(k))], c);
+                }
+                excess = std::max(excess, Real(channel(s, c) - 1.0 - allowance));
+            }
         }
         report.rows.push_back(row(
             "column_sums", excess <= tol || g.column_sum.empty(),
             g.column_sum.empty() ? 0.0 : excess, tol,
-            std::string("the largest (column sum - 1)") +
+            std::string("the largest (column sum - 1 - its sampling allowance)") +
                 (g.unsupported ? "; a block of a format not built was not read" : "")));
 
         // 3. Reciprocity of the in -> out table in the entries' measure:

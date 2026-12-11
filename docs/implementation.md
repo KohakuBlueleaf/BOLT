@@ -468,7 +468,10 @@ which follows every line.
   is the field part drawn as one line by the cell's own law (what a rays-only walk and a
   truth follow).
 - `kernel(handle, toward)`: the value of the cell's response toward a direction or a point,
-  the density, and the segment that leaves the cell: what a connection needs.
+  the density, and the segment that leaves the cell: what a connection needs. It holds
+  ONLY the part of the response that has no ray line (the field law's line, i = n): what the
+  `n` ray lines carry is followed by the lines, which count the emission they meet, and a
+  connection that took it too would count a lamp's light twice (7.1).
 - `transmit(segment)`: the transmittance of a straight segment.
 A cell without a ray part is legal: it has no edges, and a line that reaches it lands in its
 bins.

@@ -65,6 +65,8 @@ namespace bolt {
 
         struct Fate {
             Colour absorbed{}, cut{}, lost{};
+            // The weight that reached an out-entry (kept and mixed together).
+            Colour landed{};
         };
 
         // One line of a walk and the events it has had.
@@ -97,6 +99,7 @@ namespace bolt {
                         fate.lost = fate.lost + a.weight;
                     } else {
                         (cur.mixed ? mixed : kept).add(out, a.weight);
+                        fate.landed = fate.landed + a.weight;
                     }
                     fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
                     break;
@@ -145,8 +148,11 @@ namespace bolt {
             return (1.0 - su) * a + (su * (1.0 - v)) * b + (su * v) * c;
         }
 
-        struct WeightedPoint {
-            Vec2 st;
+        // One stratum of a piece's positions: a sub-cell (x, y) of k x k of the
+        // triangle (a, b, c), with its weight (an area).
+        struct Stratum {
+            Vec2 a, b, c;
+            int x = 0, y = 0, k = 1;
             Real weight = 0.0;
         };
 
@@ -159,17 +165,16 @@ namespace bolt {
             return cell / std::pow(4.0, pc.leaf.level);
         }
 
-        // The positions of a piece: each convex polygon cut into a fan of triangles;
-        // triangle t gets k_t x k_t sub-cells, k_t = max(1, round(l_p sqrt(A_t /
-        // A_leaf))), each jittered by keyed numbers and carried by the area-preserving
-        // map onto the triangle, weight A_t / k_t^2; the weights sum to the piece's
-        // area.
-        std::vector<WeightedPoint> piece_positions(const FaceGeometry& g,
-                                                   const EntryPiece& pc, int l_p,
-                                                   std::uint64_t stream) {
+        // The strata of a piece's positions: each convex polygon cut into a fan of
+        // triangles; triangle t gets k_t x k_t sub-cells, k_t = max(1, round(l_p
+        // sqrt(A_t / A_leaf))), each a stratum of weight A_t / k_t^2 (the weights sum
+        // to the piece's area). A line takes its position by jittering inside its
+        // stratum (stratum_point) with numbers of its own: no two lines share a
+        // position.
+        std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc,
+                                          int l_p) {
             const Real leaf = leaf_area(g, pc);
-            std::vector<WeightedPoint> out;
-            std::uint64_t ray = 0;
+            std::vector<Stratum> out;
             for (const Polygon& poly : pc.polygons) {
                 for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
                     const Vec2 a = poly[0], b = poly[i], c = poly[i + 1];
@@ -181,19 +186,22 @@ namespace bolt {
                                                   l_p * std::sqrt(area_t / leaf))));
                     const Real w = area_t / (static_cast<Real>(k) * k);
                     for (int y = 0; y < k; ++y) {
-                        for (int x = 0; x < k; ++x, ++ray) {
-                            const Real u = (x + keyed_uniform(stream, ray, 0,
-                                                              PURPOSE_POSITION_U)) /
-                                           k;
-                            const Real v = (y + keyed_uniform(stream, ray, 0,
-                                                              PURPOSE_POSITION_V)) /
-                                           k;
-                            out.push_back({triangle_map(a, b, c, u, v), w});
+                        for (int x = 0; x < k; ++x) {
+                            out.push_back({a, b, c, x, y, k, w});
                         }
                     }
                 }
             }
             return out;
+        }
+
+        // The point of a stratum jittered by the line's own numbers.
+        Vec2 stratum_point(const Stratum& t, std::uint64_t stream, std::uint64_t ray) {
+            const Real u =
+                (t.x + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_U)) / t.k;
+            const Real v =
+                (t.y + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_V)) / t.k;
+            return triangle_map(t.a, t.b, t.c, u, v);
         }
 
         // The key of a piece's rays: the run's stream, its face, grid cell and rank
@@ -239,6 +247,7 @@ namespace bolt {
         built.losses.cut = built.losses.absorbed;
         built.losses.lost = built.losses.absorbed;
         built.rays.assign(static_cast<std::size_t>(n_in), 0);
+        built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
         // By in-entry: the column of what arrived kept and of what arrived mixed.
         std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
             mixed_rows(static_cast<std::size_t>(n_in));
@@ -257,20 +266,33 @@ namespace bolt {
                 const std::uint64_t base =
                     piece_stream(entries, static_cast<std::size_t>(p), counts.stream,
                                  rank[static_cast<std::size_t>(p)]);
-                const std::vector<WeightedPoint> pts =
-                    piece_positions(face, pc, counts.l_p, base);
-                Real total = 0.0;
-                for (const WeightedPoint& wp : pts) {
-                    total += wp.weight;
-                }
+                const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p);
                 const EntryGroup group = entries.in_group[static_cast<std::size_t>(p)];
                 for (int k = 0; k < K * K; ++k) {
                     const int e = group.first + k;
                     const std::uint64_t stream =
                         mix64(base ^ static_cast<std::uint64_t>(k));
+                    // Every line has its own position and direction (jittered inside
+                    // its stratum and sub-square by its own numbers): lines and columns
+                    // sample independently, so the error of a sum over them is the sum
+                    // of their errors. (A position shared by a column's lines, or by
+                    // the columns of a piece, puts one position error into all of them:
+                    // a block's sum then has up to K^2 l_d^2 times the binomial
+                    // variance where the position decides the landing, as on a thin
+                    // box.)
+                    Real total = 0.0;
+                    for (const Stratum& wp : strata) {
+                        total += wp.weight;
+                    }
                     Fate fate;
                     std::uint64_t ray = 0;
-                    for (const WeightedPoint& wp : pts) {
+                    // The sums that give the sampling error of the column's total
+                    // weight (per channel): each line is an independent draw of the
+                    // share its stratum stands for, so the variance of the total is
+                    // estimated by sum (x - s y)^2 with y the weighted mean of x / s.
+                    Real sxx[3] = {0, 0, 0}, sxs[3] = {0, 0, 0}, sss = 0.0;
+                    Colour sx{};
+                    for (const Stratum& wp : strata) {
                         const Real each = wp.weight / (total * counts.l_d * counts.l_d);
                         for (int b = 0; b < counts.l_d; ++b) {
                             for (int a = 0; a < counts.l_d; ++a, ++ray) {
@@ -286,13 +308,21 @@ namespace bolt {
                                 Line line;
                                 line.start = Line::Start::ENTER;
                                 line.face = pc.face;
-                                line.st = wp.st;
-                                line.origin = face.point(wp.st);
+                                line.st = stratum_point(wp, stream, ray);
+                                line.origin = face.point(line.st);
                                 line.direction = face_square_direction(frame, s, false);
                                 line.weight = {each, each, each};
                                 line.key = mix64(stream ^ ray);
+                                const Colour before = fate.landed;
                                 walk(cell.rays, locator, line, counts.max_events, kept,
                                      mixed, fate);
+                                const Colour x = fate.landed - before;
+                                for (int ch = 0; ch < 3; ++ch) {
+                                    sxx[ch] += x[ch] * x[ch];
+                                    sxs[ch] += x[ch] * each;
+                                }
+                                sss += each * each;
+                                sx = sx + x;
                             }
                         }
                     }
@@ -303,6 +333,19 @@ namespace bolt {
                     built.losses.cut[ce] = fate.cut;
                     built.losses.lost[ce] = fate.lost;
                     built.rays[ce] = static_cast<int>(ray);
+                    {
+                        // y = sum x / sum s (the shares sum to 1); the error of the
+                        // total is sqrt(sum x^2 - 2 y sum x s + y^2 sum s^2).
+                        Colour se{};
+                        for (int ch = 0; ch < 3; ++ch) {
+                            const Real y = sx[ch];
+                            const Real v = sxx[ch] - 2.0 * y * sxs[ch] + y * y * sss;
+                            (ch == 0   ? se.x
+                             : ch == 1 ? se.y
+                                       : se.z) = std::sqrt(std::max<Real>(0.0, v));
+                        }
+                        built.column_se[ce] = se;
+                    }
                     total_rays += static_cast<long>(ray);
                 }
             }

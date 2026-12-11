@@ -36,6 +36,9 @@ namespace {
     constexpr int PASSAGE_LP = 6, PASSAGE_LD = 6, WALK_EVENTS = 64;
     constexpr int BUILD_LP = 4, BUILD_LD = 4;
     constexpr Real STANDARD_ERRORS = 6.0;
+    // The extinction of the scatterer that stands for an empty box: so small that
+    // almost no line meets an event.
+    constexpr Real EMPTY_SIGMA = 1.0e-3;
 
     FieldBuildCounts counts(int lp, int ld, std::uint64_t stream) {
         return {lp, ld, WALK_EVENTS, stream};
@@ -288,6 +291,85 @@ int main(int argc, char** argv) {
         const LegalReport r = legal(c.h->cell, c.h->entries, options_of(*c.h));
         print_report(c.name, r);
         expect(r.ok(), std::string(c.name) + " is legal");
+    }
+
+    // --- thin boxes and sampled columns ---
+    std::printf(
+        "legality of cells that are built by lines: thin boxes, a sampled sum\n");
+    {
+        // A wall's slab (aspect 20) and the empty thin box (pure free passage): the
+        // reciprocity row passes at every builder count and at several keys.
+        const Vec3 thin{1.0, 1.0, 0.05};
+        bool all_pass = true;
+        Real worst = 0.0;
+        int runs = 0;
+        for (const FieldBuildCounts& cnt : {FieldBuildCounts{2, 2, WALK_EVENTS, 3},
+                                            FieldBuildCounts{3, 4, WALK_EVENTS, 4},
+                                            FieldBuildCounts{6, 6, WALK_EVENTS, 5}}) {
+            for (const std::uint64_t key : {std::uint64_t(11), std::uint64_t(12)}) {
+                const HandmadeCell cells[2] = {
+                    scattering_box(thin, 4, 4, EMPTY_SIGMA, {1.0, 1.0, 1.0}),
+                    diffuse_slab(thin, 4, 4, 5, rho, SlabParts::RAYS_ONLY, passage)};
+                for (const HandmadeCell& h : cells) {
+                    LegalOptions o = options_of(h);
+                    o.build = {cnt.l_p, cnt.l_d, cnt.max_events, key};
+                    const LegalReport r = legal(h.cell, h.entries, o);
+                    for (const LegalRow& row : r.rows) {
+                        if (row.name == "reciprocity") {
+                            worst = std::max(worst, row.worst);
+                            all_pass = all_pass && row.ok;
+                        }
+                    }
+                    ++runs;
+                }
+            }
+        }
+        std::printf("  %d builds of a thin empty box and a thin slab (counts 2x2, 3x4, "
+                    "6x6, two keys): "
+                    "worst reciprocity ratio %.3f (1 = the allowance)\n",
+                    runs, worst);
+        expect(all_pass,
+               "a thin box passes the reciprocity row at every count and key");
+    }
+    {
+        // A rough surface's sampler has weights above 1 (its albedo is below 1): its
+        // sampled column may sum above 1; the row allows the column's own sampling
+        // error and refuses a column above 1 beyond it.
+        HandmadeCell rough = diffuse_slab(half, 3, 4, surface, {0.95, 0.95, 0.95},
+                                          SlabParts::RAYS_ONLY, passage);
+        const auto inner = rough.cell.rays.line;
+        rough.cell.rays.line = [inner](const Handle& h, int i, Vec2 u) {
+            LineDraw d = inner(h, i, u);
+            d.weight = (u.x < 0.5 ? 1.5 : 0.5) * d.weight;
+            return d;
+        };
+        const FieldBuildCounts few{3, 3, WALK_EVENTS, 1};
+        const BuiltFieldPart built = build_field_part(rough.cell, rough.entries, few);
+        const SparseBlock table = summed_table(built.part);
+        std::vector<Colour> sums(static_cast<std::size_t>(rough.entries.in_count()));
+        for (std::size_t k = 0; k < table.vals.size(); ++k) {
+            sums[static_cast<std::size_t>(table.cols[k])] =
+                sums[static_cast<std::size_t>(table.cols[k])] + table.vals[k];
+        }
+        long above = 0;
+        for (const Colour& c : sums) {
+            above += c.x > 1.0 ? 1 : 0;
+        }
+        LegalOptions o = options_of(rough);
+        o.build = few;
+        const LegalReport r = legal(rough.cell, rough.entries, o);
+        std::printf("  rough surface, albedo 0.95, weights 1.425 and 0.475, 3 x 3 "
+                    "position lines: "
+                    "%ld of %d columns sum above 1\n",
+                    above, rough.entries.in_count());
+        expect(row_ok(r, "column_sums"),
+               "a sampled column above 1 within its own sampling error passes");
+        // The same with the albedo above 1: refused beyond the allowance.
+        HandmadeCell over = diffuse_slab(half, 3, 4, surface, {1.2, 1.2, 1.2},
+                                         SlabParts::RAYS_ONLY, passage);
+        const LegalReport q = legal(over.cell, over.entries, options_of(over));
+        expect(!row_ok(q, "column_sums"),
+               "a column above 1 beyond its allowance still fails");
     }
 
     // --- (3) the cells made illegal on purpose ---

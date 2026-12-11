@@ -111,7 +111,11 @@ namespace bolt {
             }
             return d;
         };
-        r.kernel = [box, rho_d, rho_s, e](const Handle& hd, const Toward& to) {
+        // The kernel holds only the part of the response that has NO ray line: the
+        // Lambert part (the field law's). The lobe is carried by the event's ray line,
+        // which counts the emission it meets; a connection that took the lobe too would
+        // count the lamp's highlight twice (specification 5.1, 7.1).
+        r.kernel = [box, rho_d](const Handle& hd, const Toward& to) {
             const Box& b = *box;
             const GlossyEvent ev = unpack_glossy(b, hd);
             const Vec3 p = b.surface().point(ev.st);
@@ -119,13 +123,7 @@ namespace bolt {
             const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
             const Real co = dot(w, b.normal);
             if (co > 0.0) {
-                const Vec3 rr = ev.d - (2.0 * dot(ev.d, b.normal)) * b.normal;
-                const Real ci = -dot(ev.d, b.normal);
-                const Real ra = dot(rr, w);
-                const Real lobe = ra > 0.0 ? (e + 1.0) / (2.0 * PI) * std::pow(ra, e) *
-                                                 std::sqrt(co / ci)
-                                           : Real(0.0);
-                k.value = (co / PI) * rho_d + lobe * rho_s;
+                k.value = (co / PI) * rho_d;
                 k.density = co / PI;
             }
             k.leaving.origin = p;

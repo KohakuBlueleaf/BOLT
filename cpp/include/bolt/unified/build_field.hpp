@@ -54,6 +54,10 @@ namespace bolt {
         FieldLosses losses;
         // By in-entry: the number of lines of its column.
         std::vector<int> rays;
+        // By in-entry: the sampling error (one standard error, a channel each) of the
+        // column's total weight, from the column's own lines; 0 where the column is a
+        // closed form.
+        std::vector<Colour> column_se;
         long total_rays = 0;
     };
 

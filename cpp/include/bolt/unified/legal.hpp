@@ -17,6 +17,10 @@ namespace bolt {
         // its column (a build's `rays`), or empty for a closed form (then only rounding
         // is allowed between its two sides of reciprocity).
         std::vector<int> field_rays;
+        // By in-entry: the sampling error of the column's total weight (a build's
+        // `column_se`), or empty for a closed form: a column may exceed 1 by this many
+        // standard errors (below).
+        std::vector<Colour> column_se;
         // The counts of the build that a cell giving both parts is compared with.
         FieldBuildCounts build;
         // The number of standard errors a sampled quantity may stand from its truth.

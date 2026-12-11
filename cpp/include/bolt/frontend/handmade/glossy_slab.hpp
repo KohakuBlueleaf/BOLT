@@ -19,7 +19,9 @@ namespace bolt {
     // its surface columns are the Lambert part in closed form (rho_d / K^2 on each
     // out-entry of the piece) plus the lobe's part built by the framework (the twin
     // whose Lambert line has weight 0), the other columns the free passage built by the
-    // framework; every column sums to rho_d + rho_s at most.
+    // framework; every column sums to rho_d + rho_s at most. Its kernel holds the
+    // Lambert part only (the part with no ray line): the lobe's light is counted by its
+    // ray line, which counts the emission it meets.
     HandmadeCell glossy_slab(Vec3 half, int n, int K, int face, Colour rho_d,
                              Colour rho_s, Real exponent,
                              const FieldBuildCounts& passage);
