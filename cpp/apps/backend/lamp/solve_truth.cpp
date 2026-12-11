@@ -561,6 +561,17 @@ int main(int argc, char** argv) {
     const Operators& ops = frame.operators();
     const Carrier& carrier = frame.carrier();
     const FieldSolution& sol = frame.solution();
+    {
+        // The solved vectors to the last digit: u and xu summed a channel each.
+        Colour su{}, sx{};
+        for (std::size_t k = 0; k < sol.u.size(); ++k) {
+            su = su + sol.u[k];
+            sx = sx + sol.xu[k];
+        }
+        std::printf("solved: sum u %.17g %.17g %.17g, sum xu %.17g %.17g %.17g, rounds %d\n",
+                    su.x, su.y, su.z, sx.x, sx.y, sx.z,
+                    sol.rounds);
+    }
     const std::vector<Colour>& S = frame.products.get<std::vector<Colour>>(product::S);
     const LampLedger& lamp_ledger = frame.products.get<LampLedger>(product::LAMP_LEDGER);
     const EntryNumbering& num = scene.numbering;
