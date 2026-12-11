@@ -23,6 +23,10 @@
 //   SCENE: a name in extra_scenes() of solve_truth_scenes.hpp (a kind's own scenes: one entry
 //   a scene), else a name of scene/scenes.hpp or of the kit (the triangle kind), or with
 //   arrangement=1 a hand-written arrangement (frontend/handmade/arrangements).
+// Defaults (a run with no key takes seconds): n 8, K 4, hm 8, q 4, s 8, lp 3, ld 6, lamp 500000
+// lines of direction side 16, batches 4 of 65536 particles (262144 particles: a face that carries
+// a hundredth of the light has an error near 0.4 %), minhits 30. list=1 prints the names of the
+// kinds' scenes and the kit's.
 // Keys (every count is an argument; the first line prints them): n, K (the cells' bins), hm,
 // q, s (the assembly's lattices), lp, ld (the builder's), events, steps (the walks' cuts; 0
 // the scene's), lamp, lampd (the lamp end's lines and direction side), batches, particles
@@ -360,6 +364,7 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::vector<std::string> positional;
     std::map<std::string, std::string> keys;
     for (int k = 1; k < argc; ++k) {
@@ -369,6 +374,17 @@ int main(int argc, char** argv) {
         } else if (std::strncmp(argv[k], "--", 2) != 0) {
             positional.push_back(argv[k]);
         }
+    }
+    if (keys.count("list")) {
+        // The names the program takes besides scene/scenes.hpp's and the hand-written
+        // arrangements' (arrangement=1): a kind's own scenes and the kit's.
+        for (const auto& entry : solve_truth::extra_scenes()) {
+            std::printf("extra %s\n", entry.first.c_str());
+        }
+        for (const std::string& kit_name : kit_scene_names()) {
+            std::printf("kit %s\n", kit_name.c_str());
+        }
+        return 0;
     }
     if (positional.size() != 1) {
         std::fprintf(stderr, "usage: %s SCENE [key=value ...]\n", argv[0]);
@@ -383,9 +399,9 @@ int main(int argc, char** argv) {
     const int hm = static_cast<int>(key("hm", 8)), q = static_cast<int>(key("q", 4)),
               s = static_cast<int>(key("s", 8));
     const int lp = static_cast<int>(key("lp", 3)), ld = static_cast<int>(key("ld", 6));
-    const long lamp_lines = key("lamp", 1 << 22);
+    const long lamp_lines = key("lamp", 500000);
     const int lamp_d = static_cast<int>(key("lampd", 16));
-    const int batches = static_cast<int>(key("batches", 32));
+    const int batches = static_cast<int>(key("batches", 4));
     const long particles = key("particles", 1 << 16);
     const int rounds = static_cast<int>(key("rounds", 2000));
     const std::uint64_t stream = static_cast<std::uint64_t>(key("stream", 11));
