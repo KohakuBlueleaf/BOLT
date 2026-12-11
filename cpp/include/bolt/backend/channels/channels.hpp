@@ -1,0 +1,135 @@
+// The channels (docs/implementation.md 6.8): the stored cell-to-cell step of a line. By
+// geometry alone (it does not depend on the light), for every BUNDLE, one out position
+// piece of a face times one direction square (an out-entry of the assembly), the list of
+// the (cell, face) its lines can enter next:
+//   - through a shared part it is the twin face (one entry in the list: no search);
+//   - through the empty space it is the faces of the exposed parts the bundle reaches:
+//     the support of the empty space's table (a column of G is the in-entries an
+//     out-entry reaches), the field's cell-to-cell relation and the rays' being one
+//     relation in two uses. A bundle that reaches nothing is the sink.
+// A line that leaves a cell knows its bundle (its piece and square: found where it
+// leaves) and intersects only the listed faces; a bundle with one listed face needs one
+// intersection. `next` is the ONE function by which a line finds its next cell; the live
+// search of the carrier (the tree over the regions, the faces across) is private to it:
+// it is taken for a line with no bundle (one that starts in the empty space), and for a
+// line whose listed faces are all missed (a rounding case at a bundle's border), which is
+// counted.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "bolt/backend/assembly/assembled.hpp"
+#include "bolt/backend/carry/carrier.hpp"
+#include "bolt/unified/locate.hpp"
+
+namespace bolt {
+
+    // What the steps cost, by kind (one per user, summed by `add`).
+    struct ChannelCounts {
+        // Steps taken, and how each was found: through a shared part (the twin, no face
+        // tested), through a bundle that reaches nothing (the sink, none tested), by the
+        // listed faces, by the live search because the line had no bundle (it started in
+        // the empty space, or no piece held its point) and because every listed face was
+        // missed.
+        long steps = 0, shared = 0, stored_sink = 0, listed = 0, no_bundle = 0, fallbacks = 0;
+        // The faces intersected: the listed ones, and those of the live search (its
+        // regions' faces and the faces across a point).
+        long faces_tested = 0, live_faces_tested = 0;
+
+        void add(const ChannelCounts& o) {
+            steps += o.steps;
+            shared += o.shared;
+            stored_sink += o.stored_sink;
+            listed += o.listed;
+            no_bundle += o.no_bundle;
+            fallbacks += o.fallbacks;
+            faces_tested += o.faces_tested;
+            live_faces_tested += o.live_faces_tested;
+        }
+        // The faces tested a step, all kinds.
+        Real faces_a_step() const {
+            return steps > 0 ? static_cast<Real>(faces_tested + live_faces_tested) /
+                                   static_cast<Real>(steps)
+                             : 0.0;
+        }
+    };
+
+    // A line that leaves a cell, or starts in the empty space.
+    struct Leaving {
+        // The cell it leaves (an index of the carrier), -1: it starts in the empty space
+        // and has no bundle.
+        int cell = -1;
+        // The face of that cell it leaves by, and the point's face coordinates in it.
+        int face = -1;
+        Vec2 st;
+        // The world point and the unit world direction.
+        Vec3 point{}, direction{};
+        std::uint64_t key = 0;
+    };
+
+    // Where the line goes next: the cell it enters (-1: it meets no region, the sink),
+    // by which face, the point's coordinates in that face of the cell's own frame, the
+    // world point and the distance along the line from where it left.
+    struct NextCell {
+        int cell = -1;
+        int face = -1;
+        Vec2 st;
+        Vec3 point{};
+        Real distance = 0.0;
+    };
+
+    class Channels {
+    public:
+        // The channels of `scene`, assembled from the cells `carrier` holds, in the same
+        // order. Both must outlive the channels.
+        Channels(const Carrier& carrier, const AssembledScene& scene);
+
+        // The next cell of the line. `counts` (if given) is added to.
+        NextCell next(const Leaving& line, ChannelCounts* counts = nullptr) const;
+
+        // The bundle of a line that leaves cell `cell` through `face` at `st` along the
+        // world direction `direction`: its global out-entry, or -1 when no piece holds
+        // the point.
+        int bundle(int cell, int face, Vec2 st, Vec3 direction) const;
+
+        // What is stored: the bundles (out-entries) and the listed faces in all.
+        long bundles() const { return bundles_; }
+        long listed_faces() const { return static_cast<long>(faces_.size()); }
+        // The listed faces of a global out-entry on an exposed part (cell, face).
+        std::pair<const std::pair<int, int>*, const std::pair<int, int>*> list(int out) const;
+
+    private:
+        friend struct ChannelsExperiment;
+
+        struct Plane {
+            Vec3 point{}, normal{};
+        };
+        enum class Kind : char { NONE, SHARED, EXPOSED };
+
+        // The old search, as it was: across a shared part, else the first region. Only
+        // `next` (for the lines described above) and the experiment call it.
+        NextCell live(const Leaving& line, ChannelCounts* counts) const;
+        const Plane& plane(int cell, int face) const {
+            return planes_[static_cast<std::size_t>(plane_first_[static_cast<std::size_t>(cell)] +
+                                                    face)];
+        }
+
+        const Carrier& carrier_;
+        const AssembledScene& scene_;
+        std::vector<std::unique_ptr<EntryLocator>> locators_;
+        // The faces' planes in the world, by cell then face.
+        std::vector<int> plane_first_;
+        std::vector<Plane> planes_;
+        // By global entry (the out-entries are used): how its lines go on, the twin of a
+        // shared part, and the listed faces of an exposed part as ranges of faces_.
+        std::vector<Kind> kind_;
+        std::vector<std::pair<int, int>> twin_;
+        std::vector<std::size_t> first_;
+        std::vector<std::pair<int, int>> faces_;
+        long bundles_ = 0;
+    };
+
+}  // namespace bolt

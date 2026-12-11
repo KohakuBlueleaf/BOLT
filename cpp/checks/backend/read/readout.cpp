@@ -450,7 +450,7 @@ namespace {
         lc.direction_side = 16;
         lc.max_events = 64;
         lc.max_steps = 4096;
-        lc.channel_length = 4;
+        lc.sequence_length = 4;
         lc.stream = 5;
         c->side = lamp_side(carrier, c->bound.scene, lc);
         SolveOptions so;
@@ -474,7 +474,7 @@ namespace {
         // keys) found light.
         std::vector<Real> channel_mask(
             static_cast<std::size_t>(chain->bound.scene.numbering.entry_count), 0.0);
-        for (const LampChannels::Landing& l : chain->side.channels.landings) {
+        for (const LampSequences::Landing& l : chain->side.sequences.landings) {
             if (l.in_entry >= 0) {
                 channel_mask[static_cast<std::size_t>(l.in_entry)] +=
                     l.power.x + l.power.y + l.power.z;

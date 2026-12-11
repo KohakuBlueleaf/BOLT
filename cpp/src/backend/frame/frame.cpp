@@ -25,8 +25,8 @@ namespace bolt {
 
         // The products the frame itself makes, before the stages and the loop.
         const char* const FRAME_MADE[] = {product::CELLS, product::SCENE, product::OPERATORS,
-                                          product::CARRIER, product::SOLUTION,
-                                          product::KEPT_CELLS};
+                                          product::CARRIER, product::CHANNELS,
+                                          product::SOLUTION, product::KEPT_CELLS};
 
         bool made_by_frame(const std::string& name) {
             for (const char* made : FRAME_MADE) {
@@ -159,6 +159,7 @@ namespace bolt {
             }
             const Carrier& carrier =
                 r.products.make<Carrier>(product::CARRIER, Carrier(pointers), "frame");
+            r.products.make<Channels>(product::CHANNELS, Channels(carrier, r.scene()), "frame");
             // The cells whose unmixed light goes by lines (the empty space never).
             std::vector<char> chosen(cells.size(), 0);
             for (std::size_t c = 0; c < cells.size(); ++c) {

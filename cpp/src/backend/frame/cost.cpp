@@ -25,6 +25,16 @@ namespace bolt {
                          "%-16s %-7s %12ld %12ld %12.4g %12.4g %12ld %10ld %8.2f  %s\n",
                          c.name.c_str(), when, c.lines, c.segments, c.multiply_adds,
                          c.stored_values, c.entries, c.rounds, c.seconds, c.note.c_str());
+            if (c.channel.steps > 0) {
+                // The row of the channels: the faces tested a line, over the cell-to-cell steps.
+                const ChannelCounts& n = c.channel;
+                std::fprintf(out,
+                             "%-16s %-7s %12s %12s  faces tested a line %.3f over %ld steps "
+                             "(shared %ld, listed %ld, sink %ld, no bundle %ld, fallbacks "
+                             "%ld)\n",
+                             "", "", "", "", n.faces_a_step(), n.steps, n.shared, n.listed,
+                             n.stored_sink, n.no_bundle, n.fallbacks);
+            }
             if (c.multiply_adds_per_round > 0.0) {
                 std::fprintf(out, "%-16s %-7s %12s %12s %12.4g  (one round)\n", "", "", "", "",
                              c.multiply_adds_per_round);

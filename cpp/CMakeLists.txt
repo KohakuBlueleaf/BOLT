@@ -44,7 +44,7 @@ endforeach()
 foreach(area
         core geometry io material scene unified   # the shared base
         ${BOLT_KINDS}                             # the front end: a kind of cell each
-        backend/interface backend/empty backend/assembly backend/carry
+        backend/interface backend/empty backend/assembly backend/carry backend/channels
         backend/solve backend/lamp backend/read backend/frame   # the back end
         backend/pencil                            # a pencil of lines and its map
         backend                                   # the checks of the whole back end

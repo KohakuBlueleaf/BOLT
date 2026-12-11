@@ -69,9 +69,11 @@ namespace bolt {
     // bit. `blocks` are lists of global entries (a piece's squares, a face's out-entries,
     // one square over a face): their first exit is summed per batch. Throws
     // std::invalid_argument for a count below 1 (batches below 2) and for an entry out
-    // of range.
+    // of range. The lines find their next cell by the channels (the frame's; given none,
+    // made here).
     ParticleTally particle_tally(const Carrier& carrier, const AssembledScene& scene,
                                  const TallyCounts& counts,
-                                 const std::vector<std::vector<int>>& blocks = {});
+                                 const std::vector<std::vector<int>>& blocks = {},
+                                 const Channels* channels = nullptr);
 
 }  // namespace bolt

@@ -23,6 +23,7 @@
 
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/solve/relation.hpp"
 
 namespace bolt {
@@ -52,8 +53,9 @@ namespace bolt {
 
     // The relation of the cells `by_lines` (a vector by cell; a cell with no region or no
     // ray part is never chosen: std::invalid_argument for a chosen one). `ledger` may be null.
+    // The lines find their next cell by the channels (the frame's; given none, made here).
     EntryRelation kept_relation(const Carrier& carrier, const AssembledScene& scene,
                                 const std::vector<char>& by_lines, const KeptCounts& counts,
-                                KeptLedger* ledger);
+                                KeptLedger* ledger, const Channels* channels = nullptr);
 
 }  // namespace bolt

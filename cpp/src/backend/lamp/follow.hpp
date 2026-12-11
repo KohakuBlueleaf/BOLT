@@ -10,6 +10,7 @@
 
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/unified/locate.hpp"
 
@@ -51,10 +52,11 @@ namespace bolt {
 
         // One line of LIGHT in the world.
         struct Packet {
-            // EMPTY: travelling from `point` (`cell` the one just left, or -1); ENTER:
-            // entering `cell` through `face` at `st`; INSIDE: starting inside `cell`;
-            // LEAVE: leaving the event `handle` of `cell`.
-            enum class At { EMPTY, ENTER, INSIDE, LEAVE } at = At::EMPTY;
+            // EMPTY: travelling from `point` in the empty space with no bundle (it started
+            // there: `cell` is -1); ENTER: entering `cell` through `face` at `st`; INSIDE:
+            // starting inside `cell`; LEAVE: leaving the event `handle` of `cell`; SINK:
+            // the channels found that it meets no region.
+            enum class At { EMPTY, ENTER, INSIDE, LEAVE, SINK } at = At::EMPTY;
             Vec3 point{}, direction{};
             int cell = -1, face = -1;
             Vec2 st;
@@ -70,9 +72,9 @@ namespace bolt {
             // The tally's state of a particle: FIELD (else RAY), and whether it took a
             // field-law line in the visit of the cell it is in.
             bool field = false, visit_mixed = false;
-            // The channels (lamp side): the source's cell, the cells whose ray lines or
+            // The sequences (lamp side): the source's cell, the cells whose ray lines or
             // turning passes the line took, in order, and whether there were more than
-            // channel_length of them; the global in-entry by which the line entered the
+            // sequence_length of them; the global in-entry by which the line entered the
             // cell it is in (-1: it started there).
             int source = -1;
             std::vector<int> turns;
@@ -87,9 +89,9 @@ namespace bolt {
             std::uint64_t key = 0;
         };
 
-        // The channels' power by sequence (the source's cell and the cells of the turns)
+        // The sequences' power by sequence (the source's cell and the cells of the turns)
         // and global in-entry.
-        using ChannelMap = std::map<std::vector<int>, std::map<int, Colour>>;
+        using SequenceMap = std::map<std::vector<int>, std::map<int, Colour>>;
 
         // What the particle tally counts in one batch: flux by global entry (in and out
         // entries in the assembly's one numbering) of lines that are never mixed and of
@@ -111,7 +113,8 @@ namespace bolt {
             // size of the entry numbering). Without it the lamp side's.
             Follower(const Carrier& carrier, const AssembledScene& scene,
                      const std::vector<std::unique_ptr<EntryLocator>>& locators,
-                     const LampCounts& counts, TallyArrays* tally = nullptr);
+                     const Channels& channels, const LampCounts& counts,
+                     TallyArrays* tally = nullptr);
 
             // Follows the line `emitted` (the source's own, in the cell's frame) of the
             // cell `cell`, with its key; every line of its events too (6.6).
@@ -152,8 +155,8 @@ namespace bolt {
                             int hit_cell, std::uint64_t key);
 
             // Adds what this follower holds to `out` (its S, laid_in and ledger) and to
-            // `channels` (and the power landed to `landed`) and empties it.
-            void merge_into(LampSide* out, ChannelMap* channels, Colour* landed);
+            // `sequences` (and the power landed to `landed`) and empties it.
+            void merge_into(LampSide* out, SequenceMap* sequences, Colour* landed);
 
             // The ledger of the lines followed since the last take (the tally's batch).
             LampLedger take_ledger() {
@@ -166,12 +169,16 @@ namespace bolt {
             class Rows;
 
             void run(Packet p);
+            // The line of `p` leaves cell `p.cell` through `face` at the local point `st`, the
+            // world point and direction in `p`: its next cell by the channels (ENTER, or SINK
+            // when it meets no region).
+            void leave(Packet* p, int face, Vec2 st);
             // A start of the packet from a source line.
             Packet start(int cell, const Line& emitted, std::uint64_t key);
             int global_unknown(int cell, const Unknown& u) const;
             void touch(std::size_t index);
             // Never-mixed light of `power` enters the field in the cell of `p` (a row, a
-            // field-law line, a line laid on an in-entry): the channels.
+            // field-law line, a line laid on an in-entry): the sequences.
             void land(const Packet& p, Colour power);
             // A ray line or a turning pass in `cell`: the line's sequence grows.
             void note_turn(Packet* p, int cell) const;
@@ -179,6 +186,7 @@ namespace bolt {
             const Carrier& carrier_;
             const AssembledScene& scene_;
             const std::vector<std::unique_ptr<EntryLocator>>& locators_;
+            const Channels& channels_;
             LampCounts counts_;
             TallyArrays* tally_ = nullptr;
             std::size_t unknowns_ = 0;
@@ -191,7 +199,7 @@ namespace bolt {
             bool kept_ = false, cut_at_exit_ = false;
             Colour kept_exit_{}, dropped_{};
             LampLedger ledger_;
-            ChannelMap channels_;
+            SequenceMap sequences_;
             Colour landed_{};
             std::vector<Packet> stack_;
         };

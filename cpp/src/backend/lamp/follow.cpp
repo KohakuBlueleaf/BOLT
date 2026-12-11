@@ -141,8 +141,10 @@ namespace bolt {
 
         Follower::Follower(const Carrier& carrier, const AssembledScene& scene,
                            const std::vector<std::unique_ptr<EntryLocator>>& locators,
-                           const LampCounts& counts, TallyArrays* tally)
-            : carrier_(carrier), scene_(scene), locators_(locators), counts_(counts),
+                           const Channels& channels, const LampCounts& counts,
+                           TallyArrays* tally)
+            : carrier_(carrier), scene_(scene), locators_(locators), channels_(channels),
+              counts_(counts),
               tally_(tally),
               unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
             if (!tally_) {
@@ -197,6 +199,26 @@ namespace bolt {
             return g;
         }
 
+        void Follower::leave(Packet* p, int face, Vec2 st) {
+            Leaving line;
+            line.cell = p->cell;
+            line.face = face;
+            line.st = st;
+            line.point = p->point;
+            line.direction = p->direction;
+            line.key = p->key;
+            const NextCell next = channels_.next(line, &ledger_.channel);
+            if (next.cell < 0) {
+                p->at = Packet::At::SINK;
+                return;
+            }
+            p->at = Packet::At::ENTER;
+            p->cell = next.cell;
+            p->face = next.face;
+            p->st = next.st;
+            p->point = next.point;
+        }
+
         Packet Follower::start(int c, const Line& l, std::uint64_t key) {
             const UnifiedCell& cell = carrier_.cell(c);
             Packet p;
@@ -245,15 +267,7 @@ namespace bolt {
                                 tally_->ray[g] = tally_->ray[g] + l.weight;
                             }
                         }
-                        const Across x = carrier_.across(c, l.face, p.point, key);
-                        if (x.cell >= 0) {
-                            p.at = Packet::At::ENTER;
-                            p.cell = x.cell;
-                            p.face = x.face;
-                            p.st = x.st;
-                        } else {
-                            p.at = Packet::At::EMPTY;
-                        }
+                        leave(&p, l.face, l.st);
                     } else {
                         p.at = Packet::At::INSIDE;
                     }
@@ -273,7 +287,7 @@ namespace bolt {
             if (p->longer) {
                 return;
             }
-            if (static_cast<int>(p->turns.size()) >= counts_.channel_length) {
+            if (static_cast<int>(p->turns.size()) >= counts_.sequence_length) {
                 p->longer = true;
                 return;
             }
@@ -295,7 +309,7 @@ namespace bolt {
                 key.push_back(p.source);
                 key.insert(key.end(), p.turns.begin(), p.turns.end());
             }
-            Colour& slot = channels_[key][p.in_entry];
+            Colour& slot = sequences_[key][p.in_entry];
             slot = slot + power;
         }
 
@@ -427,17 +441,13 @@ namespace bolt {
                 stack.pop_back();
                 for (;;) {
                     if (p.at == Packet::At::EMPTY) {
-                        CarrierHit h;
-                        if (!carrier_.first_region(p.point, p.direction, p.cell, p.key,
-                                                   &h)) {
-                            ledger_.sink = ledger_.sink + p.weight;
-                            break;
-                        }
-                        p.at = Packet::At::ENTER;
-                        p.cell = h.cell;
-                        p.face = h.face;
-                        p.st = h.st;
-                        p.point = h.point;
+                        // A line that starts in the empty space has no bundle: the live search.
+                        p.cell = -1;
+                        leave(&p, -1, Vec2{});
+                    }
+                    if (p.at == Packet::At::SINK) {
+                        ledger_.sink = ledger_.sink + p.weight;
+                        break;
                     }
                     if (!(largest(p.weight) > 0.0)) {
                         break;
@@ -462,7 +472,7 @@ namespace bolt {
                     const UnifiedCell& c = carrier_.cell(p.cell);
                     const Vec3 local_direction = c.placement.to_local_direction(p.direction);
                     // The in-entry that holds the point and direction of a line that
-                    // enters: the tally counts its flux, the channels name it, a cell with
+                    // enters: the tally counts its flux, the sequences name it, a cell with
                     // no ray part is landed in.
                     int in = -1;
                     // A cell with no ray part of its own (or one that gives the field part
@@ -537,6 +547,7 @@ namespace bolt {
                             line.origin = c.placement.to_local(p.point);
                             break;
                         case Packet::At::EMPTY:
+                        case Packet::At::SINK:
                             break;
                     }
                     const bool home_visit = kept_ && p.first_visit && p.cell == p.home;
@@ -624,7 +635,7 @@ namespace bolt {
                                 break;
                             }
                             // A never-mixed line goes on across the cells; a turn is
-                            // a ray line of the channels.
+                            // a ray line of the sequences.
                             if (!tally_ && turns && !p.mixed) {
                                 note_turn(&p, p.cell);
                             }
@@ -632,15 +643,7 @@ namespace bolt {
                             p.direction = d;
                             p.weight = a.weight;
                             p.first_visit = false;
-                            const Across x = carrier_.across(p.cell, a.face, p.point, p.key);
-                            if (x.cell >= 0) {
-                                p.at = Packet::At::ENTER;
-                                p.cell = x.cell;
-                                p.face = x.face;
-                                p.st = x.st;
-                            } else {
-                                p.at = Packet::At::EMPTY;
-                            }
+                            leave(&p, a.face, a.st);
                             continue;
                         }
                         case Answer::Kind::EVENT: {
@@ -714,7 +717,7 @@ namespace bolt {
             }
         }
 
-        void Follower::merge_into(LampSide* out, ChannelMap* channels, Colour* landed) {
+        void Follower::merge_into(LampSide* out, SequenceMap* sequences, Colour* landed) {
             for (const std::size_t t : touched_) {
                 if (t < unknowns_) {
                     out->S[t] = out->S[t] + buffer_[t];
@@ -727,13 +730,13 @@ namespace bolt {
             touched_.clear();
             out->ledger.add(ledger_);
             ledger_ = LampLedger{};
-            for (const auto& [sequence, entries] : channels_) {
+            for (const auto& [sequence, entries] : sequences_) {
                 for (const auto& [entry, power] : entries) {
-                    Colour& slot = (*channels)[sequence][entry];
+                    Colour& slot = (*sequences)[sequence][entry];
                     slot = slot + power;
                 }
             }
-            channels_.clear();
+            sequences_.clear();
             *landed = *landed + landed_;
             landed_ = Colour{};
         }

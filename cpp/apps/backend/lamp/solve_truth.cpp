@@ -493,7 +493,7 @@ int main(int argc, char** argv) {
     lamp.direction_side = lamp_d;
     lamp.max_events = events;
     lamp.max_steps = steps;
-    lamp.channel_length = 4;
+    lamp.sequence_length = 4;
     lamp.field_sources = key("field_sources", 0) != 0;
     lamp.stream = stream;
     FrameCounts fc;

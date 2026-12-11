@@ -1248,7 +1248,7 @@ cell is made of.
   map names, entered through the face the carrier's own slab rule gives (a line that starts
   inside that cell enters it at its start, as `Carrier::first_region` takes it); from there on
   everything is as without the map (the cell's answer, its row or its lines, the ray lines
-  across cells, the channels, the ledger). A line whose map names nothing, or a cell with no
+  across cells, the sequences, the ledger). A line whose map names nothing, or a cell with no
   region, goes to the sink; a line that does not enter the cell its map names (a lattice point
   where the raster and the lines differ) is walked from its origin and counted. The map is
   kept (`LampSide::light_maps`, the frame's product `light_maps`) for the read's connections.
@@ -1295,18 +1295,18 @@ cell is made of.
   `LampCounts::field_sources` asks for it: its OUT and private vectors are added to `S`, its IN
   vectors to `laid_in`, and its lines are not drawn. A source's light is in one carrier,
   never both, so no light is counted twice (6.6). (Arrival classes are the solve's.)
-- **The channels** (`LampSide::channels`, made with `S`): the never-mixed light that took at
+- **The sequences** (`LampSide::sequences`, made with `S`): the never-mixed light that took at
   least one ray line of an event or one PASS that turned it (the line is a RAY of the
-  channels) before it entered the field. By SEQUENCE: the source's cell and then, in order,
+  sequences) before it entered the field. By SEQUENCE: the source's cell and then, in order,
   the cells in which the line took a ray line or a turning pass (a cell appears once for every
-  time); a sequence longer than `channel_length` is the one sequence `{-1}`, `longer`. By
+  time); a sequence longer than `sequence_length` is the one sequence `{-1}`, `longer`. By
   LANDING: the global in-entry by which the line entered the cell of its field-law event (or of
   the cell with no ray part it was laid in; -1 for a line that started inside that cell). A
   landing is `(sequence, in-entry, power)`, the power a channel each: a row's sum, the field-law
   line's weight, the weight laid on the in-entry. `landed` is the power of all never-mixed
   lines that entered the field, by rays or not. `summarize` gives the number of sequences,
   each one's power and the number of in-entries it reaches, and the share of `landed` that
-  came through at least one ray line or turn. The channels are the connectivity of the light
+  came through at least one ray line or turn. The sequences are the connectivity of the light
   that rays carry: which entries receive sharp light, from which source, through which
   sharp cells; they depend on the operators and their placement, not on the solved light. The
   landings are sorted by sequence and in-entry, and are the same for any number of threads.
@@ -1320,7 +1320,7 @@ cell is made of.
   row less the lines it goes on with.
 - **Determinism and threads.** The lines are cut into blocks of 256 lines in the order of the
   sources; each block is summed in its own order and the blocks are added in theirs: the
-  result (S, laid_in, the ledger and the channels) is the same for any number of threads, to
+  result (S, laid_in, the ledger and the sequences) is the same for any number of threads, to
   the bit.
 - **The truth by particles** (module `backend/lamp`, `particle_tally`; section 8 on unified
   cells). Light particles from the same sources (random positions and directions, numbers
@@ -1392,7 +1392,7 @@ stays sharp through every sharp event.
   in-field, except in the cells whose unmixed light goes by lines (6.7). The part of `M_RF` that is not smooth (a focusing body, an edge) stays in
   the bins of the KEPT block for now; its size is measured after this change (6.2's `D_dir`
   on out-entries, the field against the particles) before anything is built for it.
-- **The channels** (a product of the lamp end, made with `b`): for the never-mixed light that
+- **The sequences** (a product of the lamp end, made with `b`): for the never-mixed light that
   took at least one ray line before it was mixed, by landing (the cell of the field-law
   event and the in-entry the line entered that cell by) and by SEQUENCE (the source's cell
   and the ordered cells whose ray lines the line took, cut at a stated length): the power
@@ -1406,7 +1406,7 @@ stays sharp through every sharp event.
   mixed: it has been read), and counting the emission of a source it meets after at least
   one ray line. A source met with no ray line before it is the connection's (taken at the
   reader's event, as before): the two stay exclusive. A line the rule does not let read
-  goes on as before. Where the channels say that no never-mixed light lands on the
+  goes on as before. Where the sequences say that no never-mixed light lands on the
   in-entry, the ray-only line may be left out: a short cut, on by an option, held against
   the general path.
 - **The truth by particles** (8): `before` is the never-mixed crossings, `after` the mixed
@@ -1473,6 +1473,38 @@ blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blo
   noise. With `G` from the blocks in the place of the chosen cells' blocks the loop gives the
   solve with the blocks applied, to rounding (`u`, `xu`, the ledger), for every content cell and
   for a subset.
+
+### 6.8 The channels: the stored cell-to-cell step of a line
+
+A line that leaves a cell through a face meets the next cell by geometry alone: where it goes
+does not depend on the light it carries. A **channel** is that step STORED. For every **bundle**
+(one out position piece of a face times one direction square: an out-entry of the assembly) it
+is the list of the (cell, face) the lines of the bundle can enter next:
+- through a shared part the list is the twin face (one entry: the line enters the other cell at
+  the same point, no face is intersected);
+- through the empty space the list is the faces of the exposed parts the bundle reaches, and it is
+  the support of the empty space's table (4): a column of `G` is the in-entries an out-entry
+  reaches, reduced to their (cell, face). The field's cell-to-cell relation and the rays' are ONE
+  relation in two uses. A bundle that reaches nothing is the sink.
+
+The channels are made once, by the frame, after the carrier and before every stage that carries
+lines (`product::CHANNELS`, module `backend/channels`). A line finds its bundle where it leaves
+(its piece and its square, by the cell's entry locator) and intersects only the listed faces,
+the nearest wins (a tie by the keyed rank the carrier uses); a bundle with one listed face needs
+one intersection. `Channels::next` is the ONE function by which a line finds its next cell: the
+lamp side's carry, the entry relation's lines and the particle tally's lines (all the follower's)
+use it, and the read's ray part will use the same. The carrier's live search (the tree over the
+regions, the faces across a point) is private to it: it serves a line that has no bundle (it
+starts in the empty space, or no piece holds its point) and a line whose listed faces are all
+missed (a rounding case at a bundle's border; counted, `fallbacks`). The result is the live
+search's: a channel changes no result, only how the step is found.
+
+The premise: the table samples each square with a `q x q` rule of directions, so a face that
+only directions between the samples reach (a face thinner than the rule) is missing from the
+list of its bundle; a line that hits a listed face while a nearer unlisted one lay in its way
+takes the wrong cell. The experiment of the channels (lines in random bundles against the live
+search) measures it; a finer `q` shrinks it. The cost table's row: the faces tested a line
+(over the steps, with how many were shared, listed, sink, without bundle, fell back).
 
 ## 7. The read
 
@@ -1642,10 +1674,10 @@ shift of every lattice) and the standard error of that mean.
   camera's own line that sees the emitter counts its emission as always. The read may read
   only if every RAYS-carried source can be connected to.
 - **The short cut** (off by default, `ReadOptions::skip_ray_only`): where the lamp side's
-  channels (6.6) say that no never-mixed light that took a ray line lands on the in-entry the
+  sequences (6.6) say that no never-mixed light that took a ray line lands on the in-entry the
   line read (`ReadInputs::never_mixed_landed`, by global in-entry, empty when not given), the
   ray-only line is left out (`tail_skipped`). The picture equals the general path within noise
-  (`check_readout` (f), on mirror_wall and room_glass, with the lamp side's channels; the entries
+  (`check_readout` (f), on mirror_wall and room_glass, with the lamp side's sequences; the entries
   where the ray-only lines of a first run found light are printed beside them).
 - **`L(p)`**, the reader's own light, is the event's direct light by connection per unit
   weight plus the mean of the same lattice's lines read at `e = inf` (each line's value, its
@@ -1786,7 +1818,7 @@ What the surface rule changed, and what stays. On meshes finer than the lattice 
 
 **What it is not used for.** The builder's lines inside a cell (they start at points drawn on each in-entry and go in drawn directions: no shared origin or direction, and the cell's content may not lend). Area lamps (every point of the emitter is an origin: a family of pencils, not one). Lines after a curved sharp surface (a sphere's reflection has no common origin or direction: a caustic). Lines after a turning pass.
 
-**The image source of a plane mirror is the next pencil of a channel** (stated, not built). The lines of a pencil that meet a plane mirror of a cell leave it as the lines of ANOTHER pencil: those from the image of the origin in the mirror's plane (perspective), or parallel along the reflected direction. It is again a regular lattice (the same lattice, restricted to the mirror's footprint in it), so its visibility is the same map, from the image origin, over the cells behind the mirror: a chain of sharp events across plane mirrors (6.6, channels by sequence) becomes a chain of pencils, one map a mirror in the sequence. A curved or rough sharp surface breaks it.
+**The image source of a plane mirror is the next pencil of a channel** (stated, not built). The lines of a pencil that meet a plane mirror of a cell leave it as the lines of ANOTHER pencil: those from the image of the origin in the mirror's plane (perspective), or parallel along the reflected direction. It is again a regular lattice (the same lattice, restricted to the mirror's footprint in it), so its visibility is the same map, from the image origin, over the cells behind the mirror: a chain of sharp events across plane mirrors (6.6, the sequences) becomes a chain of pencils, one map a mirror in the sequence. A curved or rough sharp surface breaks it.
 
 **Counts** (a table for each use; no timing). By lines the cost is the segments walked (the answers of cells asked, and the stretches through the empty space, each a search for the next region) and the cells crossed. By raster it is the triangles submitted (the lent triangles, once a view), set aside (behind the origin, outside the lattice, edge-on), the lattice points tested (the sum of the boxes) and the lattice points covered (the sum over triangles: the lattice points plus the overdraw), and for the cells that do not lend the lattice lines that crossed them. They are known before the map is made, from the triangles' projected boxes.
 

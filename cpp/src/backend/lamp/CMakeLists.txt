@@ -1,5 +1,6 @@
 # backend/lamp: the lamp side, the right-hand side of the field equation by lines.
-bolt_module(backend/lamp bolt_backend_carry bolt_backend_assembly bolt_backend_solve
+bolt_module(backend/lamp bolt_backend_carry bolt_backend_channels bolt_backend_assembly
+            bolt_backend_solve
             bolt_backend_pencil
             bolt_unified)
 

@@ -131,7 +131,7 @@ namespace {
         expect(same(f.d_pos, chain.d_pos) && same(f.d_dir, chain.d_dir) && !f.d_pos.empty(),
                "d_pos and d_dir are the chain's, bit for bit");
         expect(frame.products.has(product::LAMP_LEDGER) && frame.products.has(product::DIFFERENCES) &&
-                   frame.products.has(product::LAMP_CHANNELS) &&
+                   frame.products.has(product::LAMP_SEQUENCES) &&
                    frame.products.has(product::SOURCE_CARRIERS),
                "the stages' products are in the registry (the lamp end's channels and carriers too)");
         // From cells bound before.

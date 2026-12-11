@@ -13,7 +13,7 @@ The program has three parts: a **front end**, the **unified cell** and a **back 
     front end (one folder a kind of cell)      frontend/handmade, frontend/triangles
           -> unified cell (the boundary type)  unified
           -> back end (unified cells to pixels) backend/interface -> empty -> assembly
-                                                -> carry -> solve -> lamp -> read
+                                                -> carry -> channels -> solve -> lamp -> read
 
 A kind of cell reads its own content (a formula, a mesh, ...) and produces a unified cell;
 the back end sees only unified cells and never includes the front end (checked by
@@ -35,6 +35,7 @@ the new back end and is removed when the new back end's first run-through passes
 | `backend/empty` | the empty space's table by geometry |
 | `backend/assembly` | the assembled scene: cells' entries, global numbering, hand-over, table |
 | `backend/carry` | the carrier, the rays-only walk, the table-only ray part |
+| `backend/channels` | the stored cell-to-cell step of a line, by bundle (the next cell of a line) |
 | `backend/solve`, `backend/lamp`, `backend/read` | the solve of the field, the lamp's side, the read-out of the solved field |
 | `backend/pencil` | a pencil of regular lines (the camera's, a light's) and its visibility map, by lines and by raster of the lent triangles, and the look-up in it |
 | `earlier/field`, `earlier/solve`, `earlier/read` | the earlier chain: a cell's field form, the two linear systems and the ledger, the camera (control, traced, field read) |

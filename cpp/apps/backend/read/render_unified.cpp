@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
     lamp.direction_side = key("lside", 16);
     lamp.max_events = 64;
     lamp.max_steps = 4096;
-    lamp.channel_length = key("chan", 4);
+    lamp.sequence_length = key("chan", 4);
     lamp.field_sources = key("fieldsrc", 0) != 0;
     lamp.stream = static_cast<std::uint64_t>(key("lkey", 5));
     SolveOptions solve_options;
@@ -240,12 +240,12 @@ int main(int argc, char** argv) {
         inputs.source_in_field[c] = carriers[c] == SourceCarrier::FIELD ? 1 : 0;
         field_sources += carriers[c] == SourceCarrier::FIELD ? 1 : 0;
     }
-    const LampChannels& channels =
-        frame.products.get<LampChannels>(product::LAMP_CHANNELS);
+    const LampSequences& channels =
+        frame.products.get<LampSequences>(product::LAMP_SEQUENCES);
     inputs.never_mixed_landed.assign(static_cast<std::size_t>(scene.numbering.entry_count),
                                      0.0);
     long landed_entries = 0;
-    for (const LampChannels::Landing& l : channels.landings) {
+    for (const LampSequences::Landing& l : channels.landings) {
         if (l.in_entry >= 0) {
             inputs.never_mixed_landed[static_cast<std::size_t>(l.in_entry)] +=
                 l.power.x + l.power.y + l.power.z;

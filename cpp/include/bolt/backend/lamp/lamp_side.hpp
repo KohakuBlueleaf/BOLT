@@ -20,7 +20,7 @@
 //                         point and direction and is added to laid_in: the solve applies
 //                         that cell's field part to it.
 // A line that leaves every region goes to the sink. Nothing else is binned on leaving a
-// cell. The channels (LampChannels) say which entries receive the light that took ray
+// cell. The sequences (LampSequences) say which entries receive the light that took ray
 // lines or turning passes on its way.
 #pragma once
 
@@ -30,6 +30,7 @@
 
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/lamp/lamp_pencil.hpp"
 #include "bolt/backend/pencil/visibility_map.hpp"
 
@@ -46,9 +47,9 @@ namespace bolt {
         int direction_side = 0;
         int max_events = 0;
         int max_steps = 0;
-        // The longest sequence of cells kept apart in the channels (below); the rest are
+        // The longest sequence of cells kept apart in the sequences (below); the rest are
         // one sequence, `longer`.
-        int channel_length = 0;
+        int sequence_length = 0;
         // Ask the FIELD carrier for the sources that have both forms (a field form and
         // `emit`): their light is then laid as S from the field form and no line is
         // drawn. The default (false) is the RAYS carrier for every source that has a ray
@@ -94,25 +95,27 @@ namespace bolt {
         // `lines` too), and those whose cell the line was not found to enter (walked from
         // the origin instead).
         long pencil_points = 0, pencil_fallbacks = 0;
+        // The cell-to-cell steps of the lines and what finding them cost (the channels).
+        ChannelCounts channel;
 
         Colour s_power() const { return s_field + s_rows + s_exits; }
         Colour out() const { return sink + absorbed + cut + lost + s_power() + laid_in; }
         void add(const LampLedger& other);
     };
 
-    // The channels of the never-mixed light (6.6): the light that took at least one ray
+    // The sequences of the never-mixed light (6.6): the light that took at least one ray
     // line of an event or one pass that turned it before it was mixed (before its first
     // field-law line, or before it landed on a cell with no ray part), by LANDING and by
     // SEQUENCE. A sequence is the source's cell and then, in order, the cells whose ray
     // lines or turning passes the line took (a cell once for every time); a sequence
-    // longer than LampCounts::channel_length is the one sequence {-1}, `longer`. A
+    // longer than LampCounts::sequence_length is the one sequence {-1}, `longer`. A
     // landing is the power that landed (a channel each) in the global in-entry by which
     // the line entered the cell of its field-law event (or of the cell with no ray part);
     // -1 when the line did not enter that cell by an entry (it started inside it). The
     // landings are sorted by sequence and in-entry. `landed` is all the power that
     // never-mixed lines put into the field, by rays or not: a row's sum, a field-law
     // line's weight, a line laid on an in-entry.
-    struct LampChannels {
+    struct LampSequences {
         std::vector<std::vector<int>> sequences;
         struct Landing {
             int sequence = 0;
@@ -123,16 +126,16 @@ namespace bolt {
         Colour landed{};
     };
 
-    // How the channels read: the number of sequences, for each its landed power (the
+    // How the sequences read: the number of sequences, for each its landed power (the
     // channels' mean) and the number of in-entries it reaches, and the share of all
     // landed power that came through at least one ray line or turning pass.
-    struct ChannelSummary {
+    struct SequenceSummary {
         int sequences = 0;
         std::vector<Real> power;
         std::vector<int> entries;
         Real total = 0.0, landed = 0.0, share = 0.0;
     };
-    ChannelSummary summarize(const LampChannels& channels);
+    SequenceSummary summarize(const LampSequences& sequences);
 
     // The one carrier of a cell's source light (6.6): a source's light is in exactly ONE
     // carrier, and every stage that touches it (the lamp side, the read) uses the same
@@ -159,7 +162,7 @@ namespace bolt {
         // every private unknown.
         std::vector<Colour> laid_in;
         LampLedger ledger;
-        LampChannels channels;
+        LampSequences sequences;
         // By cell: the carrier of its source's light (source_carriers with the counts'
         // `field_sources`): the read is given it, and never derives it.
         std::vector<SourceCarrier> carriers;
@@ -196,8 +199,13 @@ namespace bolt {
     //
     // With counts.pencil_first not OFF, the pencils given replace the lines of their cells
     // (the cell's source must be what the pencils describe: its whole power).
+    //
+    // The next cell of every line is found by the channels (channels/channels.hpp): the
+    // frame makes them once for the run and gives them here; given none, they are made
+    // for this call.
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
                        const LampCounts& counts,
-                       const std::vector<LampPencil>& pencils = {});
+                       const std::vector<LampPencil>& pencils = {},
+                       const Channels* channels = nullptr);
 
 }  // namespace bolt

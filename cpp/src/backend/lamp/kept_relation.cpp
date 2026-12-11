@@ -77,7 +77,7 @@ namespace bolt {
 
     EntryRelation kept_relation(const Carrier& carrier, const AssembledScene& scene,
                                 const std::vector<char>& by_lines, const KeptCounts& counts,
-                                KeptLedger* ledger) {
+                                KeptLedger* ledger, const Channels* given_channels) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1 || counts.max_steps < 1) {
             throw std::invalid_argument(
                 "kept relation: l_p, l_d, max_events and max_steps are counts of 1 or more");
@@ -89,6 +89,11 @@ namespace bolt {
         }
         const EntryNumbering& num = scene.numbering;
         const int entries = num.entry_count;
+        std::unique_ptr<Channels> own_channels;
+        if (!given_channels) {
+            own_channels = std::make_unique<Channels>(carrier, scene);
+        }
+        const Channels& channels = given_channels ? *given_channels : *own_channels;
         std::vector<std::unique_ptr<EntryLocator>> locators(
             static_cast<std::size_t>(carrier.count()));
         for (int c = 0; c < carrier.count(); ++c) {
@@ -122,7 +127,7 @@ namespace bolt {
         lc.direction_side = 1;
         lc.max_events = counts.max_events;
         lc.max_steps = counts.max_steps;
-        lc.channel_length = 0;
+        lc.sequence_length = 0;
         lc.stream = counts.stream;
 
         const std::size_t n_entries = static_cast<std::size_t>(entries);
@@ -136,7 +141,7 @@ namespace bolt {
         std::string error;
 #pragma omp parallel reduction(+ : lines_total, answers_total)
         {
-            lamp_detail::Follower follower(carrier, scene, locators, lc);
+            lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
             follower.enable_kept(counts.cut_at_exit);
 #pragma omp for schedule(dynamic, 1)
             for (long w = 0; w < static_cast<long>(work.size()); ++w) {

@@ -25,7 +25,8 @@ namespace bolt {
         Stage stage;
         stage.name = "lamp end";
         stage.when = When::BEFORE_LOOP;
-        stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_CHANNELS,
+        stage.needs = {product::CHANNELS};
+        stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_SEQUENCES,
                        product::SOURCE_CARRIERS};
         const bool maps = counts.pencil_first != PencilFirst::OFF && !pencils.empty();
         if (maps) {
@@ -33,7 +34,9 @@ namespace bolt {
         }
         stage.run = [counts, pencils = std::move(pencils), maps, name = stage.name](
                         StageContext& ctx, StageCost& cost) {
-            LampSide side = lamp_side(ctx.carrier, ctx.scene, counts, pencils);
+            LampSide side = lamp_side(ctx.carrier, ctx.scene, counts, pencils,
+                                      &ctx.products.get<Channels>(product::CHANNELS));
+            cost.channel = side.ledger.channel;
             cost.lines = side.ledger.lines;
             cost.segments = side.ledger.steps + side.map_counts.answers +
                             side.map_counts.empty_stretches;
@@ -53,7 +56,7 @@ namespace bolt {
                                         m.answers, m.empty_stretches, m.cells_crossed);
             }
             ctx.products.make(product::LAMP_LEDGER, side.ledger, name);
-            ctx.products.make(product::LAMP_CHANNELS, side.channels, name);
+            ctx.products.make(product::LAMP_SEQUENCES, side.sequences, name);
             ctx.products.make(product::SOURCE_CARRIERS, side.carriers, name);
             if (maps) {
                 ctx.products.make(product::LIGHT_MAPS, std::move(side.light_maps), name);
@@ -69,13 +72,15 @@ namespace bolt {
         stage.name = "kept relation";
         stage.when = When::BEFORE_LOOP;
         stage.needs = {product::SCENE, product::OPERATORS, product::CARRIER,
-                       product::KEPT_CELLS};
+                       product::KEPT_CELLS, product::CHANNELS};
         stage.makes = {product::KEPT_RELATION};
         stage.run = [name = stage.name, counts](StageContext& ctx, StageCost& cost) {
             const std::vector<char>& chosen =
                 ctx.products.get<std::vector<char>>(product::KEPT_CELLS);
             KeptLedger ledger;
-            EntryRelation relation = kept_relation(ctx.carrier, ctx.scene, chosen, counts, &ledger);
+            EntryRelation relation =
+                kept_relation(ctx.carrier, ctx.scene, chosen, counts, &ledger,
+                              &ctx.products.get<Channels>(product::CHANNELS));
             // The ledger per unit flux of every in-entry, summed with the in-entries'
             // measures: what a field of one radiance in every in-entry of the chosen
             // cells does (shares of the emitted flux).
@@ -141,10 +146,13 @@ namespace bolt {
         Stage stage;
         stage.name = "particle tally";
         stage.when = When::AFTER_LOOP;
-        stage.needs = {product::CARRIER, product::SCENE};
+        stage.needs = {product::CARRIER, product::SCENE, product::CHANNELS};
         stage.makes = {product::PARTICLE_TALLY};
         stage.run = [counts, blocks, name = stage.name](StageContext& ctx, StageCost& cost) {
-            ParticleTally tally = particle_tally(ctx.carrier, ctx.scene, counts, blocks);
+            ParticleTally tally =
+                particle_tally(ctx.carrier, ctx.scene, counts, blocks,
+                               &ctx.products.get<Channels>(product::CHANNELS));
+            cost.channel = tally.ledger.channel;
             cost.lines = tally.ledger.lines;
             cost.segments = tally.ledger.steps;
             cost.note = text("%ld batches", tally.batches);

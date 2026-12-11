@@ -138,11 +138,11 @@ namespace {
                eq(a.s_exits, b.s_exits) && eq(a.laid_in, b.laid_in) && a.events == b.events;
     }
 
-    bool same_channels(const LampChannels& a, const LampChannels& b) {
+    bool same_sequences(const LampSequences& a, const LampSequences& b) {
         return a.sequences == b.sequences && a.landings.size() == b.landings.size() &&
                (a.landings.empty() ||
                 std::memcmp(a.landings.data(), b.landings.data(),
-                            a.landings.size() * sizeof(LampChannels::Landing)) == 0);
+                            a.landings.size() * sizeof(LampSequences::Landing)) == 0);
     }
 
     LampCounts counts_for(long lattice, PencilFirst first) {
@@ -151,7 +151,7 @@ namespace {
         c.direction_side = 16;
         c.max_events = 64;
         c.max_steps = 4096;
-        c.channel_length = 4;
+        c.sequence_length = 4;
         c.stream = 5;
         c.pencil_first = first;
         return c;
@@ -198,7 +198,7 @@ namespace {
         // (a) the identity of LINES with today
         expect(same_bits(lines.S, today.S) && same_bits(lines.laid_in, today.laid_in) &&
                    same_ledger(lines.ledger, today.ledger) &&
-                   same_channels(lines.channels, today.channels),
+                   same_sequences(lines.sequences, today.sequences),
                name + ": the map by lines: S, laid_in, the ledger and the channels are today's, bit for bit");
         Real worst = 0.0;
         long s_differs = 0;
@@ -213,7 +213,7 @@ namespace {
                     s_differs, worst, tot(today.ledger.s_power()),
                     same_bits(lines.laid_in, today.laid_in) ? "same" : "differs",
                     same_ledger(lines.ledger, today.ledger) ? "same" : "differs",
-                    same_channels(lines.channels, today.channels) ? "same" : "differs",
+                    same_sequences(lines.sequences, today.sequences) ? "same" : "differs",
                     lines.ledger.events, today.ledger.events, lines.ledger.steps, today.ledger.steps,
                     tot(lines.ledger.cut), tot(today.ledger.cut), tot(lines.ledger.absorbed),
                     tot(today.ledger.absorbed), tot(lines.ledger.sink), tot(today.ledger.sink));

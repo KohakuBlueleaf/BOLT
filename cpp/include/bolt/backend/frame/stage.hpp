@@ -13,6 +13,7 @@
 
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/frame/products.hpp"
 #include "bolt/backend/lamp/kept_relation.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
@@ -38,6 +39,9 @@ namespace bolt {
         Real seconds = 0.0;
         // What else the stage counted, in words.
         std::string note;
+        // The cell-to-cell steps of the lines a stage carried and what finding them cost
+        // (the channels): the table prints the faces tested a line.
+        ChannelCounts channel;
     };
 
     // The names of the products the frame itself makes.
@@ -46,6 +50,9 @@ namespace bolt {
         constexpr const char* SCENE = "scene";            // AssembledScene
         constexpr const char* OPERATORS = "operators";    // Operators
         constexpr const char* CARRIER = "carrier";        // Carrier
+        // The channels (backend/channels): the stored cell-to-cell step of a line by
+        // bundle, made once before the stages, by every stage that carries lines.
+        constexpr const char* CHANNELS = "channels";      // Channels
         constexpr const char* SOLUTION = "solution";      // FieldSolution (after the loop)
         // The cells whose unmixed light goes by lines, std::vector<char> by cell (every cell with
         // a region and a ray part; the empty space never).
@@ -57,7 +64,7 @@ namespace bolt {
         constexpr const char* S = "S";                    // std::vector<Colour> (lamp end)
         constexpr const char* LAID_IN = "laid_in";        // std::vector<Colour> (lamp end)
         constexpr const char* LAMP_LEDGER = "lamp_ledger";  // LampLedger
-        constexpr const char* LAMP_CHANNELS = "lamp_channels";  // LampChannels (6.6)
+        constexpr const char* LAMP_SEQUENCES = "lamp_sequences";  // LampSequences (6.6)
         // By cell, the carrier of its source's light (RAYS, FIELD or NONE): the read is
         // given it and never derives it.
         constexpr const char* SOURCE_CARRIERS = "source_carriers";  // std::vector<SourceCarrier>
@@ -94,7 +101,7 @@ namespace bolt {
     // The lamp end (before the loop): the right-hand side of the field equation by lines
     // that stay rays until their first field-law line, or by a source's field form (6.5,
     // 6.6). Makes product::S, product::LAID_IN (the vectors by unknown the solve takes),
-    // product::LAMP_LEDGER, product::LAMP_CHANNELS and product::SOURCE_CARRIERS.
+    // product::LAMP_LEDGER, product::LAMP_SEQUENCES and product::SOURCE_CARRIERS.
     Stage lamp_end_stage(const LampCounts& counts);
     // The same with pencils (lamp_pencil.hpp): with counts.pencil_first not OFF the first
     // segment of their lines is the map's, and the stage also makes product::LIGHT_MAPS; its

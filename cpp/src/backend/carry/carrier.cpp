@@ -229,7 +229,7 @@ namespace bolt {
     }
 
     bool Carrier::first_region(Vec3 o, Vec3 d, int skip, std::uint64_t key,
-                               CarrierHit* hit) const {
+                               CarrierHit* hit, long* faces_tested) const {
         if (nodes_.empty()) {
             return false;
         }
@@ -253,7 +253,13 @@ namespace bolt {
                 const int c = order_[static_cast<std::size_t>(i)];
                 Real t = 0.0;
                 int f = -1;
-                if (c == skip || !enter(c, o, d, &t, &f)) {
+                if (c == skip) {
+                    continue;
+                }
+                if (faces_tested) {
+                    *faces_tested += static_cast<long>(face_count(c));
+                }
+                if (!enter(c, o, d, &t, &f)) {
                     continue;
                 }
                 if (t < best) {
@@ -281,11 +287,15 @@ namespace bolt {
         return true;
     }
 
-    Across Carrier::across(int c, int face, Vec3 p, std::uint64_t key) const {
+    Across Carrier::across(int c, int face, Vec3 p, std::uint64_t key,
+                           long* faces_tested) const {
         const WorldFace& wf =
             world_[static_cast<std::size_t>(c)].faces[static_cast<std::size_t>(face)];
         thread_local std::vector<Across> holders;
         holders.clear();
+        if (faces_tested) {
+            *faces_tested += static_cast<long>(wf.across.size());
+        }
         for (const auto& [b, fb] : wf.across) {
             const UnifiedCell& cell = *cells_[static_cast<std::size_t>(b)];
             const FaceGeometry& g = cell.geometry.faces[static_cast<std::size_t>(fb)];

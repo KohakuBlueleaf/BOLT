@@ -29,6 +29,7 @@ namespace bolt {
         cut_by_count += o.cut_by_count;
         pencil_points += o.pencil_points;
         pencil_fallbacks += o.pencil_fallbacks;
+        channel.add(o.channel);
     }
 
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, bool field_for_both) {
@@ -88,12 +89,13 @@ namespace bolt {
     }  // namespace
 
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
-                       const LampCounts& counts, const std::vector<LampPencil>& pencils) {
+                       const LampCounts& counts, const std::vector<LampPencil>& pencils,
+                       const Channels* given_channels) {
         if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 ||
-            counts.max_steps < 1 || counts.channel_length < 0) {
+            counts.max_steps < 1 || counts.sequence_length < 0) {
             throw std::invalid_argument(
                 "lamp side: lines, direction_side, max_events and max_steps are counts "
-                "of 1 or more, channel_length of 0 or more");
+                "of 1 or more, sequence_length of 0 or more");
         }
         if (static_cast<std::size_t>(carrier.count()) != scene.cell_entries.size()) {
             throw std::invalid_argument(
@@ -130,6 +132,11 @@ namespace bolt {
             }
         }
 
+        std::unique_ptr<Channels> own_channels;
+        if (!given_channels) {
+            own_channels = std::make_unique<Channels>(carrier, scene);
+        }
+        const Channels& channels = given_channels ? *given_channels : *own_channels;
         std::vector<std::unique_ptr<EntryLocator>> locators(
             static_cast<std::size_t>(carrier.count()));
         for (int c = 0; c < carrier.count(); ++c) {
@@ -196,12 +203,12 @@ namespace bolt {
         }
         const long blocks = (total + lamp_detail::BLOCK_LINES - 1) / lamp_detail::BLOCK_LINES;
 
-        lamp_detail::ChannelMap channel_map;
+        lamp_detail::SequenceMap sequence_map;
         Colour landed{};
         std::string error;
 #pragma omp parallel
         {
-            lamp_detail::Follower follower(carrier, scene, locators, counts);
+            lamp_detail::Follower follower(carrier, scene, locators, channels, counts);
 #pragma omp for ordered schedule(dynamic, 1)
             for (long block = 0; block < blocks; ++block) {
                 try {
@@ -256,37 +263,37 @@ namespace bolt {
                     }
                 }
 #pragma omp ordered
-                follower.merge_into(&out, &channel_map, &landed);
+                follower.merge_into(&out, &sequence_map, &landed);
             }
         }
         if (!error.empty()) {
             throw std::invalid_argument(error);
         }
-        // The channels: sequences in the order of their cells, landings by sequence and
+        // The sequences: in the order of their cells, landings by sequence and
         // in-entry (the map's order).
-        out.channels.landed = landed;
-        for (const auto& [sequence, entries] : channel_map) {
-            const int index = static_cast<int>(out.channels.sequences.size());
-            out.channels.sequences.push_back(sequence);
+        out.sequences.landed = landed;
+        for (const auto& [sequence, entries] : sequence_map) {
+            const int index = static_cast<int>(out.sequences.sequences.size());
+            out.sequences.sequences.push_back(sequence);
             for (const auto& [entry, power] : entries) {
-                out.channels.landings.push_back({index, entry, power});
+                out.sequences.landings.push_back({index, entry, power});
             }
         }
         return out;
     }
 
-    ChannelSummary summarize(const LampChannels& channels) {
-        ChannelSummary s;
-        s.sequences = static_cast<int>(channels.sequences.size());
-        s.power.assign(channels.sequences.size(), 0.0);
-        s.entries.assign(channels.sequences.size(), 0);
-        for (const LampChannels::Landing& l : channels.landings) {
+    SequenceSummary summarize(const LampSequences& sequences) {
+        SequenceSummary s;
+        s.sequences = static_cast<int>(sequences.sequences.size());
+        s.power.assign(sequences.sequences.size(), 0.0);
+        s.entries.assign(sequences.sequences.size(), 0);
+        for (const LampSequences::Landing& l : sequences.landings) {
             const std::size_t k = static_cast<std::size_t>(l.sequence);
             s.power[k] += (l.power.x + l.power.y + l.power.z) / 3.0;
             s.entries[k] += 1;
             s.total += (l.power.x + l.power.y + l.power.z) / 3.0;
         }
-        s.landed = (channels.landed.x + channels.landed.y + channels.landed.z) / 3.0;
+        s.landed = (sequences.landed.x + sequences.landed.y + sequences.landed.z) / 3.0;
         s.share = s.landed > 0.0 ? s.total / s.landed : 0.0;
         return s;
     }

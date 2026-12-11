@@ -126,7 +126,7 @@ namespace {
         c.direction_side = d;
         c.max_events = 64;
         c.max_steps = 4096;
-        c.channel_length = 4;
+        c.sequence_length = 4;
         c.stream = 7;
         return c;
     }
@@ -389,11 +389,11 @@ namespace {
                               std::memcmp(&one.ledger.emitted, &eight.ledger.emitted, sizeof(Colour)) == 0 &&
                               std::memcmp(&one.ledger.s_rows, &eight.ledger.s_rows, sizeof(Colour)) == 0 &&
                               std::memcmp(&one.ledger.s_exits, &eight.ledger.s_exits, sizeof(Colour)) == 0 &&
-                              one.channels.landings.size() == eight.channels.landings.size() &&
-                              (one.channels.landings.empty() ||
-                               std::memcmp(one.channels.landings.data(), eight.channels.landings.data(),
-                                           one.channels.landings.size() * sizeof(LampChannels::Landing)) == 0) &&
-                              one.channels.sequences == eight.channels.sequences &&
+                              one.sequences.landings.size() == eight.sequences.landings.size() &&
+                              (one.sequences.landings.empty() ||
+                               std::memcmp(one.sequences.landings.data(), eight.sequences.landings.data(),
+                                           one.sequences.landings.size() * sizeof(LampSequences::Landing)) == 0) &&
+                              one.sequences.sequences == eight.sequences.sequences &&
                               std::memcmp(&one.ledger.sink, &eight.ledger.sink, sizeof(Colour)) == 0 &&
                               std::memcmp(&one.ledger.absorbed, &eight.ledger.absorbed, sizeof(Colour)) == 0 &&
                               one.ledger.events == eight.ledger.events;
@@ -522,9 +522,9 @@ namespace {
         for (const int u : w.scene.numbering.out_global[mirror]) {
             on_mirror += tot(ls.S[static_cast<std::size_t>(u)]);
         }
-        const ChannelSummary sm = summarize(ls.channels);
+        const SequenceSummary sm = summarize(ls.sequences);
         bool through_mirror = sm.sequences > 0;
-        for (const std::vector<int>& q : ls.channels.sequences) {
+        for (const std::vector<int>& q : ls.sequences.sequences) {
             bool has = false;
             for (std::size_t i = 1; i < q.size(); ++i) {
                 has = has || q[i] == static_cast<int>(mirror);
@@ -1013,13 +1013,13 @@ namespace {
                                      std::string("ball_and_fog")}) {
             const World w(n == "ball_and_fog" ? room_with_ball_and_fog() : arrangement_cells(n));
             const LampSide ls = w.run(counts_of(lines, d));
-            const ChannelSummary sm = summarize(ls.channels);
+            const SequenceSummary sm = summarize(ls.sequences);
             std::printf("    %-13s %d sequences, %zu landings, the share of the landed power that took at "
                         "least one ray line or turn: %.4f of %.5g\n",
-                        n.c_str(), sm.sequences, ls.channels.landings.size(), sm.share, sm.landed);
+                        n.c_str(), sm.sequences, ls.sequences.landings.size(), sm.share, sm.landed);
             for (int k = 0; k < sm.sequences; ++k) {
                 std::string q;
-                for (const int c : ls.channels.sequences[static_cast<std::size_t>(k)]) {
+                for (const int c : ls.sequences.sequences[static_cast<std::size_t>(k)]) {
                     q += std::to_string(c) + " ";
                 }
                 std::printf("        sequence [ %s] carries %.4f of the landed power, reaches %d in-entries\n",
@@ -1027,7 +1027,7 @@ namespace {
                             sm.entries[static_cast<std::size_t>(k)]);
             }
             if (n == "room") {
-                expect(sm.sequences == 0 && ls.channels.landings.empty() && sm.landed > 0.0,
+                expect(sm.sequences == 0 && ls.sequences.landings.empty() && sm.landed > 0.0,
                        "room: no ray line and no turn: no channel, all the landed power is the field's");
             } else {
                 // The landed power is S's and laid_in's: the field-law lines' entry (the exits are

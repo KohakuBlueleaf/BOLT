@@ -38,7 +38,8 @@ namespace bolt {
 
     ParticleTally particle_tally(const Carrier& carrier, const AssembledScene& scene,
                                  const TallyCounts& counts,
-                                 const std::vector<std::vector<int>>& blocks) {
+                                 const std::vector<std::vector<int>>& blocks,
+                                 const Channels* given_channels) {
         if (counts.batches < 2 || counts.particles < 1 || counts.max_events < 1 ||
             counts.max_steps < 1) {
             throw std::invalid_argument(
@@ -50,6 +51,11 @@ namespace bolt {
                 "particle tally: the scene was assembled from another list of cells");
         }
         const std::size_t entries = static_cast<std::size_t>(scene.numbering.entry_count);
+        std::unique_ptr<Channels> own_channels;
+        if (!given_channels) {
+            own_channels = std::make_unique<Channels>(carrier, scene);
+        }
+        const Channels& channels = given_channels ? *given_channels : *own_channels;
         std::vector<std::unique_ptr<EntryLocator>> locators(
             static_cast<std::size_t>(carrier.count()));
         for (int c = 0; c < carrier.count(); ++c) {
@@ -102,7 +108,7 @@ namespace bolt {
                 arrays.ray.assign(entries, Colour{});
                 lc.stream = mix64(counts.stream ^ (0x9e3779b97f4a7c15ULL *
                                                    static_cast<std::uint64_t>(batch + 1)));
-                lamp_detail::Follower follower(carrier, scene, locators, lc, &arrays);
+                lamp_detail::Follower follower(carrier, scene, locators, channels, lc, &arrays);
                 follower.set_chosen(counts.by_lines.empty() ? nullptr : &counts.by_lines);
                 try {
                     for (const lamp_detail::SourcePlan& plan : plans) {
