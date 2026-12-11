@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -133,7 +134,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     numerics_from_args(argc, argv);
     std::vector<std::string> positional;
@@ -285,4 +286,15 @@ int main(int argc, char** argv) {
     std::printf("\nthe cost of the run by stage (the read at the default e = 0.02):\n");
     print_cost_table(stdout, frame, &default_read);
     return 0;
+}
+
+// A scene the path tracer refuses (what it does not read, a rule of the scene's data) ends the
+// program with the sentence and the status 2.
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::invalid_argument& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 2;
+    }
 }

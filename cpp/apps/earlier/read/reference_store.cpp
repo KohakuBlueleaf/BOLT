@@ -15,12 +15,13 @@
 //           and the count is in the file's block headers; read=1 reads the store OUT of the
 //           scene through once instead (checks it is the scene's, prints the particles,
 //           the crossings and the seconds the read took, the chunks converted and summed).
-// The lamps' particles are made if the scene has an emitter, the environment's if it has an
-// environment; each source gets `batches` batches of `particles`. Prints, a source at a
+// The lamps' particles are made if the scene has an emitter, a point lamp or a spot, the
+// environment's if it has an environment, a sky map or a directional lamp; each source gets `batches` batches of `particles`. Prints, a source at a
 // time, the particles a second, the crossings and the file's size.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <stdexcept>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -37,7 +38,7 @@
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::vector<std::string> positional;
     std::map<std::string, std::string> keys;
@@ -115,7 +116,11 @@ int main(int argc, char** argv) {
         const Colour e = scene.materials[static_cast<std::size_t>(t.material)].emitted;
         lamps = lamps || e.x + e.y + e.z > 0.0;
     }
-    const bool environment = scene.environment.x + scene.environment.y + scene.environment.z > 0.0;
+    // The two classes of the store (earlier/read/particles): the sources inside the scene (the
+    // emitters, the point and spot lamps) and those beyond it (the constant environment or the
+    // sky map, the directional lamps).
+    lamps = lamps || !scene.points.empty() || !scene.spots.empty();
+    const bool environment = scene.environment.x + scene.environment.y + scene.environment.z > 0.0 || !scene.sky.empty() || !scene.directionals.empty();
     std::printf("reference of %s -> %s: %zu regions, %zu triangles, %s%s%s; %d batches of %ld "
                 "particles from batch %ld; %d threads\n",
                 name.c_str(), path.c_str(), scene.regions.size(), scene.triangles.size(),
@@ -221,4 +226,15 @@ int main(int argc, char** argv) {
                 static_cast<Real>(writer.bytes()) / 1.0e6,
                 static_cast<unsigned long long>(writer.bytes()));
     return 0;
+}
+
+// A scene the path tracer refuses (what it does not read, a rule of the scene's data) ends the
+// program with the sentence and the status 2.
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::invalid_argument& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 2;
+    }
 }

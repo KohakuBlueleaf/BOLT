@@ -10,14 +10,17 @@
 #include <vector>
 
 #include "bolt/earlier/read/estimator.hpp"
+#include "bolt/earlier/read/lamp_light.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
 
     // "" when the control reads everything the scene has; else the sentence the control (and
-    // reference_store, before it makes a file) refuses with: it reads none of the opacity, the
-    // clear coat and the normal map of a material, none of the lamps with no geometry and not
-    // the sky map (scene/material_rules.hpp, scene/lamp_rules.hpp); the shading normals it reads.
+    // reference_store, before it makes a file) refuses with. It reads the lamps with no
+    // geometry and the sky map (1.3), opacity (13.5), the clear coat over a Lambert or a
+    // metallic-roughness surface (13.6) and the shading normals of vertex normals and normal
+    // maps (13.4, 13.7); what is still unread: a clear coat over a mirror or a dielectric, a
+    // normal map on a transmitting surface.
     std::string unread_by_control(const Scene& scene);
 
     class ControlTracer {
@@ -31,8 +34,12 @@ namespace bolt {
         // TRANSMITTANCE passes the media with their transmittance (13).
         // `branch` is the keyed number in [0, 1) that draws the branch at a smooth
         // dielectric on the way (13.2; the next ones of the passage derive from it).
+        // A partly covered surface (13.5) is met with the probability of its coverage a (a
+        // keyed number derived from `branch`) and passed otherwise; a shadow line (one drawn
+        // to an emitter, whose plane is `target`; -1: no shadow line) passes it with the
+        // weight 1 - a, but for the front of a surface in the plane `target`, which ends it.
         PathEvent trace_ray(Vec3 o, Vec3 d, int skip, Real depth = TRANSMITTANCE,
-                            Real branch = 0.0) const;
+                            Real branch = 0.0, int target = -1) const;
         // True if triangle i is a sharp surface: a mirror (cells/surface_law) or a smooth
         // dielectric.
         bool sharp(int i) const;
@@ -54,18 +61,32 @@ namespace bolt {
         };
         GlassBranch glass_branch(int i, bool back, Vec3 d, Real u, bool radiance,
                                  Vec3 point) const;
-        // True if triangle i has vertex normals (13.4).
+        // True if triangle i may have a shading normal: vertex normals or a normal map (13.4,
+        // 13.7).
         bool shaded(int i) const;
-        // The mirror's branch of a line arriving along d at triangle i (met from the front
-        // at `point`, geometric normal `facing`): the reflected direction about the glossy
-        // normal, `*dropped` set where it leaves below the geometric surface (13.4).
-        Vec3 mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, bool* dropped) const;
+        // The mirror's branch of a line arriving along d at triangle i (met at `point`, the
+        // geometric normal `facing` the line): the reflected direction; at a point with a
+        // shading normal the path of 13.4's two facets with the mirror as the base (the facet
+        // and its point drawn by u, the reflection about the shading normal, the wall's
+        // reflections), `*dropped` set where the path is not one of the law's.
+        Vec3 mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, Real u, bool* dropped) const;
+        // The coverage (13.5) at the point p of triangle i: 1 for an opaque material.
+        Real coverage(int i, Vec3 p) const;
         // The body's volume factor over a segment of length l inside triangle i's glass.
         Colour glass_volume(int i, Real length) const;
         PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE,
                                Real branch = 0.0) const;
         PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE,
                              Real branch = 0.0) const;
+        // The shadow line from an event along d toward the emitter's point `to`: it passes the
+        // partly covered surfaces on its way with their 1 - a and ends at the emitter's plane.
+        PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const;
+        // The lamps with no geometry and the sky map (1.3).
+        const LampLight& lamps() const { return lamps_; }
+        // What a connection from the event along d over the distance t_max keeps: 0 where a
+        // surface stands in the way (a sharp one too: a shadow line passes none), else the
+        // media's transmittance times 1 - a of every partly covered surface crossed (13.5).
+        Colour unoccluded(const PathEvent& from, Vec3 d, Real t_max) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
         // pi times the density of sample toward a direction (cells/cell.hpp).
         Real response(const PathEvent& at, Vec3 toward) const;
@@ -95,14 +116,18 @@ namespace bolt {
         LightPoint light(Real u, Vec2 uv, Vec3 x) const;
         // A point of an emitter chosen in proportion to its power (area times the
         // channels' sum of its emission), uniform in area on it: the particles' start.
+        // The point and spot lamps (1.3) are drawn with the emitters by their power (the
+        // lamps' inner_power): for one of them `piece` is -1, `cell` its index among the
+        // lamps' inner ones, `point` its place and `emitted` its intensity.
         LightPoint light_by_power(Real u, Vec2 uv) const;
         // The flux a particle born at `lp` carries when `count` particles are born over
         // all the emitters: pi P / count in the channels' sum, in the colour of its
         // emitter, P = total_source_power(). The sum is one constant for every
         // particle: the quantum.
         Colour source_flux(const LightPoint& lp, long count) const;
-        // True if the scene has a surface of the glTF law: its paths also end by the
-        // weight they carry (docs/implementation.md 7).
+        // True if the scene has a surface whose law answers its events (the glTF law, a clear
+        // coat, a shading normal): its paths also end by the weight they carry
+        // (docs/implementation.md 7).
         bool cuts_by_weight() const { return cuts_by_weight_; }
         // The walk's cut: walk_cut of the scene's largest albedo.
         int cut() const { return cut_; }
@@ -111,7 +136,8 @@ namespace bolt {
         // The area of the emitters next-event estimation draws (the smoothing ones).
         Real total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
         // The sum over every emitter of its area times the channels' sum of its
-        // emission (light_by_power draws from them all).
+        // emission, and over the point and spot lamps of their power in the same unit
+        // (light_by_power draws from them all).
         Real total_source_power() const {
             return source_cdf_.empty() ? 0.0 : source_cdf_.back();
         }
@@ -133,7 +159,15 @@ namespace bolt {
         const std::vector<Frame>& frames() const { return frame_; }
 
     private:
+        // The law at a non-transmitting event that the albedo alone does not answer (a glTF
+        // surface, a clear coat, a shading normal): the base at the point, its coat, the
+        // geometric normal facing the line and the two facets of 13.4 with the frame the base
+        // law is taken in (the shading normal's; the side's own where the point is flat).
+        struct PointLaw;
+        PointLaw law_at(const PathEvent& at) const;
+
         const Scene& scene_;
+        LampLight lamps_;
         std::vector<Frame> frame_;
         std::vector<int> plane_;
         // The triangles of each closed mesh in runs of consecutive indices, and the box

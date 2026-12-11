@@ -82,6 +82,16 @@ namespace bolt {
     constexpr bool has_branch = requires(const Tracer& t, const PathEvent& e, Vec3 v,
                                          Real r) { t.trace_from(e, v, r, r); };
 
+    // True for a tracer that reads the lamps with no geometry and the sky map
+    // (docs/implementation.md 1.3): lamps() gives their connections and what a line that
+    // leaves the scene finds, unoccluded(event, d, distance) what a connection keeps. The
+    // control does.
+    template <class Tracer>
+    constexpr bool has_lamps = requires(const Tracer& t, const PathEvent& e, Vec3 v, Real r) {
+        t.lamps();
+        t.unoccluded(e, v, r);
+    };
+
     // A point on an emitter, with the handle of the surface it lies on.
     // For next-event estimation, `weight` is the point's inverse density in solid angle
     // over the emitter's chance to be chosen: solid angle / P(emitter); 0 for no light.
@@ -101,6 +111,12 @@ namespace bolt {
     // - LIGHT: next-event estimation alone at every event (for checks);
     // - WALK: the walk's own form, the emitted radiance counted wherever the walk meets
     //   it, at every event, with no emitter point drawn (for checks).
+    // The lamps with no geometry and the sky (1.3) are taken likewise: the disc of a
+    // directional lamp and the sky map by a connection at every event (NEXT_EVENT, LIGHT) and
+    // by the line that leaves the scene (WALK; the camera's own line and a line that passed a
+    // sharp surface in every form; combined with the connection at a glTF surface under
+    // NEXT_EVENT); a point lamp, a spot and a directional lamp of half angle 0 no line meets:
+    // they are connected to at every event in every form.
     enum class Direct { NEXT_EVENT, WALK, LIGHT };
 
     // The camera ray through the centre of pixel (i, j).
@@ -221,6 +237,26 @@ namespace bolt {
                 // The environment comes back along a line that goes to the sink (4.1).
                 if (ev.kind == PathEvent::SINK) {
                     L = L + weight * tr.environment();
+                    if constexpr (has_lamps<Tracer>) {
+                        // The sky map and the directional lamps' discs (1.3), found by the
+                        // line that leaves the scene: whole for the camera's own line, after
+                        // a sharp surface and in the walk's own form; not at all where the
+                        // event before took them by connection alone; by the power heuristic
+                        // where it combined the two.
+                        const auto& lamps = tr.lamps();
+                        const bool whole = k == 0 || ps.sharp > 0 || direct == Direct::WALK;
+                        for (int l = 0; l < lamps.count(); ++l) {
+                            if (lamps.delta(l) || (!whole && !combined)) {
+                                continue;
+                            }
+                            Real w = 1.0;
+                            if (!whole) {
+                                const Real pl = lamps.pdf(l, ev.along);
+                                w = walk_pdf * walk_pdf / (walk_pdf * walk_pdf + pl * pl);
+                            }
+                            L = L + (w * weight) * lamps.radiance(l, ev.along);
+                        }
+                    }
                 }
                 return L;
             }
@@ -262,7 +298,13 @@ namespace bolt {
                     }
                     if (cos_p > 0.0) {
                         stats.shadow_rays += 1;
-                        const PathEvent shadow = tr.trace_from(ev, wn);
+                        const PathEvent shadow = [&] {
+                            if constexpr (has_lamps<Tracer>) {
+                                return tr.shadow_from(ev, wn, lp);
+                            } else {
+                                return tr.trace_from(ev, wn);
+                            }
+                        }();
                         if (tr.is(shadow, lp)) {
                             if (lambert) {
                                 L = L + (cos_p * lp.weight / PI * weight) *
@@ -281,6 +323,44 @@ namespace bolt {
                     }
                 }
             }
+            if constexpr (has_lamps<Tracer>) {
+                // The lamps with no geometry and the sky (1.3): a connection to each. Its
+                // keyed numbers are the event's and the lamp's.
+                const auto& lamps = tr.lamps();
+                for (int l = 0; l < lamps.count(); ++l) {
+                    const bool delta = lamps.delta(l);
+                    if (!delta && direct == Direct::WALK) {
+                        continue;
+                    }
+                    const std::uint64_t slot = (static_cast<std::uint64_t>(l + 1) << 32) | static_cast<std::uint64_t>(k);
+                    const auto ld = lamps.toward(l, at.point, Vec2{keyed_uniform(stream, sample, slot, PURPOSE_EMITTER_U), keyed_uniform(stream, sample, slot, PURPOSE_EMITTER_V)});
+                    if (!(ld.value.x > 0.0 || ld.value.y > 0.0 || ld.value.z > 0.0)) {
+                        continue;
+                    }
+                    Real cos_p = 0.0;
+                    Response r;
+                    if (lambert) {
+                        cos_p = tr.response(ev, ld.direction);
+                    } else {
+                        r = tr.respond(ev, wo, ld.direction);
+                        cos_p = r.pdf > 0.0 ? r.cosine : Real(0.0);
+                    }
+                    if (!(cos_p > 0.0)) {
+                        continue;
+                    }
+                    stats.shadow_rays += 1;
+                    const Colour seen = tr.unoccluded(ev, ld.direction, ld.distance);
+                    if (!(seen.x > 0.0)) {
+                        continue;
+                    }
+                    if (lambert) {
+                        L = L + (cos_p / PI * weight) * (at.rho * ld.value) * seen;
+                    } else {
+                        const Real w = !delta && direct == Direct::NEXT_EVENT ? ld.pdf * ld.pdf / (ld.pdf * ld.pdf + r.pdf * r.pdf) : Real(1.0);
+                        L = L + (cos_p * w * weight) * (r.f * ld.value) * seen;
+                    }
+                }
+            }
             if (lambert) {
                 weight = weight * at.rho;
                 if (carried_out(weight)) {
@@ -292,13 +372,6 @@ namespace bolt {
                 }
                 const Vec3 d =
                     tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
-                if constexpr (has_law<Tracer>) {
-                    // A direction on the other side of the geometric surface than the
-                    // shading normal puts it is dropped (13.4).
-                    if (ev.medium < 0 && !(dot(d, at.normal) > 0.0)) {
-                        return L;
-                    }
-                }
                 combined = false;
                 ev = follow(ev, d, k + 1);
                 continue;
@@ -329,6 +402,19 @@ namespace bolt {
                         if (last.kind == PathEvent::SURFACE && last.passage.sharp == 0) {
                             L = L + (combined_weight(last) * weight) *
                                         last.surface.emitted;
+                        }
+                        if constexpr (has_lamps<Tracer>) {
+                            // The same for the sky and the discs the line finds (1.3).
+                            if (last.kind == PathEvent::SINK && last.passage.sharp == 0) {
+                                const auto& lamps = tr.lamps();
+                                for (int l = 0; l < lamps.count(); ++l) {
+                                    if (lamps.delta(l)) {
+                                        continue;
+                                    }
+                                    const Real pl = lamps.pdf(l, last.along);
+                                    L = L + (walk_pdf * walk_pdf / (walk_pdf * walk_pdf + pl * pl) * weight) * lamps.radiance(l, last.along);
+                                }
+                            }
                         }
                     }
                     return L;

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -24,7 +25,7 @@
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (argc != 5) {
         std::fprintf(stderr, "usage: %s NAME WIDTH HEIGHT SAMPLES\n", argv[0]);
@@ -84,4 +85,15 @@ int main(int argc, char** argv) {
                 name.c_str(), w, h, samples, mean / static_cast<Real>(r.mean.size()),
                 secs, base.c_str());
     return 0;
+}
+
+// A scene the path tracer refuses (what it does not read, a rule of the scene's data) ends the
+// program with the sentence and the status 2.
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::invalid_argument& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 2;
+    }
 }

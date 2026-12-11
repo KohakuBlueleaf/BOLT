@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -480,7 +481,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::vector<std::string> positional;
     std::map<std::string, std::string> keys;
@@ -612,4 +613,15 @@ int main(int argc, char** argv) {
                         key("per_batch", 375000), key("first", 0));
     }
     return 0;
+}
+
+// A scene the path tracer refuses (what it does not read, a rule of the scene's data) ends the
+// program with the sentence and the status 2.
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::invalid_argument& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 2;
+    }
 }

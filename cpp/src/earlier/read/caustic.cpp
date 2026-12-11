@@ -88,17 +88,19 @@ namespace bolt {
                     const LightPoint lp = control.light_by_power(
                         u(PURPOSE_EMITTER),
                         {u(PURPOSE_EMITTER_U), u(PURPOSE_EMITTER_V)});
-                    if (control.sharp(lp.piece)) {
+                    // A point or a spot lamp (1.3) has no surface: its particle leaves its
+                    // place by the lamp's own directions.
+                    const bool lamp = lp.piece < 0;
+                    if (!lamp && control.sharp(lp.piece)) {
                         continue;  // a sharp surface's own emission is not of F
                     }
-                    const PathEvent at = control.event(lp.piece, lp.point, false);
-                    const Vec3 d = control.sample(
-                        at, {u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)});
+                    const Vec3 d = lamp ? control.lamps().inner_direction(lp.cell, {u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)})
+                                        : control.sample(control.event(lp.piece, lp.point, false), {u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)});
                     // The branches a smooth dielectric on the way takes (13.2) are drawn
                     // by this particle's own number.
                     const PathEvent e = control.trace_ray(
                         lp.point, d,
-                        control.planes()[static_cast<std::size_t>(lp.piece)],
+                        lamp ? -1 : control.planes()[static_cast<std::size_t>(lp.piece)],
                         TRANSMITTANCE, u(PURPOSE_BRANCH));
                     if (e.kind != PathEvent::SURFACE || e.passage.sharp == 0) {
                         continue;  // its first smoothing event met no sharp surface

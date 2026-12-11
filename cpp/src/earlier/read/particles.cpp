@@ -226,6 +226,25 @@ namespace bolt {
             }
         }
 
+        // The region whose inside holds the point p, or -1 (the empty space, or a boundary).
+        int region_holding(const Scene& s, Vec3 p) {
+            for (std::size_t r = 0; r < s.regions.size(); ++r) {
+                const Region& reg = s.regions[r];
+                bool inside = true;
+                for (int f = 0; f < reg.face_count() && inside; ++f) {
+                    const Region::Plane pl = reg.plane(f);
+                    inside = dot(pl.normal, p - pl.point) < 0.0;
+                }
+                if (inside) {
+                    return static_cast<int>(r);
+                }
+            }
+            return -1;
+        }
+
+        // LAMPS: the sources inside the scene (the emitters, the point and spot lamps).
+        // ENVIRONMENT: the sources beyond it (the constant environment or the sky map, the
+        // directional lamps), whose particles enter across a disc that covers the scene.
         enum class Source { LAMPS, ENVIRONMENT };
 
         constexpr std::uint64_t ENVIRONMENT_STREAM = PARTICLE_STREAM + (1ULL << 47);
@@ -256,9 +275,24 @@ namespace bolt {
             Vec3 centre;
             Real radius = 0.0;
             bounding_sphere(s, &centre, &radius);
-            const bool none = source == Source::LAMPS
-                                  ? power <= 0.0
-                                  : (env.x <= 0.0 && env.y <= 0.0 && env.z <= 0.0);
+            // The sources beyond the scene, by their power through a unit of the disc's area
+            // (the channels' sum): the constant environment (-1: 4 pi L), then the lamps'
+            // outer ones (a directional lamp's E, the integral of the sky map).
+            const LampLight& lamps = tr.lamps();
+            std::vector<int> outer;
+            std::vector<Real> outer_cdf;
+            if (env.x + env.y + env.z > 0.0) {
+                outer.push_back(-1);
+                outer_cdf.push_back(4.0 * PI * (env.x + env.y + env.z));
+            }
+            for (int k = 0; k < lamps.outer_count(); ++k) {
+                const Real p = lamps.outer_power(k);
+                if (p > 0.0) {
+                    outer.push_back(k);
+                    outer_cdf.push_back((outer_cdf.empty() ? Real(0.0) : outer_cdf.back()) + p);
+                }
+            }
+            const bool none = source == Source::LAMPS ? power <= 0.0 : outer.empty();
             if (none || count <= 0) {
                 return out;
             }
@@ -302,8 +336,17 @@ namespace bolt {
                             u(0, PURPOSE_EMITTER),
                             {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
                         flux = tr.source_flux(lp, count);
-                        ev = tr.event(lp.piece, lp.point, false);
-                        own = owner_of(s, lp.piece, lp.point);
+                        const bool lamp = lp.piece < 0;
+                        if (lamp) {
+                            // A point or a spot lamp (1.3): born at its place, in the region
+                            // that holds it or in the empty space.
+                            own = Owner{region_holding(s, lp.point), -1};
+                        } else {
+                            // A partly covered emitter emits its coverage of its light (13.5).
+                            flux = tr.coverage(lp.piece, lp.point) * flux;
+                            ev = tr.event(lp.piece, lp.point, false);
+                            own = owner_of(s, lp.piece, lp.point);
+                        }
                         led.particles += 1;
                         led.emitted.add(flux);
                         if (own.region >= 0) {
@@ -312,20 +355,33 @@ namespace bolt {
                             v.open = true;
                             v.born = true;
                             touched.push_back(own.region);
-                        } else {
+                        } else if (!lamp) {
                             led.unowned_events += 1;
                         }
                         o = lp.point;
-                        d = tr.sample(
-                            ev, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
-                        skip = tr.planes()[static_cast<std::size_t>(lp.piece)];
+                        if (lamp) {
+                            d = lamps.inner_direction(lp.cell, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
+                        } else {
+                            d = tr.sample(
+                                ev, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
+                            skip = tr.planes()[static_cast<std::size_t>(lp.piece)];
+                        }
                     } else {
-                        // A direction uniform on the sphere, a point uniform on the
+                        // The source by its power; its direction (the constant
+                        // environment's uniform on the sphere, a directional lamp's its own
+                        // or one of its disc, the sky's by its map), a point uniform on the
                         // disc of radius R across it, behind the scene.
-                        const Real cz = 1.0 - 2.0 * u(START_EVENT, PURPOSE_EMITTER);
-                        const Real phi = 2.0 * PI * u(START_EVENT, PURPOSE_EMITTER_U);
-                        const Real sz = std::sqrt(std::max<Real>(0.0, 1.0 - cz * cz));
-                        d = {sz * std::cos(phi), sz * std::sin(phi), cz};
+                        const int chosen = outer[static_cast<std::size_t>(
+                            outer.size() == 1 ? 0 : choose_by_area(outer_cdf, u(START_EVENT + 1, PURPOSE_EMITTER)))];
+                        Colour colour = env;
+                        if (chosen < 0) {
+                            const Real cz = 1.0 - 2.0 * u(START_EVENT, PURPOSE_EMITTER);
+                            const Real phi = 2.0 * PI * u(START_EVENT, PURPOSE_EMITTER_U);
+                            const Real sz = std::sqrt(std::max<Real>(0.0, 1.0 - cz * cz));
+                            d = {sz * std::cos(phi), sz * std::sin(phi), cz};
+                        } else {
+                            d = lamps.outer_direction(chosen, {u(START_EVENT, PURPOSE_EMITTER), u(START_EVENT, PURPOSE_EMITTER_U)}, &colour);
+                        }
                         // Two axes across d (any pair: the disc is uniform about d).
                         const Vec3 a = std::abs(d.x) < 0.5 ? Vec3{1.0, 0.0, 0.0}
                                                            : Vec3{0.0, 1.0, 0.0};
@@ -336,9 +392,11 @@ namespace bolt {
                         const Real psi = 2.0 * PI * u(START_EVENT, PURPOSE_DIRECTION_U);
                         o = centre - radius * d + (rr * std::cos(psi)) * t1 +
                             (rr * std::sin(psi)) * t2;
-                        flux = (PI * radius * radius * 4.0 * PI /
-                                static_cast<Real>(count)) *
-                               env;
+                        // Every particle carries the sources' power over the count (the
+                        // channels' sum), in the colour of its own source.
+                        flux = (PI * radius * radius * outer_cdf.back() /
+                                (static_cast<Real>(count) * (colour.x + colour.y + colour.z))) *
+                               colour;
                         led.particles += 1;
                     }
                     bool scattered = false, entered = source == Source::LAMPS;
@@ -366,7 +424,31 @@ namespace bolt {
                         }
                         Real t;
                         bool back = false;
-                        const int hit = tr.nearest(o, d, skip, t, back);
+                        int hit = tr.nearest(o, d, skip, t, back);
+                        // Opacity (13.5): the particle meets the covering part of a partly
+                        // covered surface with the probability of its coverage and goes on
+                        // straight otherwise; a pass is no event and ends no segment (its
+                        // keyed number is the event's and the pass's).
+                        Vec3 hit_from = o;
+                        if (hit >= 0) {
+                            Real before = 0.0;
+                            for (int passed = 0;; ++passed) {
+                                const Real a = tr.coverage(hit, hit_from + t * d);
+                                if (!(a < 1.0) || keyed_uniform(key, static_cast<std::uint64_t>(1 + passed), static_cast<std::uint64_t>(k), PURPOSE_BRANCH) < a) {
+                                    break;
+                                }
+                                before += t;
+                                hit_from = hit_from + t * d;
+                                const int through = tr.planes()[static_cast<std::size_t>(hit)];
+                                hit = tr.nearest(hit_from, d, through, t, back);
+                                if (hit < 0) {
+                                    break;
+                                }
+                            }
+                            if (hit >= 0) {
+                                t += before;
+                            }
+                        }
                         // The media on the way (13): a flight keyed by the event ends
                         // in one of them before the surface met, or does not.
                         int medium = -1;
@@ -483,7 +565,8 @@ namespace bolt {
                             kept = carried * sc.weight;
                             drawn = true;
                             drawn_d = sc.direction;
-                            ended = !(sc.pdf > 0.0);
+                            // No direction, or a path the law does not sum (13.4: weight 0).
+                            ended = !(sc.pdf > 0.0) || !(kept.x > 0.0 || kept.y > 0.0 || kept.z > 0.0);
                         } else if (!collide && tr.glass(hit)) {
                             // A smooth dielectric (13.2): the segment inside a body
                             // takes its volume's factor, then one branch is drawn with
@@ -500,25 +583,13 @@ namespace bolt {
                             drawn_d = b.direction;
                             ended = b.dropped;
                         } else if (!collide && branch && tr.shaded(hit)) {
-                            // A mirror with vertex normals: the branch about the glossy
-                            // normal, dropped where it leaves below the geometric surface
-                            // (13.4).
+                            // A mirror at a point with a shading normal (13.4): the path of
+                            // the two facets, its flux lost where it is not one of the law's.
                             bool dropped = false;
-                            const Vec3 dm =
-                                tr.mirror_branch(hit, p, ev.surface.normal, d, &dropped);
+                            const Vec3 dm = tr.mirror_branch(hit, p, ev.surface.normal, d, u(k + 1, PURPOSE_BRANCH), &dropped);
                             drawn = true;
                             drawn_d = dm;
                             ended = dropped;
-                        } else if (!collide && !branch && tr.shaded(hit)) {
-                            // A Lambert surface with vertex normals: the direction is drawn
-                            // here (the next step's keys) and dropped where it leaves below
-                            // the geometric surface (13.4).
-                            const Vec3 dl = tr.sample(
-                                ev, {u(k + 1, PURPOSE_DIRECTION_U),
-                                     u(k + 1, PURPOSE_DIRECTION_V)});
-                            drawn = true;
-                            drawn_d = dl;
-                            ended = !(dot(dl, ev.surface.normal) > 0.0);
                         }
                         if (ended) {
                             kept = Colour{};

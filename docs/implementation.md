@@ -117,8 +117,7 @@ cutting is not part of the algorithm, so a file with no regions file is refused.
   the scene's. A stage that does not read opacity, the coat or normal maps is refused by a sentence,
   never allowed to drop them: `unread_materials(scene, reads_opacity, reads_coat, reads_normal)`
   names the materials a triangle uses that carry what the asking stage does not read; the reference
-  end's ControlTracer reads none of the three today and must call it (and so must any other stage
-  that does not read them). Any other metallic or roughness,
+  end's ControlTracer reads the three (13.4, "The reference end") and any stage that does not must call it. Any other metallic or roughness,
   transmission, a texture slot other than the base colour's, the coat's and the normal map's,
   COLOR_0, morph targets, skins, sparse accessors and an extension required that is not read are
   refused at load by name; what is read and not used
@@ -2777,11 +2776,23 @@ mirror wall, `check shaded_law`) gives with at most one reflection by the mapped
 within 2e-3 at every entry of the table (its walks' standard error 1e-3; 28 viewers), and with any number of reflections 0.996 to 0.999: the
 whole of the loss is the paths not summed.
 
-**The reference end.** The path tracer's control (`earlier/`) and its checks (`shading_law`, `shading_control`,
-the shaded furnace) state an earlier reading of this section (the bend, the raising and the dropped
-direction by the lobe's side) and are re-derived from this one by their own worker; until then the cells
-and the reference disagree on shaded surfaces, by design. `material/shading.*` is that reading's and is
-deleted with it.
+**The reference end.** The path tracer (`earlier/read`: the control's camera walk and the cell-free particles)
+reads everything the scene data holds, each by the shared law of `material/` at the point met and never through a
+cell: the lamps with no geometry and the sky map (1.3: a connection to each at every event; the disc of a
+directional lamp and the sky are also found by a line that leaves the scene, a point lamp, a spot and a delta
+direction by connection only; the point and spot lamps' particles are born at their place with the emitters' by
+power, the directional lamps' and the sky's enter across the disc that covers the scene with the environment's),
+opacity (13.5: a line meets the covering part with the probability of the coverage and goes on straight otherwise,
+a shadow line or a connection keeps `1 - a`, a partly covered emitter emits `a Le`), the clear coat over a Lambert
+or a metallic-roughness surface (13.6: `coated_response`, `coated_sample`) and this section's law at every
+non-transmitting point with a shading normal from vertex normals or a normal map (13.7: `point_shading_normal`,
+then `shaded_response` and `shaded_sample`, the coated base through `facets_response` and the facet's draw, a
+mirror by the facets with the reflection as the base's draw). A dielectric with vertex normals keeps the tracer's
+own rule (the raised normal of `material/shading`, a branch on the wrong side of the geometric surface dropped).
+What it does not read it refuses by a sentence (`unread_by_control`): a clear coat over a mirror or a dielectric,
+a normal map on a transmitting surface. What its camera walk cannot hold: the light of a point lamp, a spot or a
+delta direction that reaches a surface only through a sharp surface (no line meets a delta and a connection
+passes no sharp surface); the particles hold it.
 
 **Identities (checks `shaded_law`, `unified_kind`).**
 - the law: reciprocity to rounding over 11520 pairs (4e-15; 5 tilts, 4 bases); the albedo equals the ray
@@ -2950,4 +2961,5 @@ vertex normals of the glass ball (no scene of this document maps a glass).
 -y of the tangent frame, 30 degrees); `mapped_furnace`: the furnace's room with a lossless reflecting screen
 of one tilted texel; `mapped_flat`: the same screen at scale 0; the kit's `normal_plate`.
 
-**Not done.** No reference render exists: the path tracer does not read a normal map yet.
+**The reference.** The path tracer reads the map by the same two functions (`tangent_frame`, `mapped_normal`) and takes
+13.4's law from it (13.4, "The reference end").

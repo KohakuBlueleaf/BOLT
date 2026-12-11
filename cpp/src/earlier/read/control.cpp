@@ -9,15 +9,17 @@
 #include <tuple>
 
 #include "bolt/frontend/triangles/guard.hpp"
-#include "bolt/scene/lamp_rules.hpp"
 #include "bolt/scene/material_rules.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
 #include "bolt/frontend/triangles/surface_law.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/earlier/read/point_data.hpp"
+#include "bolt/material/clearcoat.hpp"
 #include "bolt/material/medium.hpp"
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
+#include "bolt/material/shaded_surface.hpp"
 #include "bolt/material/shading.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -86,8 +88,8 @@ namespace bolt {
             return {Real(1.0 - v - w), v, w};
         }
 
-        // The lobes' normals at the point p of triangle i hit along the viewer's wo (13.4):
-        // on the facing geometric normal's side, from the interpolated vertex normals.
+        // The lobes' normals of a dielectric at the point p of triangle i hit along the viewer's
+        // wo: on the facing geometric normal's side, from the interpolated vertex normals.
         ShadingNormals normals_at(const Triangle& t, Vec3 facing, Vec3 p, Vec3 wo) {
             const Vec3 w = barycentric(t.p, p);
             const Vec3 ns =
@@ -105,12 +107,48 @@ namespace bolt {
     }  // namespace
 
     std::string unread_by_control(const Scene& scene) {
-        const std::string lamps = unread_lamps(scene);
-        const std::string materials = unread_materials(scene, false, false, false);
-        return lamps.empty() ? materials : materials.empty() ? lamps : lamps + "; " + materials;
+        std::vector<char> used(scene.materials.size(), 0);
+        for (const Triangle& t : scene.triangles) {
+            used[static_cast<std::size_t>(t.material)] = 1;
+        }
+        std::string coat, normal;
+        for (std::size_t m = 0; m < scene.materials.size(); ++m) {
+            const Material& mat = scene.materials[m];
+            if (!used[m]) {
+                continue;
+            }
+            const bool transmits = mat.gltf && mat.transmission > 0.0;
+            if (mat.coat.present() && (is_sharp(mat) || transmits)) {
+                coat += (coat.empty() ? "" : ", ") + std::to_string(m);
+            }
+            if (mat.normal.present() && transmits) {
+                normal += (normal.empty() ? "" : ", ") + std::to_string(m);
+            }
+        }
+        if (coat.empty() && normal.empty()) {
+            return "";
+        }
+        std::string out = "scene " + scene.name + ":";
+        if (!coat.empty()) {
+            out += " materials " + coat + " have a clear coat over a mirror or a dielectric";
+        }
+        if (!normal.empty()) {
+            out += std::string(coat.empty() ? "" : ",") + " materials " + normal + " have a normal texture on a transmitting surface";
+        }
+        return out + ": not read yet by the path tracer";
     }
 
-    ControlTracer::ControlTracer(const Scene& scene) : scene_(scene) {
+    // The law at a point (control.hpp).
+    struct ControlTracer::PointLaw {
+        Material base;
+        Coat coat;
+        bool coated = false;
+        Vec3 n_g;
+        SurfaceFacets facets;
+        Frame shading;
+    };
+
+    ControlTracer::ControlTracer(const Scene& scene) : scene_(scene), lamps_(scene) {
         light_of_.assign(scene.triangles.size(), -1);
         const std::string unread = unread_by_control(scene);
         if (!unread.empty()) {
@@ -118,8 +156,9 @@ namespace bolt {
         }
         refuse_invalid(scene);
         validate_media(scene);
+        validate_materials(scene);
         for (const Material& m : scene.materials) {
-            cuts_by_weight_ = cuts_by_weight_ || m.gltf;
+            cuts_by_weight_ = cuts_by_weight_ || m.gltf || m.coat.present() || m.normal.present();
             if (m.gltf && m.transmission > 0.0 && !is_smooth_dielectric(m) &&
                 !is_rough_dielectric(m)) {
                 throw std::invalid_argument(
@@ -134,6 +173,7 @@ namespace bolt {
         std::map<int, int> seen_of_mesh, mesh_index;
         for (std::size_t i = 0; i < scene.triangles.size(); ++i) {
             const Triangle& t = scene.triangles[i];
+            cuts_by_weight_ = cuts_by_weight_ || t.smooth();
             frame_.push_back(triangle_frame(t.p));
             if (t.mesh >= 0) {
                 const int run = seen_of_mesh[t.mesh]++ / CHUNK;
@@ -171,6 +211,14 @@ namespace bolt {
                     lights_.push_back(static_cast<int>(i));
                     cdf_.push_back(cdf_.empty() ? a : cdf_.back() + a);
                 }
+            }
+        }
+        // The point and spot lamps (1.3), after the emitters in the particles' source table.
+        for (int k = 0; k < lamps_.inner_count(); ++k) {
+            const Real power = lamps_.inner_power(k);
+            if (power > 0.0) {
+                sources_.push_back(-(k + 1));
+                source_cdf_.push_back(source_cdf_.empty() ? power : source_cdf_.back() + power);
             }
         }
         cut_ = walk_cut(largest_albedo(scene));
@@ -276,7 +324,9 @@ namespace bolt {
         e.surface.emitted = m.emitted;
         e.surface.piece = i;
         e.surface.back = back;
-        e.lambert = !m.gltf;
+        // The albedo alone answers a flat Lambert surface with no coat; a glTF surface, a
+        // clear coat and a shading normal are answered by their law (scatter, respond).
+        e.lambert = !m.gltf && !m.coat.present() && !t.smooth() && !m.normal.present();
         return e;
     }
 
@@ -329,20 +379,62 @@ namespace bolt {
     }
 
     bool ControlTracer::shaded(int i) const {
-        return scene_.triangles[static_cast<std::size_t>(i)].smooth();
+        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
+        return tri.smooth() || scene_.materials[static_cast<std::size_t>(tri.material)].normal.present();
     }
 
-    Vec3 ControlTracer::mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d,
-                                      bool* dropped) const {
+    Real ControlTracer::coverage(int i, Vec3 p) const {
         const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
+        if (!scene_.materials[static_cast<std::size_t>(tri.material)].opacity.partial()) {
+            return 1.0;
+        }
+        guard::touch();
+        return point_coverage(scene_, i, barycentric(tri.p, p));
+    }
+
+    Vec3 ControlTracer::mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, Real u,
+                                      bool* dropped) const {
         *dropped = false;
-        if (!tri.smooth()) {
+        if (!shaded(i)) {
             return sharp_branch(facing, d);
         }
-        const Vec3 n = normals_at(tri, facing, point, -1.0 * d).glossy;
-        const Vec3 out = sharp_branch(n, d);
-        *dropped = !same_side(facing, n, out);
+        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
+        const Vec3 ns = turned_to(facing, point_shading_normal(scene_, i, barycentric(tri.p, point), frame_[static_cast<std::size_t>(i)].m));
+        const SurfaceFacets facets = surface_facets(facing, ns);
+        if (facets.flat) {
+            return sharp_branch(facing, d);
+        }
+        // The two facets of 13.4 with the mirror as the base: the first facet seen and its
+        // point, the reflection about the shading normal, the wall's reflection after it.
+        const FacetStart start = facet_start(facets, -1.0 * d, u);
+        if (facets.closed || !(dot(ns, start.view) > 0.0)) {
+            *dropped = true;
+            return d;
+        }
+        const Vec3 reflected = sharp_branch(ns, -1.0 * start.view);
+        Vec3 out = reflected;
+        *dropped = !facet_exit(facets, start, reflected, &out);
         return out;
+    }
+
+    ControlTracer::PointLaw ControlTracer::law_at(const PathEvent& at) const {
+        const int i = at.surface.piece;
+        guard::touch();
+        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
+        PointLaw law;
+        law.base = scene_.materials[static_cast<std::size_t>(tri.material)];
+        law.base.rho = at.surface.rho;  // the base colour at the point (textured or not)
+        law.n_g = at.surface.normal;
+        const bool has_coat = law.base.coat.present(), has_normal = shaded(i);
+        const Vec3 w = has_coat || has_normal ? barycentric(tri.p, at.surface.point) : Vec3{};
+        if (has_coat) {
+            law.coat = point_coat(scene_, i, w);
+            law.coated = law.coat.factor > 0.0;
+        }
+        const Vec3 ns = has_normal ? turned_to(law.n_g, point_shading_normal(scene_, i, w, frame_[static_cast<std::size_t>(i)].m)) : law.n_g;
+        law.facets = surface_facets(law.n_g, ns);
+        law.shading = law.facets.flat ? side_frame(frame_[static_cast<std::size_t>(i)], at.surface.back) : frame_about_normal(ns);
+        return law;
     }
 
     Colour ControlTracer::glass_volume(int i, Real length) const {
@@ -400,12 +492,27 @@ namespace bolt {
         return e;
     }
 
-    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth,
-                                       Real branch) const {
+    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth, Real branch,
+                                       int target) const {
         Passage pass;
         // Inside a body (13.2), and the number of branches drawn on this passage.
         bool inside = false;
         int drawn = 0;
+        // The length of the line since its last event or its start: a pass through a partly
+        // covered surface (13.5) ends no segment.
+        Real run = 0.0;
+        // A shadow line is one drawn to an emitter's plane.
+        const bool shadow = target >= 0;
+        // The keyed numbers of the passage: the first is `branch`, the next derive from it.
+        auto next_branch = [&] {
+            const Real u =
+                drawn == 0
+                    ? branch
+                    : keyed_uniform(static_cast<std::uint64_t>(branch * Real(16777216.0)),
+                                    static_cast<std::uint64_t>(drawn), 0, PURPOSE_BRANCH);
+            ++drawn;
+            return u;
+        };
         while (true) {
             Real t;
             bool back = false;
@@ -431,12 +538,34 @@ namespace bolt {
             if (i < 0) {
                 PathEvent e;
                 e.passage = pass;
+                e.along = d;
                 return e;
             }
+            // Opacity (13.5): the surface is there with its coverage a at the point. A line
+            // meets the covering part with probability a and goes on straight otherwise; a
+            // shadow line goes on with the weight 1 - a, but at the emitter it is drawn to.
+            const Real a = coverage(i, o + t * d);
+            if (a < 1.0) {
+                bool passes;
+                if (shadow) {
+                    passes = !(plane_[static_cast<std::size_t>(i)] == target && !back);
+                    if (passes) {
+                        pass.weight = pass.weight * Colour{Real(1.0 - a), Real(1.0 - a), Real(1.0 - a)};
+                    }
+                } else {
+                    passes = !(next_branch() < a);
+                }
+                if (passes) {
+                    run += t;
+                    o = o + t * d;
+                    skip = plane_[static_cast<std::size_t>(i)];
+                    continue;
+                }
+            }
+            const Real segment = run + t;
             if (glass(i)) {
                 // A smooth dielectric (13.2): inside a body the segment takes the
-                // volume's factor; one branch is drawn by a keyed number (the first
-                // of the passage is `branch`, the next derive from it).
+                // volume's factor; one branch is drawn by a keyed number.
                 if (pass.sharp >= sharp_cut_) {
                     PathEvent cut;
                     cut.kind = PathEvent::ABSORBED;
@@ -444,19 +573,13 @@ namespace bolt {
                     return cut;
                 }
                 if (inside) {
-                    pass.weight = pass.weight * glass_volume(i, t);
+                    pass.weight = pass.weight * glass_volume(i, segment);
                 }
-                const Real u =
-                    drawn == 0
-                        ? branch
-                        : keyed_uniform(static_cast<std::uint64_t>(branch * Real(16777216.0)),
-                                        static_cast<std::uint64_t>(drawn), 0,
-                                        PURPOSE_BRANCH);
-                ++drawn;
+                const Real u = next_branch();
                 const GlassBranch b = glass_branch(i, back, d, u, true, o + t * d);
                 if (b.dropped) {
                     // The branch leaves on the wrong side of the geometric surface:
-                    // dropped, the line is absorbed (13.4).
+                    // dropped, the line is absorbed.
                     PathEvent lost;
                     lost.kind = PathEvent::ABSORBED;
                     lost.passage = pass;
@@ -468,6 +591,7 @@ namespace bolt {
                 o = o + t * d;
                 d = b.direction;
                 skip = plane_[static_cast<std::size_t>(i)];
+                run = 0.0;
                 continue;
             }
             PathEvent e = event(i, o + t * d, back);
@@ -477,7 +601,7 @@ namespace bolt {
                 const Material& bm = scene_.materials[static_cast<std::size_t>(
                     scene_.triangles[static_cast<std::size_t>(i)].material)];
                 if (is_rough_dielectric(bm)) {
-                    pass.weight = pass.weight * volume_factor(bm, t);
+                    pass.weight = pass.weight * volume_factor(bm, segment);
                 }
             }
             if (e.kind != PathEvent::SURFACE || !sharp(i)) {
@@ -497,7 +621,8 @@ namespace bolt {
             pass.sharp += 1;
             o = e.surface.point;
             bool dropped = false;
-            d = mirror_branch(i, o, e.surface.normal, d, &dropped);
+            d = mirror_branch(i, o, e.surface.normal, d, shaded(i) ? next_branch() : Real(0.0),
+                              &dropped);
             if (dropped) {
                 PathEvent lost;
                 lost.kind = PathEvent::ABSORBED;
@@ -505,6 +630,7 @@ namespace bolt {
                 return lost;
             }
             skip = plane_[static_cast<std::size_t>(i)];
+            run = 0.0;
         }
     }
 
@@ -520,19 +646,44 @@ namespace bolt {
                          branch);
     }
 
+    PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d,
+                                         const LightPoint& to) const {
+        const int piece = from.surface.piece;
+        return trace_ray(from.surface.point, d,
+                         piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1,
+                         TRANSMITTANCE, 0.0, plane_[static_cast<std::size_t>(to.piece)]);
+    }
+
+    Colour ControlTracer::unoccluded(const PathEvent& from, Vec3 d, Real t_max) const {
+        Vec3 o = from.surface.point;
+        const int piece = from.surface.piece;
+        int skip = piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1;
+        Real keep = scene_.media.empty() ? Real(1.0) : transmittance(o, d, t_max);
+        Real left = t_max;
+        while (true) {
+            Real t;
+            bool back = false;
+            const int i = nearest(o, d, skip, t, back);
+            if (i < 0 || !(t < left)) {
+                break;
+            }
+            const Real a = coverage(i, o + t * d);
+            if (!(a < 1.0)) {
+                return {};
+            }
+            keep *= 1.0 - a;
+            left -= t;
+            o = o + t * d;
+            skip = plane_[static_cast<std::size_t>(i)];
+        }
+        return {keep, keep, keep};
+    }
+
     Real ControlTracer::response(const PathEvent& at, Vec3 toward) const {
         if (at.medium >= 0) {
             guard::touch();
             return PI * phase(dot(at.along, toward),
                               scene_.media[static_cast<std::size_t>(at.medium)].g);
-        }
-        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(at.surface.piece)];
-        if (tri.smooth()) {
-            // The cosine against the bent shading normal, for a direction above the
-            // geometric surface as well (13.4).
-            const Vec3 n = normals_at(tri, at.surface.normal, at.surface.point,
-                                      -1.0 * at.along).diffuse;
-            return same_side(at.surface.normal, n, toward) ? dot(n, toward) : Real(0.0);
         }
         return dot(at.surface.normal, toward);
     }
@@ -543,12 +694,6 @@ namespace bolt {
             return phase_direction(
                 at.along, scene_.media[static_cast<std::size_t>(at.medium)].g, u);
         }
-        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(at.surface.piece)];
-        if (tri.smooth()) {
-            const Vec3 n = normals_at(tri, at.surface.normal, at.surface.point,
-                                      -1.0 * at.along).diffuse;
-            return lambert_direction(frame_about(n), false, u);
-        }
         return lambert_direction(frame_[static_cast<std::size_t>(at.surface.piece)],
                                  at.surface.back, u);
     }
@@ -558,22 +703,47 @@ namespace bolt {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
         const Triangle& tri = scene_.triangles[i];
-        Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
-        m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-        // The lobes' normal: the facing geometric one, or the glossy one (13.4).
-        const Frame side = tri.smooth()
-                               ? frame_about(normals_at(tri, at.surface.normal,
-                                                        at.surface.point, wo).glossy)
-                               : side_frame(frame_[i], at.surface.back);
-        LawSample s;
-        if (is_rough_dielectric(m)) {
-            s = rough_dielectric_sample(m, side, at.surface.back, wo, key.lobe, key.u,
-                                        radiance);
-        } else {
-            s = rough_sample(m, side, wo, key.lobe, key.u);
+        if (is_rough_dielectric(scene_.materials[static_cast<std::size_t>(tri.material)])) {
+            Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
+            m.rho = at.surface.rho;  // the base colour at the point (textured or not)
+            // A dielectric's lobes take the facing geometric normal, or with vertex normals
+            // the glossy one, a direction on the wrong side of the geometric surface dropped.
+            const Frame side = tri.smooth()
+                                   ? frame_about(normals_at(tri, at.surface.normal,
+                                                            at.surface.point, wo).glossy)
+                                   : side_frame(frame_[i], at.surface.back);
+            const LawSample s = rough_dielectric_sample(m, side, at.surface.back, wo, key.lobe, key.u, radiance);
+            if (tri.smooth() && s.pdf > 0.0 && !same_side(at.surface.normal, side.m, s.direction)) {
+                return {};
+            }
+            return {s.direction, s.weight, s.pdf};
         }
-        if (tri.smooth() && s.pdf > 0.0 && !same_side(at.surface.normal, side.m, s.direction)) {
+        // A non-transmitting surface: the base law (Lambert or 13.1), under its clear coat
+        // (13.6), on the two facets of its shading normal (13.4, 13.7).
+        const PointLaw law = law_at(at);
+        if (law.facets.closed) {
             return {};
+        }
+        // The numbers of the facet and of the coat's technique derive from the lobe's.
+        const std::uint64_t seed = static_cast<std::uint64_t>(key.lobe * Real(16777216.0));
+        const Real u_facet = keyed_uniform(seed, 1, 0, PURPOSE_LOBE), u_coat = keyed_uniform(seed, 2, 0, PURPOSE_LOBE);
+        LawSample s;
+        if (!law.coated) {
+            s = law.facets.flat && law.base.gltf ? rough_sample(law.base, law.shading, wo, key.lobe, key.u) : shaded_sample(law.base, law.shading, law.n_g, wo, key.lobe, key.u, u_facet);
+        } else if (law.facets.flat) {
+            s = coated_sample(law.base, law.coat, law.shading, wo, u_coat, key.lobe, key.u);
+        } else {
+            // The coated base on the facets: the base's own draw from the direction the first
+            // facet shows, followed out of the facets (13.4, "The draw").
+            const FacetStart start = facet_start(law.facets, wo, u_facet);
+            if (!(dot(law.shading.m, start.view) > 0.0)) {
+                return {};
+            }
+            const LawSample drawn = coated_sample(law.base, law.coat, law.shading, start.view, u_coat, key.lobe, key.u);
+            s.direction = drawn.direction;
+            const bool valid = drawn.pdf > 0.0 && facet_exit(law.facets, start, drawn.direction, &s.direction);
+            s.weight = valid ? drawn.weight : Colour{};
+            s.pdf = facets_density(law.facets, wo, s.direction, [&](Vec3 a, Vec3 b) { return coated_response(law.base, law.coat, law.shading, a, b).pdf; });
         }
         return {s.direction, s.weight, s.pdf};
     }
@@ -583,25 +753,37 @@ namespace bolt {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
         const Triangle& tri = scene_.triangles[i];
-        Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
-        m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-        const Frame side = tri.smooth()
-                               ? frame_about(normals_at(tri, at.surface.normal,
-                                                        at.surface.point, wo).glossy)
-                               : side_frame(frame_[i], at.surface.back);
-        if (tri.smooth() && !same_side(at.surface.normal, side.m, wi)) {
+        if (is_rough_dielectric(scene_.materials[static_cast<std::size_t>(tri.material)])) {
+            Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
+            m.rho = at.surface.rho;  // the base colour at the point (textured or not)
+            const Frame side = tri.smooth()
+                                   ? frame_about(normals_at(tri, at.surface.normal,
+                                                            at.surface.point, wo).glossy)
+                                   : side_frame(frame_[i], at.surface.back);
+            if (tri.smooth() && !same_side(at.surface.normal, side.m, wi)) {
+                return {};
+            }
+            const LawResponse r = rough_dielectric_response(m, side, at.surface.back, wo, wi, radiance);
+            Response out{r.f, r.pdf};
+            out.cosine = std::abs(dot(side.m, wi));
+            return out;
+        }
+        const PointLaw law = law_at(at);
+        if (law.facets.closed) {
             return {};
         }
-        Response out;
-        if (is_rough_dielectric(m)) {
-            const LawResponse r =
-                rough_dielectric_response(m, side, at.surface.back, wo, wi, radiance);
-            out = {r.f, r.pdf};
+        LawResponse r;
+        if (!law.coated) {
+            r = law.facets.flat && law.base.gltf ? rough_response(law.base, law.shading, wo, wi) : shaded_response(law.base, law.shading, law.n_g, wo, wi);
+        } else if (law.facets.flat) {
+            r = coated_response(law.base, law.coat, law.shading, wo, wi);
         } else {
-            const LawResponse r = rough_response(m, side, wo, wi);
-            out = {r.f, r.pdf};
+            r.f = facets_response(law.facets, wo, wi, [&](Vec3 a, Vec3 b) { return coated_response(law.base, law.coat, law.shading, a, b).f; });
+            r.pdf = facets_density(law.facets, wo, wi, [&](Vec3 a, Vec3 b) { return coated_response(law.base, law.coat, law.shading, a, b).pdf; });
         }
-        out.cosine = std::abs(dot(side.m, wi));
+        // The cosine of a shaded surface's law is the geometric one (13.4: F cos_g).
+        Response out{r.f, r.pdf};
+        out.cosine = std::abs(dot(law.n_g, wi));
         return out;
     }
 
@@ -629,6 +811,11 @@ namespace bolt {
     LightPoint ControlTracer::light_by_power(Real u, Vec2 uv) const {
         const int i =
             sources_[static_cast<std::size_t>(choose_by_area(source_cdf_, u))];
+        if (i < 0) {
+            // A point or a spot lamp (1.3).
+            const int k = -i - 1;
+            return {k, -1, lamps_.inner_position(k), {}, lamps_.inner_colour(k), 0.0, {}};
+        }
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
         guard::touch();
         return {-1,
@@ -658,7 +845,8 @@ namespace bolt {
             return lp;
         }
         guard::touch();
-        lp.emitted = scene_.materials[static_cast<std::size_t>(t.material)].emitted;
+        // A partly covered emitter emits its coverage of its radiance (13.5).
+        lp.emitted = coverage(i, lp.point) * scene_.materials[static_cast<std::size_t>(t.material)].emitted;
         const Real chosen = (cdf_[static_cast<std::size_t>(c)] -
                              (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) /
                             cdf_.back();

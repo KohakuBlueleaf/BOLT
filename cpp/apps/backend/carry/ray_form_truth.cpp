@@ -423,7 +423,10 @@ int main(int argc, char** argv) {
         const Material& m = scene->materials[static_cast<std::size_t>(t.material)];
         lamps = lamps || sum3(m.emitted) > 0.0;
     }
-    const bool environment = sum3(scene->environment) > 0.0;
+    // The store's two classes: the sources inside the scene (the emitters, the point and spot
+    // lamps) and those beyond it (the constant environment or the sky map, the directional lamps).
+    lamps = lamps || !scene->points.empty() || !scene->spots.empty();
+    const bool environment = sum3(scene->environment) > 0.0 || !scene->sky.empty() || !scene->directionals.empty();
     if ((lamps && !store.has(REFERENCE_LAMPS)) ||
         (environment && !store.has(REFERENCE_ENVIRONMENT))) {
         std::fprintf(stderr, "the reference store holds no particles of a source the scene "
