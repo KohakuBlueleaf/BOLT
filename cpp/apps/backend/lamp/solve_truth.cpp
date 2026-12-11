@@ -630,8 +630,8 @@ int main(int argc, char** argv) {
             f_of_in2[e] = f_of_in[e] - kx[e] + gx2[e];
             f_of_in[e] = f_of_in[e] - kx[e] + gx[e];
         }
-        std::printf("relation G: %ld lines, %ld answers, %zu values\n", G.made.lines, G.made.answers,
-                    G.row_out.size());
+        std::printf("relation G: %ld lines, %ld answers, %zu values (the chosen cells' own KEPT blocks in bins: %zu values)\n",
+                    G.made.lines, G.made.answers, G.row_out.size(), K.row_out.size());
     }
     std::vector<Real> cell_pred(entries, 0.0), cell_pred2(entries, 0.0);
     for (std::size_t e = 0; e < entries; ++e) {
@@ -987,6 +987,16 @@ int main(int argc, char** argv) {
                 lost += mean3(G.lost[e]);
             }
         }
+        Real kx = 0.0, lx = 0.0, ix = 0.0;
+        for (std::size_t e = 0; e < entries; ++e) {
+            if (num.side_of[e] == SIDE_IN && chosen[static_cast<std::size_t>(num.cell_of[e])]) {
+                kx += mean3(G.kept[e]) * mean3(sol.in_field[e]);
+                lx += mean3(G.lost[e]) * mean3(sol.in_field[e]);
+                ix += mean3(sol.in_field[e]);
+            }
+        }
+        std::printf("\n  relation G on the solved in-field of the chosen cells: in-field %.5e, kept %.5e, lost %.5e (the solve's ledger line "
+                    "lost by lines: %.5e)", ix, kx, lx, mean3(sol.ledger.lost_by_lines));
         std::printf("\n  relation G: per unit flux of an in-entry of a chosen cell (mean over %.0f): kept %.5f = landed "
                     "%.5f + lost %.5f", n_in, kept / n_in, (kept - lost) / n_in, lost / n_in);
     }
