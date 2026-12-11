@@ -728,7 +728,8 @@ namespace {
     // that fewer than FEW_LINES lines of weight `w_line` reach has the Poisson scatter T
     // w_line instead of (R T)^2: so a deviation beyond both is a fault of the stage. Prints the table's rows and holds the bars: the worst below 5.5
     // (entries) or 4.5 (blocks), at most 1.5 % + 2 beyond 3, the mean deviation within 4
-    // standard errors of a mean of n unit variables, the rms of z below 1.25.
+    // standard errors of a mean of n unit variables, the rms of z within three of its own
+    // standard errors (1 / sqrt(2 n)) of 1.1.
     void against(const std::string& name, const World& w, const std::vector<Colour>& S,
                  const std::vector<Colour>& S2, const ParticleTally& t, const Blocks& bs,
                  Real w_line, Real hit_scale) {
@@ -787,7 +788,7 @@ namespace {
                         z.beyond3, n ? 100.0 * z.beyond3 / n : 0.0, z.worst, n ? z_sum / n : 0.0, rms,
                         t_power > 0.0 ? s_power / t_power : 0.0);
             const Real bar = i == 3 ? 5.5 : 4.5;
-            const bool ok = z.worst <= bar && z.beyond3 <= 2 + n * 3 / 200 && rms <= 1.25 &&
+            const bool ok = z.worst <= bar && z.beyond3 <= 2 + n * 3 / 200 && rms <= 1.1 + 3.0 / std::sqrt(2.0 * std::max(1, n)) &&
                             std::fabs(z_sum) <= 4.0 * std::sqrt(static_cast<Real>(std::max(1, n)));
             expect(ok, name + ": S against the tally's first exit, by " + names[i]);
         }
