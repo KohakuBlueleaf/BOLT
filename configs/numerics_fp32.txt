@@ -109,3 +109,4 @@ check_lamp_ledger = 0.000345266983
 check_read_exact = 0.000345266983
 kept_overfill = 0.000345266983
 pencil_distance_round = 0.000345266983
+kept_witness_expected = 20

@@ -444,7 +444,24 @@ that went through a field-law line at least once to the `MIXED` block, and the s
 is the table of the whole operator; a cell that expresses its own field part declares the
 value of each block it gives, and an `APPLY` block like any other. The back end reads the
 attribute only for 6.2 (the lights an out-entry is made of); the solve never does, and `legal()`
-checks that a `KEPT` block of a cell that has neither a pass nor a ray line is empty.
+checks that a `KEPT` block of a cell that has neither a pass nor a ray line is empty (the row
+`kept_block`). The statement is that a KEPT block may hold light only if the ray part lets light
+through unmixed: a pass, or the ray line of an event. Its witness is sufficient, not one probe an
+entry: the probes at the entries' centres (a pass or a ray line seen is the witness); where they saw
+neither and a KEPT block holds light (a cell whose lines pass through a margin or a place the
+centres miss), `legal()` draws lines over the in-entries that hold KEPT light, in the order of
+their KEPT value, uniform over the piece and over the entry's square (the measure the builder
+uses), and one pass or ray line seen is the witness. A pass's weight is at most 1, so an entry's
+KEPT value is at most the chance that a line of it passes: the passes and ray lines EXPECTED from the
+lines drawn are at least the sum over them of that value. The row fails only when that expectation
+reaches `numerics().kept_witness_expected` (20: the chance of seeing none in a legal cell is below
+`exp(-20)`) and none was seen; at `LegalOptions::kept_witness_lines` lines (20000) without reaching
+it the row does not decide and does not fail, and says so. The printed note names the witness used
+(the centre probes, or the lines drawn: how many, how many passed, the expectation). The rows
+that rest on the probes in the other way (non-negative, linearity, emission in the source) conclude
+a presence (a violation seen), never an absence, so a probe that misses can only let a violation
+through, not fail a legal cell; the rows both parts, premise and source forms do not rest on the
+centre probes (the builder's lines, the cell's own measure, `source_lines` lines of the source).
 `express(entries)` also binds the cell: the rows its ray part writes name those entries from
 then on. The back end's first stage after the assembly calls it once a cell, before any line
 asks that cell for a row; one cell object is bound to one set of entries. The field part of

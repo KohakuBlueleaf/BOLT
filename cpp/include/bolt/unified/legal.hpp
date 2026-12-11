@@ -33,6 +33,10 @@ namespace bolt {
         Real storage_tolerance = 0.0;
         // The number of standard errors a sampled quantity may stand from its truth.
         Real standard_errors = 0.0;
+        // The most lines drawn over the in-entries that hold KEPT light to find a pass
+        // or a ray line, where the probes at the entries' centres found none (the row
+        // kept_block).
+        long kept_witness_lines = 20000;
     };
 
     struct LegalRow {

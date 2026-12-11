@@ -190,6 +190,9 @@ namespace {
         for (const LegalRow& row : r.report.rows) {
             std::printf("%s%-20s %-5s worst %-11.4g bound %-11.4g\n", indent,
                         row.name.c_str(), row.ok ? "ok" : "FAILS", row.worst, row.bound);
+            if (row.name == "kept_block") {
+                std::printf("%s    %s\n", indent, row.note.c_str());
+            }
         }
         if (r.has_convergence) {
             const Convergence& v = r.convergence;

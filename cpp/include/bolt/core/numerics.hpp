@@ -352,6 +352,12 @@ namespace bolt {
         // visibility map, and the point that lies on the surface the map met, are equal
         // (relative to the distance).
         Real pencil_distance_round;
+        // legal(), the row kept_block: lines are drawn over the in-entries that hold
+        // KEPT light until the number of passes or ray lines they are EXPECTED to
+        // give (the sum over the lines of the entry's KEPT value, a lower bound of the
+        // chance of a pass) is at least this; none seen then fails the row (the chance of
+        // that, for a legal cell, is below exp(-this)).
+        Real kept_witness_expected;
     };
 
     // The defaults for Real.

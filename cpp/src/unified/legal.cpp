@@ -193,6 +193,9 @@ namespace bolt {
             bool unsupported = false;
             // Some KEPT block holds a value above 0.
             bool kept_nonzero = false;
+            // By in-entry: the largest channel of the KEPT values of its column (the
+            // blocks that go from the in-entries).
+            std::map<int, Real> kept_in;
         };
 
         Gathered gather(const FieldPart& field) {
@@ -204,6 +207,10 @@ namespace bolt {
                     g.smallest = std::min(g.smallest, least(v));
                     g.kept_nonzero = g.kept_nonzero ||
                                      (b.arrival == Arrival::KEPT && largest(v) > 0.0);
+                    if (b.arrival == Arrival::KEPT && b.from.kind == SetKind::IN &&
+                        largest(v) > 0.0) {
+                        g.kept_in[col] += largest(v);
+                    }
                     Colour& s = g.column_sum[{static_cast<int>(b.from.kind),
                                               b.from.index, col}];
                     s = s + v;
@@ -269,6 +276,57 @@ namespace bolt {
             r.bound = bound;
             r.note = std::move(note);
             return r;
+        }
+
+
+        // A line drawn over an in-entry in the measure the builder uses: a point uniform
+        // over the piece (its polygons cut into fans of triangles, a triangle by its
+        // area) and a direction uniform over the entry's square, by the numbers of
+        // (stream, k).
+        Line drawn_line(const CellGeometry& geometry, const CellEntries& entries, int e,
+                        std::uint64_t stream, std::uint64_t k) {
+            constexpr std::uint64_t POSITION_PICK = 21, POSITION_U = 22, POSITION_V = 23,
+                                    SQUARE_U = 24, SQUARE_V = 25;
+            const EntryRef ref = entries.in_ref[static_cast<std::size_t>(e)];
+            const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(ref.piece)];
+            const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(pc.face)];
+            struct Tri {
+                Vec2 a, b, c;
+                Real area;
+            };
+            std::vector<Tri> tris;
+            Real total = 0.0;
+            for (const Polygon& poly : pc.polygons) {
+                for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+                    const Real a =
+                        0.5 * std::abs(cross(poly[i] - poly[0], poly[i + 1] - poly[0]));
+                    if (a > 0.0) {
+                        tris.push_back({poly[0], poly[i], poly[i + 1], a});
+                        total += a;
+                    }
+                }
+            }
+            Real pick = keyed_uniform(stream, k, 0, POSITION_PICK) * total;
+            std::size_t t = 0;
+            while (t + 1 < tris.size() && pick >= tris[t].area) {
+                pick -= tris[t].area;
+                ++t;
+            }
+            const Real u = keyed_uniform(stream, k, 0, POSITION_U),
+                       v = keyed_uniform(stream, k, 0, POSITION_V);
+            const Real su = std::sqrt(u);
+            const Vec2 st = (1.0 - su) * tris[t].a + (su * (1.0 - v)) * tris[t].b +
+                            (su * v) * tris[t].c;
+            const int K = geometry.K;
+            const Vec2 s{Real((ref.square % K + keyed_uniform(stream, k, 0, SQUARE_U)) / K),
+                         Real((ref.square / K + keyed_uniform(stream, k, 0, SQUARE_V)) / K)};
+            Line line;
+            line.start = Line::Start::ENTER;
+            line.face = pc.face;
+            line.st = st;
+            line.origin = face.point(st);
+            line.direction = face_square_direction(face.frame(), s, false);
+            return line;
         }
 
     }  // namespace
@@ -630,15 +688,71 @@ namespace bolt {
         // neither is empty. A cell that gives the field only has dropped its rays and
         // is taken on its premise.
         {
-            const bool can_keep = (cell.rays.present() && (saw_pass || saw_lines)) ||
-                                  cell.declaration.gives == Gives::FIELD_ONLY;
-            report.rows.push_back(row("kept_block", !g.kept_nonzero || can_keep,
-                                      g.kept_nonzero ? 1.0 : 0.0, 0.0,
+            // The statement: a KEPT block may hold light only if the ray part lets light
+            // through unmixed (a pass, or a ray line of an event). The witness: the probes
+            // at the entries' centres; where they saw neither a pass nor a ray line but a
+            // KEPT block holds light (a cell whose lines reach the pass by a margin the
+            // centres miss), lines are drawn over the in-entries that hold KEPT light, in
+            // the order of their KEPT value, and the row fails only when the passes and
+            // ray lines they are EXPECTED to give (the sum over the lines of the entry's
+            // KEPT value, which is at most the chance of a pass: a pass's weight is at
+            // most 1) reach numerics().kept_witness_expected with none seen. One seen is
+            // the witness.
+            const bool from_field = cell.declaration.gives == Gives::FIELD_ONLY;
+            bool can_keep = (cell.rays.present() && (saw_pass || saw_lines)) || from_field;
+            std::string witness = can_keep ? "the probes at the centres" : "";
+            long drawn = 0, passed = 0;
+            Real expected = 0.0;
+            bool undecided = false;
+            if (!can_keep && g.kept_nonzero && cell.rays.present() &&
+                !g.kept_in.empty()) {
+                std::vector<std::pair<Real, int>> order;
+                for (const auto& [e, v] : g.kept_in) {
+                    order.push_back({-v, e});
+                }
+                std::sort(order.begin(), order.end());
+                const Real wanted = numerics().kept_witness_expected;
+                Record discard;
+                for (const auto& [neg, e] : order) {
+                    const Real value = -neg;
+                    const std::uint64_t stream =
+                        mix64(0x6b657074ULL ^ static_cast<std::uint64_t>(e));
+                    for (std::uint64_t k = 0; expected < wanted && !can_keep &&
+                                              drawn < options.kept_witness_lines;
+                         ++k) {
+                        const Answer a =
+                            cell.rays.answer(drawn_line(cell.geometry, entries, e, stream, k),
+                                             discard);
+                        drawn += 1;
+                        expected += value;
+                        if (a.kind == Answer::Kind::PASS ||
+                            (a.kind == Answer::Kind::EVENT && a.lines > 0)) {
+                            passed += 1;
+                            can_keep = true;
+                        }
+                    }
+                    if (can_keep || expected >= wanted ||
+                        drawn >= options.kept_witness_lines) {
+                        break;
+                    }
+                }
+                undecided = !can_keep && expected < wanted;
+                witness = "drawn lines: " + std::to_string(drawn) + " drawn, " +
+                          std::to_string(passed) + " passed or branched, expected from the KEPT values " +
+                          std::to_string(expected) +
+                          (undecided ? " (below " + std::to_string(wanted) +
+                                           ": not enough to decide, not failed)"
+                                     : "");
+            } else if (!can_keep) {
+                witness = "the probes at the centres (no lines drawn)";
+            }
+            const bool ok = !g.kept_nonzero || can_keep || undecided;
+            report.rows.push_back(row("kept_block", ok, g.kept_nonzero ? 1.0 : 0.0, 0.0,
                                       std::string("a KEPT block holds light: ") +
                                           (g.kept_nonzero ? "yes" : "no") +
-                                          "; the cell has a pass or a ray "
-                                          "line: " +
-                                          (can_keep ? "yes" : "no")));
+                                          "; the cell has a pass or a ray line: " +
+                                          (can_keep ? "yes" : undecided ? "undecided" : "no") +
+                                          " (witness: " + witness + ")"));
         }
         // 9. A source's two forms agree: the field form (the cell's `express_source` on
         // these entries, else its `source.field`) equals what the ray form's lines lay

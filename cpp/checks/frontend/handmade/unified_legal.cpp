@@ -349,6 +349,76 @@ int main(int argc, char** argv) {
         expect(r.ok(), std::string(c.name) + " is legal");
     }
 
+    // --- the row kept_block's witness (5.1): the probes at the centres, then drawn lines ---
+    std::printf("kept_block: a cell whose lines pass only off the centres, and a cell "
+                "that mixes every line\n");
+    {
+        const auto note_of = [](const LegalReport& r) {
+            for (const LegalRow& row : r.rows) {
+                if (row.name == "kept_block") {
+                    return row.note;
+                }
+            }
+            return std::string("(no row)");
+        };
+        // The cell `both` (its passage is KEPT) with every line that starts at the
+        // centre of a piece's largest polygon ended: the centre probes see neither a
+        // pass nor a ray line (the cell lets light through, off the centres).
+        HandmadeCell blind = both;
+        std::vector<std::pair<int, Vec2>> centres;
+        for (const EntryPiece& pc : blind.entries.pieces) {
+            const Polygon* best = nullptr;
+            for (const Polygon& poly : pc.polygons) {
+                if (!best || area(poly) > area(*best)) {
+                    best = &poly;
+                }
+            }
+            Vec2 c{};
+            for (const Vec2& v : *best) {
+                c = c + v;
+            }
+            centres.push_back({pc.face, (1.0 / static_cast<Real>(best->size())) * c});
+        }
+        const auto inner = blind.cell.rays.answer;
+        blind.cell.rays.answer = [inner, centres](const Line& l, Receiver& r) {
+            if (l.start == Line::Start::ENTER) {
+                for (const auto& [face, c] : centres) {
+                    if (face == l.face && std::abs(l.st.x - c.x) < 1e-12 &&
+                        std::abs(l.st.y - c.y) < 1e-12) {
+                        Answer a;
+                        a.kind = Answer::Kind::ENDED;
+                        return a;
+                    }
+                }
+            }
+            return inner(l, r);
+        };
+        const LegalReport rb = legal(blind.cell, blind.entries, options_of(blind));
+        std::printf("    centre-blind cell: %s\n", note_of(rb).c_str());
+        expect(row_ok(rb, "kept_block"),
+               "a legal cell whose lines pass off the centres: kept_block holds by the "
+               "drawn lines");
+        // The cell `both` whose every pass is ended and every event's lines taken away:
+        // its KEPT block holds light that no line can carry unmixed.
+        HandmadeCell mixing = both;
+        const auto inner2 = mixing.cell.rays.answer;
+        mixing.cell.rays.answer = [inner2](const Line& l, Receiver& r) {
+            Answer a = inner2(l, r);
+            if (a.kind == Answer::Kind::PASS) {
+                Answer e;
+                e.kind = Answer::Kind::ENDED;
+                return e;
+            }
+            a.lines = 0;
+            return a;
+        };
+        const LegalReport rm = legal(mixing.cell, mixing.entries, options_of(mixing));
+        std::printf("    mixing cell: %s\n", note_of(rm).c_str());
+        expect(!row_ok(rm, "kept_block"),
+               "KEPT light in a cell whose ray part mixes every line: refused by the "
+               "drawn lines");
+    }
+
     // --- thin boxes and sampled columns ---
     std::printf(
         "legality of cells that are built by lines: thin boxes, a sampled sum\n");

@@ -147,6 +147,7 @@ namespace {
         {"check_lamp_ledger", "1e-9"},
         {"check_read_exact", "1e-9"},
         {"pencil_distance_round", "1e-9"},
+        {"kept_witness_expected", "20"},
     };
 
     // The folders and files of this line's modules, programs and checks.

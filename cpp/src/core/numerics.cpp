@@ -131,6 +131,7 @@ namespace bolt {
             {"check_lamp_ledger", &Numerics::check_lamp_ledger, 1e-9},
             {"check_read_exact", &Numerics::check_read_exact, 1e-9},
             {"pencil_distance_round", &Numerics::pencil_distance_round, 1e-9},
+            {"kept_witness_expected", &Numerics::kept_witness_expected, 20.0},
         };
 
         Numerics& in_force() {
