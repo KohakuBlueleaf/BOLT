@@ -972,13 +972,12 @@ operators' own rows, and stored an entry and a channel, as radiances; the read l
 - **The scatter of the estimate is not the light's.** The lamp end is made by a finite
   lattice of lines, so every entry's mean carries a scatter, larger where pieces are smaller
   (fewer lines reach each), and a first difference of scattered means is not a property of
-  the light. It is measured, not guessed: the lamp side is made twice from the same sources
-  with two streams (`lamp_side`'s `stream`), each of half the lines; their mean `S` is the
-  estimate the field is solved from, and their half difference `dS = (S_1 - S_2) / 2` has
-  the scatter of that mean exactly (two independent draws of one distribution: `S_1 - S_2`
-  has twice the variance of one, halved in amplitude) and none of the light (its expectation
-  is 0). The solve is linear, so one more solve, `du = T du + dS + F dlaid`, carries that
-  scatter to every entry: `du` is one draw of the solved light's own scatter.
+  the light. It is measured, not guessed: the lamp side is made a second time from the same
+  sources and counts with another stream (`lamp_side`'s `stream`); `S_1` (the estimate the
+  field is solved from) and `S_2` are two draws of one distribution, so `dS = (S_1 - S_2) /
+  sqrt(2)` has the scatter of `S_1` itself and none of the light (its expectation is 0). The
+  solve is linear, so one more solve, `du = T du + dS + F dlaid`, carries that scatter to
+  every entry: `du` is one draw of the solved light's own scatter.
   `D_scatter` of an out-entry is the first difference of `du`, by the rule of `D_pos` above
   (the same neighbours, the same widths; the code makes it with the same service). It is
   stored beside `D_pos`. (The field form's own lattice gives about a tenth of the lamp end's
@@ -1044,12 +1043,11 @@ every leaf once and then froze it: the ratio fell by about 0.8 a split, not by h
 an in-entry's first difference is its senders', which a split of the receiving leaf does
 not change. The loop then gave a uniform grid's lines at a uniform grid's entries.)
 
-**The loop** (`backend/refine`): assemble with the splits so far, bind the cells to the new
-entries (`prepare_operators`: every cell is expressed or built again, the builder's cache
-lives one call; a cell whose key is the last round's is counted), the lamp side twice, the
-two solves (`S` and `dS`), the differences of both, the rule, the splits. The products of
-the last round are those of the interface with all the splits so far. With no leaf split
-they are those of the unrefined assembly.
+**The loop** (`backend/refine`): the frame (6.4: assemble with the splits so far, bind, the
+lamp end, the solve, the differences) with one more stage after the loop, the scatter (the
+second lamp side and the solve of `dS`, its cost row in the frame's table), the rule, the
+splits. The products of the last round are the frame's, made with all the splits so far. With
+no leaf split they are the frame's own, to the bit.
 
 **The loop against uniform refinement** (the room and the room under a point light, K 4,
 `e` 0.3 only because at the read's present rule `D_dir` of the in-entries (about 0.15 `L`)

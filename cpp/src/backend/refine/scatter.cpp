@@ -1,35 +1,52 @@
 #include "bolt/backend/refine/scatter.hpp"
 
-#include <stdexcept>
+#include <cmath>
+#include <utility>
+
+#include "bolt/backend/solve/differences.hpp"
+#include "bolt/backend/solve/relation.hpp"
 
 namespace bolt {
 
-    ScatterLamp lamp_with_scatter(const Carrier& carrier, const AssembledScene& scene,
-                                  const LampCounts& counts) {
-        if (counts.lines < 2) {
-            throw std::invalid_argument("lamp_with_scatter: lines below 2");
-        }
-        LampCounts half = counts;
-        half.lines = counts.lines / 2;
-        const LampSide a = lamp_side(carrier, scene, half);
-        half.stream = counts.stream + 1;
-        const LampSide b = lamp_side(carrier, scene, half);
-        ScatterLamp out;
-        const std::size_t n = a.S.size();
-        out.mean.S.resize(n);
-        out.mean.laid_in.resize(n);
-        out.dS.resize(n);
-        out.d_laid_in.resize(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            out.mean.S[i] = 0.5 * (a.S[i] + b.S[i]);
-            out.dS[i] = 0.5 * (a.S[i] - b.S[i]);
-            out.mean.laid_in[i] = 0.5 * (a.laid_in[i] + b.laid_in[i]);
-            out.d_laid_in[i] = 0.5 * (a.laid_in[i] - b.laid_in[i]);
-        }
-        out.ledgers = {a.ledger, b.ledger};
-        out.mean.ledger = a.ledger;
-        out.mean.ledger.add(b.ledger);
-        return out;
+    Stage scatter_stage(const LampCounts& lamp, const SolveOptions& options) {
+        Stage stage;
+        stage.name = "scatter";
+        stage.when = When::AFTER_LOOP;
+        stage.needs = {product::SOLUTION, product::SCENE, product::OPERATORS, product::CARRIER,
+                       product::S, product::LAID_IN};
+        stage.makes = {PRODUCT_SCATTER};
+        stage.run = [lamp, options, name = stage.name](StageContext& ctx, StageCost& cost) {
+            LampCounts second = lamp;
+            second.stream = lamp.stream + 1;
+            const LampSide side = lamp_side(ctx.carrier, ctx.scene, second);
+            const std::vector<Colour>& S = ctx.products.get<std::vector<Colour>>(product::S);
+            const std::vector<Colour>& laid =
+                ctx.products.get<std::vector<Colour>>(product::LAID_IN);
+            const Real scale = 1.0 / std::sqrt(Real(2.0));
+            std::vector<Colour> dS(S.size()), d_laid(S.size());
+            for (std::size_t i = 0; i < S.size(); ++i) {
+                dS[i] = scale * (S[i] - side.S[i]);
+                d_laid[i] = scale * (laid[i] - side.laid_in[i]);
+            }
+            const EntryRelation* relation =
+                ctx.products.has(product::KEPT_RELATION)
+                    ? &ctx.products.get<EntryRelation>(product::KEPT_RELATION)
+                    : nullptr;
+            FieldSolution du =
+                solve(ctx.cells, ctx.ops, ctx.scene, dS, d_laid, options, relation);
+            make_differences(ctx.scene, ctx.ops, du, nullptr, relation);
+            cost.lines = side.ledger.lines;
+            cost.segments = side.ledger.steps;
+            cost.rounds = du.rounds;
+            cost.multiply_adds_per_round = du.t_count;
+            cost.multiply_adds = static_cast<Real>(du.rounds) * du.t_count +
+                                 static_cast<Real>(du.corrections) * du.coarse_correction_count +
+                                 du.coarse_build_count;
+            cost.entries = ctx.scene.numbering.entry_count;
+            cost.note = "a second lamp side and the solve of its half difference";
+            ctx.products.make(PRODUCT_SCATTER, std::move(du), name);
+        };
+        return stage;
     }
 
 }  // namespace bolt

@@ -1,18 +1,17 @@
 // The loop of docs/implementation.md 6.3 (backend/refine) on the room arrangement:
-//   (a) the scatter against an independent truth: the lamp side's half difference dS has
-//       the size of the mean's own error, measured against the particles' first exit (the
+//   (a) the scatter against an independent truth: the second lamp side's half difference dS
+//       has the size of S's own error, measured against the particles' first exit (the
 //       tally's own variance taken out);
-//   (b) no leaf split (T huge) is the unrefined chain to the bit: S, u, D_pos, D_dir;
-//   (c) the loop twice gives the same splits to the byte; it splits, and every split is
-//       a current leaf (the assembly accepts the splits);
-//   (d) the solve's ledger and the lamp sides' ledgers close on the refined assembly;
-//   (e) the edge rule's levels: when the loop ends by itself, no leaf above its tau that is
+//   (b) no leaf split (T huge) is the frame's own chain to the bit: S, u, D_pos, D_dir;
+//   (c) the loop twice gives the same splits and products to the bit; it splits; the solve's
+//       ledger and the lamp side's ledger close on the refined assembly;
+//   (d) the edge rule's levels: when the loop ends by itself, no leaf above its tau that is
 //       at an edge or descends from one stays below its face's deepest settled level.
 // Usage: check_refine_loop [LINES [PARTICLES BATCHES]]
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
-#include <array>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -21,8 +20,6 @@
 
 #include <omp.h>
 
-#include "bolt/backend/assembly/assemble.hpp"
-#include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/lamp/particle_tally.hpp"
 #include "bolt/backend/refine/loop.hpp"
 #include "bolt/core/numerics.hpp"
@@ -66,35 +63,13 @@ namespace {
         return true;
     }
 
-    // The counts of the check: the room at n, K 2, a lamp side of `lines` lines.
-    ArrangementCounts arrangement_counts(int n) {
+    // The room at n, K 2, a lamp side of `lines` lines.
+    std::vector<UnifiedCell> room_cells(int n) {
         ArrangementCounts c;
         c.n = n;
         c.K = 2;
         c.passage = {2, 2, 4, 1};
-        return c;
-    }
-
-    RefineCounts refine_counts(long lines, Real T, int rounds) {
-        RefineCounts r;
-        r.handover_m = 4;
-        r.table_q = 2;
-        r.table_s = 2;
-        r.passage = arrangement_counts(3).passage;
-        r.lamp.lines = lines;
-        r.lamp.direction_side = 8;
-        r.lamp.max_events = 64;
-        r.lamp.max_steps = 4096;
-        r.lamp.stream = 7;
-        r.solve.max_rounds = 2000;
-        r.e = 0.3;
-        r.T = T;
-        r.rounds = rounds;
-        return r;
-    }
-
-    std::vector<UnifiedCell> room_cells(int n) {
-        Arrangement a = make_arrangement("room", 16, 9, arrangement_counts(n));
+        Arrangement a = make_arrangement("room", 16, 9, c);
         std::vector<UnifiedCell> cells;
         for (HandmadeCell& h : a.cells) {
             cells.push_back(std::move(h.cell));
@@ -102,24 +77,41 @@ namespace {
         return cells;
     }
 
-    std::vector<const UnifiedCell*> pointers(const std::vector<UnifiedCell>& cells) {
-        std::vector<const UnifiedCell*> p;
-        for (const UnifiedCell& c : cells) {
-            p.push_back(&c);
-        }
-        return p;
+    RefineCounts refine_counts(long lines, Real T, int rounds, int direction_side = 8) {
+        RefineCounts r;
+        r.frame.handover_m = 4;
+        r.frame.table_q = 2;
+        r.frame.table_s = 2;
+        r.frame.builder.l_p = 2;
+        r.frame.builder.l_d = 2;
+        r.frame.builder.max_events = 4;
+        r.frame.builder.stream = 1;
+        r.frame.solve.max_rounds = 2000;
+        r.lamp.lines = lines;
+        r.lamp.direction_side = direction_side;
+        r.lamp.max_events = 64;
+        r.lamp.max_steps = 4096;
+        r.lamp.channel_length = 4;
+        r.lamp.stream = 7;
+        r.e = 0.3;
+        r.T = T;
+        r.rounds = rounds;
+        return r;
     }
 
     // (a) dS against the particles' first exit.
-    void scatter_against_tally(long lines, long particles, int batches) {
-        std::printf("(a) the scatter dS against the particles' first exit (%ld lines, %d "
-                    "batches of %ld)\n", lines, batches, particles);
-        std::vector<UnifiedCell> cells = room_cells(3);
-        RefineCounts rc = refine_counts(lines, 1e6, 0);
-        rc.lamp.direction_side = 4;
-        const Refinement ref = refine(cells, rc);
-        const Carrier carrier(pointers(cells));
-        const Interface& itf = ref.scene.faces;
+    void scatter_against_tally(long particles, int batches) {
+        std::printf("(a) the scatter dS against the particles' first exit (8192 lines, %d "
+                    "batches of %ld)\n", batches, particles);
+        const RefineCounts rc = refine_counts(1L << 13, 1e6, 0, 4);
+        const Refinement ref = refine(room_cells(3), rc);
+        const AssembledScene& scene = ref.frame.scene();
+        const Interface& itf = scene.faces;
+        const std::vector<Colour>& S = ref.frame.products.get<std::vector<Colour>>(product::S);
+        // dS is not kept: S's own error is measured again as S - the second lamp side's S.
+        LampCounts second = rc.lamp;
+        second.stream = rc.lamp.stream + 1;
+        const LampSide side = lamp_side(ref.frame.carrier(), scene, second);
         std::vector<std::vector<int>> blocks;
         for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
             std::vector<int> out;
@@ -134,11 +126,11 @@ namespace {
         tc.max_events = 64;
         tc.max_steps = 4096;
         tc.stream = 11;
-        const ParticleTally t = particle_tally(carrier, ref.scene, tc, blocks);
+        const ParticleTally t = particle_tally(ref.frame.carrier(), scene, tc, blocks);
         // Over the blocks the tally holds well (value at least ten of its errors): dS's
         // relative size R (the rms of dS / tally over them) is the scatter of S, so
         // z = (S - tally) / sqrt(error^2 + (R tally)^2) has an rms of 1 when dS is S's own
-        // scatter (and 0.5 or 2 when dS is half or twice of it).
+        // scatter (and 0.7 or 1.4 when dS is half or twice of it).
         struct Item {
             Real s = 0.0, d = 0.0, t = 0.0, err = 0.0;
         };
@@ -146,8 +138,9 @@ namespace {
         for (std::size_t b = 0; b < blocks.size(); ++b) {
             Colour s{}, d{};
             for (const int e : blocks[b]) {
-                s = s + ref.lamp.mean.S[static_cast<std::size_t>(e)];
-                d = d + ref.lamp.dS[static_cast<std::size_t>(e)];
+                s = s + S[static_cast<std::size_t>(e)];
+                d = d + (1.0 / std::sqrt(Real(2.0))) *
+                            (S[static_cast<std::size_t>(e)] - side.S[static_cast<std::size_t>(e)]);
             }
             const Real tv = mean3(t.block_first_exit.mean[b]);
             const Real te = mean3(t.block_first_exit.error[b]);
@@ -176,66 +169,58 @@ namespace {
     }
 
     void bits_without_split(long lines) {
-        std::printf("(b) no leaf split is the unrefined chain, to the bit\n");
-        std::vector<UnifiedCell> a = room_cells(3), b = room_cells(3);
+        std::printf("(b) no leaf split is the frame's own chain, to the bit\n");
         const RefineCounts rc = refine_counts(lines, 1e6, 3);
-        const Refinement ref = refine(a, rc);
-        AssembledScene scene = assemble(b, rc.handover_m, rc.table_q, rc.table_s);
-        const Operators ops = prepare_operators(b, scene, rc.passage);
-        const Carrier carrier(pointers(b));
-        const ScatterLamp lamp = lamp_with_scatter(carrier, scene, rc.lamp);
-        FieldSolution s = solve(b, ops, scene, lamp.mean.S, lamp.mean.laid_in, rc.solve);
-        make_differences(scene, ops, s);
+        const Refinement ref = refine(room_cells(3), rc);
+        const FrameResult direct = run_frame(room_cells(3), rc.frame, standard_stages(rc.lamp));
         expect(ref.splits.empty() && ref.ended && ref.rounds.size() == 1,
                "T huge: the rule asks for nothing in round 0");
-        expect(same(ref.lamp.mean.S, lamp.mean.S) && same(ref.lamp.dS, lamp.dS),
-               "S and dS equal to the bit");
-        expect(same(ref.solution.u, s.u) && same(ref.solution.xu, s.xu),
+        expect(same(ref.frame.products.get<std::vector<Colour>>(product::S),
+                    direct.products.get<std::vector<Colour>>(product::S)),
+               "S equal to the bit");
+        expect(same(ref.frame.solution().u, direct.solution().u) &&
+                   same(ref.frame.solution().xu, direct.solution().xu),
                "u and xu equal to the bit");
-        expect(same(ref.solution.d_pos, s.d_pos) && same(ref.solution.d_dir, s.d_dir),
+        expect(same(ref.frame.solution().d_pos, direct.solution().d_pos) &&
+                   same(ref.frame.solution().d_dir, direct.solution().d_dir),
                "D_pos and D_dir equal to the bit");
     }
 
     void loop_twice(long lines) {
-        std::printf("(c) the loop twice, (d) the ledgers on the refined assembly\n");
-        std::vector<UnifiedCell> a = room_cells(3), b = room_cells(3);
+        std::printf("(c) the loop twice, the ledgers on the refined assembly\n");
         const RefineCounts rc = refine_counts(lines, 0.5, 3);
-        const Refinement x = refine(a, rc), y = refine(b, rc);
+        const Refinement x = refine(room_cells(3), rc), y = refine(room_cells(3), rc);
         std::printf("    %zu rounds, %zu leaves split (%zu at an edge), %zu pieces, %d entries\n",
                     x.rounds.size(), x.splits.size(), x.edges.size(),
-                    x.scene.faces.pieces.size(), x.scene.faces.entry_count());
+                    x.frame.scene().faces.pieces.size(), x.frame.scene().faces.entry_count());
         expect(!x.splits.empty(), "the loop splits at T 0.5");
-        expect(same(x.splits, y.splits) && same(x.solution.u, y.solution.u) &&
-                   same(x.scatter.u, y.scatter.u),
+        expect(same(x.splits, y.splits) && same(x.frame.solution().u, y.frame.solution().u) &&
+                   same(x.scatter().u, y.scatter().u),
                "two loops: the same splits, u and du to the bit");
-        const FieldLedger& l = x.solution.ledger;
+        const FieldLedger& l = x.frame.solution().ledger;
         Real worst = 0.0;
         for (int ch = 0; ch < 3; ++ch) {
-            worst = std::max(worst, std::fabs(l.residual[ch]) /
-                                        (l.S[ch] + l.laid_in[ch]));
+            worst = std::max(worst, std::fabs(l.residual[ch]) / (l.S[ch] + l.laid_in[ch]));
         }
+        const LampLedger& g = x.frame.products.get<LampLedger>(product::LAMP_LEDGER);
         Real lamp = 0.0;
-        for (const LampLedger& g : x.lamp.ledgers) {
-            for (int ch = 0; ch < 3; ++ch) {
-                lamp = std::max(lamp, std::fabs(g.emitted[ch] - g.out()[ch]) / g.emitted[ch]);
-            }
+        for (int ch = 0; ch < 3; ++ch) {
+            lamp = std::max(lamp, std::fabs(g.emitted[ch] - g.out()[ch]) / g.emitted[ch]);
         }
-        std::printf("    solve ledger residual %.2e of the put in; lamp ledgers %.2e\n", worst,
+        std::printf("    solve ledger residual %.2e of the put in; lamp ledger %.2e\n", worst,
                     lamp);
         expect(worst <= numerics().check_field_ledger, "the solve's ledger closes");
-        expect(lamp <= numerics().check_lamp_ledger, "both lamp sides' ledgers close");
+        expect(lamp <= numerics().check_lamp_ledger, "the lamp side's ledger closes");
     }
 
-    // The edge rule at the end of a loop that ended by itself: no leaf above its tau that
-    // is at an edge or descends from one stays below its face's deepest settled level.
+    // The edge rule at the end of a loop that ended by itself.
     void edge_levels(long lines) {
-        std::printf("(e) the edge rule's levels when the loop ends\n");
-        std::vector<UnifiedCell> cells = room_cells(3);
+        std::printf("(d) the edge rule's levels when the loop ends\n");
         const RefineCounts rc = refine_counts(lines, 1.0, 12);
-        const Refinement ref = refine(cells, rc);
-        const Interface& itf = ref.scene.faces;
-        const RuleLight light{&ref.solution.u, &ref.solution.d_pos, &ref.solution.d_dir,
-                              &ref.scatter.d_pos};
+        const Refinement ref = refine(room_cells(3), rc);
+        const Interface& itf = ref.frame.scene().faces;
+        const FieldSolution& sol = ref.frame.solution();
+        const RuleLight light{&sol.u, &sol.d_pos, &sol.d_dir, &ref.scatter().d_pos};
         const PieceLight pl = piece_light(itf, light);
         using Key = std::array<int, 7>;
         auto key = [](const PositionPiece& p) {
@@ -301,7 +286,7 @@ int main(int argc, char** argv) {
     const long particles = argc > 2 ? std::atol(argv[2]) : 1L << 16;
     const int batches = argc > 3 ? std::atoi(argv[3]) : 32;
     omp_set_num_threads(8);
-    scatter_against_tally(1L << 13, particles, batches);
+    scatter_against_tally(particles, batches);
     bits_without_split(lines);
     loop_twice(lines);
     edge_levels(lines);
