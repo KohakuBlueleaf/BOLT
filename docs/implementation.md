@@ -711,6 +711,62 @@ every leaf once and then froze it: the ratio fell by about 0.8 a split, not by h
 an in-entry's first difference is its senders', which a split of the receiving leaf does
 not change. The loop then gave a uniform grid's lines at a uniform grid's entries.)
 
+### 6.5 The lamp side on unified cells
+
+The lamp end of section 6 on the unified cell (module `lampside`, after `prepare_operators`).
+The mathematics is section 6's: light that has met no surface is carried by lines, and `S` is
+made by lines to the first meeting of a surface. The form is the cell's: the stage reads a
+source's `emit`, the ray part's `answer` and `line`, the assembly's entries and numbering, and
+nothing of what a cell is made of.
+
+- **The lines.** Every cell whose source has `emit` and a power (`bounds.power`) draws
+  lines carrying LIGHT; the run's total `lines` is shared among the sources in proportion to
+  their power, and a source's lines are a lattice of `P x P` position cells by `d x d`
+  direction cells (`P` the least with `P^2 d^2` not below its share, at least one position
+  cell), `emit(k, of, u, v)` with `of = P^2 d^2` and `k = (position cell) d^2 + (direction
+  cell)`, `u` and `v` the cells' points jittered by numbers keyed by (run, cell, `k`). The line
+  carries the weight `emit` gives (the source's power over `of`). Every count is an argument.
+  A line the source starts on a face of its cell and sends outward (`Line::face >= 0`)
+  leaves the cell at once; any other start is asked of the cell itself (start INSIDE); a
+  source of the empty space is a world line.
+- **Free passage, then the first meeting of a surface.** The carrier takes the line from
+  cell to cell while the cell's answer is a PASS that keeps the direction (the carrier's
+  `carry_pass_straight`; a weight lost on the way is booked absorbed). The first answer that
+  is an EVENT or a PASS that turns the line, in a cell `c`, is the first meeting of a
+  surface. From there the light stays in `c`'s hands and nothing is carried into a second
+  cell:
+  - a turning PASS: its weight is added to `S` at the out-entry of `c` the answer leaves by
+    (`EntryLocator` on the answer's face, point and direction);
+  - an EVENT: its row (the cell's weights on its out-entries and private unknowns, mapped to
+    the assembly's numbering) is added to `S`; the event's `n` ray lines always, and the
+    field-law line (`i = n`) too when the cell wrote no row (it is then a realisation of
+    the row), are followed inside `c` by `c`'s own answers (start LEAVE, the handle, the
+    draw's `origin`): a PASS adds its weight to `S` at the out-entry it leaves by, another
+    EVENT is the same again, EMIT and ENDED absorb. A cell that gave a row stands for its
+    field-law line by it, so the line is not followed twice;
+  - a line that reaches a cell with no ray part lands in the in-entry that holds its point and
+    direction and is added to `laid_in` (the solve applies that cell's field part to it); a
+    line held by no piece is booked `lost`;
+  - a line that leaves every region goes to the sink.
+  `S` is zero on in-entries; `laid_in` is zero except on in-entries.
+- **A source's field form** (ability `SOURCE_FIELD` with `source.field` not empty) is its
+  light: its OUT and private vectors are added to `S`, its IN vectors to `laid_in`, and its
+  lines are not drawn. A source's light is its field form where it has one and its lines
+  otherwise, never both, so no light is counted twice. (Arrival classes are the solve's.)
+- **The cut.** A line is cut when its largest channel is at most `walk_cut_weight` of the weight it
+  was emitted with (a scene in other units cuts at the same relative weight), and after
+  `max_events` events along a chain and `max_steps` answers; the weight is booked `cut`.
+- **The ledger**, to rounding (`check_lamp_ledger`): emitted = sink + absorbed + cut + lost +
+  `S`'s power + `laid_in`'s power, with `S`'s power apart by how it arrived: field forms,
+  rows, exits of the lines a row does not stand for, exits of turning passes. An
+  event's removed weight is its weight less its row less the lines it goes on with.
+- **Determinism and threads.** The lines are cut into blocks of 256 lines in the order of the
+  sources; each block is summed in its own order and the blocks are added in theirs: the
+  result is the same for any number of threads, to the bit.
+- **Where the specification was silent.** The line's key and the numbers an event's line
+  draws are keyed by the run's stream and the line's own key; a lattice's jitter by the
+  source's cell number, not its content.
+
 ## 7. The read
 
 A camera ray is followed through the cells by the contract's question (the hand-over is the

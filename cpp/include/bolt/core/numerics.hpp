@@ -316,6 +316,9 @@ namespace bolt {
         // builder's losses leave of them (a weighted sum over a cell's in-entries,
         // relative to the weighted input).
         Real check_operator_columns;
+        // Rounding: check lamp_side: the lamp side's ledger of the emitted power closes
+        // (relative to the emitted power).
+        Real check_lamp_ledger;
     };
 
     // The defaults for Real.

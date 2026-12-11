@@ -1,0 +1,443 @@
+#include "follow.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+#include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
+
+namespace bolt {
+    namespace lamp_detail {
+
+        namespace {
+
+            // What the step and the lines of an event add to a line's key (the carried
+            // walk's own constants: a line is keyed the same way there and here).
+            constexpr std::uint64_t KEY_STEP = 0x51ed2701f3a5c2b7ULL;
+            constexpr std::uint64_t KEY_LINE = 0x2545f4914f6cdd1dULL;
+            // What a number of an event decides: the i-th line's two numbers.
+            constexpr std::uint64_t PURPOSE_LINE = 100;
+
+            Real largest(Colour c) {
+                return std::max({c.x, c.y, c.z});
+            }
+
+        }  // namespace
+
+        bool field_form(const UnifiedCell& cell) {
+            return cell.abilities.has(Ability::SOURCE_FIELD) && !cell.source.field.empty();
+        }
+
+        std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
+                                             int direction_side) {
+            std::vector<int> cells;
+            std::vector<Real> power;
+            Real total = 0.0;
+            for (int c = 0; c < carrier.count(); ++c) {
+                const UnifiedCell& cell = carrier.cell(c);
+                if (!cell.source.emit || field_form(cell)) {
+                    continue;
+                }
+                const Colour p = cell.source.bounds.power;
+                const Real w = p.x + p.y + p.z;
+                if (w > 0.0) {
+                    cells.push_back(c);
+                    power.push_back(w);
+                    total += w;
+                }
+            }
+            std::vector<SourcePlan> plans;
+            long first = 0;
+            for (std::size_t i = 0; i < cells.size(); ++i) {
+                const Real want = std::max<Real>(1.0, static_cast<Real>(lines) *
+                                                          (power[i] / total));
+                SourcePlan plan;
+                plan.cell = cells[i];
+                plan.first = first;
+                if (direction_side >= 1) {
+                    const Real d2 = static_cast<Real>(direction_side) * direction_side;
+                    plan.positions =
+                        std::max(1, static_cast<int>(std::ceil(std::sqrt(want / d2))));
+                    plan.of = static_cast<long>(plan.positions) * plan.positions *
+                              direction_side * direction_side;
+                } else {
+                    plan.of = std::max<long>(1, std::lround(want));
+                }
+                if (plan.of > std::numeric_limits<int>::max()) {
+                    throw std::invalid_argument(
+                        "lamp side: a source's lines do not fit the count of emit()");
+                }
+                first += plan.of;
+                plans.push_back(plan);
+            }
+            return plans;
+        }
+
+        Line source_line(const UnifiedCell& cell, const SourcePlan& plan, long k,
+                         int direction_side, std::uint64_t stream) {
+            const auto jitter = [&](std::uint64_t purpose) {
+                return keyed_uniform(stream, static_cast<std::uint64_t>(plan.cell),
+                                     static_cast<std::uint64_t>(k), purpose);
+            };
+            Vec2 u, v;
+            if (direction_side >= 1) {
+                const long d = direction_side, positions = plan.positions;
+                const long a = k / (d * d), b = k % (d * d);
+                const Real ai = static_cast<Real>(a / positions),
+                           aj = static_cast<Real>(a % positions),
+                           bi = static_cast<Real>(b / d), bj = static_cast<Real>(b % d);
+                u = {(ai + jitter(PURPOSE_EMITTER_U)) / static_cast<Real>(positions),
+                     (aj + jitter(PURPOSE_EMITTER_V)) / static_cast<Real>(positions)};
+                v = {(bi + jitter(PURPOSE_DIRECTION_U)) / static_cast<Real>(d),
+                     (bj + jitter(PURPOSE_DIRECTION_V)) / static_cast<Real>(d)};
+            } else {
+                u = {jitter(PURPOSE_EMITTER_U), jitter(PURPOSE_EMITTER_V)};
+                v = {jitter(PURPOSE_DIRECTION_U), jitter(PURPOSE_DIRECTION_V)};
+            }
+            return cell.source.emit(static_cast<int>(k), static_cast<int>(plan.of), u, v);
+        }
+
+        // Where a cell writes the row of an event: the out-entries and private
+        // unknowns it names, in the assembly's numbering, added to the follower's S.
+        class Follower::Rows : public Receiver {
+        public:
+            explicit Rows(Follower& f) : f_(f) {}
+            void begin(int cell) {
+                cell_ = cell;
+                sum = Colour{};
+                calls = 0;
+            }
+            void add(const Unknown& u, Colour weight) override {
+                const std::size_t g = static_cast<std::size_t>(f_.global_unknown(cell_, u));
+                f_.touch(g);
+                f_.buffer_[g] = f_.buffer_[g] + weight;
+                sum = sum + weight;
+                calls += 1;
+            }
+            // The total of the rows written since begin(), and how many were.
+            Colour sum{};
+            long calls = 0;
+
+        private:
+            Follower& f_;
+            int cell_ = -1;
+        };
+
+        Follower::Follower(const Carrier& carrier, const AssembledScene& scene,
+                           const std::vector<std::unique_ptr<EntryLocator>>& locators,
+                           const LampCounts& counts)
+            : carrier_(carrier), scene_(scene), locators_(locators), counts_(counts),
+              unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
+            buffer_.assign(2 * unknowns_, Colour{});
+            marked_.assign(2 * unknowns_, 0);
+        }
+
+        void Follower::touch(std::size_t index) {
+            if (!marked_[index]) {
+                marked_[index] = 1;
+                touched_.push_back(index);
+            }
+        }
+
+        int Follower::global_unknown(int cell, const Unknown& u) const {
+            const EntryNumbering& n = scene_.numbering;
+            int g = -1;
+            switch (u.set.kind) {
+                case SetKind::OUT: {
+                    const std::vector<int>& map =
+                        n.out_global.at(static_cast<std::size_t>(cell));
+                    if (u.index < 0 || u.index >= static_cast<int>(map.size())) {
+                        throw std::out_of_range(
+                            "lamp side: a row on an out-entry the cell does not have");
+                    }
+                    g = map[static_cast<std::size_t>(u.index)];
+                    break;
+                }
+                case SetKind::PRIVATE: {
+                    if (static_cast<std::size_t>(cell) >= n.private_first.size() ||
+                        u.set.index < 0 ||
+                        static_cast<std::size_t>(u.set.index) >=
+                            n.private_first[static_cast<std::size_t>(cell)].size()) {
+                        throw std::invalid_argument(
+                            "lamp side: a row on a private set the scene has not "
+                            "numbered (number_private_unknowns)");
+                    }
+                    g = n.private_first[static_cast<std::size_t>(cell)]
+                                       [static_cast<std::size_t>(u.set.index)] +
+                        u.index;
+                    break;
+                }
+                default:
+                    throw std::invalid_argument(
+                        "lamp side: a row of light is on out-entries and private "
+                        "unknowns, not on in-entries or products");
+            }
+            if (g < 0 || static_cast<std::size_t>(g) >= unknowns_) {
+                throw std::out_of_range("lamp side: a row on an unknown out of range");
+            }
+            return g;
+        }
+
+        Packet Follower::start(int c, const Line& l, std::uint64_t key) {
+            const UnifiedCell& cell = carrier_.cell(c);
+            Packet p;
+            p.weight = l.weight;
+            p.key = key;
+            p.cut_at = numerics().walk_cut_weight * largest(l.weight);
+            p.point = cell.placement.to_world(l.origin);
+            p.direction = cell.placement.to_world_direction(l.direction);
+            p.cell = c;
+            switch (l.start) {
+                case Line::Start::ENTER:
+                    p.at = Packet::At::ENTER;
+                    p.face = l.face;
+                    p.st = l.st;
+                    p.point = cell.placement.to_world(
+                        cell.geometry.faces[static_cast<std::size_t>(l.face)].point(l.st));
+                    break;
+                case Line::Start::LEAVE:
+                    p.at = Packet::At::LEAVE;
+                    p.handle = l.handle;
+                    break;
+                case Line::Start::INSIDE: {
+                    if (!cell.geometry.has_region()) {
+                        // A source of the empty space: a world line.
+                        p.at = Packet::At::EMPTY;
+                        p.cell = -1;
+                        break;
+                    }
+                    const bool on_face =
+                        l.face >= 0 &&
+                        static_cast<std::size_t>(l.face) < cell.geometry.faces.size();
+                    if (on_face &&
+                        dot(l.direction,
+                            cell.geometry.faces[static_cast<std::size_t>(l.face)]
+                                .normal()) > 0.0) {
+                        // On a face and outward: it leaves the cell at that point.
+                        const Across x = carrier_.across(c, l.face, p.point, key);
+                        if (x.cell >= 0) {
+                            p.at = Packet::At::ENTER;
+                            p.cell = x.cell;
+                            p.face = x.face;
+                            p.st = x.st;
+                        } else {
+                            p.at = Packet::At::EMPTY;
+                        }
+                    } else {
+                        p.at = Packet::At::INSIDE;
+                    }
+                    break;
+                }
+            }
+            return p;
+        }
+
+        void Follower::follow(int cell, const Line& emitted, std::uint64_t key) {
+            ledger_.lines += 1;
+            ledger_.emitted = ledger_.emitted + emitted.weight;
+            run(start(cell, emitted, key));
+        }
+
+        void Follower::run(Packet first) {
+            Rows rows(*this);
+            std::vector<Packet>& stack = stack_;
+            stack.clear();
+            stack.push_back(first);
+            while (!stack.empty()) {
+                Packet p = stack.back();
+                stack.pop_back();
+                for (;;) {
+                    if (p.at == Packet::At::EMPTY) {
+                        CarrierHit h;
+                        if (!carrier_.first_region(p.point, p.direction, p.cell, p.key,
+                                                   &h)) {
+                            ledger_.sink = ledger_.sink + p.weight;
+                            break;
+                        }
+                        p.at = Packet::At::ENTER;
+                        p.cell = h.cell;
+                        p.face = h.face;
+                        p.st = h.st;
+                        p.point = h.point;
+                    }
+                    if (!(largest(p.weight) > 0.0)) {
+                        break;
+                    }
+                    if (largest(p.weight) <= p.cut_at) {
+                        ledger_.cut = ledger_.cut + p.weight;
+                        ledger_.cut_by_weight += 1;
+                        break;
+                    }
+                    if (p.events >= counts_.max_events || p.steps >= counts_.max_steps) {
+                        ledger_.cut = ledger_.cut + p.weight;
+                        ledger_.cut_by_count += 1;
+                        break;
+                    }
+                    p.steps += 1;
+                    p.key = mix64(p.key ^ KEY_STEP);
+                    ledger_.steps += 1;
+                    const UnifiedCell& c = carrier_.cell(p.cell);
+                    const Vec3 local_direction = c.placement.to_local_direction(p.direction);
+                    if (!c.rays.present()) {
+                        if (p.at != Packet::At::ENTER) {
+                            // A cell with no ray part gives no answer to a line that
+                            // starts inside it or leaves an event: the line ends.
+                            ledger_.absorbed = ledger_.absorbed + p.weight;
+                            break;
+                        }
+                        // It lands in the in-entry that holds its point and direction.
+                        const int in = locators_[static_cast<std::size_t>(p.cell)]->find(
+                            p.face, p.st, local_direction);
+                        if (in < 0) {
+                            ledger_.lost = ledger_.lost + p.weight;
+                            break;
+                        }
+                        const std::size_t g = static_cast<std::size_t>(
+                            scene_.numbering
+                                .in_global[static_cast<std::size_t>(p.cell)]
+                                          [static_cast<std::size_t>(in)]);
+                        touch(unknowns_ + g);
+                        buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;
+                        ledger_.laid_in = ledger_.laid_in + p.weight;
+                        break;
+                    }
+                    Line line;
+                    line.carries = Line::Carries::LIGHT;
+                    line.weight = p.weight;
+                    line.key = p.key;
+                    line.direction = local_direction;
+                    switch (p.at) {
+                        case Packet::At::ENTER:
+                            line.start = Line::Start::ENTER;
+                            line.face = p.face;
+                            line.st = p.st;
+                            break;
+                        case Packet::At::INSIDE:
+                            line.start = Line::Start::INSIDE;
+                            line.origin = c.placement.to_local(p.point);
+                            break;
+                        case Packet::At::LEAVE:
+                            line.start = Line::Start::LEAVE;
+                            line.handle = p.handle;
+                            line.origin = c.placement.to_local(p.point);
+                            break;
+                        case Packet::At::EMPTY:
+                            break;
+                    }
+                    rows.begin(p.cell);
+                    const Answer a = c.rays.answer(line, rows);
+                    switch (a.kind) {
+                        case Answer::Kind::ENDED:
+                        case Answer::Kind::EMIT:
+                            ledger_.absorbed = ledger_.absorbed + p.weight;
+                            break;
+                        case Answer::Kind::PASS: {
+                            const Vec3 d = c.placement.to_world_direction(a.direction);
+                            ledger_.passes += 1;
+                            ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
+                            const bool turns = length(d - p.direction) >
+                                               numerics().carry_pass_straight;
+                            if (!p.held && !turns) {
+                                // Free passage: on to the next cell.
+                                p.point = c.placement.to_world(a.point);
+                                p.direction = d;
+                                p.weight = a.weight;
+                                const Across x =
+                                    carrier_.across(p.cell, a.face, p.point, p.key);
+                                if (x.cell >= 0) {
+                                    p.at = Packet::At::ENTER;
+                                    p.cell = x.cell;
+                                    p.face = x.face;
+                                    p.st = x.st;
+                                } else {
+                                    p.at = Packet::At::EMPTY;
+                                }
+                                continue;
+                            }
+                            // The first meeting of a surface by a turning pass, or the
+                            // exit of a line the cell holds: its weight is S at the
+                            // out-entry it leaves by.
+                            const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
+                                a.face, a.st, a.direction);
+                            if (out < 0) {
+                                ledger_.lost = ledger_.lost + a.weight;
+                                break;
+                            }
+                            const std::size_t g = static_cast<std::size_t>(
+                                scene_.numbering
+                                    .out_global[static_cast<std::size_t>(p.cell)]
+                                               [static_cast<std::size_t>(out)]);
+                            touch(g);
+                            buffer_[g] = buffer_[g] + a.weight;
+                            if (p.held) {
+                                ledger_.s_exits = ledger_.s_exits + a.weight;
+                            } else {
+                                ledger_.s_turning = ledger_.s_turning + a.weight;
+                            }
+                            break;
+                        }
+                        case Answer::Kind::EVENT: {
+                            // The first meeting of a surface (or another event of the
+                            // cell that holds the line): the row is S; the lines the
+                            // row does not stand for are followed inside the cell.
+                            ledger_.events += 1;
+                            ledger_.s_rows = ledger_.s_rows + rows.sum;
+                            Colour carried{};
+                            if (c.rays.line) {
+                                // The field-law line (i = lines) is the row; with no row
+                                // it is a realisation of it.
+                                const int last = rows.calls == 0 ? a.lines : a.lines - 1;
+                                for (int i = 0; i <= last; ++i) {
+                                    const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
+                                    const Vec2 u{
+                                        keyed_uniform(counts_.stream, 0, p.key, purpose),
+                                        keyed_uniform(counts_.stream, 0, p.key,
+                                                      purpose + 1)};
+                                    const LineDraw d = c.rays.line(a.handle, i, u);
+                                    if (!(largest(p.weight * d.weight) > 0.0)) {
+                                        continue;
+                                    }
+                                    Packet child = p;
+                                    child.at = Packet::At::LEAVE;
+                                    child.point = c.placement.to_world(d.origin);
+                                    child.direction =
+                                        c.placement.to_world_direction(d.direction);
+                                    child.handle = a.handle;
+                                    child.weight = p.weight * d.weight;
+                                    child.held = true;
+                                    child.events = p.events + 1;
+                                    child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                                    carried = carried + child.weight;
+                                    stack.push_back(child);
+                                }
+                            }
+                            ledger_.absorbed =
+                                ledger_.absorbed + (p.weight - rows.sum - carried);
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        void Follower::merge_into(LampSide* out) {
+            for (const std::size_t t : touched_) {
+                if (t < unknowns_) {
+                    out->S[t] = out->S[t] + buffer_[t];
+                } else {
+                    out->laid_in[t - unknowns_] = out->laid_in[t - unknowns_] + buffer_[t];
+                }
+                buffer_[t] = Colour{};
+                marked_[t] = 0;
+            }
+            touched_.clear();
+            out->ledger.add(ledger_);
+            ledger_ = LampLedger{};
+        }
+
+    }  // namespace lamp_detail
+}  // namespace bolt

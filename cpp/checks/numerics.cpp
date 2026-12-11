@@ -136,6 +136,7 @@ namespace {
         {"carry_pass_straight", "1e-12"},
         {"check_carry_ledger", "1e-9"},
         {"check_operator_columns", "1e-12"},
+        {"check_lamp_ledger", "1e-9"},
     };
 
     // The folders and files of this line's modules, programs and checks.
