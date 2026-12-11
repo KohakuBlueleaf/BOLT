@@ -663,6 +663,72 @@ conditional, the point uniform in the pixel's solid angle) and the density are o
 same pixels. A line that is connected (its last event took the unreflected light by connection)
 does not count an environment at the sink, and a delta source is counted by connection only.
 
+**A region** of a kind that stands on one (`frontend/common`, `region_cell`) is any convex region
+the geometry type allows (a box or a convex polyhedron): the cell's frame has its origin at the
+region's centre (the box's own axes, else the world's), so two cells of one operator in two places
+have one content id and one built field part; a face's own axes are its bounding rectangle's, its
+grid cells the largest extent of any face over `n`. A segment that crosses a body or a plane is a
+segment with more than `numerics().region_corner_distance` of the region's scale inside it (or
+across the plane): one that starts on a plane (an event's connection), ends on it or grazes it
+only has rounding's length there.
+
+**The table** (`frontend/table`, class `TableCell`). A cell given only by its field part, on its
+own bins (the entries of its region alone, `own_entries()`): no ray part, no source, no ability,
+declaration FIELD_ONLY. Given as triplets `T[out, in]` on the own entries, or as a kernel
+`k(in, out)` with `T[out, in] = k(in, out) measure(out)` (a density per measure that a finer entry
+does not change; reciprocity is `k(in, out) = k(reverse of out, reverse of in)`). `express(entries)`
+puts it on the entries the assembly gave: a kernel is evaluated on them (the entry's piece
+centroid, the centre direction of its square, its area and measure); triplets are re-expressed
+BY AREA: an in-entry of a piece takes the column of its bin's in-entry of the same square (the
+bin of a piece is its face and grid cell), and each value is shared among the pieces of the
+out-entry's bin by their areas. So a column keeps its sum (the cut changes where the light goes,
+not how much) and the table stays reciprocal (`T'[o', i'] nu(i') = T[o, i] nu(o') nu(i') / nu(o)`
+and the same for the pair's partner). A line that reaches the cell lands in its bins: the framework's
+ray part of a table (`rays_from_field`) is given to it by the binder where a rays-only truth is
+wanted; with none, the lamp side lays the line on the in-entry and the read reads the out-field.
+
+**The emitter** (`frontend/emitter`, class `EmitterCell`). A black body that is a source and nothing
+else (ability SOURCE_ONLY, a zero operator, every line that enters is ended or meets the emission).
+The surface emitter: a convex part of one face (a polygon in the face's coordinates) emits
+the radiance `L` (a Lambert emitter, power `pi L A`); a line that enters the face at a point of the
+part meets `L` times its weight (cosine, density `1 / A`), `emit` starts lines on the part by area
+with the cosine law, `toward` draws a point by area, radiance `L` in front of it and 0 behind. The
+volume emitter: emission `j` (power per volume per sr) at every point, isotropic; the cell is a black
+body whose own emission leaves it untouched: a camera line that enters finds `j` times the chord it
+crosses (radiance `j l`), the light of other sources is absorbed, the lamp side's lines start at
+points uniform in the volume (the tetrahedra of the centroid and each face's fan, the third
+coordinate from a hash of the pair numbers: the type's two pairs cannot place a point of 3
+dimensions) with isotropic directions, power `4 pi j V`; `toward` draws a point by area on the faces
+that face the point (a face by the cumulative area, then the fan's point), radiance `j` times the
+chord from there, density `1 / (the area facing the point)`; both are the same light (`4 pi j V`
+leaves the surface as `j l cos`, Cauchy), and a connected line does not count the emission it meets
+(the connection took it). THE FIELD FORM of the emission (the source's right-hand side on the out-entries
+of the cell, which the type gives a kind no way to produce on the entries the assembly cut) is, by
+out-entry `o`: for the surface emitter `S[o] = L area(piece(o) inside the part) pi / K^2`, 0 off the
+part; for the volume emitter the integral over the piece and the square of `j l(y, w) cos(t) dw dA`,
+which sums to `4 pi j V`. It waits for the type's binding; nothing is filled on the cell's own
+entries, and with the ability SOURCE_FIELD set the lamp side would use it in place of the lines (the
+direct light would then be carried in bins).
+
+**The analytic kind** (`frontend/analytic`, class `AnalyticCell`). A plane or a sphere in a region,
+traced exactly; RAYS_ONLY (the framework builds the field part). A material of the scene gives the
+law through the pure functions of `material/`: Lambert (smoothing: an event with no row and no ray
+line; `line(h, 0, u)` is the cosine draw with weight `rho`, `kernel` is `rho cos / pi`), a mirror
+(sharp: the cell follows it, a PASS along the reflection with weight `k` from the meeting point, no
+event), the glTF metallic-roughness surface (smoothing: `line` is `rough_sample`, `kernel` is
+`rough_response` times the cosine; the technique's number is a hash of the draw's own numbers). A
+material that emits or has a texture is refused. A plane lying in a face of the region (`in_face`)
+is decided by the face, not by a distance: a line that enters the face meets the front at distance
+0, one that reaches it from inside meets its back and ends (a one-sided plane absorbs there); a
+plane inside meets the front or the back by the sign of `d . n`. A sphere is mirror, Lambert, rough
+or glass (index `nu`): the smooth dielectric is an event with no row and two ray lines, the reflected
+line (weight `F`, the unpolarised Fresnel reflectance) and the line that leaves after the refractions
+(every chord meets the surface at the same incidence, so every internal reflection has weight `F`
+and the `h`-th exit `(1 - F)^2 F^(h-1)`, to `H` exits, `F^H` at most `sharp_chain_cut_weight`; the
+exit is drawn with the probability of its weight and the line carries the weight of all `H`), and
+the field law a line of weight 0. The weights are of the basic radiance `L / nu^2`: entering and
+leaving cancel the index.
+
 ### 5.4 The first kind on the unified cell (`frontend/triangles/triangle_region.hpp`)
 
 One region of a scene, the triangles it owns (ownership, 2) and their materials; one method
