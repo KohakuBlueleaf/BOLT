@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 
@@ -123,17 +124,38 @@ namespace bolt {
         // refused here (surface_kind throws).
         static std::vector<Piece> met_both_sides(const Scene& scene, std::vector<Piece> pieces) {
             for (Piece& pc : pieces) {
-                pc.two_sided = pc.two_sided ||
-                               transmits(surface_kind(
-                                   scene.materials[static_cast<std::size_t>(pc.material)]));
+                const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+                line_layout(m);  // refuses what is not built (a coat over a mirror, ...)
+                pc.two_sided = pc.two_sided || transmits(surface_kind(m)) || m.opacity.partial();
             }
             return pieces;
+        }
+
+        // By piece: whether its surface is partly covered (13.5).
+        static std::vector<char> partial_pieces(const Scene& scene,
+                                                const std::vector<Piece>& pieces) {
+            std::vector<char> out;
+            for (const Piece& pc : pieces) {
+                out.push_back(
+                    scene.materials[static_cast<std::size_t>(pc.material)].opacity.partial() ? 1
+                                                                                            : 0);
+            }
+            return out;
+        }
+
+        // The coverage of a piece at a point of the cell's frame.
+        static std::function<Real(const Piece&, Vec3)> cover_function(
+            const std::shared_ptr<const Scene>& scene, Vec3 origin) {
+            return [scene, origin](const Piece& pc, Vec3 point) {
+                return coverage_at(*scene, pc, origin, point);
+            };
         }
 
         Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin,
               CellGeometry geometry, Real tolerance, const Medium* in_region)
             : scene(std::move(s)),
-              content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance),
+              content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance,
+                      partial_pieces(*scene, pieces), cover_function(scene, origin)),
               emitters(std::make_shared<const EmitterSet>(*scene, content)),
               medium(in_region ? std::optional<MediumLaw>(medium_law(*in_region,
                                                                      content.geometry().K))
@@ -199,9 +221,11 @@ namespace bolt {
             a.point = m.point;
             a.handle = pack_surface(pc, m.piece, m.back, m.point, line.direction,
                                     line.carries == Line::Carries::RADIANCE, m.distance);
-            a.lines = ray_line_count(surface_kind(mat));
+            a.lines = event_lines(mat);
             if (mat.emitted.x > 0.0 || mat.emitted.y > 0.0 || mat.emitted.z > 0.0) {
-                a.value = line.weight * mat.emitted;
+                a.value = surface_cover(*scene, content.pieces()[static_cast<std::size_t>(m.piece)],
+                                        content.origin(), m.point, m.back) *
+                          (line.weight * mat.emitted);
             }
             const Frame side = side_frame(pc.frame, m.back);
             a.visibility = {m.point, side.m, side.m, m.back ? -1 : 1,
@@ -270,11 +294,13 @@ namespace bolt {
             return surface_kernel(met_surface(*p->scene, p->content, h), p->content, to);
         };
         c.rays.transmit = [p](const LineSegment& s) {
-            if (p->content.blocks(s)) {
+            const Real pass = p->content.passes(s);
+            if (!(pass > 0.0)) {
                 return Colour{};
             }
-            const Real t = p->medium ? transmittance(p->medium->sigma, p->content.length_inside(s))
-                                     : Real(1.0);
+            const Real t = pass * (p->medium ? transmittance(p->medium->sigma,
+                                                             p->content.length_inside(s))
+                                              : Real(1.0));
             return Colour{t, t, t};
         };
 
@@ -289,7 +315,7 @@ namespace bolt {
         }
         // An event: its ray line (a sharp or rough surface has one) and the field-law
         // line; it writes no row.
-        c.declaration.costs.max_event_lines = sharp ? 3 : 1;
+        c.declaration.costs.max_event_lines = sharp ? 4 : 1;
         c.declaration.costs.max_row_entries = 0;
         return c;
     }

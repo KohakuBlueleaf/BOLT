@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,8 @@
 #include "bolt/unified/unified_cell.hpp"
 #include "frontend/kinds_solve_scenes.hpp"
 #include "common/fog_room.hpp"
+#include "common/triangle_scenes.hpp"
+#include "bolt/frontend/triangles/scene_unified.hpp"
 
 namespace solve_truth {
 
@@ -92,6 +95,20 @@ namespace solve_truth {
                 {"fogk_thin_f16", fog_room_scene_k(0.2 / 1.5, 0.3, 0, 16)},
                 {"fogk_thin_r16", fog_room_scene_k(0.2 / 1.5, 0.3, 16, 0)}}) {
             list.push_back(std::move(e));
+        }
+        // The triangle kind's own scenes (checks/common/triangle_scenes.hpp): partly covered
+        // screens, clear-coated balls.
+        for (const std::string& name : triangle_scenes::names()) {
+            list.push_back({name, [name](const SceneCounts& c) {
+                                const auto scene = std::make_shared<const bolt::Scene>(
+                                    triangle_scenes::make(name, 64, 36));
+                                bolt::UnifiedScene u = bolt::unified_scene(scene, c.n, c.K);
+                                MadeScene m;
+                                m.cells = std::move(u.cells);
+                                m.regions = m.cells.size() - 1;
+                                m.events = bolt::walk_cut(bolt::largest_albedo(*scene));
+                                return m;
+                            }});
         }
         return list;
     }

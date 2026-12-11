@@ -11,6 +11,7 @@
 // plane of the surface a line leaves left out; no ray is moved off a surface.
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "bolt/frontend/triangles/ownership.hpp"
@@ -44,13 +45,29 @@ namespace bolt {
             // the world point of the cell frame's origin; `geometry`: the region in the
             // cell's frame; `plane_tolerance`: the length within which a point lies on
             // a surface's plane (numerics' plane_group_distance of the scene's size).
+            // `partial`: by piece, whether its surface is partly covered (13.5), and `cover` the
+            // coverage of a piece (in the cell's frame) at a point of the cell's frame (called
+            // for partial pieces only): a surface of coverage 0 at the point a line meets is not there, a segment
+            // that crosses a partly covered surface keeps the share 1 - a.
             RegionContent(const std::vector<Piece>& world_pieces, Vec3 origin,
-                          CellGeometry geometry, Real plane_tolerance);
+                          CellGeometry geometry, Real plane_tolerance,
+                          std::vector<char> partial = {},
+                          std::function<Real(const Piece&, Vec3)> cover = {});
 
             const CellGeometry& geometry() const { return geometry_; }
             // The pieces in the cell's frame, in the ownership's order.
             const std::vector<Piece>& pieces() const { return pieces_; }
             Vec3 origin() const { return origin_; }
+            // The coverage of a piece at a point of the cell's frame (1 for an opaque one).
+            Real cover(int piece, Vec3 point) const {
+                return partial_.empty() || !partial_[static_cast<std::size_t>(piece)]
+                           ? Real(1.0)
+                           : cover_(pieces_[static_cast<std::size_t>(piece)], point);
+            }
+            // The look-up itself (a piece in the cell's frame and a point of it).
+            const std::function<Real(const Piece&, Vec3)>& cover_function() const {
+                return cover_;
+            }
 
             // The line entering by `face` at the face coordinates `st` along d (into the
             // region).
@@ -60,11 +77,12 @@ namespace bolt {
             // The line starting at the point o inside the region along d.
             Meeting start(Vec3 o, Vec3 d) const;
 
-            // True if the segment (the whole connection, in the cell's frame) is blocked
-            // by a surface of this region that it strictly crosses: a surface whose
-            // plane holds the segment's start or its end does not block it (the segment
-            // starts or ends on it).
-            bool blocks(const LineSegment& segment) const;
+            // The share of the segment (the whole connection, in the cell's frame) that the
+            // surfaces of this region leave: 0 if one it strictly crosses is opaque, else the
+            // product of 1 - a over the partly covered ones it crosses; a surface whose plane
+            // holds the segment's start or its end is the one it starts or ends on and is not
+            // crossed.
+            Real passes(const LineSegment& segment) const;
 
             // The length of the segment inside the region (what a medium of the region
             // attenuates).
@@ -81,6 +99,10 @@ namespace bolt {
             Real tolerance_;
             // The pieces lying in each face.
             std::vector<std::vector<int>> in_face_;
+            std::vector<char> partial_;
+            std::function<Real(const Piece&, Vec3)> cover_;
+            // The piece is there at the point (not a partly covered one of coverage 0).
+            bool there(int piece, Vec3 point) const;
             // The pieces not in a face.
             PieceTree tree_;
         };

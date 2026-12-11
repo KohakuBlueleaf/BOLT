@@ -2567,3 +2567,34 @@ leaves the body at a grazing angle is lost to the microfacets' shadowing as the 
 
 **Scenes.** Three frosted balls (roughness 0.1, 0.3, 0.6) before a red box and a green ball under
 a ceiling panel; a frosted slab before the same box and ball.
+
+### 13.5 Opacity (alpha masked and blended surfaces)
+
+**The material.** Any surface of a material with `alphaMode` MASK or BLEND (glTF 2.0): the alpha of
+its base colour at a point is `alpha = factor x texture alpha` (the base colour factor's alpha
+times the alpha channel of the base colour texture, linear, filtered as the colour is; 1 where
+there is none). `cutoff` (default 0.5) belongs to MASK. A material of alphaMode OPAQUE (the
+default) has coverage 1 everywhere and is every other section's.
+
+**The law.** A surface point is THERE with a coverage `a`: MASK `a = 1` where `alpha >= cutoff`,
+else 0; BLEND `a = alpha` (clamped to [0, 1]); OPAQUE `a = 1`. What `a` means: the fraction of the
+area around the point, below the scale of a piece, that the surface covers: a line that arrives
+meets the covering part with probability `a` and the empty part with probability `1 - a`, and
+a line that meets the empty part goes on as if nothing were there. The operator of the surface is
+therefore the sum of two: the surface's own response times `a`, and the pass, the identity along
+the line, times `1 - a`. Energy: the two parts carry `a` and `1 - a` of the arriving weight; the
+surface's own part is the surface's own (at most 1 per column, as without opacity), so a column of
+the whole sums to at most `a x (the surface's) + (1 - a)`, at most 1. Emission is the surface's
+and is covered the same way: a emitted radiance `a Le`. Both sides of the surface are met (a
+partly covered one-sided surface is covered from behind too: the back of the covering part
+absorbs as the back of every one-sided surface does, the empty part goes on). Not here: a
+coverage that varies inside a piece (it is the texture's at the point the line meets), MASK's
+anti-aliasing (coverage by area at the scale of a texel).
+
+**Its kind of event** (docs 5.4): the surface's own event with every weight (its ray lines, its
+field-law line, its kernel, its emission) times `a`, plus ONE ray line that goes on straight,
+weight `1 - a`, and no kernel for it; where `a = 0` the cell goes on as if the surface were not
+there (no event). A shadow segment that crosses the surface is multiplied by `1 - a` (and by 0
+where the surface is opaque). The field part is the framework's: the straight light is KEPT.
+The coverage `a` is a function of the point met (the texture at the point), never drawn: no
+number is spent on it.

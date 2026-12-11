@@ -108,7 +108,7 @@ namespace bolt {
     }
 
     int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a,
-                           int skip_b, Real* t) const {
+                           int skip_b, Real* t, Real t_lo) const {
         if (nodes_.empty()) {
             return -1;
         }
@@ -134,7 +134,7 @@ namespace bolt {
                     continue;
                 }
                 Real ti;
-                if (ray_triangle(o, d, pc.p, ti) &&
+                if (ray_triangle(o, d, pc.p, ti) && ti > t_lo &&
                     (ti < *t || (ti == *t && i < hit))) {
                     *t = ti;
                     hit = i;

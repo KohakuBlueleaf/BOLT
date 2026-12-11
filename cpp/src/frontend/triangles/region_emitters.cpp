@@ -31,6 +31,11 @@ namespace bolt {
                 }
                 Emitter e;
                 e.piece = static_cast<int>(i);
+                if (m.opacity.partial()) {
+                    e.cover = [fn = content.cover_function(), pc = pieces[i]](Vec3 p) {
+                        return fn(pc, p);
+                    };
+                }
                 e.pc = pieces[i];
                 e.radiance = m.emitted;
                 e.area = pieces[i].area;
@@ -97,6 +102,9 @@ namespace bolt {
                 l.origin = point;
                 l.direction = lambert_direction(e.pc.frame, false, v);
                 l.weight = (PI * e.area / (static_cast<Real>(of) * share)) * e.radiance;
+                if (e.cover) {
+                    l.weight = e.cover(point) * l.weight;
+                }
                 if (e.pc.face >= 0) {
                     l.start = Line::Start::INSIDE;
                     l.face = e.pc.face;
@@ -125,7 +133,7 @@ namespace bolt {
                 }
                 t.point = point;
                 t.normal = e.pc.frame.m;
-                t.radiance = e.radiance;
+                t.radiance = e.cover ? e.cover(point) * e.radiance : e.radiance;
                 t.density = share / omega;
                 return t;
             };

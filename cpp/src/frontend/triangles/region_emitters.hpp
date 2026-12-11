@@ -16,6 +16,7 @@
 // connection.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -30,6 +31,8 @@ namespace bolt {
 
         struct Emitter {
             int piece = -1;
+            // The emitter's coverage at a point (13.5): a partly covered emitter emits a Le.
+            std::function<Real(Vec3)> cover;
             // The piece in the cell's frame, its radiance, and its power over pi
             // (area x radiance, a channel each).
             Piece pc;

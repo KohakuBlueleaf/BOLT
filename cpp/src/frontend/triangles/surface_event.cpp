@@ -12,6 +12,7 @@
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/base_colour.hpp"
+#include "texture_channel.hpp"
 
 namespace bolt {
 
@@ -121,6 +122,55 @@ namespace bolt {
             }
         }
 
+        LineLayout line_layout(const Material& m) {
+            LineLayout l;
+            l.base = ray_line_count(surface_kind(m));
+            l.straight = m.opacity.partial();
+            int next = l.base;
+            if (l.straight) {
+                l.straight_index = next++;
+            }
+            l.n = next;
+            return l;
+        }
+
+        int event_lines(const Material& m) {
+            return line_layout(m).n;
+        }
+
+        namespace {
+
+            // The texture coordinates of the point of a piece (the parent's, by its barycentrics).
+            Vec2 uv_at(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point) {
+                const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
+                const Vec2 b = barycentric(t.p, point + origin);
+                return (1.0 - b.x - b.y) * t.uv[0] + b.x * t.uv[1] + b.y * t.uv[2];
+            }
+
+        }  // namespace
+
+        Real surface_cover(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point,
+                           bool back) {
+            const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+            const bool dead = back && !scene.triangles[static_cast<std::size_t>(pc.triangle)].two_sided &&
+                              !transmits(surface_kind(m));
+            return dead ? 0.0 : coverage_at(scene, pc, origin, point);
+        }
+
+        Real coverage_at(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point) {
+            const OpacityLaw& law = scene.materials[static_cast<std::size_t>(pc.material)].opacity;
+            if (!law.partial()) {
+                return 1.0;
+            }
+            Real alpha = law.factor;
+            if (law.texture >= 0) {
+                alpha = surface_alpha(
+                    law, texture_channel(scene.textures[static_cast<std::size_t>(law.texture)],
+                                         uv_at(scene, pc, origin, point), Channel::ALPHA));
+            }
+            return coverage(law, alpha);
+        }
+
         Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along,
                             bool radiance, Real inside_length) {
             const Vec2 b = barycentric(pc.p, point);
@@ -174,10 +224,19 @@ namespace bolt {
             s.material = scene.materials[static_cast<std::size_t>(pc.material)];
             s.material.rho = base_of(scene, content, pc, s.point);
             s.kind = surface_kind(s.material);
+            s.layout = line_layout(s.material);
+            const Real cover = coverage_at(scene, pc, content.origin(), s.point);
+            const bool dead = s.back && !scene.triangles[static_cast<std::size_t>(pc.triangle)].two_sided &&
+                              !transmits(s.kind);
+            s.cover = dead ? 0.0 : cover;
+            s.pass = s.layout.straight ? 1.0 - cover : 0.0;
             return s;
         }
 
-        LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
+        namespace {
+
+        // The surface's own line i (< the base's ray lines, else its field-law line).
+        LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
             LineDraw d;
             d.origin = s.point;
             const Vec3 n = s.side.m;
@@ -266,12 +325,31 @@ namespace bolt {
             return d;
         }
 
+        }  // namespace
+
+        LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
+            const LineLayout& L = s.layout;
+            if (L.straight && i == L.straight_index) {
+                // The pass: the line goes on, untouched, with the share the surface leaves.
+                LineDraw d;
+                d.origin = s.point;
+                d.direction = s.along;
+                d.weight = Colour{s.pass, s.pass, s.pass};
+                d.density = 1.0;
+                return d;
+            }
+            LineDraw d = own_line(s, handle, i == L.n ? L.base : i, u);
+            d.weight = s.cover * d.weight;
+            return d;
+        }
+
         KernelValue surface_kernel(const MetSurface& s, const RegionContent& content,
                                    const Toward& to) {
             KernelValue k;
             const Vec3 p = s.point;
             const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
             const Real cosine = dot(w, s.side.m);
+            const Real scale = s.cover;
             if (cosine > 0.0) {
                 switch (s.kind) {
                     case SurfaceKind::LAMBERT:
@@ -289,6 +367,7 @@ namespace bolt {
                         break;
                 }
             }
+            k.value = scale * k.value;
             k.leaving.origin = p;
             k.leaving.direction = w;
             if (to.is_point) {

@@ -8,6 +8,7 @@
 //     line stays a ray, through the cells) against the path tracer over one list of all
 //     surfaces (the control, independent of cells), by blocks, with the standard errors of
 //     both.
+// (d) Opacity: the screen's events, kernel and transmittance, exactly.
 // (c) Equal content is built once: two equal cubes side by side, one build and one cache hit.
 #include <array>
 #include <cmath>
@@ -22,10 +23,12 @@
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/earlier/read/control.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/unified/legal.hpp"
+#include "common/triangle_scenes.hpp"
 
 using namespace bolt;
 
@@ -42,6 +45,17 @@ namespace {
         std::printf("  %-90s %s\n", what.c_str(), ok ? "ok" : "FAILED");
         failures += ok ? 0 : 1;
     }
+
+    bool near(Real a, Real b, Real rel) {
+        return std::abs(a - b) <= rel * (std::abs(a) + std::abs(b)) + rel;
+    }
+    bool near(Colour a, Colour b, Real rel) {
+        return near(a.x, b.x, rel) && near(a.y, b.y, rel) && near(a.z, b.z, rel);
+    }
+    class Collect : public Receiver {
+    public:
+        void add(const Unknown&, Colour) override {}
+    };
 
     FieldBuildCounts builder_counts(int events) {
         FieldBuildCounts b;
@@ -217,6 +231,74 @@ int main(int argc, char** argv) {
                     ops.cache_hits);
         expect(ops.builds == 1 && ops.cache_hits == 1,
                "two cells of equal content are built once by the framework");
+    }
+
+    // (d) opacity (13.5): the screen of triangle_scenes under the room's lamp, alpha blended
+    // (a = 0.5 everywhere) and masked by a texture's alpha (a = 1 and 0 by texel): legal, and
+    // the event's lines, the kernel and the transmittance exactly the law's.
+    for (const char* name : {"opacity_blend", "opacity_mask"}) {
+        const bool mask = std::string(name) == "opacity_mask";
+        const auto scene = std::make_shared<const Scene>(triangle_scenes::make(name, 32, 18));
+        UnifiedScene u = unified_scene(scene, 4, 3);
+        const AssembledScene assembled = assemble(u.cells, 4, 2, 4);
+        const std::size_t screen = scene->regions.size() - 1;
+        LegalOptions o;
+        o.build = builder_counts(walk_cut(largest_albedo(*scene)));
+        o.standard_errors = STANDARD_ERRORS;
+        const LegalReport r = legal(u.cells[screen], assembled.cell_entries[screen], o);
+        expect(r.ok(), std::string(name) + ": the screen's cell is legal");
+        // A line from above the screen along -y, at the point (x, z) of the room, in the cell's
+        // frame (the cell is at the screen's centre; the screen lies in its plane y = 0).
+        const UnifiedCell& cell = u.cells[screen];
+        const Vec3 centre = cell.placement.origin;
+        const Colour rho = scene->materials[static_cast<std::size_t>(scene->triangles.back().material)].rho;
+        const auto probe = [&](Real x, Real z) {
+            Line l;
+            l.start = Line::Start::INSIDE;
+            l.origin = Vec3{x, 2.43, z} - centre;
+            l.direction = {0.0, -1.0, 0.0};
+            Collect row;
+            return cell.rays.answer(l, row);
+        };
+        const Real tol = numerics().check_legal_round;
+        const Vec2 covered{1.2, 1.6}, empty{1.3, 1.6};
+        const Answer on = probe(covered.x, covered.y);
+        if (!mask) {
+            const Real a = 0.5;
+            const LineDraw straight = cell.rays.line(on.handle, 0, {0.3, 0.6});
+            const LineDraw own = cell.rays.line(on.handle, 1, {0.3, 0.6});
+            const KernelValue k = cell.rays.kernel(on.handle, Toward{false, {0.0, 1.0, 0.0}});
+            expect(on.kind == Answer::Kind::EVENT && on.lines == 1,
+                   "BLEND: an event with one ray line (the pass)");
+            expect(near(straight.weight, Colour{1.0 - a, 1.0 - a, 1.0 - a}, tol) &&
+                       near(straight.direction, Vec3{0.0, -1.0, 0.0}, tol),
+                   "BLEND: the pass goes on straight with weight 1 - a");
+            expect(near(own.weight, a * rho, tol), "BLEND: the surface's own line has weight a rho");
+            expect(near(k.value, (a / PI) * rho, tol), "BLEND: the kernel is a rho cos / pi");
+        } else {
+            const Answer off = probe(empty.x, empty.y);
+            expect(on.kind == Answer::Kind::EVENT &&
+                       near(cell.rays.line(on.handle, 0, {0.3, 0.6}).weight, Colour{}, tol) &&
+                       near(cell.rays.line(on.handle, 1, {0.3, 0.6}).weight, rho, tol),
+                   "MASK: a covered point is the surface's own event, the pass has weight 0");
+            expect(off.kind == Answer::Kind::PASS && near(off.weight, Colour{1.0, 1.0, 1.0}, tol),
+                   "MASK: where alpha is below the cutoff the line goes on as if nothing were there");
+        }
+        const auto crossing = [&](Real x, Real z) {
+            LineSegment seg;
+            seg.origin = Vec3{x, 2.37, z} - centre;
+            seg.direction = {0.0, 1.0, 0.0};
+            seg.length = 0.06;
+            return cell.rays.transmit(seg);
+        };
+        if (!mask) {
+            expect(near(crossing(covered.x, covered.y), Colour{0.5, 0.5, 0.5}, tol),
+                   "BLEND: a segment across the screen keeps 1 - a");
+        } else {
+            expect(near(crossing(covered.x, covered.y), Colour{}, tol) &&
+                       near(crossing(empty.x, empty.y), Colour{1.0, 1.0, 1.0}, tol),
+                   "MASK: a segment across a covered texel is blocked, across an empty one it is not");
+        }
     }
 
     std::printf("%s\n", failures == 0 ? "all checks passed" : "CHECKS FAILED");

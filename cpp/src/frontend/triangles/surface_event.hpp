@@ -53,6 +53,27 @@ namespace bolt {
         // The number n of ray lines of an event of this kind.
         int ray_line_count(SurfaceKind kind);
 
+        // The lines of an event of a material (the order: the base's ray lines, the straight
+        // line of a partly covered surface, the field-law line): `base` ray lines
+        // (ray_line_count), the straight line where the material has it, `n` in all (the
+        // field-law line is the n-th).
+        struct LineLayout {
+            int base = 0;
+            bool straight = false;
+            int straight_index = -1, n = 0;
+        };
+        LineLayout line_layout(const Material& material);
+        // The number of ray lines an event of that material has.
+        int event_lines(const Material& material);
+
+        // The coverage a of the surface at a point of a piece (13.5): 1 for a material that is
+        // opaque; the alpha is the factor times the base colour texture's alpha at the point.
+        Real coverage_at(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point);
+        // The share of the surface's own response at a point met from the front or the back:
+        // the coverage, 0 where the back of a one-sided surface is met.
+        Real surface_cover(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point,
+                           bool back);
+
         // The surface an event met, decoded from its handle.
         struct MetSurface {
             int piece = -1;
@@ -71,6 +92,11 @@ namespace bolt {
             // travelled since its last event (inside the body when the back was met).
             bool radiance = false;
             Real inside_length = 0.0;
+            // The coverage the surface's own lines are scaled by (13.5: a, or 0 where the back
+            // of a one-sided surface is met: it absorbs, only the pass goes on), the straight
+            // line's weight 1 - a, and the layout of the event's lines.
+            Real cover = 1.0, pass = 0.0;
+            LineLayout layout;
         };
 
         // The handle of an event at `point` of piece `piece` (the cell's frame), the

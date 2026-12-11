@@ -32,6 +32,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "common/triangle_scenes.hpp"
 #include "bolt/unified/build_field.hpp"
 #include "bolt/unified/legal.hpp"
 
@@ -247,8 +248,11 @@ int main(int argc, char** argv) {
     const int only = key("only", -1), recheck = key("recheck", 1), finer = key("finer", 1);
     const Real standard_errors = static_cast<Real>(key("se", 6));
 
+    const std::vector<std::string> own = triangle_scenes::names();
     const std::shared_ptr<const Scene> scene = std::make_shared<const Scene>(
-        scene_by_name(name, key("width", 64), key("height", 36)));
+        std::find(own.begin(), own.end(), name) != own.end()
+            ? triangle_scenes::make(name, key("width", 64), key("height", 36))
+            : scene_by_name(name, key("width", 64), key("height", 36)));
     const int events = key("events", 0) > 0 ? key("events", 0)
                                             : walk_cut(largest_albedo(*scene));
     std::printf("counts: n %d, K %d, assembly m %d q %d s %d, builder lp %d ld %d cut %d "

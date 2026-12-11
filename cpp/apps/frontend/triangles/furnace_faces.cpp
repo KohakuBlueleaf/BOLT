@@ -31,7 +31,9 @@
 #include "bolt/backend/lamp/particle_tally.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
+#include "bolt/geometry/region.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "common/triangle_scenes.hpp"
 
 using namespace bolt;
 
@@ -71,7 +73,10 @@ int main(int argc, char** argv) {
               events = key("events", 20000), steps = key("steps", 80000),
               clear = key("clear", 1), top = key("top", 8), fog = key("fog", 0);
 
-    Scene scene = scene_by_name(positional[0], 64, 36);
+    const std::vector<std::string> own = triangle_scenes::names();
+    Scene scene = std::find(own.begin(), own.end(), positional[0]) != own.end()
+                      ? triangle_scenes::make(positional[0], 64, 36)
+                      : scene_by_name(positional[0], 64, 36);
     if (clear) {
         for (Material& m : scene.materials) {
             if (m.transmission > 0.0) {
@@ -156,9 +161,16 @@ int main(int argc, char** argv) {
         holds_glass[static_cast<std::size_t>(m.region)] = 1;
     }
     for (const Triangle& t : scene.triangles) {
-        if (scene.materials[static_cast<std::size_t>(t.material)].transmission > 0.0 &&
-            t.mesh >= 0 && static_cast<std::size_t>(t.mesh) < holds_glass.size()) {
-            holds_glass[static_cast<std::size_t>(t.mesh)] = 1;
+        const Material& tm = scene.materials[static_cast<std::size_t>(t.material)];
+        if (tm.transmission > 0.0 || tm.opacity.partial()) {
+            // The region that holds the triangle (its centroid strictly inside).
+            const Vec3 centroid = (1.0 / 3.0) * (t.p[0] + t.p[1] + t.p[2]);
+            for (std::size_t r = 0; r < scene.regions.size() && r < holds_glass.size(); ++r) {
+                if (region_contains_strictly(scene.regions[r], centroid,
+                                             1e-6 * region_scale(scene.regions[r]))) {
+                    holds_glass[r] = 1;
+                }
+            }
         }
     }
     // The blocks: for every face of every cell, its in-entries and its out-entries.

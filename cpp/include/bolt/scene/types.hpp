@@ -12,6 +12,7 @@
 #include "bolt/core/frame.hpp"
 #include "bolt/core/vec.hpp"
 #include "bolt/geometry/convex_region.hpp"
+#include "bolt/material/opacity.hpp"
 #include "bolt/scene/texture.hpp"
 
 namespace bolt {
@@ -40,6 +41,8 @@ namespace bolt {
         // (per unit length, a channel).
         Real transmission = 0.0, ior = 1.5;
         Colour attenuation{};
+        // Opacity (13.5): opaque by default.
+        OpacityLaw opacity{};
     };
 
     // A triangle; its front side is the side its counter-clockwise normal looks out of.
