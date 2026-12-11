@@ -13,6 +13,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/material/medium.hpp"
 #include "bolt/material/gltf.hpp"
+#include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/scenes.hpp"
 
 namespace bolt {
@@ -65,6 +66,18 @@ namespace bolt {
                 t1 = std::min(t1, tb);
             }
             return t0 <= t1;
+        }
+
+        // The barycentric weights of the point p of the plane of triangle t (the corners'
+        // order).
+        Vec3 barycentric(const std::array<Vec3, 3>& t, Vec3 p) {
+            const Vec3 v0 = t[1] - t[0], v1 = t[2] - t[0], v2 = p - t[0];
+            const Real d00 = dot(v0, v0), d01 = dot(v0, v1), d11 = dot(v1, v1);
+            const Real d20 = dot(v2, v0), d21 = dot(v2, v1);
+            const Real den = d00 * d11 - d01 * d01;
+            const Real v = (d11 * d20 - d01 * d21) / den;
+            const Real w = (d00 * d21 - d01 * d20) / den;
+            return {Real(1.0 - v - w), v, w};
         }
 
     }  // namespace
@@ -210,7 +223,10 @@ namespace bolt {
         e.surface.point = p;
         e.surface.normal = back ? -frame_[static_cast<std::size_t>(i)].m
                                 : frame_[static_cast<std::size_t>(i)].m;
-        e.surface.rho = m.rho;
+        // The base colour at the point: the material's, times its texture where it has
+        // one (scene/base_colour.hpp).
+        e.surface.rho =
+            m.base_texture < 0 ? m.rho : base_colour(scene_, i, barycentric(t.p, p));
         e.surface.emitted = m.emitted;
         e.surface.piece = i;
         e.surface.back = back;
@@ -355,18 +371,20 @@ namespace bolt {
     Scatter ControlTracer::scatter(const PathEvent& at, Vec3 wo, ScatterKey key) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
-        const LawSample s = rough_sample(
-            scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)],
-            side_frame(frame_[i], at.surface.back), wo, key.lobe, key.u);
+        Material m = scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)];
+        m.rho = at.surface.rho;  // the base colour at the point (textured or not)
+        const LawSample s =
+            rough_sample(m, side_frame(frame_[i], at.surface.back), wo, key.lobe, key.u);
         return {s.direction, s.weight, s.pdf};
     }
 
     Response ControlTracer::respond(const PathEvent& at, Vec3 wo, Vec3 wi) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
-        const LawResponse r = rough_response(
-            scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)],
-            side_frame(frame_[i], at.surface.back), wo, wi);
+        Material m = scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)];
+        m.rho = at.surface.rho;  // the base colour at the point (textured or not)
+        const LawResponse r =
+            rough_response(m, side_frame(frame_[i], at.surface.back), wo, wi);
         return {r.f, r.pdf};
     }
 
