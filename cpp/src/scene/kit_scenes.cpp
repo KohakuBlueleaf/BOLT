@@ -770,10 +770,9 @@ namespace bolt {
 
         // The cell contract's toy room (1.5 x 1.0 x 1.5 m): an open grey box (floating), a mirror
         // panel (rho .9), a glass ball, a water basin of five boards, an area lamp of radiance 12,
-        // the camera inside a fog cell (optical thickness 1, albedo .9). Left out: the waves of
-        // the water (the height surface is not a kind yet: the water is a flat closed body of
-        // glass of index 1.33 between the boards) and the second fog cell holding a cube (the
-        // kit leaves it out too).
+        // the camera inside a fog cell (optical thickness 1, albedo .9). The water is a closed body
+        // of glass of index 1.33 between the boards with a wavy top (a smooth height mesh). Left
+        // out: the second fog cell holding a cube (the kit leaves it out too).
         Scene blog_contract_room(int w, int h) {
             Kit k("blog_contract_room");
             room(k, 0.0, 1.5, 1.0, 0.0, 1.5, {{0.75, 0.15, 0.12}, {0.15, 0.70, 0.20}, {0.75, 0.75, 0.75},
@@ -801,9 +800,19 @@ namespace bolt {
             k.slab("basin_x1", vec(bx1 - t, by0 + t, bz0), vec(bx1, by1, bz1), basin);
             k.slab("basin_z0", vec(bx0 + t, by0 + t, bz0), vec(bx1 - t, by1, bz0 + t), basin);
             k.slab("basin_z1", vec(bx0 + t, by0 + t, bz1 - t), vec(bx1 - t, by1, bz1), basin);
-            const Vec3 wlo = vec(bx0 + t, by0 + t, bz0 + t), whi = vec(bx1 - t, 0.13, bz1 - t);
-            k.solid(wlo, whi, k.glass({1.0, 1.0, 1.0}, 1.33));
-            k.region("water", wlo, whi);
+            // The water: a closed body of glass of index 1.33 whose top is the height surface of
+            // two sines (amplitudes 5 mm and 3 mm about the level 0.12 m), 64 x 64 quads.
+            const Vec3 wlo = vec(bx0 + t, by0 + t, bz0 + t), whi = vec(bx1 - t, 0.12, bz1 - t);
+            const Real level = 0.12, amp1 = 0.005, amp2 = 0.003, lx = whi.x - wlo.x, lz = whi.z - wlo.z;
+            k.height_body(wlo, whi, 64, k.glass({1.0, 1.0, 1.0}, 1.33), [=](Real x, Real z) {
+                const Real u = (x - wlo.x) / lx, v = (z - wlo.z) / lz;
+                const Real p1 = 2.0 * PI * (3.0 * u + v) + 0.7, p2 = 2.0 * PI * (u - 2.0 * v) + 2.1;
+                return std::array<Real, 3>{
+                    Real(level + amp1 * std::sin(p1) + amp2 * std::sin(p2)),
+                    Real(2.0 * PI * (3.0 * amp1 * std::cos(p1) + amp2 * std::cos(p2)) / lx),
+                    Real(2.0 * PI * (amp1 * std::cos(p1) - 2.0 * amp2 * std::cos(p2)) / lz)};
+            });
+            k.region("water", wlo, vec(whi.x, level + amp1 + amp2, whi.z));
             k.fog("camera_fog", vec(0.5, 0.5, 1.0), vec(1.0, 1.0, 1.5), 1.0, {0.9, 0.9, 0.9}, 0.0);
             k.camera({0.75, 0.62, 1.42}, {0.75, 0.40, 0.30}, 80.0, w, h);
             return k.scene;

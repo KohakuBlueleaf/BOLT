@@ -2018,10 +2018,10 @@ benches, two glass orbs on pedestals, the low sun and the sky map; 1.39 million 
 regions), workshop (a closed room, a bench with tools, a copper pot and green glass bottles with an
 attenuation colour, a pegboard of alphaMode MASK, a wall shelf with jars and bottles and a glowing
 strip, crates, two stools, a pendant, a spot light over the bench, an area lamp as the skylight; the
-brick walls carry a tile normal map) and blog_contract_room (the cell contract's toy room; left out:
-the water's waves, since the height surface is not a kind yet: the water is a flat closed body of
-glass of index 1.33 between the basin's boards; and the fog cell that holds a cube, which the kit
-leaves out too). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
+brick walls carry a tile normal map) and blog_contract_room (the cell contract's toy room; the water is a closed body of
+glass of index 1.33 between the basin's boards whose top is a height surface of two sines, a
+64 x 64 grid with vertex normals from the height's gradient (`Kit::height_body`); left out: the
+fog cell that holds a cube, which the kit leaves out too). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
 is refused as a base colour) and index 1.5: mat_glass_solid (a ball, a block and a ball tinted by an
 attenuation colour over a striped board), contact_plate (index 1, on the floor) and
 contact_plate_lifted (0.05 above it), the gs_ scenes of glass touching glass, a diffuse box or a

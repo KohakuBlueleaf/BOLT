@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -135,6 +136,62 @@ namespace bolt {
 
             void region(const std::string& name, Vec3 lo, Vec3 hi) {
                 scene.regions.push_back({name, 0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo)});
+            }
+
+            // A closed body over the rectangle [lo.x, hi.x] x [lo.z, hi.z] with a flat bottom at
+            // lo.y and a top that is the height surface y = h(x, z), tessellated as n x n quads
+            // of a regular grid (the bottom likewise, the four sides as strips of n quads on
+            // the same border vertices, so that every edge is shared by exactly two triangles).
+            // `height(x, z)` gives {h, dh/dx, dh/dz}; the top's corners carry the unit normals
+            // (-dh/dx, 1, -dh/dz) normalised (smooth shading), the other faces are flat. A
+            // closed mesh; no region.
+            void height_body(Vec3 lo, Vec3 hi, int n, int material,
+                             const std::function<std::array<Real, 3>(Real, Real)>& height) {
+                const int mesh = meshes++;
+                const std::size_t N = static_cast<std::size_t>(n) + 1;
+                std::vector<Vec3> top(N * N), bottom(N * N), top_normal(N * N);
+                for (std::size_t i = 0; i < N; ++i) {
+                    for (std::size_t j = 0; j < N; ++j) {
+                        const Real x = lo.x + (hi.x - lo.x) * Real(i) / Real(n);
+                        const Real z = lo.z + (hi.z - lo.z) * Real(j) / Real(n);
+                        const std::array<Real, 3> h = height(x, z);
+                        top[i * N + j] = {x, h[0], z};
+                        bottom[i * N + j] = {x, lo.y, z};
+                        top_normal[i * N + j] = normalize(Vec3{-h[1], Real(1.0), -h[2]});
+                    }
+                }
+                // One triangle whose counter-clockwise normal looks along `out` (the corners
+                // are swapped, with their normals, when it does not).
+                auto add = [&](std::array<Vec3, 3> p, std::array<Vec3, 3> nrm, Vec3 out) {
+                    if (dot(cross(p[1] - p[0], p[2] - p[0]), out) < 0.0) {
+                        std::swap(p[1], p[2]);
+                        std::swap(nrm[1], nrm[2]);
+                    }
+                    scene.triangles.push_back({p, material, false, mesh, {}, nrm});
+                };
+                const Vec3 none{};
+                for (std::size_t i = 0; i < N - 1; ++i) {
+                    for (std::size_t j = 0; j < N - 1; ++j) {
+                        const std::size_t a = i * N + j, b = (i + 1) * N + j, c = (i + 1) * N + j + 1,
+                                          d = i * N + j + 1;
+                        add({top[a], top[b], top[c]}, {top_normal[a], top_normal[b], top_normal[c]}, Y);
+                        add({top[a], top[c], top[d]}, {top_normal[a], top_normal[c], top_normal[d]}, Y);
+                        add({bottom[a], bottom[b], bottom[c]}, {none, none, none}, -1.0 * Y);
+                        add({bottom[a], bottom[c], bottom[d]}, {none, none, none}, -1.0 * Y);
+                    }
+                }
+                // The sides: the strip along one border, from index `first` stepping by `step`.
+                auto side = [&](std::size_t first, std::size_t step, Vec3 out) {
+                    for (std::size_t m = 0; m + 1 < N; ++m) {
+                        const std::size_t a = first + m * step, b = first + (m + 1) * step;
+                        add({bottom[a], bottom[b], top[b]}, {none, none, none}, out);
+                        add({bottom[a], top[b], top[a]}, {none, none, none}, out);
+                    }
+                };
+                side(0, N, -1.0 * Z);              // j = 0
+                side(N - 1, N, Z);                 // j = n
+                side(0, 1, -1.0 * X);              // i = 0
+                side((N - 1) * N, 1, X);           // i = n
             }
 
             // The tessellated ball (96 x 192, as the repository's own balls), a closed
