@@ -1,6 +1,6 @@
 # earlier/read: the camera: the control path tracer, the traced estimator, the field read
 # (the earlier chain).
-bolt_module(earlier/read bolt_frontend_triangles bolt_material)
+bolt_module(earlier/read bolt_frontend_triangles bolt_material bolt_scene)
 
 bolt_check(earlier/read traced_control bolt_earlier_read)
 bolt_check(earlier/read invariance bolt_earlier_read)
@@ -31,3 +31,4 @@ bolt_check(earlier/read particles_ledger_glass bolt_earlier_read bolt_scene)
 bolt_app(earlier/read rough_entry_truth bolt_earlier_read bolt_scene bolt_backend_assembly
          bolt_frontend_triangles)
 bolt_check(earlier/read shading_control bolt_earlier_read)
+bolt_app(earlier/read reference_store bolt_earlier_read)
