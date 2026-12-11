@@ -1,0 +1,95 @@
+// A stage of the back end's frame (docs/implementation.md 6, the frame). The frame of the
+// solve is ONCE BEFORE THE LOOP, THE LOOP, ONCE AFTER THE LOOP: inside the loop only
+// matrices act (the cells' blocks, the hand-over, the empty space's table), so every
+// other operation of the back end is a stage that runs once before the loop or once
+// after it. A stage names the products it needs and the products it makes; the frame
+// orders the stages by them, refuses a need nobody makes and two makers of one name
+// before anything runs, and puts what a stage makes in the registry.
+#pragma once
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "bolt/backend/assembly/assembled.hpp"
+#include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/frame/products.hpp"
+#include "bolt/backend/lamp/lamp_side.hpp"
+#include "bolt/backend/lamp/particle_tally.hpp"
+#include "bolt/backend/solve/operators.hpp"
+
+namespace bolt {
+
+    // When a stage runs. There is no stage in the loop.
+    enum class When { BEFORE_LOOP, AFTER_LOOP };
+
+    // What a stage did, by class, as counts (the time beside): lines and segments (answers
+    // of the ray parts), multiply-adds of matrices, stored values, entries made.
+    struct StageCost {
+        std::string name;
+        When when = When::BEFORE_LOOP;
+        long lines = 0, segments = 0;
+        Real multiply_adds = 0.0, stored_values = 0.0;
+        // The multiply-adds of one round (the loop only), the rounds, the entries a stage
+        // made a value for.
+        Real multiply_adds_per_round = 0.0;
+        long rounds = 0, entries = 0;
+        Real seconds = 0.0;
+        // What else the stage counted, in words.
+        std::string note;
+    };
+
+    // The names of the products the frame itself makes.
+    namespace product {
+        constexpr const char* CELLS = "cells";            // std::vector<UnifiedCell>
+        constexpr const char* SCENE = "scene";            // AssembledScene
+        constexpr const char* OPERATORS = "operators";    // Operators
+        constexpr const char* CARRIER = "carrier";        // Carrier
+        constexpr const char* SOLUTION = "solution";      // FieldSolution (after the loop)
+        // What the standard stages make.
+        constexpr const char* S = "S";                    // std::vector<Colour> (lamp end)
+        constexpr const char* LAID_IN = "laid_in";        // std::vector<Colour> (lamp end)
+        constexpr const char* LAMP_LEDGER = "lamp_ledger";  // LampLedger
+        constexpr const char* DIFFERENCES = "differences";  // DifferenceReport
+        constexpr const char* PARTICLE_TALLY = "particle_tally";  // ParticleTally
+    }  // namespace product
+
+    // What a stage's run is given: the bound cells, the assembled scene, the operators, the
+    // carrier of the bound cells and the registry (which holds the solution once the loop
+    // has run).
+    struct StageContext {
+        const std::vector<UnifiedCell>& cells;
+        const AssembledScene& scene;
+        const Operators& ops;
+        const Carrier& carrier;
+        Products& products;
+    };
+
+    struct Stage {
+        std::string name;
+        When when = When::BEFORE_LOOP;
+        // The products it needs (made by the frame or by another stage that runs
+        // earlier) and the products it makes (run puts them in the registry under
+        // exactly these names).
+        std::vector<std::string> needs, makes;
+        // Runs the stage; fills the counts of `cost` (its name, when and seconds are
+        // the frame's).
+        std::function<void(StageContext&, StageCost&)> run;
+    };
+
+    // The lamp end (before the loop): the right-hand side of the field equation by lines
+    // to the first meeting of a surface, or by a source's field form (6.5, 6.6). Makes
+    // product::S, product::LAID_IN (the vectors by unknown the solve takes) and
+    // product::LAMP_LEDGER.
+    Stage lamp_end_stage(const LampCounts& counts);
+
+    // The differences of 6.2 (after the loop): d_pos and d_dir of the solution by entry
+    // (in place in product::SOLUTION), and their report as product::DIFFERENCES.
+    Stage differences_stage();
+
+    // The truth of the lamp side by particles (after the loop; optional): product::
+    // PARTICLE_TALLY.
+    Stage particle_tally_stage(const TallyCounts& counts,
+                               const std::vector<std::vector<int>>& blocks = {});
+
+}  // namespace bolt

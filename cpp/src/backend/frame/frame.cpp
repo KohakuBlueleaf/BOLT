@@ -1,0 +1,276 @@
+#include "bolt/backend/frame/frame.hpp"
+
+#include <chrono>
+#include <set>
+#include <stdexcept>
+
+#include "bolt/backend/assembly/assemble.hpp"
+#include "bolt/backend/carry/rays_from_field.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        using Clock = std::chrono::steady_clock;
+
+        Real seconds_since(Clock::time_point t0) {
+            return std::chrono::duration<Real>(Clock::now() - t0).count();
+        }
+
+        [[noreturn]] void refuse(const std::string& what) {
+            throw std::invalid_argument("frame: " + what);
+        }
+
+        // The products the frame itself makes, before the stages and the loop.
+        const char* const FRAME_MADE[] = {product::CELLS, product::SCENE, product::OPERATORS,
+                                          product::CARRIER, product::SOLUTION};
+
+        bool made_by_frame(const std::string& name) {
+            for (const char* made : FRAME_MADE) {
+                if (name == made) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Orders the stages of one `when` by their needs, from `available` (extended by
+        // what each stage makes); the list's order where the needs allow it.
+        std::vector<std::size_t> order_of(const std::vector<Stage>& stages, When when,
+                                          std::set<std::string>& available,
+                                          const std::map<std::string, std::size_t>& maker) {
+            std::vector<std::size_t> pending, ordered;
+            for (std::size_t i = 0; i < stages.size(); ++i) {
+                if (stages[i].when == when) {
+                    pending.push_back(i);
+                }
+            }
+            while (!pending.empty()) {
+                std::size_t pick = pending.size();
+                for (std::size_t k = 0; k < pending.size() && pick == pending.size(); ++k) {
+                    bool ready = true;
+                    for (const std::string& need : stages[pending[k]].needs) {
+                        ready = ready && available.count(need) != 0;
+                    }
+                    if (ready) {
+                        pick = k;
+                    }
+                }
+                if (pick == pending.size()) {
+                    // No stage can run: say why for the first.
+                    const Stage& s = stages[pending[0]];
+                    for (const std::string& need : s.needs) {
+                        if (available.count(need)) {
+                            continue;
+                        }
+                        const auto made = maker.find(need);
+                        if (need == product::SOLUTION && when == When::BEFORE_LOOP) {
+                            refuse("stage '" + s.name + "' needs 'solution', which the loop makes "
+                                   "after this stage");
+                        }
+                        if (made == maker.end()) {
+                            refuse("stage '" + s.name + "' needs '" + need +
+                                   "', which nobody makes");
+                        }
+                        const Stage& m = stages[made->second];
+                        if (m.when == When::AFTER_LOOP && when == When::BEFORE_LOOP) {
+                            refuse("stage '" + s.name + "' (before the loop) needs '" + need +
+                                   "', which stage '" + m.name + "' makes after the loop");
+                        }
+                        refuse("stages '" + s.name + "' and '" + m.name +
+                               "' need each other's products ('" + need + "')");
+                    }
+                }
+                const Stage& s = stages[pending[pick]];
+                for (const std::string& made : s.makes) {
+                    available.insert(made);
+                }
+                ordered.push_back(pending[pick]);
+                pending.erase(pending.begin() + static_cast<long>(pick));
+            }
+            return ordered;
+        }
+
+        void check_counts(const FrameCounts& counts) {
+            if (counts.handover_m < 1 || counts.table_q < 1 || counts.table_s < 1) {
+                refuse("handover_m, table_q and table_s are counts of 1 or more");
+            }
+        }
+
+        // The rows of the assembly and of the operators, from what was given or made.
+        StageCost assembly_row(const AssembledScene& scene, Real seconds) {
+            StageCost row;
+            row.name = "assembly";
+            row.entries = scene.numbering.entry_count;
+            row.stored_values = static_cast<Real>(scene.handover.vals.size() +
+                                                  scene.table.G.vals.size());
+            row.seconds = seconds;
+            row.note = "pieces " + std::to_string(scene.faces.pieces.size()) +
+                       ", hand-over values " + std::to_string(scene.handover.vals.size()) +
+                       ", table values " + std::to_string(scene.table.G.vals.size());
+            return row;
+        }
+
+        StageCost builder_row(const Operators& ops, Real seconds) {
+            StageCost row;
+            row.name = "builder";
+            row.lines = ops.lines;
+            row.stored_values = static_cast<Real>(apply_count(ops));
+            row.seconds = seconds;
+            row.note = "built " + std::to_string(ops.builds) + " cells, cache hits " +
+                       std::to_string(ops.cache_hits) + ", expressed " +
+                       std::to_string(ops.expressed) + "; answers of the builder not counted";
+            return row;
+        }
+
+        void run_stage(const Stage& stage, StageContext& ctx, std::vector<StageCost>& costs) {
+            StageCost cost;
+            const auto t0 = Clock::now();
+            stage.run(ctx, cost);
+            cost.seconds = seconds_since(t0);
+            cost.name = stage.name;
+            cost.when = stage.when;
+            for (const std::string& made : stage.makes) {
+                if (!ctx.products.has(made)) {
+                    throw std::runtime_error("frame: stage '" + stage.name +
+                                             "' did not make its product '" + made + "'");
+                }
+            }
+            costs.push_back(cost);
+        }
+
+        // From the bound cells, scene and operators in the registry to the result.
+        void run_from_bound(FrameResult& r, const FrameCounts& counts,
+                            const std::vector<Stage>& stages, const StageOrder& order) {
+            const std::vector<UnifiedCell>& cells = r.cells();
+            std::vector<const UnifiedCell*> pointers;
+            for (const UnifiedCell& c : cells) {
+                pointers.push_back(&c);
+            }
+            const Carrier& carrier =
+                r.products.make<Carrier>(product::CARRIER, Carrier(pointers), "frame");
+            StageContext ctx{cells, r.scene(), r.operators(), carrier, r.products};
+            for (const std::size_t i : order.before) {
+                run_stage(stages[i], ctx, r.costs);
+            }
+            // The loop.
+            const auto t0 = Clock::now();
+            FieldSolution solution =
+                solve(cells, r.operators(), r.scene(),
+                      r.products.get<std::vector<Colour>>(product::S),
+                      r.products.get<std::vector<Colour>>(product::LAID_IN), counts.solve);
+            StageCost loop;
+            loop.name = "loop";
+            loop.seconds = seconds_since(t0);
+            loop.rounds = solution.rounds;
+            loop.multiply_adds_per_round = solution.t_count;
+            loop.multiply_adds = static_cast<Real>(solution.rounds) * solution.t_count +
+                                 static_cast<Real>(solution.corrections) *
+                                     solution.coarse_correction_count +
+                                 solution.coarse_build_count;
+            loop.stored_values = static_cast<Real>(apply_count(r.operators())) +
+                                 static_cast<Real>(r.scene().handover.vals.size() +
+                                                   r.scene().table.G.vals.size()) +
+                                 static_cast<Real>(solution.coarse_unknowns) *
+                                     static_cast<Real>(solution.coarse_unknowns);
+            loop.note = "applications of T " + std::to_string(solution.t_applications) +
+                        ", corrections " + std::to_string(solution.corrections) +
+                        ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
+            r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");
+            r.costs.push_back(loop);
+            for (const std::size_t i : order.after) {
+                run_stage(stages[i], ctx, r.costs);
+            }
+        }
+
+    }  // namespace
+
+    StageOrder order_stages(const std::vector<Stage>& stages) {
+        std::map<std::string, std::size_t> maker;
+        std::set<std::string> names;
+        for (std::size_t i = 0; i < stages.size(); ++i) {
+            const Stage& s = stages[i];
+            if (s.name.empty() || !s.run) {
+                refuse("stage " + std::to_string(i) + " has no name or no run");
+            }
+            if (!names.insert(s.name).second) {
+                refuse("two stages are named '" + s.name + "'");
+            }
+            for (const std::string& made : s.makes) {
+                if (made_by_frame(made)) {
+                    refuse("stage '" + s.name + "' makes '" + made + "', which the frame makes");
+                }
+                const auto [it, fresh] = maker.emplace(made, i);
+                if (!fresh) {
+                    refuse("product '" + made + "' is made by stages '" + stages[it->second].name +
+                           "' and '" + s.name + "'");
+                }
+            }
+        }
+        std::set<std::string> available = {product::CELLS, product::SCENE, product::OPERATORS,
+                                           product::CARRIER};
+        StageOrder order;
+        order.before = order_of(stages, When::BEFORE_LOOP, available, maker);
+        for (const char* need : {product::S, product::LAID_IN}) {
+            if (!available.count(need)) {
+                refuse(std::string("the loop needs '") + need +
+                       "', which no stage before it makes");
+            }
+        }
+        available.insert(product::SOLUTION);
+        order.after = order_of(stages, When::AFTER_LOOP, available, maker);
+        return order;
+    }
+
+    FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts,
+                          const std::vector<Stage>& stages) {
+        check_counts(counts);
+        const StageOrder order = order_stages(stages);
+        const auto t_all = Clock::now();
+        FrameResult r;
+        std::vector<UnifiedCell>& bound =
+            r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
+        auto t0 = Clock::now();
+        AssembledScene scene = assemble(bound, counts.handover_m, counts.table_q,
+                                        counts.table_s, counts.splits);
+        r.costs.push_back(assembly_row(scene, seconds_since(t0)));
+        t0 = Clock::now();
+        Operators ops = prepare_operators(bound, scene, counts.builder);
+        for (std::size_t c = 0; c < bound.size(); ++c) {
+            UnifiedCell& cell = bound[c];
+            // A cell with a field part and no ray part, or that gives the field part
+            // only, has the framework's table ray part on the assembly's entries.
+            if (cell.geometry.has_region() &&
+                (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY)) {
+                cell.rays = rays_from_field(cell, scene.cell_entries[c]);
+            }
+        }
+        r.costs.push_back(builder_row(ops, seconds_since(t0)));
+        r.products.make<AssembledScene>(product::SCENE, std::move(scene), "frame");
+        r.products.make<Operators>(product::OPERATORS, std::move(ops), "frame");
+        run_from_bound(r, counts, stages, order);
+        r.seconds = seconds_since(t_all);
+        return r;
+    }
+
+    FrameResult run_frame_bound(std::vector<UnifiedCell> cells, AssembledScene scene,
+                                Operators operators, const FrameCounts& counts,
+                                const std::vector<Stage>& stages) {
+        const StageOrder order = order_stages(stages);
+        const auto t_all = Clock::now();
+        FrameResult r;
+        r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
+        r.costs.push_back(assembly_row(scene, 0.0));
+        r.costs.push_back(builder_row(operators, 0.0));
+        r.products.make<AssembledScene>(product::SCENE, std::move(scene), "frame");
+        r.products.make<Operators>(product::OPERATORS, std::move(operators), "frame");
+        run_from_bound(r, counts, stages, order);
+        r.seconds = seconds_since(t_all);
+        return r;
+    }
+
+    std::vector<Stage> standard_stages(const LampCounts& lamp) {
+        return {lamp_end_stage(lamp), differences_stage()};
+    }
+
+}  // namespace bolt

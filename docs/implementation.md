@@ -724,6 +724,25 @@ by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-secti
 
 > **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
 
+**The frame (module `backend/frame`, above the stages).** The back end's solve has three places and no
+fourth: ONCE BEFORE THE LOOP, THE LOOP, ONCE AFTER THE LOOP. Inside the loop only matrices act (the
+cells' blocks, the hand-over `H`, the empty space's table), so nothing else runs there; every other
+operation of the back end is a **stage**: a name, when it runs (before or after the loop), the named
+products it needs, the named products it makes, and its run. The standard stages are the lamp end
+(before: makes `S`, `laid_in` and its ledger; 6.5, 6.6), the differences of 6.2 (after) and,
+optionally, the particle tally of section 8 (after, a truth); the cells' own BEFORE_SOLVE and
+AFTER_SOLVE callbacks (5.1) run in the same two places, inside the call of the loop. The products are
+one registry (a name, a typed value): the frame puts in `cells`, `scene`, `operators`, `carrier` and,
+after the loop, `solution`; a stage that needs a product nobody makes, two makers of one name, a stage
+that makes what the frame makes, a stage before the loop that needs the solution, and stages that need
+each other are refused by name before anything runs, and the stages run in an order their needs
+give. The one entry takes unified cells and the counts and does assemble, bind (`prepare_operators`;
+a cell that gives the field part only gets the framework's table ray part), the carrier, the stages
+before the loop, the loop (6.1, 6.4), the stages after it, and returns the registry and each stage's
+cost; the read (7, 7.1) stays its own call on that result, so that several cameras and several `e`
+read one solve. The cost table is by stage, in counts (lines and segments; matrix multiply-adds;
+stored values) with the time beside, and when a read's stats are given, the read's row.
+
 (CARRY) has two carriers: `y0`, the light that has met no surface since it was emitted, and
 `u`, the light that has been reflected at least once. They are carried in the two forms of
 the same light, each in the one that can hold it:
