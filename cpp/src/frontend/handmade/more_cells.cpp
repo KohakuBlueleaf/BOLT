@@ -372,14 +372,18 @@ namespace bolt {
                 return d;
             };
             const BuiltFieldPart built = build_field_part(twin, en, passage);
-            const SparseBlock& s = std::get<SparseBlock>(built.part.blocks[0].payload);
-            std::vector<int> rows = s.rows, cols = s.cols, group_of_column;
-            std::vector<Colour> vals = s.vals;
+            // KEPT: the lobe and the free passage as the builder made them; MIXED: the
+            // Lambert part of the surface's columns in closed form (the twin has none).
+            const SparseBlock& kept =
+                std::get<SparseBlock>(built.part.blocks[0].payload);
+            const SparseBlock& mixed =
+                std::get<SparseBlock>(built.part.blocks[1].payload);
+            std::vector<int> mrows = mixed.rows, mcols = mixed.cols;
+            std::vector<Colour> mvals = mixed.vals;
             const int KK = box->geometry.K * box->geometry.K;
             std::vector<int> counts(static_cast<std::size_t>(en.in_count()), 0);
             for (int c = 0; c < en.in_count(); ++c) {
                 const int piece = en.in_ref[static_cast<std::size_t>(c)].piece;
-                group_of_column.push_back(piece);
                 counts[static_cast<std::size_t>(c)] =
                     built.rays[static_cast<std::size_t>(c)];
                 if (en.pieces[static_cast<std::size_t>(piece)].face != box->face) {
@@ -387,18 +391,15 @@ namespace bolt {
                 }
                 const EntryGroup out = en.out_group[static_cast<std::size_t>(piece)];
                 for (int k = 0; k < KK; ++k) {
-                    rows.push_back(out.first + k);
-                    cols.push_back(c);
-                    vals.push_back((1.0 / KK) * rho_d);
+                    mrows.push_back(out.first + k);
+                    mcols.push_back(c);
+                    mvals.push_back((1.0 / KK) * rho_d);
                 }
             }
             FieldPart part;
-            Block block;
-            block.from = {SetKind::IN, 0};
-            block.to = {SetKind::OUT, 0};
-            block.payload = make_sparse_block(rows, cols, vals, group_of_column,
-                                              static_cast<int>(en.pieces.size()));
-            part.blocks.push_back(std::move(block));
+            part.blocks.push_back(
+                table_block(kept.rows, kept.cols, kept.vals, en, Arrival::KEPT));
+            part.blocks.push_back(table_block(mrows, mcols, mvals, en, Arrival::MIXED));
             if (field_rays) {
                 *field_rays = counts;
             }

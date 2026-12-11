@@ -189,6 +189,8 @@ namespace bolt {
             std::map<std::tuple<int, int, int>, Colour> column_sum;
             Real smallest = std::numeric_limits<Real>::infinity();
             bool unsupported = false;
+            // Some KEPT block holds a value above 0.
+            bool kept_nonzero = false;
         };
 
         Gathered gather(const FieldPart& field) {
@@ -198,6 +200,8 @@ namespace bolt {
                     b.from.kind == SetKind::IN && b.to.kind == SetKind::OUT;
                 const auto put = [&](int row, int col, Colour v) {
                     g.smallest = std::min(g.smallest, least(v));
+                    g.kept_nonzero = g.kept_nonzero ||
+                                     (b.arrival == Arrival::KEPT && largest(v) > 0.0);
                     Colour& s = g.column_sum[{static_cast<int>(b.from.kind),
                                               b.from.index, col}];
                     s = s + v;
@@ -305,6 +309,9 @@ namespace bolt {
         Real least_weight = std::numeric_limits<Real>::infinity();
         Real linear_worst = 0.0, created = 0.0;
         long probes = 0, emitted = 0;
+        // Whether the probes saw a pass or an event with lines of its own (what a KEPT
+        // block's light can come from).
+        bool saw_pass = false, saw_lines = false;
         if (cell.rays.present()) {
             for (int e = 0; e < entries.in_count(); ++e) {
                 Line line = probe_line(cell.geometry, entries, e);
@@ -335,6 +342,8 @@ namespace bolt {
                 compare(sum.answer.weight, one.answer.weight, 1.0, tol, &linear_worst);
                 probes += 1;
                 const Answer& a = one.answer;
+                saw_pass = saw_pass || a.kind == Answer::Kind::PASS;
+                saw_lines = saw_lines || (a.kind == Answer::Kind::EVENT && a.lines > 0);
                 if (a.kind == Answer::Kind::PASS) {
                     least_weight = std::min(least_weight, least(a.weight));
                     created = std::max(created, Real(largest(a.weight) - 1.0));
@@ -590,6 +599,21 @@ namespace bolt {
             }
             report.rows.push_back(
                 row("emission_in_source", sound, sound ? 0.0 : 1.0, 0.0, note));
+        }
+        // 8. A KEPT block (light that keeps its radiance across the cell) can come only
+        // from a pass or from the ray lines of an event: the block of a cell that has
+        // neither is empty. A cell that gives the field only has dropped its rays and
+        // is taken on its premise.
+        {
+            const bool can_keep = (cell.rays.present() && (saw_pass || saw_lines)) ||
+                                  cell.declaration.gives == Gives::FIELD_ONLY;
+            report.rows.push_back(row("kept_block", !g.kept_nonzero || can_keep,
+                                      g.kept_nonzero ? 1.0 : 0.0, 0.0,
+                                      std::string("a KEPT block holds light: ") +
+                                          (g.kept_nonzero ? "yes" : "no") +
+                                          "; the cell has a pass or a ray "
+                                          "line: " +
+                                          (can_keep ? "yes" : "no")));
         }
         // 7. The premise of a cell that gives one part. A cell that gives the field
         // only states that its ray part is zero or small: its own test measures what a

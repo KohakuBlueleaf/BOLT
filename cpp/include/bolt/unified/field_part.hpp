@@ -81,9 +81,18 @@ namespace bolt {
         std::function<void(const std::vector<Colour>& x, std::vector<Colour>& y)> apply;
     };
 
+    // How the light of a block's columns arrives at an out-entry of the cell
+    // (section 6.2): MIXED (the default): what the columns send to an out-entry arrives
+    // as one light over the whole entry (a scatterer mixed it); KEPT: each column's
+    // light keeps its own radiance on its own share of the out-entry's measure (free
+    // passage, a mirror image, refracted light: a patchwork of different lights).
+    enum class Arrival { MIXED, KEPT };
+
     // One block of the operator: from one set to one set, in one format.
     struct Block {
         SetId from, to;
+        // How its light arrives at an out-entry.
+        Arrival arrival = Arrival::MIXED;
         // The payload; its alternative is the format (the order of BlockFormat).
         std::variant<SparseBlock, LowRankBlock, DenseBlock, ApplyBlock> payload;
         BlockFormat format() const { return static_cast<BlockFormat>(payload.index()); }
@@ -105,6 +114,12 @@ namespace bolt {
                                   const std::vector<Colour>& vals,
                                   const std::vector<int>& group_of_column,
                                   int group_count);
+
+    // The triplets of every SPARSE block of the part from the in-entries to the
+    // out-entries, one after the other (the table of the whole operator when blocks
+    // split it, as the builder's two blocks do); the blocks of other formats are not
+    // read.
+    SparseBlock summed_table(const FieldPart& part);
 
     // y += B x for one block, channels independent. SPARSE and APPLY are built;
     // LOW_RANK and DENSE throw std::logic_error("not built yet"). An index out of x's

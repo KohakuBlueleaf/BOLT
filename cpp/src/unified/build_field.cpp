@@ -71,6 +71,9 @@ namespace bolt {
         struct Pending {
             Line line;
             int events = 0;
+            // The line has gone through a field-law line (i = n of an event) at least
+            // once: what it brings to an out-entry is mixed.
+            bool mixed = false;
         };
 
         // The walk of one starting line through the cell's ray part: to a pass
@@ -78,7 +81,7 @@ namespace bolt {
         // lines are all followed: the ray part's own n and the field part's one line (i
         // = n) drawn by the cell's law with numbers keyed by the line.
         void walk(const RayPart& rays, const EntryLocator& locator, const Line& start,
-                  int max_events, Column& column, Fate& fate) {
+                  int max_events, Column& kept, Column& mixed, Fate& fate) {
             Discard row;
             const Real floor = numerics().walk_cut_weight * largest(start.weight);
             std::vector<Pending> stack;
@@ -93,7 +96,7 @@ namespace bolt {
                     if (out < 0) {
                         fate.lost = fate.lost + a.weight;
                     } else {
-                        column.add(out, a.weight);
+                        (cur.mixed ? mixed : kept).add(out, a.weight);
                     }
                     fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
                     break;
@@ -126,7 +129,8 @@ namespace bolt {
                         next.weight = w;
                         next.channel = cur.line.channel;
                         next.key = key;
-                        stack.push_back({next, cur.events + 1});
+                        stack.push_back(
+                            {next, cur.events + 1, cur.mixed || i == a.lines});
                     }
                     fate.absorbed = fate.absorbed + (cur.line.weight - total);
                     break;
@@ -235,12 +239,15 @@ namespace bolt {
         built.losses.cut = built.losses.absorbed;
         built.losses.lost = built.losses.absorbed;
         built.rays.assign(static_cast<std::size_t>(n_in), 0);
-        std::vector<std::vector<int>> col_rows(static_cast<std::size_t>(n_in));
-        std::vector<std::vector<Colour>> col_vals(static_cast<std::size_t>(n_in));
+        // By in-entry: the column of what arrived kept and of what arrived mixed.
+        std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
+            mixed_rows(static_cast<std::size_t>(n_in));
+        std::vector<std::vector<Colour>> kept_vals(static_cast<std::size_t>(n_in)),
+            mixed_vals(static_cast<std::size_t>(n_in));
         long total_rays = 0;
 #pragma omp parallel reduction(+ : total_rays)
         {
-            Column column(n_out);
+            Column kept(n_out), mixed(n_out);
 #pragma omp for schedule(dynamic, 1)
             for (int p = 0; p < n_pieces; ++p) {
                 const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
@@ -284,13 +291,14 @@ namespace bolt {
                                 line.direction = face_square_direction(frame, s, false);
                                 line.weight = {each, each, each};
                                 line.key = mix64(stream ^ ray);
-                                walk(cell.rays, locator, line, counts.max_events,
-                                     column, fate);
+                                walk(cell.rays, locator, line, counts.max_events, kept,
+                                     mixed, fate);
                             }
                         }
                     }
                     const std::size_t ce = static_cast<std::size_t>(e);
-                    column.take(col_rows[ce], col_vals[ce]);
+                    kept.take(kept_rows[ce], kept_vals[ce]);
+                    mixed.take(mixed_rows[ce], mixed_vals[ce]);
                     built.losses.absorbed[ce] = fate.absorbed;
                     built.losses.cut[ce] = fate.cut;
                     built.losses.lost[ce] = fate.lost;
@@ -300,22 +308,36 @@ namespace bolt {
             }
         }
         built.total_rays = total_rays;
-        std::vector<int> rows, cols, group_of_column(static_cast<std::size_t>(n_in));
-        std::vector<Colour> vals;
+        std::vector<int> group_of_column(static_cast<std::size_t>(n_in));
         for (int e = 0; e < n_in; ++e) {
-            const std::size_t ce = static_cast<std::size_t>(e);
-            group_of_column[ce] = entries.in_ref[ce].piece;
-            for (std::size_t j = 0; j < col_rows[ce].size(); ++j) {
-                rows.push_back(col_rows[ce][j]);
-                cols.push_back(e);
-                vals.push_back(col_vals[ce][j]);
-            }
+            group_of_column[static_cast<std::size_t>(e)] =
+                entries.in_ref[static_cast<std::size_t>(e)].piece;
         }
-        Block block;
-        block.from = {SetKind::IN, 0};
-        block.to = {SetKind::OUT, 0};
-        block.payload = make_sparse_block(rows, cols, vals, group_of_column, n_pieces);
-        built.part.blocks.push_back(std::move(block));
+        // Two blocks: what no field-law line touched (passes and ray lines: KEPT,
+        // first) and the rest (MIXED); their sum is the table of the whole operator.
+        const auto block_of = [&](const std::vector<std::vector<int>>& r,
+                                  const std::vector<std::vector<Colour>>& v,
+                                  Arrival arrival) {
+            std::vector<int> rows, cols;
+            std::vector<Colour> vals;
+            for (int e = 0; e < n_in; ++e) {
+                const std::size_t ce = static_cast<std::size_t>(e);
+                for (std::size_t j = 0; j < r[ce].size(); ++j) {
+                    rows.push_back(r[ce][j]);
+                    cols.push_back(e);
+                    vals.push_back(v[ce][j]);
+                }
+            }
+            Block block;
+            block.from = {SetKind::IN, 0};
+            block.to = {SetKind::OUT, 0};
+            block.arrival = arrival;
+            block.payload =
+                make_sparse_block(rows, cols, vals, group_of_column, n_pieces);
+            return block;
+        };
+        built.part.blocks.push_back(block_of(kept_rows, kept_vals, Arrival::KEPT));
+        built.part.blocks.push_back(block_of(mixed_rows, mixed_vals, Arrival::MIXED));
         return built;
     }
 

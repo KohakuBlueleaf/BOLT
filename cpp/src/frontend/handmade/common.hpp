@@ -256,8 +256,29 @@ namespace bolt {
             }
         }
 
-        // The diffuse slab's field part on the entries e; *field_rays gets, by
-        // in-entry, the lines of the column (0 for a closed form).
+        // An IN -> OUT sparse block of the triplets, kept by piece, with its arrival.
+        inline Block table_block(const std::vector<int>& rows,
+                                 const std::vector<int>& cols,
+                                 const std::vector<Colour>& vals, const CellEntries& e,
+                                 Arrival arrival) {
+            std::vector<int> group_of_column;
+            for (int c = 0; c < e.in_count(); ++c) {
+                group_of_column.push_back(e.in_ref[static_cast<std::size_t>(c)].piece);
+            }
+            Block block;
+            block.from = {SetKind::IN, 0};
+            block.to = {SetKind::OUT, 0};
+            block.arrival = arrival;
+            block.payload = make_sparse_block(rows, cols, vals, group_of_column,
+                                              static_cast<int>(e.pieces.size()));
+            return block;
+        }
+
+        // The diffuse slab's field part on the entries e: two blocks. KEPT: the free
+        // passage through the box (the columns of the other faces, as the framework's
+        // builder built them with `passage`); MIXED: the Lambert part, the surface's
+        // own columns in closed form (rho / K^2 on each out-entry of the piece).
+        // *field_rays gets, by in-entry, the lines of the column (0 for a closed form).
         inline FieldPart diffuse_field(const Box& box, const RayPart& rays, Colour rho,
                                        const FieldBuildCounts& passage,
                                        const CellEntries& e,
@@ -266,43 +287,47 @@ namespace bolt {
             twin.geometry = box.geometry;
             twin.rays = rays;
             const BuiltFieldPart built = build_field_part(twin, e, passage);
-            const SparseBlock& s = std::get<SparseBlock>(built.part.blocks[0].payload);
             const int KK = box.geometry.K * box.geometry.K;
-            std::vector<int> rows, cols, group_of_column;
-            std::vector<Colour> vals;
-            std::vector<int> counts(static_cast<std::size_t>(e.in_count()), 0);
-            for (int c = 0; c < e.in_count(); ++c) {
+            const auto on_surface = [&](int c) {
                 const int piece = e.in_ref[static_cast<std::size_t>(c)].piece;
-                group_of_column.push_back(piece);
-                const bool on_surface =
-                    e.pieces[static_cast<std::size_t>(piece)].face == box.face;
-                if (!on_surface) {
+                return e.pieces[static_cast<std::size_t>(piece)].face == box.face;
+            };
+            std::vector<int> counts(static_cast<std::size_t>(e.in_count()), 0);
+            std::vector<int> mrows, mcols;
+            std::vector<Colour> mvals;
+            for (int c = 0; c < e.in_count(); ++c) {
+                if (!on_surface(c)) {
                     counts[static_cast<std::size_t>(c)] =
                         built.rays[static_cast<std::size_t>(c)];
                     continue;
                 }
-                const EntryGroup out = e.out_group[static_cast<std::size_t>(piece)];
+                const EntryGroup out = e.out_group[static_cast<std::size_t>(
+                    e.in_ref[static_cast<std::size_t>(c)].piece)];
                 for (int k = 0; k < KK; ++k) {
-                    rows.push_back(out.first + k);
-                    cols.push_back(c);
-                    vals.push_back((1.0 / KK) * rho);
+                    mrows.push_back(out.first + k);
+                    mcols.push_back(c);
+                    mvals.push_back((1.0 / KK) * rho);
                 }
             }
-            for (std::size_t k = 0; k < s.vals.size(); ++k) {
-                const int piece = e.in_ref[static_cast<std::size_t>(s.cols[k])].piece;
-                if (e.pieces[static_cast<std::size_t>(piece)].face != box.face) {
-                    rows.push_back(s.rows[k]);
-                    cols.push_back(s.cols[k]);
-                    vals.push_back(s.vals[k]);
+            // The twin's columns of the other faces, each by what it kept and mixed.
+            std::vector<int> krows, kcols;
+            std::vector<Colour> kvals;
+            for (std::size_t b = 0; b < built.part.blocks.size(); ++b) {
+                const SparseBlock& s =
+                    std::get<SparseBlock>(built.part.blocks[b].payload);
+                const bool kept = built.part.blocks[b].arrival == Arrival::KEPT;
+                for (std::size_t k = 0; k < s.vals.size(); ++k) {
+                    if (on_surface(s.cols[k])) {
+                        continue;
+                    }
+                    (kept ? krows : mrows).push_back(s.rows[k]);
+                    (kept ? kcols : mcols).push_back(s.cols[k]);
+                    (kept ? kvals : mvals).push_back(s.vals[k]);
                 }
             }
             FieldPart part;
-            Block block;
-            block.from = {SetKind::IN, 0};
-            block.to = {SetKind::OUT, 0};
-            block.payload = make_sparse_block(rows, cols, vals, group_of_column,
-                                              static_cast<int>(e.pieces.size()));
-            part.blocks.push_back(std::move(block));
+            part.blocks.push_back(table_block(krows, kcols, kvals, e, Arrival::KEPT));
+            part.blocks.push_back(table_block(mrows, mcols, mvals, e, Arrival::MIXED));
             if (field_rays) {
                 *field_rays = counts;
             }

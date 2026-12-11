@@ -425,6 +425,18 @@ entries exist only after the assembly, the field part is produced by the cell's 
 `express(entries)`; a cell with a ray part and no `express` of its own gets the framework's
 builder (regular lines over each in-entry through the cell's own ray part); a cell that is
 only a table re-expresses by area, which is its own limit.
+Every block says how its light **arrives** at an out-entry (section 6.2): `MIXED`, the
+default, means that what the block's columns send to an out-entry arrives as one light over
+the whole entry (a scatterer mixed it); `KEPT` means that each column's light keeps its own
+radiance on its own share of the out-entry's measure (free passage, a mirror image, refracted
+light: a patchwork of different lights). The framework's builder returns two blocks, `KEPT`
+first: a line's weight that reaches an out-entry without having gone through a field-law line
+(`i = n` of an event; only passes and the ray lines of events) goes to the `KEPT` block, one
+that went through a field-law line at least once to the `MIXED` block, and the sum of the two
+is the table of the whole operator; a cell that expresses its own field part declares the
+value of each block it gives, and an `APPLY` block like any other. The back end reads the
+attribute only for 6.2 (the lights an out-entry is made of); the solve never does, and `legal()`
+checks that a `KEPT` block of a cell that has neither a pass nor a ray line is empty.
 `express(entries)` also binds the cell: the rows its ray part writes name those entries from
 then on. The back end's first stage after the assembly calls it once a cell, before any line
 asks that cell for a row; one cell object is bound to one set of entries. The field part of

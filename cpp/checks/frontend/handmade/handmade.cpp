@@ -38,9 +38,10 @@ namespace {
     // A sparse block's table, by (out, in).
     std::vector<Colour> table(const FieldPart& f, int n_out, int n_in) {
         std::vector<Colour> t(static_cast<std::size_t>(n_out) * n_in);
-        const SparseBlock& s = std::get<SparseBlock>(f.blocks[0].payload);
+        const SparseBlock s = summed_table(f);
         for (std::size_t k = 0; k < s.vals.size(); ++k) {
-            t[static_cast<std::size_t>(s.rows[k]) * n_in + s.cols[k]] = s.vals[k];
+            Colour& x = t[static_cast<std::size_t>(s.rows[k]) * n_in + s.cols[k]];
+            x = x + s.vals[k];
         }
         return t;
     }

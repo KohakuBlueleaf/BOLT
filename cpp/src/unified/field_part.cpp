@@ -51,6 +51,21 @@ namespace bolt {
         return out;
     }
 
+    SparseBlock summed_table(const FieldPart& part) {
+        SparseBlock t;
+        for (const Block& b : part.blocks) {
+            if (b.format() != BlockFormat::SPARSE || b.from.kind != SetKind::IN ||
+                b.to.kind != SetKind::OUT) {
+                continue;
+            }
+            const SparseBlock& s = std::get<SparseBlock>(b.payload);
+            t.rows.insert(t.rows.end(), s.rows.begin(), s.rows.end());
+            t.cols.insert(t.cols.end(), s.cols.begin(), s.cols.end());
+            t.vals.insert(t.vals.end(), s.vals.begin(), s.vals.end());
+        }
+        return t;
+    }
+
     namespace {
 
         void apply_sparse(const SparseBlock& b, const std::vector<Colour>& x,

@@ -18,6 +18,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/handmade/box.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
+#include "bolt/frontend/handmade/more_cells.hpp"
 #include "bolt/unified/legal.hpp"
 #include "bolt/unified/locate.hpp"
 
@@ -67,9 +68,25 @@ namespace {
         return false;
     }
 
-    // A SPARSE block's values, to be changed in place.
-    SparseBlock& sparse_of(FieldPart& f) {
-        return std::get<SparseBlock>(f.blocks[0].payload);
+    // A KEPT block with one value, on the cell's first in-entry and first out-entry.
+    Block table_block_for_check(const CellEntries& e) {
+        Block b;
+        b.from = {SetKind::IN, 0};
+        b.to = {SetKind::OUT, 0};
+        b.arrival = Arrival::KEPT;
+        b.payload = make_sparse_block(
+            {0}, {0}, {Colour{0.1, 0.1, 0.1}},
+            std::vector<int>(static_cast<std::size_t>(e.in_count()), 0), 1);
+        return b;
+    }
+
+    // Every SPARSE block of the part, to have its values changed in place.
+    template <class F> void for_each_sparse(FieldPart& f, F&& fn) {
+        for (Block& b : f.blocks) {
+            if (b.format() == BlockFormat::SPARSE) {
+                fn(std::get<SparseBlock>(b.payload));
+            }
+        }
     }
 
     Real max_difference(const SparseBlock& a, const SparseBlock& b, int n_out,
@@ -77,10 +94,12 @@ namespace {
         std::vector<Colour> ta(static_cast<std::size_t>(n_out) * n_in),
             tb(static_cast<std::size_t>(n_out) * n_in);
         for (std::size_t k = 0; k < a.vals.size(); ++k) {
-            ta[static_cast<std::size_t>(a.rows[k]) * n_in + a.cols[k]] = a.vals[k];
+            Colour& x = ta[static_cast<std::size_t>(a.rows[k]) * n_in + a.cols[k]];
+            x = x + a.vals[k];
         }
         for (std::size_t k = 0; k < b.vals.size(); ++k) {
-            tb[static_cast<std::size_t>(b.rows[k]) * n_in + b.cols[k]] = b.vals[k];
+            Colour& x = tb[static_cast<std::size_t>(b.rows[k]) * n_in + b.cols[k]];
+            x = x + b.vals[k];
         }
         Real worst = 0.0;
         for (std::size_t k = 0; k < ta.size(); ++k) {
@@ -112,7 +131,7 @@ int main(int argc, char** argv) {
         build_field_part(rays.cell, rays.entries, counts(BUILD_LP, BUILD_LD, 2));
     {
         // Column sums with the losses.
-        const SparseBlock& s = std::get<SparseBlock>(a.part.blocks[0].payload);
+        const SparseBlock s = summed_table(a.part);
         std::vector<Colour> sum(static_cast<std::size_t>(rays.entries.in_count()));
         for (std::size_t k = 0; k < s.vals.size(); ++k) {
             sum[static_cast<std::size_t>(s.cols[k])] =
@@ -133,12 +152,10 @@ int main(int argc, char** argv) {
     }
     {
         const Real same =
-            max_difference(std::get<SparseBlock>(a.part.blocks[0].payload),
-                           std::get<SparseBlock>(a2.part.blocks[0].payload),
+            max_difference(summed_table(a.part), summed_table(a2.part),
                            rays.entries.out_count(), rays.entries.in_count());
         const Real other =
-            max_difference(std::get<SparseBlock>(a.part.blocks[0].payload),
-                           std::get<SparseBlock>(b.part.blocks[0].payload),
+            max_difference(summed_table(a.part), summed_table(b.part),
                            rays.entries.out_count(), rays.entries.in_count());
         std::printf(
             "  same stream: largest difference of an entry %.3e; other stream %.3e\n",
@@ -194,6 +211,63 @@ int main(int argc, char** argv) {
                "the plane");
     }
 
+    // --- the builder's two blocks: how the light arrives ---
+    std::printf(
+        "the builder's blocks (KEPT: no field-law line touched it; MIXED: the rest)\n");
+    {
+        const auto count = [](const Block& b) {
+            return std::get<SparseBlock>(b.payload).vals.size();
+        };
+        // The diffuse slab: the free passage is KEPT (columns of the other faces), the
+        // surface's own columns are MIXED (every line took the field-law line).
+        const BuiltFieldPart d =
+            build_field_part(rays.cell, rays.entries, counts(BUILD_LP, BUILD_LD, 1));
+        bool kept_off_surface = true, mixed_on_surface = true;
+        for (int blk = 0; blk < 2; ++blk) {
+            const SparseBlock& s = std::get<SparseBlock>(d.part.blocks[blk].payload);
+            for (const int c : s.cols) {
+                const int piece =
+                    rays.entries.in_ref[static_cast<std::size_t>(c)].piece;
+                const bool on_surface =
+                    rays.entries.pieces[static_cast<std::size_t>(piece)].face ==
+                    surface;
+                kept_off_surface = kept_off_surface && (blk != 0 || !on_surface);
+                mixed_on_surface = mixed_on_surface && (blk != 1 || on_surface);
+            }
+        }
+        expect(
+            d.part.blocks.size() == 2 && d.part.blocks[0].arrival == Arrival::KEPT &&
+                d.part.blocks[1].arrival == Arrival::MIXED && kept_off_surface &&
+                mixed_on_surface,
+            "diffuse slab: the passage columns are KEPT, the surface's columns MIXED");
+        const HandmadeCell mirror_cell =
+            mirror_slab(half, n, K, surface, {0.9, 0.8, 0.7});
+        const BuiltFieldPart m = build_field_part(mirror_cell.cell, mirror_cell.entries,
+                                                  counts(BUILD_LP, BUILD_LD, 1));
+        expect(count(m.part.blocks[0]) > 0 && count(m.part.blocks[1]) == 0,
+               "mirror: everything is KEPT (passes only), the MIXED block is empty");
+        const HandmadeCell glass = glass_ball({1.0, 1.0, 1.0}, 3, 4, 0.5, 1.5);
+        const BuiltFieldPart g =
+            build_field_part(glass.cell, glass.entries, counts(BUILD_LP, BUILD_LD, 1));
+        expect(count(g.part.blocks[0]) > 0 && count(g.part.blocks[1]) == 0,
+               "glass ball: reflection, refraction and passage are KEPT, the MIXED "
+               "block is empty");
+        const HandmadeCell fog =
+            scattering_box({1.0, 1.0, 1.0}, 3, 4, 0.8, {0.9, 0.8, 0.7});
+        const BuiltFieldPart f =
+            build_field_part(fog.cell, fog.entries, counts(BUILD_LP, BUILD_LD, 1));
+        expect(count(f.part.blocks[0]) > 0 && count(f.part.blocks[1]) > 0,
+               "scattering box: the passage is KEPT, the scattered light MIXED");
+        // A cell with no pass and no ray line given a KEPT block with a value: refused.
+        HandmadeCell bad =
+            lamp(half, n, K, surface, {0.25, 0.25}, {0.75, 0.75}, {2.0, 1.5, 1.0});
+        bad.cell.field = FieldPart{};
+        bad.cell.field.blocks.push_back(table_block_for_check(bad.entries));
+        const LegalReport r = legal(bad.cell, bad.entries, options_of(bad));
+        expect(!row_ok(r, "kept_block"),
+               "a lamp (no pass, no ray line) with a KEPT block: refused");
+    }
+
     // --- (2) the legal cells ---
     std::printf("legality: the legal cells\n");
     const FieldBuildCounts fine = counts(8, 8, 9);
@@ -230,22 +304,26 @@ int main(int argc, char** argv) {
     }
     {
         HandmadeCell neg = both;
-        for (Colour& v : sparse_of(neg.cell.field).vals) {
-            v = -1.0 * v;
-        }
+        for_each_sparse(neg.cell.field, [](SparseBlock& s) {
+            for (Colour& v : s.vals) {
+                v = -1.0 * v;
+            }
+        });
         const LegalReport r = legal(neg.cell, neg.entries, options_of(neg));
         expect(!row_ok(r, "non_negative"), "a negated field part: refused as negative");
     }
     {
         HandmadeCell skew = both;
-        SparseBlock& s = sparse_of(skew.cell.field);
-        // Move the value of one in-entry on the surface's piece to the wrong out-entry.
-        for (std::size_t k = 0; k < s.vals.size(); ++k) {
-            if (s.cols[k] == 0 && s.vals[k].x > 0.0) {
-                s.vals[k] = 0.5 * s.vals[k];
-                break;
+        // Halve the value of one entry of in-entry 0.
+        bool done = false;
+        for_each_sparse(skew.cell.field, [&done](SparseBlock& s) {
+            for (std::size_t k = 0; k < s.vals.size() && !done; ++k) {
+                if (s.cols[k] == 0 && s.vals[k].x > 0.0) {
+                    s.vals[k] = 0.5 * s.vals[k];
+                    done = true;
+                }
             }
-        }
+        });
         const LegalReport r = legal(skew.cell, skew.entries, options_of(skew));
         print_report("one value halved", r);
         expect(!row_ok(r, "reciprocity") || !row_ok(r, "both_parts"),
@@ -253,9 +331,11 @@ int main(int argc, char** argv) {
     }
     {
         HandmadeCell off = both;
-        for (Colour& v : sparse_of(off.cell.field).vals) {
-            v = 0.9 * v;
-        }
+        for_each_sparse(off.cell.field, [](SparseBlock& s) {
+            for (Colour& v : s.vals) {
+                v = 0.9 * v;
+            }
+        });
         const LegalReport r = legal(off.cell, off.entries, options_of(off));
         expect(!row_ok(r, "both_parts"),
                "a field part 10 % under its rays: both_parts refuses it");
