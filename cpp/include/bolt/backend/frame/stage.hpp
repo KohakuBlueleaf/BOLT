@@ -50,6 +50,10 @@ namespace bolt {
         constexpr const char* S = "S";                    // std::vector<Colour> (lamp end)
         constexpr const char* LAID_IN = "laid_in";        // std::vector<Colour> (lamp end)
         constexpr const char* LAMP_LEDGER = "lamp_ledger";  // LampLedger
+        constexpr const char* LAMP_CHANNELS = "lamp_channels";  // LampChannels (6.6)
+        // By cell, the carrier of its source's light (RAYS, FIELD or NONE): the read is
+        // given it and never derives it.
+        constexpr const char* SOURCE_CARRIERS = "source_carriers";  // std::vector<SourceCarrier>
         constexpr const char* DIFFERENCES = "differences";  // DifferenceReport
         constexpr const char* PARTICLE_TALLY = "particle_tally";  // ParticleTally
     }  // namespace product
@@ -78,9 +82,9 @@ namespace bolt {
     };
 
     // The lamp end (before the loop): the right-hand side of the field equation by lines
-    // to the first meeting of a surface, or by a source's field form (6.5, 6.6). Makes
-    // product::S, product::LAID_IN (the vectors by unknown the solve takes) and
-    // product::LAMP_LEDGER.
+    // that stay rays until their first field-law line, or by a source's field form (6.5,
+    // 6.6). Makes product::S, product::LAID_IN (the vectors by unknown the solve takes),
+    // product::LAMP_LEDGER, product::LAMP_CHANNELS and product::SOURCE_CARRIERS.
     Stage lamp_end_stage(const LampCounts& counts);
 
     // The differences of 6.2 (after the loop): d_pos and d_dir of the solution by entry

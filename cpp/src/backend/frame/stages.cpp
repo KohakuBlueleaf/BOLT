@@ -20,14 +20,16 @@ namespace bolt {
         Stage stage;
         stage.name = "lamp end";
         stage.when = When::BEFORE_LOOP;
-        stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER};
+        stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_CHANNELS,
+                       product::SOURCE_CARRIERS};
         stage.run = [counts, name = stage.name](StageContext& ctx, StageCost& cost) {
             LampSide side = lamp_side(ctx.carrier, ctx.scene, counts);
             cost.lines = side.ledger.lines;
             cost.segments = side.ledger.steps;
-            cost.note = text("events %ld, turning passes %ld", side.ledger.events,
-                             side.ledger.passes);
+            cost.note = text("events %ld, passes %ld", side.ledger.events, side.ledger.passes);
             ctx.products.make(product::LAMP_LEDGER, side.ledger, name);
+            ctx.products.make(product::LAMP_CHANNELS, side.channels, name);
+            ctx.products.make(product::SOURCE_CARRIERS, side.carriers, name);
             ctx.products.make(product::S, std::move(side.S), name);
             ctx.products.make(product::LAID_IN, std::move(side.laid_in), name);
         };
