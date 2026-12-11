@@ -492,12 +492,14 @@ int main(int argc, char** argv) {
         report("room_twice against the scene room with both side walls alike",
                compare(twice.picture, trace_scene(same, samples)));
         ledger_row("room_twice", twice.ledger);
-        // MEASURED, not held: the builder's key compares the pieces bit for bit, and a
-        // cell turned by half a turn has its pieces' polygons in its own frame to the
-        // last bit of rounding different (a differing word is 1 ulp), so no hit.
+        // The two side walls are one description, the second turned half a turn: the
+        // builder's key compares a cell's own-frame geometry within a rounding
+        // allowance, so the turned copy shares the first's build (one build, one hit).
         std::printf("    room_twice: the builder built %ld cells and took %ld from its "
                     "cache (the two walls are one description, the second turned)\n",
                     twice.builds, twice.cache_hits);
+        expect(twice.builds == 1 && twice.cache_hits == 1,
+               "room_twice: the two equal cells, one of them turned, are built once");
 
         // Walls of the three kinds: the BOTH and RAYS_ONLY walls are the plain room's,
         // the FIELD_ONLY back wall is its bins' average: reported, not held.
