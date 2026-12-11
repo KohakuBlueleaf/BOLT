@@ -22,9 +22,8 @@ namespace bolt {
     }
 
     Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts,
-                              const std::vector<LeafSplit>& splits) {
-        Interface itf = build_interface(assembly_cells(scene, n, K, counts), splits);
+                              const std::vector<CellCounts>& counts) {
+        Interface itf = build_interface(assembly_cells(scene, n, K, counts));
         itf.n = n;
         itf.K = K;
         return itf;

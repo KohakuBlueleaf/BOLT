@@ -1,17 +1,11 @@
 // Check (docs/implementation.md 6.2, 6.4): the differences of the solved light on
 // unified cells, by global entry.
-// (a) A light LINEAR in position on a face whose grid is refined to two levels in one
-//     place: D_pos over the piece's own width times the gradient is 1 for every piece
-//     that has a neighbour along the gradient, between equal leaves and between leaves of
-//     different widths (the factor 2 w_e / (w_e + w_n)), all three channels. A truth that
-//     does not come from the code: the light is a formula of the piece's centre.
-// (b) The in-entries by the hand-over and the table: two touching boxes with a refined
-//     face, an arbitrary light and an arbitrary laid light, the in-entries' D_pos and
+// (a) The in-entries by the hand-over and the table: two touching boxes of different grids, an arbitrary light and an arbitrary laid light, the in-entries' D_pos and
 //     D_dir against a recomputation from the hand-over's and the table's triplets
 //     (one thing computed twice); on a shared part, where each in-entry is handed by
 //     exactly one out-entry in full, the in-entry's D_pos is that out-entry's and its
 //     D_dir is 0 plus the out-entry's (0 for an out-entry).
-// (c) The room solved with the lamp side's right-hand side: the differences printed
+// (b) The room solved with the lamp side's right-hand side: the differences printed
 //     against the radiance (no bar: what they are on a real solution).
 #include <algorithm>
 #include <cmath>
@@ -44,21 +38,6 @@ namespace {
         bad += ok ? 0 : 1;
     }
 
-    // The area centroid of a piece in its face's coordinates.
-    Vec2 centroid(const ConvexSet& polygons) {
-        Real a = 0.0, cx = 0.0, cy = 0.0;
-        for (const Polygon& poly : polygons) {
-            for (std::size_t i = 0; i < poly.size(); ++i) {
-                const Vec2 p = poly[i], q = poly[(i + 1) % poly.size()];
-                const Real w = p.x * q.y - q.x * p.y;
-                a += w;
-                cx += (p.x + q.x) * w;
-                cy += (p.y + q.y) * w;
-            }
-        }
-        return {cx / (3.0 * a), cy / (3.0 * a)};
-    }
-
     UnifiedCell box_with_toy(Vec3 half, int n, int K, Vec3 centre) {
         return box_cell(half, n, K, centre,
                         [K](const CellEntries& e) { return toy_part(e, K, false); });
@@ -78,86 +57,6 @@ namespace {
         }
         return f;
     }
-
-    // (a)
-    void check_linear() {
-        std::printf("(a) a light linear in position on a face refined to two levels\n");
-        const int n = 4, K = 2;
-        std::vector<UnifiedCell> cells{box_with_toy({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0})};
-        const std::vector<LeafSplit> splits = {{0, 3, 1, 1, {0, 0, 0}}, {0, 3, 1, 1, {1, 0, 0}},
-                                               {0, 3, 2, 2, {0, 0, 0}}};
-        AssembledScene scene = assemble(cells, 4, 4, 4, splits);
-        const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
-        const CellEntries& e = scene.cell_entries[0];
-        const FaceGeometry& face = cells[0].geometry.faces[3];
-        const Colour g{0.7, -1.3, 0.4};
-        const Colour a0{2.0, 3.0, 1.5};
-        std::vector<Colour> u(static_cast<std::size_t>(scene.numbering.unknown_count));
-        std::vector<Real> x(e.pieces.size(), 0.0);
-        int levels[3] = {0, 0, 0};
-        for (std::size_t p = 0; p < e.pieces.size(); ++p) {
-            const EntryPiece& pc = e.pieces[p];
-            x[p] = cells[0].geometry.faces[static_cast<std::size_t>(pc.face)]
-                       .point(centroid(pc.polygons)).x;
-            if (pc.face == 3) {
-                levels[std::min(pc.leaf.level, 2)] += 1;
-            }
-            for (int k = 0; k < e.out_group[p].count; ++k) {
-                const int local = e.out_group[p].first + k;
-                const Colour L = pc.face == 3 ? a0 + x[p] * g : Colour{1.0, 1.0, 1.0};
-                u[static_cast<std::size_t>(scene.numbering.out_global[0][static_cast<std::size_t>(local)])] =
-                    e.out_measure[static_cast<std::size_t>(local)] * L;
-            }
-        }
-        FieldSolution f = solution_of(scene, u, {});
-        make_differences(scene, ops, f);
-        const Real bar = numerics().check_dpos_linear;
-        long tested = 0, mixed = 0;
-        Real worst = 0.0;
-        for (std::size_t p = 0; p < e.pieces.size(); ++p) {
-            const EntryPiece& pe = e.pieces[p];
-            if (pe.face != 3) {
-                continue;
-            }
-            const Real we = (length(face.ev) / face.grid.nv) * std::ldexp(Real(1), -pe.leaf.level);
-            bool along = false, unequal = false;
-            for (const EntryNeighbour& nb : e.neighbours[p]) {
-                const EntryPiece& pn = e.pieces[static_cast<std::size_t>(nb.piece)];
-                const Real wn = (length(face.ev) / face.grid.nv) * std::ldexp(Real(1), -pn.leaf.level);
-                const bool same_leaf = pn.iu == pe.iu && pn.iv == pe.iv && pn.leaf == pe.leaf;
-                const Real dx = std::fabs(x[static_cast<std::size_t>(nb.piece)] - x[p]);
-                if (!same_leaf && std::fabs(2.0 * dx - (we + wn)) <= bar * (we + wn)) {
-                    along = true;
-                    unequal = unequal || pn.leaf.level != pe.leaf.level;
-                }
-            }
-            if (!along) {
-                continue;
-            }
-            ++tested;
-            mixed += unequal ? 1 : 0;
-            for (int k = 0; k < e.out_group[p].count; ++k) {
-                const std::size_t ge = static_cast<std::size_t>(
-                    scene.numbering.out_global[0][static_cast<std::size_t>(e.out_group[p].first + k)]);
-                for (int ch = 0; ch < 3; ++ch) {
-                    const Real want = std::fabs(g[ch]) * we;
-                    worst = std::max(worst, std::fabs(f.d_pos[ge][ch] - want) / want);
-                }
-            }
-        }
-        std::printf("  leaves of the face: %d of level 0, %d of level 1, %d of level 2; %ld pieces "
-                    "with a neighbour along the gradient (%ld beside a leaf of another width); "
-                    "worst |D_pos - gradient x width| / (gradient x width) %.2e\n",
-                    levels[0], levels[1], levels[2], tested, mixed, worst);
-        expect(tested > 0 && mixed > 0 && worst <= bar,
-               "D_pos over the piece's own width times the gradient is 1, across leaf sizes");
-        Real dir = 0.0;
-        for (const Colour& c : f.d_dir) {
-            dir = std::max(dir, std::max({c.x, c.y, c.z}));
-        }
-        std::printf("  D_dir of the out-entries: largest %.1e\n", dir);
-    }
-
     // (b)
     void check_hand_over() {
         std::printf("(b) the in-entries by the hand-over and the table\n");
@@ -658,7 +557,6 @@ namespace {
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    check_linear();
     check_hand_over();
     check_kept_by_hand();
     check_mirror_by_hand();

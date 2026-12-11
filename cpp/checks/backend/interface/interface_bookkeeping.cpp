@@ -49,9 +49,8 @@ namespace {
     };
 
     void check(const Scene& scene, int n, int K, Tally& t, bool identity, bool aligned,
-               const std::vector<CellCounts>& counts = {},
-               const std::vector<LeafSplit>& splits = {}) {
-        const Interface itf = build_interface(scene, n, K, counts, splits);
+               const std::vector<CellCounts>& counts = {}) {
+        const Interface itf = build_interface(scene, n, K, counts);
         const int R = static_cast<int>(itf.regions.size());
         // Parts of a face sum to its area.
         Real parts = 0.0;
@@ -329,15 +328,6 @@ int main(int argc, char** argv) {
         const Scene s = scene_by_name(name, 4, 4);
         check(s, 8, 4, t, false, false);
         check(s, 16, 4, t, false, false);
-    }
-    // Refined grids (leaves): the hand-made refinement on six scenes, every identity as on
-    // the uniform grid.
-    for (const char* name : {"room", "box", "sphere", "two_rooms", "grid_4", "prism"}) {
-        const Scene s = scene_by_name(name, 4, 4);
-        const std::vector<LeafSplit> splits = hand_refinement(s, 8, 4);
-        const bool aligned = std::string(name) != "prism";
-        std::printf("  leaves: %s, %zu splits\n", name, splits.size());
-        check(s, 8, 4, t, false, aligned, {}, splits);
     }
     // The grid counts a face, for one scene.
     {

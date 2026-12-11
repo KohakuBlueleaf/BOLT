@@ -35,7 +35,6 @@ namespace bolt {
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;
         SolveOptions solve;
-        std::vector<LeafSplit> splits;
     };
 
     // What the frame returns: the registry (cells, scene, operators, carrier, solution and

@@ -15,10 +15,9 @@ namespace bolt::interface_build {
     // 2. Each face's grid: n_u x n_v cells (the cell's own counts, or the rule of section 3
     // from the cell's n), and the face-indexed tables of parts and pieces made empty.
     void grids(Interface& itf, const std::vector<AssemblyCell>& cells);
-    // 3. The leaves of every grid cell: the cells' own, then the requested splits in order
-    // (an unknown cell, face, base cell or a leaf that is not current throws).
-    void leaves(Interface& itf, const std::vector<AssemblyCell>& cells,
-                const std::vector<LeafSplit>& splits);
+    // 3. The leaves of every grid cell: the cells' own (a grid cell one leaf where a cell gives
+    // none).
+    void leaves(Interface& itf, const std::vector<AssemblyCell>& cells);
     // A face's polygon in its (s, t): the cell's own, or the region's.
     Polygon face_polygon(const Interface& itf, const std::vector<AssemblyCell>& cells,
                          int cell, int face);

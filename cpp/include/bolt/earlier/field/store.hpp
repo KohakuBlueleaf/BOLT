@@ -23,19 +23,4 @@ namespace bolt {
     std::string field_dir(const std::string& out, const std::string& scene, int n, int K,
                           int l_p, int l_d);
 
-    // The ordered leaf splits of a refined interface (6.3) as (splits, 7) int32, a row
-    // (cell, face, iu, iv, level, x, y); and read back (throws on another shape).
-    void write_splits(const std::string& path, const std::vector<LeafSplit>& splits);
-    std::vector<LeafSplit> read_splits(const std::string& path);
-
-    // The option --splits=FILE of the stages' programs, taken out of argv (argc lowered) so
-    // the arguments after it are counted as without it: the splits read from FILE, and the
-    // tag a refined product's directory and pictures add to their names, "_splits-<FILE's
-    // name without .npy>" ("" and no splits when the option is not given).
-    struct SplitsOption {
-        std::string tag;
-        std::vector<LeafSplit> splits;
-    };
-    SplitsOption take_splits_option(int& argc, char** argv);
-
 }  // namespace bolt

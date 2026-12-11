@@ -128,10 +128,9 @@ namespace bolt::interface_build {
         }
     }
 
-    void leaves(Interface& itf, const std::vector<AssemblyCell>& cells,
-                const std::vector<LeafSplit>& splits) {
+    void leaves(Interface& itf, const std::vector<AssemblyCell>& cells) {
         const int R = static_cast<int>(cells.size());
-        // The leaves: every base cell one leaf, then the requested splits in order.
+        // The leaves: every base cell one leaf, or the cell's own.
         itf.leaves.assign(itf.face_total(), {});
         for (int fi = 0; fi < itf.face_total(); ++fi) {
             itf.leaves[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], std::vector<Leaf>{Leaf{}});
@@ -147,27 +146,6 @@ namespace bolt::interface_build {
                     itf.leaves[fi] = given;
                 }
             }
-        }
-        for (const LeafSplit& sp : splits) {
-            if (sp.cell < 0 || sp.cell >= R || sp.face < 0 || sp.face >= itf.face_count(sp.cell)) {
-                throw std::invalid_argument("leaf split: no such cell or face");
-            }
-            const int fi = itf.face_index(sp.cell, sp.face);
-            if (sp.iu < 0 || sp.iu >= itf.face_nu[fi] || sp.iv < 0 || sp.iv >= itf.face_nv[fi]) {
-                throw std::invalid_argument("leaf split: no such base cell");
-            }
-            std::vector<Leaf>& list = itf.leaves[fi][sp.iu + itf.face_nu[fi] * sp.iv];
-            const auto at = std::find(list.begin(), list.end(), sp.leaf);
-            if (at == list.end()) {
-                throw std::invalid_argument("leaf split: the leaf is not a current leaf");
-            }
-            const Leaf l = *at;
-            const std::vector<Leaf> children = {{l.level + 1, 2 * l.x, 2 * l.y},
-                                                {l.level + 1, 2 * l.x + 1, 2 * l.y},
-                                                {l.level + 1, 2 * l.x, 2 * l.y + 1},
-                                                {l.level + 1, 2 * l.x + 1, 2 * l.y + 1}};
-            const auto pos = list.erase(at);
-            list.insert(pos, children.begin(), children.end());
         }
     }
 

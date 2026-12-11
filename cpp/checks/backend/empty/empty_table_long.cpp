@@ -1,6 +1,6 @@
 // Check (docs/implementation.md 9, empty table), the long run (ctest label `long`): the
-// sections that take minutes: mixed counts of cells, regions that are not boxes, refined
-// grids, the rows for uniform radiance by receiving square and by position (the strata
+// sections that take minutes: mixed counts of cells, regions that are not boxes, the rows
+// for uniform radiance by receiving square and by position (the strata
 // across the rim at n 8 and n 16). Each section's time is printed.
 #include "empty_table_common.hpp"
 
@@ -105,58 +105,6 @@ int main(int argc, char** argv) {
         failures += pw.worst() <= numerics().check_same_values ? 0 : 1;
     }
     section_done("2c");
-    // 2d. Refined grids: the interface check's hand-made refinement (the floor's top face
-    // under and around a region on it split twice, the last region's face 1 split once, a
-    // ceiling leaf three times) on room, box and prism: sum G + sink in the leaf's units, the
-    // moved scene value by value.
-    std::printf("refined grids (leaves):\n");
-    for (const char* name : {"room", "box", "prism"}) {
-        const Scene s = scene_by_name(name, 4, 4);
-        const Interface base = build_interface(s, 8, 4);
-        std::vector<LeafSplit> splits;
-        int floor = -1, ceiling = -1;
-        for (std::size_t r = 0; r < base.regions.size(); ++r) {
-            floor = base.regions[r].name == "floor" ? static_cast<int>(r) : floor;
-            ceiling = base.regions[r].name == "ceiling" ? static_cast<int>(r) : ceiling;
-        }
-        {
-            const int fi = base.face_index(floor, 3);
-            const int nu = base.face_nu[fi], nv = base.face_nv[fi];
-            for (int iv = nv / 2 - 1; iv <= nv / 2 + 1; ++iv) {
-                for (int iu = nu / 2 - 1; iu <= nu / 2 + 1; ++iu) {
-                    splits.push_back({floor, 3, iu, iv, {0, 0, 0}});
-                    for (int c = 0; c < 4; ++c) {
-                        splits.push_back({floor, 3, iu, iv, {1, c % 2, c / 2}});
-                    }
-                }
-            }
-        }
-        const int last = static_cast<int>(base.regions.size()) - 1;
-        const int fl = base.face_index(last, 1);
-        for (int iv = 0; iv < base.face_nv[fl]; ++iv) {
-            for (int iu = 0; iu < base.face_nu[fl]; ++iu) {
-                splits.push_back({last, 1, iu, iv, {0, 0, 0}});
-            }
-        }
-        splits.push_back({ceiling, 2, 0, 0, {0, 0, 0}});
-        splits.push_back({ceiling, 2, 0, 0, {1, 0, 0}});
-        splits.push_back({ceiling, 2, 0, 0, {2, 0, 0}});
-        const Interface it = build_interface(s, 8, 4, {}, splits);
-        char label[64];
-        std::snprintf(label, sizeof(label), "%s refined", name);
-        sums(it, empty_table(it, 4), label);
-        const Interface b = build_interface(
-            configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}), 8,
-            4, {}, splits);
-        const EmptyTable ta = empty_table(it, 4), tb = empty_table(b, 4);
-        const TableDiff diff =
-            compare_tables(ta, it.entry_count(), tb, b.entry_count());
-        std::printf("  %s refined, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, "
-                    "%s\n", name, ta.G.vals.size(), tb.G.vals.size(),
-                    diff.text().c_str());
-        failures += diff.worst() <= numerics().check_same_values ? 0 : 1;
-    }
-    section_done("2d");
     // 4b. The rows for uniform radiance (section 4): on room and box, n 8. At K 4, q 16 the
     // class means of R - 1 by receiving square at s 1 (the centre's square: the bias) and
     // s 8, held at s 8; the flux between opposite faces the same at s 1 and s 8 (their map

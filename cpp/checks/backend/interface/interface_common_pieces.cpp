@@ -175,13 +175,6 @@ int main() {
         }
         rigid(s.name, assembly_cells(s, 6, 4));
     }
-    // Refined grids.
-    for (const char* name : {"room", "box"}) {
-        const Scene s = scene_by_name(name, 4, 4);
-        const std::vector<LeafSplit> splits = hand_refinement(s, 8, 4);
-        const Interface c = build_interface(assembly_cells(s, 8, 4), splits);
-        identities(std::string(name) + " refined", c);
-    }
     std::printf("%s\n", failures == 0 ? "all ok" : "FAILED");
     return failures == 0 ? 0 : 1;
 }

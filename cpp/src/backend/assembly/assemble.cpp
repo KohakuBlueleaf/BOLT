@@ -159,7 +159,7 @@ namespace bolt {
     }
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m,
-                            int table_q, int table_s, const std::vector<LeafSplit>& splits) {
+                            int table_q, int table_s) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -168,17 +168,17 @@ namespace bolt {
                 in.push_back(assembly_cell(cells[u]));
             }
         }
-        return assembled(build_interface(in, splits), face_cell_of, handover_m, table_q,
+        return assembled(build_interface(in), face_cell_of, handover_m, table_q,
                          table_s);
     }
 
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m,
-                            int table_q, int table_s, const std::vector<LeafSplit>& splits) {
+                            int table_q, int table_s) {
         std::vector<int> face_cell_of(cells.size());
         for (std::size_t u = 0; u < cells.size(); ++u) {
             face_cell_of[u] = static_cast<int>(u);
         }
-        return assembled(build_interface(cells, splits), face_cell_of, handover_m, table_q,
+        return assembled(build_interface(cells), face_cell_of, handover_m, table_q,
                          table_s);
     }
 

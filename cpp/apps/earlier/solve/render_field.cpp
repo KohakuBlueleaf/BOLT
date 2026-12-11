@@ -3,9 +3,7 @@
 // (reads the solution and what each entry cannot hold, written by solve_field; e is the
 // boundary between field and rays, section 7: 0 never reads, "inf" reads at the first face;
 // writes out/SCENE_field_n<n>_K<K>_lp<l_p>_ld<l_d>_g<g>_e<e>.{npy,ppm} and _error.npy, each
-// pixel's error from its gather lattice's spread). With --splits=FILE the refined interface
-// and the products solve_field wrote with that option; the pictures' names end in
-// _splits-<FILE's name>.
+// pixel's error from its gather lattice's spread).
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -27,11 +25,10 @@ using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const SplitsOption sp = take_splits_option(argc, argv);
     if (argc != 16) {
         std::fprintf(stderr,
                      "usage: %s SCENE WIDTH HEIGHT g e n K l_p l_d m q lamp_p lamp_d "
-                     "env_p env_d [--splits=FILE]\n",
+                     "env_p env_d\n",
                      argv[0]);
         return 2;
     }
@@ -46,8 +43,8 @@ int main(int argc, char** argv) {
     const int env_p = std::atoi(argv[14]), env_d = std::atoi(argv[15]);
     const Scene scene = scene_by_name(argv[1], width, height);
     const auto t0 = std::chrono::steady_clock::now();
-    const Interface itf = build_interface(scene, n, K, {}, sp.splits);
-    const std::string sdir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d) + sp.tag, m,
+    const Interface itf = build_interface(scene, n, K);
+    const std::string sdir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m,
                                        q, lamp_p, lamp_d, env_p, env_d);
     const Solution s = load_solution(sdir);
     EntryErrors ee = load_entry_errors(sdir);
@@ -106,7 +103,7 @@ int main(int argc, char** argv) {
     const Real se = std::sqrt(var) / static_cast<Real>(rgb.size());
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_field_n" +
                              std::to_string(n) + "_K" + std::to_string(K) + "_lp" + std::to_string(l_p) + "_ld" +
-                             std::to_string(l_d) + "_g" + std::to_string(g) + "_e" + e_arg + sp.tag;
+                             std::to_string(l_d) + "_g" + std::to_string(g) + "_e" + e_arg;
     write_picture(base, width, height, rgb);
     write_npy(base + "_error.npy", err,
               {static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3});

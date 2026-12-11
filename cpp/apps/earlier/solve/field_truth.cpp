@@ -4,8 +4,7 @@
 // u and xu are held only where all the light is of that source). The particles are read from
 // the scene's reference store (made once by reference_store SCENE OUT; ref is the file, or
 // the folder holding it under the scene's name, or the folder in the environment
-// BOLT_REFERENCE). With --splits=FILE the refined interface and the products solve_field
-// wrote with that option.
+// BOLT_REFERENCE).
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -22,7 +21,6 @@ using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const SplitsOption sp = take_splits_option(argc, argv);
     std::string ref;
     for (int k = 1; k < argc;) {
         if (std::string(argv[k]).rfind("ref=", 0) == 0) {
@@ -38,7 +36,7 @@ int main(int argc, char** argv) {
     if (argc != 13) {
         std::fprintf(stderr,
                      "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE "
-                     "[ref=FILE] [--splits=FILE]\n",
+                     "[ref=FILE]\n",
                      argv[0]);
         return 2;
     }
@@ -50,8 +48,8 @@ int main(int argc, char** argv) {
     const std::string source = argv[12];
     const Scene scene = reference_scene(argv[1]);
     const auto t0 = std::chrono::steady_clock::now();
-    const Interface itf = build_interface(scene, n, K, {}, sp.splits);
-    const std::string dir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d) + sp.tag, m,
+    const Interface itf = build_interface(scene, n, K);
+    const std::string dir = solve_dir(field_dir(BOLT_OUT_DIR, scene.name, n, K, l_p, l_d), m,
                                       q, lamp_p, lamp_d, env_p, env_d);
     const Solution s = load_solution(dir);
     const LampEnd le = load_lamp_end(dir);

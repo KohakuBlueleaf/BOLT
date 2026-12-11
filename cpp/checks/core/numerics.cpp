@@ -189,7 +189,6 @@ namespace {
         "checks/backend/interface/interface_rigid_motion.cpp",
         "checks/backend/interface/interface_cut_lines.cpp",
         "checks/backend/interface/interface_box_by_planes.cpp",
-        "checks/backend/interface/interface_leaves.cpp",
         "checks/backend/interface/interface_checks.hpp",
         "checks/core/core_squares.cpp",
         "checks/earlier/read/direct_forms.cpp",

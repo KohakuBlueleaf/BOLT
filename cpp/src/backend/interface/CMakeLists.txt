@@ -13,8 +13,6 @@ bolt_check(backend/interface interface_cut_lines bolt_backend_interface bolt_sce
            bolt_backend_empty bolt_frontend_triangles)
 bolt_check(backend/interface interface_box_by_planes bolt_backend_interface bolt_scene
            bolt_backend_empty bolt_frontend_triangles)
-bolt_check(backend/interface interface_leaves bolt_backend_interface bolt_scene
-           bolt_backend_empty bolt_frontend_triangles)
 bolt_check(backend/interface interface_common_pieces bolt_backend_interface bolt_scene
            bolt_backend_empty bolt_frontend_triangles)
 bolt_check(backend/interface polyhedra bolt_earlier_read bolt_backend_interface)

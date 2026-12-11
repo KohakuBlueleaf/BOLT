@@ -99,14 +99,13 @@ namespace {
     }
 
     Real compare_moved(const Scene& scene, int n, int K,
-                         const std::vector<CellCounts>& counts = {},
-                         const std::vector<LeafSplit>& splits = {}) {
+                         const std::vector<CellCounts>& counts = {}) {
         const Real scale = 10.0;
         return compare_interfaces(
-            build_interface(scene, n, K, counts, splits),
+            build_interface(scene, n, K, counts),
             build_interface(configs::moved(scene, scale, normalize({1.0, 2.0, -0.7}),
                                            37.0 * PI / 180.0, {3.0, -7.0, 11.0}),
-                            n, K, counts, splits),
+                            n, K, counts),
             scale);
     }
 
@@ -199,14 +198,6 @@ int main(int argc, char** argv) {
         const Real m = compare_moved(s, 8, 4);
         std::printf("  %-14s scaled by 10, turned by 37 degrees, moved: worst piece area (against its leaf's) "
                     "and |hand-over value| difference %.2e\n", name, m);
-        moved = std::max<Real>(moved, m);
-    }
-    // Refined grids, moved vertex by vertex.
-    for (const char* name : {"room", "box", "sphere", "two_rooms", "grid_4", "prism"}) {
-        const Scene s = scene_by_name(name, 4, 4);
-        const std::vector<LeafSplit> splits = hand_refinement(s, 8, 4);
-        const Real m = compare_moved(s, 8, 4, {}, splits);
-        std::printf("  leaves: %-10s moved %.2e\n", name, m);
         moved = std::max<Real>(moved, m);
     }
     const bool ok = moved <= numerics().check_same_values;

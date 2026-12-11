@@ -8,4 +8,3 @@ bolt_check(backend/empty empty_table_long bolt_backend_empty bolt_scene
 set_tests_properties(empty_table_long PROPERTIES LABELS long)
 
 bolt_app(backend/empty empty_table bolt_backend_empty)
-bolt_app(backend/empty scale_counts bolt_backend_empty bolt_scene bolt_frontend_triangles)

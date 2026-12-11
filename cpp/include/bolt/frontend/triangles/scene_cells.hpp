@@ -20,10 +20,9 @@ namespace bolt {
     std::vector<AssemblyCell> assembly_cells(const Scene& scene, int n, int K,
                                              const std::vector<CellCounts>& counts = {});
 
-    // The scene's interface: assembly_cells put together, `splits` as the assembly takes
-    // them; the interface's defaults n and K are the run's.
+    // The scene's interface: assembly_cells put together; the interface's defaults n and K are
+    // the run's.
     Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts = {},
-                              const std::vector<LeafSplit>& splits = {});
+                              const std::vector<CellCounts>& counts = {});
 
 }  // namespace bolt

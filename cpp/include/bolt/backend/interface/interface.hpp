@@ -38,14 +38,6 @@ namespace bolt {
         bool operator==(const Leaf&) const = default;
     };
 
-    // A request to split the current leaf `leaf` of base cell (iu, iv) of face `face` of
-    // cell `cell` into its four children ((2x, 2y), (2x + 1, 2y), (2x, 2y + 1),
-    // (2x + 1, 2y + 1) at level + 1).
-    struct LeafSplit {
-        int cell = 0, face = 0, iu = 0, iv = 0;
-        Leaf leaf;
-    };
-
     struct PositionPiece {
         int cell = 0, face = 0, part = 0, iu = 0, iv = 0;
         // In the cell's own face coordinates (s, t), in the canonical form (geometry's
@@ -195,17 +187,14 @@ namespace bolt {
     };
 
     // Faces, parts, open supports, pieces and entries of the cells (section 3): from the
-    // cells' placements and geometry alone. `splits` refine faces' grids further: each
-    // request splits a current leaf, in order (an unknown cell, face, base cell or a leaf
-    // that is not current throws std::invalid_argument); with none, the grids the cells
-    // give. `n` and `K` of the result (the run's defaults) are left 0 for the caller.
+    // cells' placements and geometry alone: each face's grid is the cell's own. `n` and `K` of
+    // the result (the run's defaults) are left 0 for the caller.
     //
     // A shared part has the same pieces on both sides: each piece is one connected component
     // of a leaf of one cell's face, a leaf of the other's and the part's open support, cut by
     // the lines of both faces (section 3, common pieces); the two sides of a piece have one
     // area and are each other's `twin`.
-    Interface build_interface(const std::vector<AssemblyCell>& cells,
-                              const std::vector<LeafSplit>& splits = {});
+    Interface build_interface(const std::vector<AssemblyCell>& cells);
 
     // A piece's neighbours (for the first difference of 6.2): the pieces of the same part on
     // the same cell's face that share an edge of positive length with it (two edges on one
