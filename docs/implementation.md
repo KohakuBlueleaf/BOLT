@@ -1050,8 +1050,42 @@ the assembly's cost grows about as the pieces' 1.6 power) and the builder's cach
 call; an incremental assembly and a cache kept between rounds are what it needs. On the room
 under a point light the uniform grid is already at the floor (z 1.3 to 1.4 from n 6), the
 picture's deviation is within 0.15 % at every count, and the loop splits on (3k to 14k leaves,
-mostly found at an edge) without lowering either: there it only costs. Arrangements with a
-sharp cell (a mirror, glass) wait for the lamp side's change of 6.6.
+mostly found at an edge) without lowering either: there it only costs.
+
+With the lamp side of 6.6 (the tally's class `after`: mixed light), one run each of the two
+arrangements with a sharp cell, same settings, K 4, `e` 0.3, the loop from n 4 at T 0.7; the
+pictures are 192 x 108 (mirror) and 48 x 27 (glass) with the rays-only truth of this
+program's own (128 and 32 samples a pixel), not the carrier's 480 x 270:
+
+    mirror_wall      entries  tiles  z     picture %   blocks  work
+    uniform n 4       15.6k   0.0215 3.21  +0.003       28     6.1e6
+    uniform n 8       50.2k   0.0137 1.43  -0.076       13     3.1e7
+    uniform n 12      99.7k   0.0114 1.17  -0.090        6     8.9e7
+    loop T 0.7        40.8k   0.0082 1.08  -0.115       17     2.3e8   (ended, 7 rounds, 238 split)
+
+    room_glass       entries  tiles  z     picture %   blocks (of 24)  work
+    uniform n 4       15.9k   0.0693 6.65  -0.424        1     7.4e6
+    uniform n 8       52.8k   0.0462 4.38  -0.331        0     3.7e7
+    uniform n 12     108.7k   0.0411 4.29  -0.285        0     1.1e8
+    loop T 0.7        43.6k   0.0436 4.26  -0.388        0     2.7e8   (ended, 7 rounds, 260 split)
+
+On the mirror wall the field's deviation from the particles no longer has the floor it had
+before 6.6 (z 2.7 and 5.4 then; now 1.17 at n 12 and 1.08 for the loop, which reaches it at
+40.8k entries against 99.7k): the lamp's image left the mirror cell's direction squares. The
+mirror's 12 pieces are still held by direction (`d` = 0.327 on every one, `e` = 0.3): that is
+no longer the lamp's image (it was 1.0) but the lossy column's dark share of 6.4 (a mirror of
+weight k adds 2 k (1 - k) of its radiance to `D_dir`), so the rule leaves the mirror's face
+unsplit at every `e` below 0.327. On the glass room the field's deviation has a floor that
+neither `n` nor the loop lowers (tiles z 4.3 out, 14 in, from n 8 to 12 and for the loop),
+and the ball's cell is held by direction (`d` 0.36 to 0.43; 86 pieces at n 4, 135 of the
+loop's final 135): the loop splits the same cells as in the room (in cell numbers of the
+arrangement: 0 from 24 to 182 pieces, 6 and 7 from 8 to 196, 8 and 9 from 12 to 96) and does
+not split cell 5 (16 pieces throughout; the floor, by its size) nor the ball's cell: no
+concentration of leaves where the ball focuses light is seen by the rule. In the pictures (the mirror's, beside the truth at one exposure) the
+mirror's image and the lamp's patch agree with the truth; bins' outlines show as vertical
+bands on the back wall in the loop's picture and fainter in n 4 and n 12; at 8 x 8 blocks
+both arrangements are within 3 standard errors almost everywhere, and the loop does not beat
+the uniform grid of twice the entries in the picture. Its work counts all rounds, as above.
 
 ### 6.4 The solve on unified cells
 
