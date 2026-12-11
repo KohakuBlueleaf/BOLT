@@ -1121,6 +1121,40 @@ bands on the back wall in the loop's picture and fainter in n 4 and n 12; at 8 x
 both arrangements are within 3 standard errors almost everywhere, and the loop does not beat
 the uniform grid of twice the entries in the picture. Its work counts all rounds, as above.
 
+**The cut solve against the particles on the faces** (`refine_truth`, no read-out; K 4, `e` 0.3,
+the loop from n 8; 4 M lamp lines; the tally 32 batches of 262144 particles, a face's error
+near 0.002; u at the out-entries against the tally's mixed flux; w is the flux-weighted
+systematic deviation by face, the tally's error taken off; the table's repair of 6.3's
+neighbour work is NOT in these runs):
+
+    scene, run                     pieces   entries  w faces   z    faces >3   lamp lines  multiply-adds
+    room   uniform n 8              1250     40.0k   0.0015   3.3      5        8.4e6      2.5e7
+    room   uniform n 16             4310    137.9k   0.0008   1.95     1        8.4e6      1.5e8
+    room   cut, T 0.7 (7 rounds, ended by itself, 383 leaves)
+                                    2444     78.2k   0.0004   1.29     0        5.9e7      5.7e8
+    steps  uniform n 8              1207     38.6k   0.0042   7.3      8        1.4e7      3.2e7
+    steps  uniform n 16             4177    133.7k   0.0045   7.8     11        2.7e7      1.7e8
+    steps  uniform n 8, K 8         1207    154.5k   0.0038   6.3      9        2.9e7      1.4e8
+    steps  uniform n 16, K 8        4177    534.7k   0.0022   3.7      5        8.2e7      7.0e8
+    steps  cut, T 0.7 (9 rounds, cut)
+                                    3622    115.9k   0.0033   5.7     10        1.8e8      1.2e9
+    steps  cut, T 0.5 (4 rounds, cut)
+                                    6457    206.6k   0.0042   7.2     10        9.5e7      1.1e9
+    steps  cut, T 0.5 (5 rounds, cut)
+                                   12606    403.4k   0.0041   7.0     10        1.6e8      2.7e9
+    two_boxes uniform n 8           1374     44.0k   0.0060   8.7      9        1.4e7      4.0e7
+    two_boxes uniform n 16          4890    156.5k   0.0055   6.2      8        3.0e7      2.3e8
+    two_boxes cut, T 0.7 (9 rounds, cut)
+                                    5639    180.4k   0.0038   4.4      6        2.3e8      2.3e9
+
+The lamp lines and the multiply-adds of a cut run are summed over all its rounds, those of a
+uniform run are its one solve. Where the light's own structure is the cause (the room) the cut
+solve reaches the particles' noise with a half of the pieces of n 16 and no face beyond 3
+errors. On the triangle scenes the boxes' small faces (steps: (6,4), (7,4), (8,4), (6,0), (6,1)) stay
+over-fed by 2 to 4 % at every cut depth (a face cut two levels, 8 pieces to 112 or 124, is not
+changed) and at n 16, K 8; they carry 0.2 to 0.5 % of the flux each; the lamp end's own
+scatter on them is 0.1 % or less. Position bins cut by the rule's light do not remove them.
+
 ### 6.4 The solve on unified cells
 
 The solve of section 6 and 6.1 on the unified cell (module `fieldsolve`, after the assembly
