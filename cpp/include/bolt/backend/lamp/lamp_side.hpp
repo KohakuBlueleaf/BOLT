@@ -25,6 +25,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <map>
 #include <vector>
 
@@ -33,6 +34,7 @@
 #include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/lamp/lamp_pencil.hpp"
 #include "bolt/backend/pencil/visibility_map.hpp"
+#include "bolt/unified/ray_share.hpp"
 
 namespace bolt {
 
@@ -64,6 +66,10 @@ namespace bolt {
         // meeting (a straight pass that absorbs) is not known to the map: the option is for
         // cells that pass what they do not meet.
         PencilFirst pencil_first = PencilFirst::OFF;
+        // How a line that leaves a cell after a field-law event is shared between the field
+        // (laid on S) and the rays (it goes on): ray_share, the beam one source's lines of one
+        // stage in an out-entry.
+        ShareSetting share = ShareSetting::BALANCED;
         std::uint64_t stream = 0;
     };
 
@@ -161,6 +167,22 @@ namespace bolt {
     // The carrier of every cell of `carrier`, by cell.
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, bool field_for_both);
 
+    // The lamp end's ray shares (6.6): by (source cell, stage, global out-entry) the share r of
+    // the source's lines that leave by that out-entry after a field-law event at that stage (the
+    // stage: how many such exits the line had before). `at` gives it in every setting (BALANCED:
+    // 0 where no line of the source left there at that stage).
+    struct LampShares {
+        ShareSetting setting = ShareSetting::ALL_FIELD;
+        std::map<std::array<int, 3>, Real> r;
+        Real at(int source, int stage, int out) const {
+            if (setting != ShareSetting::BALANCED) {
+                return ray_share(setting, true, nullptr);
+            }
+            const auto found = r.find({source, stage, out});
+            return found == r.end() ? Real(0.0) : found->second;
+        }
+    };
+
     struct LampSide {
         // By unknown (the assembly's numbering): the flux the lamp side puts on the
         // out-entries and the private unknowns; zero on every in-entry.
@@ -169,6 +191,11 @@ namespace bolt {
         // (and the IN vectors of a source's field form); zero on every out-entry and
         // every private unknown.
         std::vector<Colour> laid_in;
+        // By global entry: the flux of the lines that cross it as rays (the lamp's light that
+        // is not in S or laid_in where it crosses).
+        std::vector<Colour> crossings;
+        // The ray shares the lines were split by.
+        LampShares shares;
         LampLedger ledger;
         LampSequences sequences;
         // By cell: the carrier of its source's light (source_carriers with the counts'

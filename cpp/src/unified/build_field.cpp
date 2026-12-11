@@ -66,6 +66,8 @@ namespace bolt {
         };
 
         struct Fate {
+            // The exits of the column's lines, in the order they were made.
+            std::vector<BuiltExit> exits;
             Colour absorbed{}, cut{}, lost{};
             // The weight that reached an out-entry (kept and mixed together).
             Colour landed{};
@@ -94,9 +96,11 @@ namespace bolt {
         // lines that take one at their next event); any other takes ONE of them at its
         // event, drawn in proportion to their weights (the largest channel) and carrying
         // their sum, so that no light is created or cut and a chain stays one line long
-        // (the lamp side's follower takes the same rule: docs/implementation.md 6.5).
+        // (the lamp side's follower takes the same rule: docs/implementation.md 6.5). Every
+        // exit is handed on (fate.exits): how it is shared between the field and the rays is
+        // decided after all the cell's lines are walked (ray_share).
         void walk(const RayPart& rays, const EntryLocator& locator, const Line& start,
-                  int max_events, Column& kept, Column& mixed, Fate& fate) {
+                  int max_events, Fate& fate) {
             Discard row;
             const Real floor = numerics().builder_cut_weight * largest(start.weight);
             std::vector<Pending> stack;
@@ -113,7 +117,16 @@ namespace bolt {
                     if (out < 0) {
                         fate.lost = fate.lost + a.weight;
                     } else {
-                        (cur.mixed ? mixed : kept).add(out, a.weight);
+                        BuiltExit x;
+                        x.out = out;
+                        x.face = a.face;
+                        x.st = a.st;
+                        x.direction = a.direction;
+                        x.weight = a.weight;
+                        x.start = largest(start.weight);
+                        x.key = cur.line.key;
+                        x.field_law = cur.mixed;
+                        fate.exits.push_back(x);
                         fate.landed = fate.landed + a.weight;
                     }
                     fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
@@ -352,15 +365,11 @@ namespace bolt {
         built.rays.assign(static_cast<std::size_t>(n_in), 0);
         built.answers.assign(static_cast<std::size_t>(n_in), 0);
         built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
-        // By in-entry: the column of what arrived kept and of what arrived mixed.
-        std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
-            mixed_rows(static_cast<std::size_t>(n_in));
-        std::vector<std::vector<Colour>> kept_vals(static_cast<std::size_t>(n_in)),
-            mixed_vals(static_cast<std::size_t>(n_in));
+        // By in-entry: the exits of its lines.
+        std::vector<std::vector<BuiltExit>> exits_of(static_cast<std::size_t>(n_in));
         long total_rays = 0, total_answers = 0, total_events = 0, total_draws = 0;
 #pragma omp parallel reduction(+ : total_rays, total_answers, total_events, total_draws)
         {
-            Column kept(n_out), mixed(n_out);
 #pragma omp for schedule(dynamic, 1)
             for (int p = 0; p < n_pieces; ++p) {
                 const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
@@ -419,8 +428,7 @@ namespace bolt {
                                 line.weight = {each, each, each};
                                 line.key = mix64(stream ^ ray);
                                 const Colour before = fate.landed;
-                                walk(cell.rays, locator, line, counts.max_events, kept,
-                                     mixed, fate);
+                                walk(cell.rays, locator, line, counts.max_events, fate);
                                 const Colour x = fate.landed - before;
                                 for (int ch = 0; ch < 3; ++ch) {
                                     sxx[ch] += x[ch] * x[ch];
@@ -432,8 +440,7 @@ namespace bolt {
                         }
                     }
                     const std::size_t ce = static_cast<std::size_t>(e);
-                    kept.take(kept_rows[ce], kept_vals[ce]);
-                    mixed.take(mixed_rows[ce], mixed_vals[ce]);
+                    exits_of[ce] = std::move(fate.exits);
                     built.losses.absorbed[ce] = fate.absorbed;
                     built.losses.cut[ce] = fate.cut;
                     built.losses.lost[ce] = fate.lost;
@@ -463,13 +470,59 @@ namespace bolt {
         built.total_answers = total_answers;
         built.total_events = total_events;
         built.total_line_draws = total_draws;
+        // The ray share of each out-entry: the beam of the lines of all in-entries that leave
+        // by it after a field-law event.
+        {
+            const SubCells sub(cell.geometry, entries);
+            std::vector<BeamCount> beam(static_cast<std::size_t>(n_out));
+            for (const std::vector<BuiltExit>& list : exits_of) {
+                for (const BuiltExit& x : list) {
+                    if (x.field_law) {
+                        beam[static_cast<std::size_t>(x.out)].add(
+                            sub.of(true, x.out, x.st, x.direction),
+                            (x.weight.x + x.weight.y + x.weight.z) / 3.0);
+                    }
+                }
+            }
+            built.ray_share.resize(static_cast<std::size_t>(n_out));
+            for (int o = 0; o < n_out; ++o) {
+                built.ray_share[static_cast<std::size_t>(o)] =
+                    ray_share(counts.share, true, &beam[static_cast<std::size_t>(o)]);
+            }
+        }
+        // The two blocks: the ray part of every exit (KEPT, first) and the field part (MIXED).
+        std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
+            mixed_rows(static_cast<std::size_t>(n_in));
+        std::vector<std::vector<Colour>> kept_vals(static_cast<std::size_t>(n_in)),
+            mixed_vals(static_cast<std::size_t>(n_in));
+        {
+            Column kept(n_out), mixed(n_out);
+            built.exit_start.assign(1, 0);
+            for (int e = 0; e < n_in; ++e) {
+                const std::size_t ce = static_cast<std::size_t>(e);
+                for (const BuiltExit& x : exits_of[ce]) {
+                    const Real r = x.field_law ? built.ray_share[static_cast<std::size_t>(x.out)] : 1.0;
+                    if (r > 0.0) {
+                        kept.add(x.out, r * x.weight);
+                    }
+                    if (r < 1.0) {
+                        mixed.add(x.out, (1.0 - r) * x.weight);
+                    }
+                }
+                kept.take(kept_rows[ce], kept_vals[ce]);
+                mixed.take(mixed_rows[ce], mixed_vals[ce]);
+                built.exits.insert(built.exits.end(), exits_of[ce].begin(), exits_of[ce].end());
+                built.exit_start.push_back(static_cast<int>(built.exits.size()));
+                std::vector<BuiltExit>().swap(exits_of[ce]);
+            }
+        }
         std::vector<int> group_of_column(static_cast<std::size_t>(n_in));
         for (int e = 0; e < n_in; ++e) {
             group_of_column[static_cast<std::size_t>(e)] =
                 entries.in_ref[static_cast<std::size_t>(e)].piece;
         }
-        // Two blocks: what no field-law line touched (passes and ray lines: KEPT,
-        // first) and the rest (MIXED); their sum is the table of the whole operator.
+        // Two blocks: the ray parts (KEPT, first) and the field parts (MIXED); their sum is
+        // the table of the whole operator.
         const auto block_of = [&](const std::vector<std::vector<int>>& r,
                                   const std::vector<std::vector<Colour>>& v,
                                   Arrival arrival) {
@@ -558,6 +611,7 @@ namespace bolt {
         w.exact(counts.l_d);
         w.exact(counts.max_events);
         w.exact(counts.stream);
+        w.exact(static_cast<int>(counts.share));
         w.exact(cell.geometry.K);
         w.exact(static_cast<int>(cell.geometry.faces.size()));
         // The cell's scale: its longest face axis.

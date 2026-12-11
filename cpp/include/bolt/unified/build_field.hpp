@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 
+#include "bolt/unified/ray_share.hpp"
 #include "bolt/unified/unified_cell.hpp"
 
 namespace bolt {
@@ -32,6 +33,25 @@ namespace bolt {
         // of the cell's own indices only (face, grid cell, rank, square, ray), never of
         // the cell's number or place.
         std::uint64_t stream = 0;
+        // How a line that leaves after a field-law event is shared between the field and
+        // the rays (ray_share.hpp): BALANCED, the beam is all in-entries' lines of the cell
+        // together, an out-entry.
+        ShareSetting share = ShareSetting::BALANCED;
+    };
+
+    // One exit of a line of the build from the cell, handed on to the stages that carry the
+    // ray part on (the entry relation): the out-entry, the face point, the direction (the
+    // cell's frame), the weight it leaves with, whether it took a field-law line in the cell,
+    // the largest channel of the weight its line started with (the walk's cut is relative to
+    // it) and the line's key.
+    struct BuiltExit {
+        int out = 0, face = 0;
+        Vec2 st;
+        Vec3 direction{};
+        Colour weight{};
+        Real start = 0.0;
+        std::uint64_t key = 0;
+        bool field_law = false;
     };
 
     // Where the lines of each in-entry went besides the out-entries, as fractions of
@@ -48,8 +68,18 @@ namespace bolt {
     };
 
     struct BuiltFieldPart {
-        // One SPARSE block from the in-entries to the out-entries, kept by the pieces.
+        // Two SPARSE blocks from the in-entries to the out-entries, kept by the pieces: KEPT,
+        // the ray part of every exit binned at the out-entry it leaves by (all of an exit with
+        // no field-law event, r of one after it), and MIXED, the field part ((1 - r) of an
+        // exit after a field-law event); their sum is the table of the whole operator.
         FieldPart part;
+        // By out-entry: the ray share r of a line that leaves by it after a field-law event
+        // (ray_share of the beam of the cell's lines that do).
+        std::vector<Real> ray_share;
+        // The exits of the lines, by in-entry (exit_start has in_count + 1 places); a line
+        // that leaves by no entry is in `losses.lost`, not here.
+        std::vector<int> exit_start;
+        std::vector<BuiltExit> exits;
         FieldLosses losses;
         // By in-entry: the number of lines of its column.
         std::vector<int> rays;

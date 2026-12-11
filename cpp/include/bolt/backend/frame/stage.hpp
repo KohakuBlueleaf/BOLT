@@ -101,6 +101,10 @@ namespace bolt {
         constexpr const char* LAID_IN = "laid_in";        // std::vector<Colour> (lamp end)
         constexpr const char* LAMP_LEDGER = "lamp_ledger";  // LampLedger
         constexpr const char* LAMP_SEQUENCES = "lamp_sequences";  // LampSequences (6.6)
+        // The lamp end's ray shares (LampShares) and its rays' crossings by global entry
+        // (std::vector<Colour>): the light of the lamp's lines that is not in S where it crosses.
+        constexpr const char* LAMP_SHARES = "lamp_shares";
+        constexpr const char* LAMP_CROSSINGS = "lamp_crossings";
         // By cell, the carrier of its source's light (RAYS, FIELD or NONE): the read is
         // given it and never derives it.
         constexpr const char* SOURCE_CARRIERS = "source_carriers";  // std::vector<SourceCarrier>
@@ -145,8 +149,8 @@ namespace bolt {
     Stage lamp_end_stage(const LampCounts& counts, std::vector<LampPencil> pencils);
 
     // The relation G of the cells chosen (before the loop; product::KEPT_RELATION): the lamp
-    // side's kept_relation, the lines of the builder's measure through every cell to the first
-    // field-law line, where the light re-enters the field (the definition's second term of A).
+    // side's exit_relation, the ray parts of the builder's exits carried on through the cells,
+    // shared again at every exit after a field-law event (the definition's second term of A).
     // The frame adds this stage when no stage makes the relation. `counts` are the lines'.
     Stage kept_relation_stage(const KeptCounts& counts);
 

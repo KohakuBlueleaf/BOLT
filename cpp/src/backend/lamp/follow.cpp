@@ -29,6 +29,50 @@ namespace bolt {
 
         }  // namespace
 
+        std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier,
+                                                              const AssembledScene& scene) {
+            std::vector<std::unique_ptr<SubCells>> out(static_cast<std::size_t>(carrier.count()));
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int c = 0; c < carrier.count(); ++c) {
+                const UnifiedCell& cell = carrier.cell(c);
+                if (cell.geometry.has_region()) {
+                    out[static_cast<std::size_t>(c)] = std::make_unique<SubCells>(
+                        cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
+                }
+            }
+            return out;
+        }
+
+        std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
+                                       const std::vector<int>& beam_key, ShareSetting setting,
+                                       const std::vector<std::unique_ptr<SubCells>>& sub,
+                                       std::map<std::array<int, 3>, Real>* table, int stage) {
+            std::vector<Real> r(records.size(), ray_share(setting, true, nullptr));
+            if (setting != ShareSetting::BALANCED) {
+                return r;
+            }
+            std::map<std::pair<int, int>, BeamCount> beams;
+            for (std::size_t i = 0; i < records.size(); ++i) {
+                const ExitRecord& x = records[i];
+                const Colour w = x.p.weight;
+                beams[{beam_key[i], x.out}].add(
+                    sub[static_cast<std::size_t>(x.p.cell)]->of(true, x.out_local, x.st,
+                                                                x.local_direction),
+                    (w.x + w.y + w.z) / 3.0);
+            }
+            std::map<std::pair<int, int>, Real> share;
+            for (const auto& [key, beam] : beams) {
+                share[key] = ray_share(setting, true, &beam);
+                if (table) {
+                    (*table)[{key.first, stage, key.second}] = share[key];
+                }
+            }
+            for (std::size_t i = 0; i < records.size(); ++i) {
+                r[i] = share[{beam_key[i], records[i].out}];
+            }
+            return r;
+        }
+
         bool field_form(const UnifiedCell& cell) {
             return cell.abilities.has(Ability::SOURCE_FIELD) && !cell.source.field.empty();
         }
@@ -150,8 +194,8 @@ namespace bolt {
               tally_(tally),
               unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
             if (!tally_) {
-                buffer_.assign(2 * unknowns_, Colour{});
-                marked_.assign(2 * unknowns_, 0);
+                buffer_.assign(3 * unknowns_, Colour{});
+                marked_.assign(3 * unknowns_, 0);
             }
         }
 
@@ -160,6 +204,12 @@ namespace bolt {
                 marked_[index] = 1;
                 touched_.push_back(index);
             }
+        }
+
+        void Follower::cross(int entry, Colour weight) {
+            const std::size_t i = 2 * unknowns_ + static_cast<std::size_t>(entry);
+            touch(i);
+            buffer_[i] = buffer_[i] + weight;
         }
 
         int Follower::global_unknown(int cell, const Unknown& u) const {
@@ -267,6 +317,14 @@ namespace bolt {
                                                                [static_cast<std::size_t>(out)]);
                                 tally_->before[g] = tally_->before[g] + l.weight;
                                 tally_->ray[g] = tally_->ray[g] + l.weight;
+                            }
+                        } else {
+                            const int out = locators_[static_cast<std::size_t>(c)]->find(
+                                l.face, l.st, l.direction);
+                            if (out >= 0) {
+                                cross(scene_.numbering.out_global[static_cast<std::size_t>(c)]
+                                                                 [static_cast<std::size_t>(out)],
+                                      l.weight);
                             }
                         }
                         leave(&p, l.face, l.st);
@@ -382,16 +440,56 @@ namespace bolt {
             run(p);
         }
 
-        void Follower::take_row(std::vector<std::pair<int, Colour>>* row) {
+        void Follower::take_row(std::vector<std::pair<int, Colour>>* row,
+                                std::vector<std::pair<int, Colour>>* crossings) {
             std::sort(touched_.begin(), touched_.end());
             for (const std::size_t t : touched_) {
                 if (t < unknowns_) {
                     row->push_back({static_cast<int>(t), buffer_[t]});
+                } else if (t >= 2 * unknowns_ && crossings) {
+                    crossings->push_back({static_cast<int>(t - 2 * unknowns_), buffer_[t]});
                 }
                 buffer_[t] = Colour{};
                 marked_[t] = 0;
             }
             touched_.clear();
+        }
+
+        void Follower::follow_exit(const ExitRecord& record, Colour weight) {
+            if (!(largest(weight) > 0.0)) {
+                return;
+            }
+            Packet p = record.p;
+            p.weight = weight;
+            p.held = false;
+            p.visit_mixed = false;
+            p.first_visit = false;
+            p.stage += 1;
+            cross(record.out, weight);
+            leave(&p, record.face, record.st);
+            run(p);
+        }
+
+        ExitRecord Follower::built_exit(int cell, const BuiltExit& x) const {
+            const UnifiedCell& c = carrier_.cell(cell);
+            ExitRecord r;
+            r.p.at = Packet::At::LEAVE;
+            r.p.cell = cell;
+            r.p.home = cell;
+            r.p.point = c.placement.to_world(
+                c.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st));
+            r.p.direction = c.placement.to_world_direction(x.direction);
+            r.p.weight = x.weight;
+            r.p.key = x.key;
+            r.p.cut_at = numerics().builder_cut_weight * x.start;
+            r.p.mixed = x.field_law;
+            r.face = x.face;
+            r.st = x.st;
+            r.out_local = x.out;
+            r.out = scene_.numbering.out_global[static_cast<std::size_t>(cell)]
+                                               [static_cast<std::size_t>(x.out)];
+            r.local_direction = x.direction;
+            return r;
         }
 
         void Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
@@ -487,7 +585,8 @@ namespace bolt {
                     if (tally_ && p.at == Packet::At::ENTER &&
                         (!c.rays.present() || c.declaration.gives == Gives::FIELD_ONLY)) {
                         p.mixed = true;
-                        p.field = true;
+                        p.field_share = 1.0;
+                        p.lamp_part = 0.0;
                         p.visit_mixed = true;
                     }
                     if (p.at == Packet::At::ENTER) {
@@ -499,10 +598,10 @@ namespace bolt {
                                                                [static_cast<std::size_t>(in)];
                         if (tally_ && in >= 0) {
                             std::vector<Colour>& flux = p.mixed ? tally_->after : tally_->before;
-                            std::vector<Colour>& state = p.field ? tally_->field : tally_->ray;
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
                             flux[g] = flux[g] + p.weight;
-                            state[g] = state[g] + p.weight;
+                            tally_->field[g] = tally_->field[g] + p.field_share * p.weight;
+                            tally_->ray[g] = tally_->ray[g] + (1.0 - p.field_share) * p.weight;
                         }
                     }
                     // A cell that gives the field part only has the framework's table as its
@@ -526,10 +625,16 @@ namespace bolt {
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
                             touch(unknowns_ + g);
                             buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;
-                            land(p, p.weight);
+                            if (!p.mixed) {
+                                land(p, p.weight);
+                            }
                         }
                         ledger_.laid_in = ledger_.laid_in + p.weight;
                         break;
+                    }
+                    // A ray enters a cell that carries it: the crossing.
+                    if (!tally_ && p.at == Packet::At::ENTER && in >= 0) {
+                        cross(p.in_entry, p.weight);
                     }
                     Line line;
                     line.carries = Line::Carries::LIGHT;
@@ -570,7 +675,9 @@ namespace bolt {
                             ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
                             const bool turns = length(d - p.direction) >
                                                numerics().carry_pass_straight;
-                            const bool exits_held = p.held || (!tally_ && p.mixed);
+                            // A line of the lamp end or the relation that took a field-law line
+                            // in this cell: its exit is shared (ray_share).
+                            const bool exits_held = !tally_ && p.held;
                             if (home_visit) {
                                 // The line leaves the cell it entered unmixed.
                                 kept_exit_ = kept_exit_ + a.weight;
@@ -592,52 +699,89 @@ namespace bolt {
                                     break;
                                 }
                             }
-                            // The state the particle leaves the cell in (the tally): FIELD if it
-                            // took a field-law line in this visit, else RAY where the cell's unmixed
-                            // light is rays, else as it was.
-                            const bool new_field =
-                                p.visit_mixed ||
-                                (!(chosen_ && static_cast<std::size_t>(p.cell) < chosen_->size() &&
-                                   (*chosen_)[static_cast<std::size_t>(p.cell)]) &&
-                                 p.field);
                             if (tally_) {
-                                // The rays-only walk: count the crossing; the first exit
-                                // from the cell of the first field-law line, once a line.
+                                // The rays-only walk: count the crossing, with its label: the
+                                // same ray share as the stages that carry the light. After a
+                                // field-law event in this visit, the part of the particle that is
+                                // still the lamp end's is shared by the lamp end's share (its
+                                // field part is the first exit, what S stands for) and the rest by
+                                // the cell's own (the builder's beam); with none, the particle is
+                                // RAY where the cell's unmixed light is rays, else as it was.
                                 const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
                                     a.face, a.st, a.direction);
-                                if (out >= 0) {
-                                    const std::size_t g = static_cast<std::size_t>(
-                                        scene_.numbering
-                                            .out_global[static_cast<std::size_t>(p.cell)]
-                                                       [static_cast<std::size_t>(out)]);
-                                    std::vector<Colour>& flux = p.mixed ? tally_->after : tally_->before;
-                                    flux[g] = flux[g] + a.weight;
-                                    if (p.held) {
-                                        tally_->first[g] = tally_->first[g] + a.weight;
+                                const int g = out < 0 ? -1
+                                                      : scene_.numbering
+                                                            .out_global[static_cast<std::size_t>(p.cell)]
+                                                                       [static_cast<std::size_t>(out)];
+                                Real f = p.field_share, first = 0.0;
+                                if (p.visit_mixed) {
+                                    const Real rc =
+                                        g >= 0 && cell_share_ ? (*cell_share_)[static_cast<std::size_t>(g)]
+                                                              : ray_share(setting_, true, nullptr);
+                                    Real rl = 0.0;
+                                    if (p.lamp_part > 0.0) {
+                                        rl = g >= 0 && lamp_share_ ? lamp_share_->at(p.source, p.stage, g)
+                                                                   : ray_share(setting_, true, nullptr);
+                                        p.stage += 1;
                                     }
-                                    std::vector<Colour>& state = new_field ? tally_->field : tally_->ray;
-                                    state[g] = state[g] + a.weight;
+                                    first = (1.0 - rl) * p.lamp_part;
+                                    f = first + (1.0 - rc) * (1.0 - p.lamp_part);
+                                    p.lamp_part *= rl;
+                                } else if (chosen_ && static_cast<std::size_t>(p.cell) < chosen_->size() &&
+                                           (*chosen_)[static_cast<std::size_t>(p.cell)]) {
+                                    f = 0.0;
+                                }
+                                if (g >= 0) {
+                                    const std::size_t gi = static_cast<std::size_t>(g);
+                                    std::vector<Colour>& flux = p.mixed ? tally_->after : tally_->before;
+                                    flux[gi] = flux[gi] + a.weight;
+                                    tally_->first[gi] = tally_->first[gi] + first * a.weight;
+                                    tally_->field[gi] = tally_->field[gi] + f * a.weight;
+                                    tally_->ray[gi] = tally_->ray[gi] + (1.0 - f) * a.weight;
                                 }
                                 p.held = false;
-                                p.field = new_field;
+                                p.field_share = f;
                                 p.visit_mixed = false;
                             } else if (exits_held) {
-                                // A mixed line leaves the cell of its field-law event: its
-                                // weight is S at the out-entry it leaves by.
                                 const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
                                     a.face, a.st, a.direction);
                                 if (out < 0) {
                                     ledger_.lost = ledger_.lost + a.weight;
                                     break;
                                 }
-                                const std::size_t g = static_cast<std::size_t>(
-                                    scene_.numbering
-                                        .out_global[static_cast<std::size_t>(p.cell)]
-                                                   [static_cast<std::size_t>(out)]);
-                                touch(g);
-                                buffer_[g] = buffer_[g] + a.weight;
+                                const int g = scene_.numbering
+                                                  .out_global[static_cast<std::size_t>(p.cell)]
+                                                             [static_cast<std::size_t>(out)];
+                                if (records_) {
+                                    // Stopped at the exit: the stage shares it.
+                                    ExitRecord r;
+                                    r.p = p;
+                                    r.p.point = c.placement.to_world(a.point);
+                                    r.p.direction = d;
+                                    r.p.weight = a.weight;
+                                    r.face = a.face;
+                                    r.st = a.st;
+                                    r.out_local = out;
+                                    r.out = g;
+                                    r.local_direction = a.direction;
+                                    records_->push_back(std::move(r));
+                                    break;
+                                }
+                                // With no stage to share it, the whole line is the field's (r = 0).
+                                touch(static_cast<std::size_t>(g));
+                                buffer_[static_cast<std::size_t>(g)] =
+                                    buffer_[static_cast<std::size_t>(g)] + a.weight;
                                 ledger_.s_exits = ledger_.s_exits + a.weight;
                                 break;
+                            } else {
+                                // A ray leaves the cell: the crossing.
+                                const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
+                                    a.face, a.st, a.direction);
+                                if (out >= 0) {
+                                    cross(scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
+                                                                     [static_cast<std::size_t>(out)],
+                                          a.weight);
+                                }
                             }
                             // A never-mixed line goes on across the cells; a turn is
                             // a ray line of the sequences.
@@ -777,8 +921,10 @@ namespace bolt {
             for (const std::size_t t : touched_) {
                 if (t < unknowns_) {
                     out->S[t] = out->S[t] + buffer_[t];
-                } else {
+                } else if (t < 2 * unknowns_) {
                     out->laid_in[t - unknowns_] = out->laid_in[t - unknowns_] + buffer_[t];
+                } else {
+                    out->crossings[t - 2 * unknowns_] = out->crossings[t - 2 * unknowns_] + buffer_[t];
                 }
                 buffer_[t] = Colour{};
                 marked_[t] = 0;

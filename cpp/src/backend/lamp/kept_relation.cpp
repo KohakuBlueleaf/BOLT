@@ -12,6 +12,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/unified/locate.hpp"
+#include "bolt/core/numerics.hpp"
 #include "follow.hpp"
 
 namespace bolt {
@@ -303,6 +304,311 @@ namespace bolt {
             *ledger = std::move(local);
         }
         return make_relation(entries, values, std::move(kept), std::move(lost), by_lines, made);
+    }
+
+    namespace {
+
+        // A row of pairs (entry, weight) with each entry once, in increasing entry.
+        void gather(std::vector<std::pair<int, Colour>>& row) {
+            std::sort(row.begin(), row.end(),
+                      [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::size_t w = 0;
+            for (std::size_t i = 0; i < row.size(); ++i) {
+                if (w > 0 && row[w - 1].first == row[i].first) {
+                    row[w - 1].second = row[w - 1].second + row[i].second;
+                } else {
+                    row[w++] = row[i];
+                }
+            }
+            row.resize(w);
+        }
+
+    }  // namespace
+
+    EntryRelation exit_relation(const Carrier& carrier, const AssembledScene& scene,
+                                const Operators& ops, const std::vector<char>& by_lines,
+                                const KeptCounts& counts, KeptLedger* ledger,
+                                const Channels* given_channels) {
+        if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1 || counts.max_steps < 1) {
+            throw std::invalid_argument(
+                "exit relation: l_p, l_d, max_events and max_steps are counts of 1 or more");
+        }
+        if (static_cast<std::size_t>(carrier.count()) != scene.cell_entries.size() ||
+            by_lines.size() != scene.cell_entries.size() ||
+            ops.built.size() != scene.cell_entries.size()) {
+            throw std::invalid_argument(
+                "exit relation: the cells chosen, the operators and the scene are of another "
+                "list of cells");
+        }
+        const EntryNumbering& num = scene.numbering;
+        const std::size_t n_entries = static_cast<std::size_t>(num.entry_count);
+        std::unique_ptr<Channels> own_channels;
+        if (!given_channels) {
+            own_channels = std::make_unique<Channels>(carrier, scene);
+        }
+        const Channels& channels = given_channels ? *given_channels : *own_channels;
+        std::vector<std::unique_ptr<EntryLocator>> locators(
+            static_cast<std::size_t>(carrier.count()));
+        for (int c = 0; c < carrier.count(); ++c) {
+            const UnifiedCell& cell = carrier.cell(c);
+            if (cell.geometry.has_region()) {
+                locators[static_cast<std::size_t>(c)] = std::make_unique<EntryLocator>(
+                    cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
+            }
+            if (by_lines[static_cast<std::size_t>(c)] &&
+                (!cell.geometry.has_region() || !cell.rays.present())) {
+                throw std::invalid_argument(
+                    "exit relation: a cell chosen has no region or no ray part");
+            }
+        }
+        // The origins: the chosen in-entries, as (cell, local in-entry, global in-entry).
+        struct Origin {
+            int cell, local, global;
+        };
+        std::vector<Origin> origins;
+        for (int c = 0; c < carrier.count(); ++c) {
+            if (!by_lines[static_cast<std::size_t>(c)]) {
+                continue;
+            }
+            for (int e = 0; e < scene.cell_entries[static_cast<std::size_t>(c)].in_count(); ++e) {
+                origins.push_back({c, e,
+                                   num.in_global[static_cast<std::size_t>(c)][static_cast<std::size_t>(e)]});
+            }
+        }
+        const std::size_t n_origins = origins.size();
+
+        LampCounts lc;
+        lc.lines = 1;
+        lc.direction_side = 1;
+        lc.max_events = counts.max_events;
+        lc.max_steps = counts.max_steps;
+        lc.sequence_length = 0;
+        lc.stream = counts.stream;
+
+        // By origin: G's row (the field parts landed), the crossings, the ray part that left
+        // the origin's cell, its fate, and the records of the stage now being made.
+        std::vector<std::vector<std::pair<int, Colour>>> rows(n_origins), crossings(n_origins);
+        std::vector<Colour> kept_of(n_origins), absorbed(n_origins), cut(n_origins),
+            sink(n_origins), lost_walk(n_origins), laid(n_origins), dropped(n_origins);
+        std::vector<std::vector<lamp_detail::ExitRecord>> records(n_origins);
+        long lines_total = 0, answers_total = 0;
+        std::string error;
+        const auto book = [&](std::size_t w, lamp_detail::Follower& follower) {
+            follower.take_row(&rows[w], &crossings[w]);
+            const LampLedger l = follower.take_ledger();
+            absorbed[w] = absorbed[w] + l.absorbed;
+            cut[w] = cut[w] + l.cut;
+            sink[w] = sink[w] + l.sink;
+            lost_walk[w] = lost_walk[w] + l.lost;
+            laid[w] = laid[w] + l.laid_in;
+            return l.steps;
+        };
+        // Stage 0: the builder's exits (the ray part of each carried on), or the lines of an
+        // in-entry of a cell the builder did not make.
+#pragma omp parallel reduction(+ : lines_total, answers_total)
+        {
+            lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
+            follower.enable_kept(false);
+            std::vector<lamp_detail::ExitRecord> local;
+            follower.record_exits(&local);
+#pragma omp for schedule(dynamic, 1)
+            for (long wi = 0; wi < static_cast<long>(n_origins); ++wi) {
+                const std::size_t w = static_cast<std::size_t>(wi);
+                try {
+                    const Origin& o = origins[w];
+                    const BuiltFieldPart* built = ops.built[static_cast<std::size_t>(o.cell)].get();
+                    if (built) {
+                        for (int k = built->exit_start[static_cast<std::size_t>(o.local)];
+                             k < built->exit_start[static_cast<std::size_t>(o.local) + 1]; ++k) {
+                            const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
+                            const Real r = x.field_law ? built->ray_share[static_cast<std::size_t>(x.out)]
+                                                       : ray_share(counts.share, false, nullptr);
+                            const Colour ray = r * x.weight;
+                            if (!(r > 0.0)) {
+                                continue;
+                            }
+                            kept_of[w] = kept_of[w] + ray;
+                            lines_total += 1;
+                            follower.follow_exit(follower.built_exit(o.cell, x), ray);
+                        }
+                    } else {
+                        // The lines of the builder's measure through the cell, as kept_relation.
+                        const UnifiedCell& cell = carrier.cell(o.cell);
+                        const CellEntries& e = scene.cell_entries[static_cast<std::size_t>(o.cell)];
+                        const int K = cell.geometry.K;
+                        const EntryRef ref = e.in_ref[static_cast<std::size_t>(o.local)];
+                        const EntryPiece& pc = e.pieces[static_cast<std::size_t>(ref.piece)];
+                        const FaceGeometry& face = cell.geometry.faces[static_cast<std::size_t>(pc.face)];
+                        const Frame frame = face.frame();
+                        const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p);
+                        Real total = 0.0;
+                        for (const Stratum& st : strata) {
+                            total += st.weight;
+                        }
+                        const std::uint64_t stream = mix64(mix64(KEPT_STREAM ^ counts.stream) ^
+                                                           static_cast<std::uint64_t>(o.global));
+                        std::uint64_t ray = 0;
+                        for (const Stratum& st : strata) {
+                            const Real each = st.weight / (total * counts.l_d * counts.l_d);
+                            for (int b = 0; b < counts.l_d; ++b) {
+                                for (int a = 0; a < counts.l_d; ++a, ++ray) {
+                                    const Vec2 sq{
+                                        (ref.square % K + (a + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_U)) /
+                                                              counts.l_d) /
+                                            K,
+                                        (ref.square / K + (b + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_V)) /
+                                                              counts.l_d) /
+                                            K};
+                                    lines_total += 1;
+                                    follower.follow_enter(o.cell, pc.face, stratum_point(st, stream, ray),
+                                                          face_square_direction(frame, sq, false),
+                                                          {each, each, each}, mix64(stream ^ ray));
+                                }
+                            }
+                        }
+                        kept_of[w] = follower.take_kept_exit();
+                        dropped[w] = follower.take_dropped();
+                    }
+                    answers_total += book(w, follower);
+                    records[w] = std::move(local);
+                    local.clear();
+                } catch (const std::exception& ex) {
+#pragma omp critical(exit_relation_error)
+                    if (error.empty()) {
+                        error = ex.what();
+                    }
+                }
+            }
+        }
+        if (!error.empty()) {
+            throw std::invalid_argument(error);
+        }
+        // The stages: every stopped line is shared by ray_share (the beam: the stage's lines
+        // in an out-entry); the field part lands in G's row of its origin, the ray part goes on.
+        const std::vector<std::unique_ptr<SubCells>> sub =
+            counts.share == ShareSetting::BALANCED ? lamp_detail::make_sub_cells(carrier, scene)
+                                                   : std::vector<std::unique_ptr<SubCells>>{};
+        for (int stage = 1;; ++stage) {
+            std::vector<lamp_detail::ExitRecord> all;
+            std::vector<std::size_t> first(n_origins + 1, 0);
+            for (std::size_t w = 0; w < n_origins; ++w) {
+                first[w] = all.size();
+                for (lamp_detail::ExitRecord& x : records[w]) {
+                    all.push_back(std::move(x));
+                }
+                std::vector<lamp_detail::ExitRecord>().swap(records[w]);
+            }
+            first[n_origins] = all.size();
+            if (all.empty()) {
+                break;
+            }
+            const std::vector<int> key(all.size(), 0);
+            const std::vector<Real> r =
+                lamp_detail::stage_shares(all, key, counts.share, sub, nullptr, stage);
+#pragma omp parallel reduction(+ : lines_total, answers_total)
+            {
+                lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
+                follower.enable_kept(false);
+                std::vector<lamp_detail::ExitRecord> local;
+                follower.record_exits(&local);
+#pragma omp for schedule(dynamic, 1)
+                for (long wi = 0; wi < static_cast<long>(n_origins); ++wi) {
+                    const std::size_t w = static_cast<std::size_t>(wi);
+                    if (first[w] == first[w + 1]) {
+                        continue;
+                    }
+                    try {
+                        for (std::size_t i = first[w]; i < first[w + 1]; ++i) {
+                            const Colour weight = all[i].p.weight;
+                            if (r[i] < 1.0) {
+                                rows[w].push_back({all[i].out, (1.0 - r[i]) * weight});
+                            }
+                            if (r[i] > 0.0) {
+                                lines_total += 1;
+                                follower.follow_exit(all[i], r[i] * weight);
+                            }
+                        }
+                        answers_total += book(w, follower);
+                        records[w] = std::move(local);
+                        local.clear();
+                    } catch (const std::exception& ex) {
+#pragma omp critical(exit_relation_error)
+                        if (error.empty()) {
+                            error = ex.what();
+                        }
+                    }
+                }
+            }
+            if (!error.empty()) {
+                throw std::invalid_argument(error);
+            }
+        }
+        std::vector<RelationValue> values;
+        std::vector<Colour> kept(n_entries), lost(n_entries);
+        KeptLedger local;
+        local.emitted.assign(n_entries, Colour{});
+        local.dropped = local.absorbed = local.cut = local.sink = local.lost = local.landed =
+            local.laid_in = local.kept = local.emitted;
+        EntryRelation made_rel;
+        std::vector<int> cross_start(n_entries + 1, 0), cross_entry;
+        std::vector<Colour> cross_weight;
+        {
+            std::vector<std::size_t> order(n_origins);
+            for (std::size_t w = 0; w < n_origins; ++w) {
+                order[w] = w;
+            }
+            std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+                return origins[a].global < origins[b].global;
+            });
+            for (const std::size_t w : order) {
+                gather(rows[w]);
+                gather(crossings[w]);
+            }
+            std::size_t next = 0;
+            for (std::size_t g = 0; g < n_entries; ++g) {
+                cross_start[g] = static_cast<int>(cross_entry.size());
+                while (next < order.size() &&
+                       static_cast<std::size_t>(origins[order[next]].global) == g) {
+                    const std::size_t w = order[next++];
+                    Colour landed{};
+                    for (const auto& [out, v] : rows[w]) {
+                        values.push_back({static_cast<int>(g), out, v});
+                        landed = landed + v;
+                    }
+                    for (const auto& [entry, v] : crossings[w]) {
+                        cross_entry.push_back(entry);
+                        cross_weight.push_back(v);
+                    }
+                    kept[g] = kept_of[w];
+                    lost[g] = kept_of[w] - landed;
+                    local.emitted[g] = kept_of[w] + dropped[w];
+                    local.dropped[g] = dropped[w];
+                    local.absorbed[g] = absorbed[w];
+                    local.cut[g] = cut[w];
+                    local.sink[g] = sink[w];
+                    local.lost[g] = lost_walk[w];
+                    local.laid_in[g] = laid[w];
+                    local.landed[g] = landed;
+                    local.kept[g] = kept_of[w];
+                }
+            }
+            cross_start[n_entries] = static_cast<int>(cross_entry.size());
+        }
+        RelationMaking made;
+        made.lines = lines_total;
+        made.segments = answers_total;
+        made.answers = answers_total;
+        local.lines = lines_total;
+        local.answers = answers_total;
+        if (ledger) {
+            *ledger = std::move(local);
+        }
+        EntryRelation relation =
+            make_relation(num.entry_count, values, std::move(kept), std::move(lost), by_lines, made);
+        relation.cross_start = std::move(cross_start);
+        relation.cross_entry = std::move(cross_entry);
+        relation.cross_weight = std::move(cross_weight);
+        return relation;
     }
 
 }  // namespace bolt

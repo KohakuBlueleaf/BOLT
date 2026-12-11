@@ -111,6 +111,8 @@ namespace bolt {
         out.carriers = carriers;
         out.S.assign(unknowns, Colour{});
         out.laid_in.assign(unknowns, Colour{});
+        out.crossings.assign(unknowns, Colour{});
+        out.shares.setting = counts.share;
 
         // A source in the FIELD carrier: its field form is its light, added at once, in the
         // cells' order; its lines are not drawn.
@@ -209,9 +211,14 @@ namespace bolt {
         lamp_detail::SequenceMap sequence_map;
         Colour landed{};
         std::string error;
+        // The lines that leave a cell after a field-law event, stopped there (stage 0: the
+        // sources' own lines), in the lines' order.
+        std::vector<lamp_detail::ExitRecord> records;
 #pragma omp parallel
         {
             lamp_detail::Follower follower(carrier, scene, locators, channels, counts);
+            std::vector<lamp_detail::ExitRecord> block_records;
+            follower.record_exits(&block_records);
 #pragma omp for ordered schedule(dynamic, 1)
             for (long block = 0; block < blocks; ++block) {
                 try {
@@ -266,11 +273,74 @@ namespace bolt {
                     }
                 }
 #pragma omp ordered
-                follower.merge_into(&out, &sequence_map, &landed);
+                {
+                    follower.merge_into(&out, &sequence_map, &landed);
+                    for (lamp_detail::ExitRecord& r : block_records) {
+                        records.push_back(std::move(r));
+                    }
+                    block_records.clear();
+                }
             }
         }
         if (!error.empty()) {
             throw std::invalid_argument(error);
+        }
+        // The stages (6.6): every stopped line is shared by ray_share, the beam one source's
+        // lines of the stage in an out-entry: (1 - r) w is laid on the out-entry (S), r w goes
+        // on as the line to its next exit after a field-law event, the next stage.
+        const std::vector<std::unique_ptr<SubCells>> sub =
+            counts.share == ShareSetting::BALANCED ? lamp_detail::make_sub_cells(carrier, scene)
+                                                   : std::vector<std::unique_ptr<SubCells>>{};
+        for (int stage = 0; !records.empty(); ++stage) {
+            std::vector<int> key(records.size());
+            for (std::size_t i = 0; i < records.size(); ++i) {
+                key[i] = records[i].p.source;
+            }
+            const std::vector<Real> r =
+                lamp_detail::stage_shares(records, key, counts.share, sub, &out.shares.r, stage);
+            for (std::size_t i = 0; i < records.size(); ++i) {
+                const Colour field = (1.0 - r[i]) * records[i].p.weight;
+                const std::size_t g = static_cast<std::size_t>(records[i].out);
+                out.S[g] = out.S[g] + field;
+                out.ledger.s_exits = out.ledger.s_exits + field;
+            }
+            std::vector<lamp_detail::ExitRecord> next;
+            const long n = static_cast<long>(records.size());
+            const long record_blocks = (n + lamp_detail::BLOCK_LINES - 1) / lamp_detail::BLOCK_LINES;
+#pragma omp parallel
+            {
+                lamp_detail::Follower follower(carrier, scene, locators, channels, counts);
+                std::vector<lamp_detail::ExitRecord> block_records;
+                follower.record_exits(&block_records);
+#pragma omp for ordered schedule(dynamic, 1)
+                for (long block = 0; block < record_blocks; ++block) {
+                    try {
+                        const long end = std::min(n, (block + 1) * lamp_detail::BLOCK_LINES);
+                        for (long i = block * lamp_detail::BLOCK_LINES; i < end; ++i) {
+                            follower.follow_exit(records[static_cast<std::size_t>(i)],
+                                                 r[static_cast<std::size_t>(i)] *
+                                                     records[static_cast<std::size_t>(i)].p.weight);
+                        }
+                    } catch (const std::exception& e) {
+#pragma omp critical(lamp_side_error)
+                        if (error.empty()) {
+                            error = e.what();
+                        }
+                    }
+#pragma omp ordered
+                    {
+                        follower.merge_into(&out, &sequence_map, &landed);
+                        for (lamp_detail::ExitRecord& x : block_records) {
+                            next.push_back(std::move(x));
+                        }
+                        block_records.clear();
+                    }
+                }
+            }
+            if (!error.empty()) {
+                throw std::invalid_argument(error);
+            }
+            records = std::move(next);
         }
         // The sequences: in the order of their cells, landings by sequence and
         // in-entry (the map's order).

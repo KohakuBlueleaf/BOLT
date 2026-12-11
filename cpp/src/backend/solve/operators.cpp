@@ -144,6 +144,20 @@ namespace bolt {
 
     }  // namespace
 
+    std::vector<Real> out_entry_shares(const Operators& ops, const AssembledScene& scene,
+                                       ShareSetting setting) {
+        const EntryNumbering& num = scene.numbering;
+        std::vector<Real> out(static_cast<std::size_t>(num.entry_count), 0.0);
+        for (std::size_t c = 0; c < num.out_global.size(); ++c) {
+            const BuiltFieldPart* built = c < ops.built.size() ? ops.built[c].get() : nullptr;
+            for (std::size_t o = 0; o < num.out_global[c].size(); ++o) {
+                out[static_cast<std::size_t>(num.out_global[c][o])] =
+                    built ? built->ray_share[o] : ray_share(setting, true, nullptr);
+            }
+        }
+        return out;
+    }
+
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
                                 const FieldBuildCounts& counts, const StorageMode& mode) {
         if (cells.size() != scene.cell_entries.size()) {
@@ -155,6 +169,7 @@ namespace bolt {
         std::map<const FieldPart*, std::shared_ptr<const FieldPart>> converted;
         ops.parts.assign(cells.size(), nullptr);
         ops.losses.assign(cells.size(), nullptr);
+        ops.built.assign(cells.size(), nullptr);
         FieldCache cache;
         for (std::size_t u = 0; u < cells.size(); ++u) {
             UnifiedCell& cell = cells[u];
@@ -172,6 +187,7 @@ namespace bolt {
                     cache.get(cell, entries, counts);
                 ops.parts[u] = std::shared_ptr<const FieldPart>(built, &built->part);
                 ops.losses[u] = std::shared_ptr<const FieldLosses>(built, &built->losses);
+                ops.built[u] = built;
                 if (cache.misses > misses) {
                     ops.lines += built->total_rays;
                     ops.answers += built->total_answers;

@@ -27,7 +27,7 @@ namespace bolt {
         stage.when = When::BEFORE_LOOP;
         stage.needs = {product::CHANNELS};
         stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_SEQUENCES,
-                       product::SOURCE_CARRIERS};
+                       product::SOURCE_CARRIERS, product::LAMP_SHARES, product::LAMP_CROSSINGS};
         const bool maps = counts.pencil_first != PencilFirst::OFF && !pencils.empty();
         if (maps) {
             stage.makes.push_back(product::LIGHT_MAPS);
@@ -68,6 +68,8 @@ namespace bolt {
             ctx.products.make(product::LAMP_LEDGER, side.ledger, name);
             ctx.products.make(product::LAMP_SEQUENCES, side.sequences, name);
             ctx.products.make(product::SOURCE_CARRIERS, side.carriers, name);
+            ctx.products.make(product::LAMP_SHARES, std::move(side.shares), name);
+            ctx.products.make(product::LAMP_CROSSINGS, std::move(side.crossings), name);
             if (maps) {
                 ctx.products.make(product::LIGHT_MAPS, std::move(side.light_maps), name);
             }
@@ -89,7 +91,7 @@ namespace bolt {
                 ctx.products.get<std::vector<char>>(product::KEPT_CELLS);
             KeptLedger ledger;
             EntryRelation relation =
-                kept_relation(ctx.carrier, ctx.scene, chosen, counts, &ledger,
+                exit_relation(ctx.carrier, ctx.scene, ctx.ops, chosen, counts, &ledger,
                               &ctx.products.get<Channels>(product::CHANNELS));
             // The ledger per unit flux of every in-entry, summed with the in-entries'
             // measures: what a field of one radiance in every in-entry of the chosen

@@ -208,7 +208,9 @@ namespace {
         std::map<std::pair<int, int>, int> face_pieces;
         // By (cell, face) at the face level: the tally's flux, the model's, and the error.
         struct FaceItem {
-            Real t = 0.0, m = 0.0, e = 0.0;
+            // The tally's flux, the model's, the tally's error and the model's own variance
+            // (another stream of the lamp end).
+            Real t = 0.0, m = 0.0, e = 0.0, v = 0.0;
         };
         std::map<std::pair<int, int>, FaceItem> faces;
         // By (cell, face) at the face level, where the side gives it: the share of the face's
@@ -289,7 +291,7 @@ namespace {
                 row->cell_flux[b.cell] = {t, model};
             }
             if (level == 0 && err > 0.0 && t > 0.0) {
-                row->faces[{b.cell, b.face}] = {t, model, err};
+                row->faces[{b.cell, b.face}] = {t, model, err, mvar};
                 if (s.stays) {
                     Real all = 0.0, staying = 0.0;
                     for (const int e : b.entries) {
@@ -362,13 +364,14 @@ namespace {
             std::vector<std::pair<Real, std::pair<int, int>>> by_z;
             Real all_flux = 0.0;
             for (const auto& kv : r.faces) {
-                const Real total_e = std::sqrt(kv.second.e * kv.second.e);
+                // The tally's error and the model's own scatter together.
+                const Real total_e = std::sqrt(kv.second.e * kv.second.e + kv.second.v);
                 by_z.push_back({std::fabs(kv.second.m - kv.second.t) / total_e, kv.first});
                 all_flux += kv.second.t;
             }
             std::sort(by_z.rbegin(), by_z.rend());
             if (!by_z.empty() && by_z[0].first > 3.0) {
-                std::printf("    faces beyond 3 errors (cell, face: deviation of the model, in errors; share of "
+                std::printf("    faces beyond 3 errors of the tally and the model's own scatter (cell, face: deviation of the model, in errors; share of "
                             "the flux):");
                 for (int i = 0; i < top + 4 && i < static_cast<int>(by_z.size()) &&
                                 by_z[static_cast<std::size_t>(i)].first > 3.0;
@@ -376,7 +379,7 @@ namespace {
                     const auto key = by_z[static_cast<std::size_t>(i)].second;
                     const Row::FaceItem& f = r.faces.at(key);
                     std::printf(" (%d,%d: %+.4f, %+.1f, %.3f)", key.first, key.second,
-                                (f.m - f.t) / f.t, (f.m - f.t) / f.e, f.t / all_flux);
+                                (f.m - f.t) / f.t, (f.m - f.t) / std::sqrt(f.e * f.e + f.v), f.t / all_flux);
                 }
                 std::printf("\n");
             }
@@ -462,6 +465,20 @@ int main(int argc, char** argv) {
     const Real min_hits = static_cast<Real>(key("minhits", 30));
     const int top = static_cast<int>(key("top", 4));
     const bool arrangement = key("arrangement", 0) != 0;
+    // share=field|rays|balanced: how a line leaving a cell after a field-law event is shared
+    // between the field and the rays (ray_share; default balanced).
+    ShareSetting share = ShareSetting::BALANCED;
+    if (keys.count("share")) {
+        const std::string& v = keys.at("share");
+        if (v == "field") {
+            share = ShareSetting::ALL_FIELD;
+        } else if (v == "rays") {
+            share = ShareSetting::ALL_RAYS;
+        } else if (v != "balanced") {
+            std::fprintf(stderr, "share is field, rays or balanced\n");
+            return 2;
+        }
+    }
 
     auto t0 = Clock::now();
     std::vector<UnifiedCell> cells;
@@ -543,6 +560,7 @@ int main(int argc, char** argv) {
     lamp.sequence_length = 4;
     lamp.field_sources = key("field_sources", 0) != 0;
     lamp.stream = stream;
+    lamp.share = share;
     FrameCounts fc;
     fc.handover_m = hm;
     fc.table_q = q;
@@ -551,6 +569,7 @@ int main(int argc, char** argv) {
     fc.builder.l_d = ld;
     fc.builder.max_events = events;
     fc.builder.stream = stream;
+    fc.builder.share = share;
     fc.solve.max_rounds = rounds;
     const std::string storage = keys.count("storage") ? keys["storage"] : "sparse";
     if (storage == "sparse") {
@@ -623,15 +642,9 @@ int main(int argc, char** argv) {
     }
     std::printf("\n");
     const EntryRelation* frame_relation = &frame.products.get<EntryRelation>(product::KEPT_RELATION);
-    // Another stream of the relation: its own scatter, taken off in the rows.
-    EntryRelation relation2;
-    KeptCounts kc;
-    kc.l_p = lp;
-    kc.l_d = ld;
-    kc.max_events = events;
-    kc.max_steps = 64 * events;
-    kc.stream = stream + 3000;
-    relation2 = kept_relation(carrier, scene, chosen, kc, nullptr);
+    // The relation is made from the builder's own exits (one walk): another stream of it would
+    // need another build; the rows take off the lamp end's scatter only.
+    const EntryRelation& relation2 = *frame_relation;
     const FieldSolution sol2 =
         solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2);
 
@@ -649,6 +662,9 @@ int main(int argc, char** argv) {
     tc.max_steps = steps;
     tc.stream = stream + 1000;
     tc.by_lines = chosen;
+    tc.share = share;
+    tc.cell_share = out_entry_shares(ops, scene, share);
+    tc.lamp_share = frame.products.get<LampShares>(product::LAMP_SHARES);
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
     std::printf("tally: %d batches x %ld particles, %.1f s\n", batches, particles,
                 seconds_since(t0));
@@ -748,12 +764,81 @@ int main(int argc, char** argv) {
         }
     }
 
-    Row ra, rb, rc, rd_out, rd_in;
+    // THE TOTAL: every crossing of a face, field and rays together, against the tally's (no label).
+    // The solve's: the field (u on an out-entry, the in-field on an in-entry) plus the lamp's
+    // rays that cross (the lamp end's crossings) plus the relation's rays that cross (its
+    // crossings applied to the in-field).
+    std::vector<Real> total(entries, 0.0), total2(entries, 0.0), t_total(entries), t_total_err(entries);
+    std::vector<Real> b_total(blocks.size()), b_total_err(blocks.size());
+    {
+        const std::vector<Colour>& lamp_cross = frame.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS);
+        std::vector<Colour> rel_cross(static_cast<std::size_t>(num.unknown_count), Colour{}),
+            rel_cross2(static_cast<std::size_t>(num.unknown_count), Colour{});
+        apply_crossings(*frame_relation, sol.in_field, rel_cross);
+        apply_crossings(*frame_relation, sol2.in_field, rel_cross2);
+        for (std::size_t e = 0; e < entries; ++e) {
+            const bool out = num.side_of[e] == SIDE_OUT;
+            total[e] = (out ? u[e] : xu[e]) + mean3(lamp_cross[e]) + mean3(rel_cross[e]);
+            total2[e] = (out ? u2[e] : xu2[e]) + mean3(side2.crossings[e]) + mean3(rel_cross2[e]);
+            t_total[e] = mean3(tally.total.mean[e]);
+            t_total_err[e] = mean3(tally.total.error[e]);
+        }
+        for (std::size_t j = 0; j < blocks.size(); ++j) {
+            b_total[j] = mean3(tally.block_total.mean[j]);
+            b_total_err[j] = mean3(tally.block_total.error[j]);
+        }
+        // The flux-weighted mean ray share of the exits after a field-law event: the builder's
+        // exits weighted by the solved in-field of their in-entry.
+        // (Where the field holds no light, ALL_RAYS's, the exits are weighted by their own weight.)
+        Real rw = 0.0, ww = 0.0, rw0 = 0.0, ww0 = 0.0;
+        for (std::size_t c = 0; c < ops.built.size(); ++c) {
+            const BuiltFieldPart* built = ops.built[c].get();
+            if (!built) {
+                continue;
+            }
+            for (std::size_t j = 0; j + 1 < built->exit_start.size(); ++j) {
+                const Real x = mean3(sol.in_field[static_cast<std::size_t>(num.in_global[c][j])]);
+                for (int k = built->exit_start[j]; k < built->exit_start[j + 1]; ++k) {
+                    const BuiltExit& ex = built->exits[static_cast<std::size_t>(k)];
+                    if (ex.field_law) {
+                        const Real w = mean3(ex.weight) * x;
+                        rw += built->ray_share[static_cast<std::size_t>(ex.out)] * w;
+                        ww += w;
+                        rw0 += built->ray_share[static_cast<std::size_t>(ex.out)] * mean3(ex.weight);
+                        ww0 += mean3(ex.weight);
+                    }
+                }
+            }
+        }
+        {
+            // What the handed-on exits cost: each built part once (the cache shares them).
+            std::vector<const BuiltFieldPart*> parts;
+            for (const auto& b : ops.built) {
+                if (b && std::find(parts.begin(), parts.end(), b.get()) == parts.end()) {
+                    parts.push_back(b.get());
+                }
+            }
+            long exits = 0, lines = 0;
+            for (const BuiltFieldPart* b : parts) {
+                exits += static_cast<long>(b->exits.size());
+                lines += b->total_rays;
+            }
+            std::printf("handed-on exits: %ld of the builder's %ld lines, %zu bytes each, %.1f MB\n", exits, lines,
+                        sizeof(BuiltExit), static_cast<Real>(exits) * static_cast<Real>(sizeof(BuiltExit)) / 1e6);
+        }
+        std::printf("share %s: the flux-weighted mean ray share of the cells' exits after a field-law event %.4f\n",
+                    share == ShareSetting::ALL_FIELD ? "field" : share == ShareSetting::ALL_RAYS ? "rays" : "balanced",
+                    ww > 0.0 ? rw / ww : ww0 > 0.0 ? rw0 / ww0 : 0.0);
+    }
+
+    Row ra, rb, rc, rd_out, rd_in, rt_out, rt_in;
     ra.name = "(a) lamp end: S, first exit";
     rb.name = "(b) cell operators alone";
     rc.name = "(c) transport alone";
     rd_out.name = "(d) solve: u, out-flux";
     rd_in.name = "(d) solve: in-field (xu + laid in), in-flux";
+    rt_out.name = "(t) TOTAL, field + rays: out-flux";
+    rt_in.name = "(t) TOTAL, field + rays: in-flux";
     accumulate(&ra, {&s_vec, &first, &first_err, &s_vec, &s2_vec, &b_first, &b_first_err, true, &stays}, scene,
                blocks, min_hits, hit_scale);
     accumulate(&rb, {&cell_pred, &after, &after_err, &u, &cell_pred2, &b_after, &b_after_err, true, &stays}, scene,
@@ -764,14 +849,40 @@ int main(int argc, char** argv) {
                min_hits, hit_scale);
     accumulate(&rd_in, {&xu, &after, &after_err, &xu, &xu2, &b_after, &b_after_err, false}, scene,
                blocks, min_hits, hit_scale);
+    accumulate(&rt_out, {&total, &t_total, &t_total_err, &total, &total2, &b_total, &b_total_err, true, &stays}, scene,
+               blocks, min_hits, hit_scale);
+    accumulate(&rt_in, {&total, &t_total, &t_total_err, &total, &total2, &b_total, &b_total_err, false}, scene,
+               blocks, min_hits, hit_scale);
     // (b) and (c) need the model of the blocks as the sums of the entries' models: the
     // accumulate above sums `model` over the block; the (b) model is by out-entry, the (c)
     // model by in-entry.
     std::printf("\nTHE TABLE (flux-weighted systematic deviation w of the model from the tally, the "
                 "tally's mean error err, rms z, items beyond 3, model total over tally total; "
                 "items held: the model's value reaches at least %.0f particles)\n", min_hits);
-    for (const Row* r : {&ra, &rb, &rc, &rd_out, &rd_in}) {
+    for (const Row* r : {&ra, &rb, &rc, &rd_out, &rd_in, &rt_out, &rt_in}) {
         print_row(*r, top);
+    }
+    // faces=C:F,C:F: every row on those faces (the model's relative deviation from the tally, in
+    // the tally's errors).
+    if (keys.count("faces")) {
+        const std::string& list = keys.at("faces");
+        std::size_t pos = 0;
+        while (pos < list.size()) {
+            const std::size_t comma = list.find(',', pos);
+            int c = -1, f = -1;
+            std::sscanf(list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos).c_str(), "%d:%d", &c, &f);
+            std::printf("FACE (%d,%d):", c, f);
+            for (const Row* r : {&ra, &rb, &rc, &rd_out, &rd_in, &rt_out, &rt_in}) {
+                const auto it = r->faces.find({c, f});
+                if (it != r->faces.end()) {
+                    std::printf(" | %s: model %.4e tally %.4e (%+.2f %%, %+.1f errors)", r->name.substr(0, 3).c_str(),
+                                it->second.m, it->second.t, 100.0 * (it->second.m - it->second.t) / it->second.t,
+                                (it->second.m - it->second.t) / std::sqrt(it->second.e * it->second.e + it->second.v));
+                }
+            }
+            std::printf("\n");
+            pos = comma == std::string::npos ? list.size() : comma + 1;
+        }
     }
     // sources=C:F: row (c) on the in-face F of cell C by where its light comes from: every
     // out-piece the transport lands on that face, with the tally's FIELD out-flux of the piece

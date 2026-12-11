@@ -67,6 +67,21 @@ namespace bolt {
         }
     }
 
+    void apply_crossings(const EntryRelation& r, const std::vector<Colour>& x,
+                         std::vector<Colour>& y) {
+        if (r.cross_start.empty()) {
+            return;
+        }
+        for (int i = 0; i < r.entries; ++i) {
+            const Colour xi = x[static_cast<std::size_t>(i)];
+            for (int k = r.cross_start[static_cast<std::size_t>(i)];
+                 k < r.cross_start[static_cast<std::size_t>(i) + 1]; ++k) {
+                const std::size_t e = static_cast<std::size_t>(r.cross_entry[static_cast<std::size_t>(k)]);
+                y[e] = y[e] + r.cross_weight[static_cast<std::size_t>(k)] * xi;
+            }
+        }
+    }
+
     EntryRelation relation_from_kept_blocks(const Operators& ops, const AssembledScene& scene,
                                             const std::vector<char>& by_lines) {
         const EntryNumbering& num = scene.numbering;

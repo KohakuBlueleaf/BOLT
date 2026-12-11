@@ -10,9 +10,14 @@
 //               line i = n of an event); every pass and every ray line (i < n) keeps a
 //               particle never mixed, across cells;
 //   after       particles that are mixed: they have taken a field-law line;
-//   first_exit  by out-entry, the first exit of each particle from the cell of its first
-//               field-law line (every line of that cell's walk after the field-law line
-//               counts its own first exit): the quantity the lamp side's S stands for.
+//   first_exit  by out-entry, the field part (ray_share's 1 - r, the label below) of each
+//               exit after a field-law event of the part of the particle that is still the
+//               lamp's: the quantity the lamp side's S stands for (with ALL_FIELD: the first
+//               exit from the cell of the particle's first field-law line);
+//   field, ray  the label: at an exit after a field-law event (1 - r) of the particle is FIELD
+//               and r RAY; at an exit with none it is RAY where the cell's unmixed light goes by
+//               lines (else as it was); a particle laid in a cell with no ray part is FIELD;
+//   total       every crossing (before + after): no label.
 #pragma once
 
 #include <cstdint>
@@ -36,6 +41,15 @@ namespace bolt {
         // The cells whose unmixed light goes by lines (a vector by cell; empty: none): the
         // state of a particle, FIELD or RAY, below.
         std::vector<char> by_lines;
+        // The label of a particle at an exit after a field-law event (ray_share, as the stages
+        // that carry the light take it): the setting; by global out-entry the ray share of the
+        // cell's own lines there (out_entry_shares: the builder's beams; empty: the setting's
+        // share with no beam); the lamp end's shares (by source, stage and out-entry) for the
+        // part of the particle that is still the lamp's. ALL_FIELD with none is the label by the
+        // kind of event.
+        ShareSetting share = ShareSetting::ALL_FIELD;
+        std::vector<Real> cell_share;
+        LampShares lamp_share;
     };
 
     // The mean over the batches of a flux by global entry and the standard error of that
@@ -53,10 +67,12 @@ namespace bolt {
         // rays) it is RAY, if not (it is in bins: the empty space always) its state is as it
         // was. With no cell chosen FIELD is `after` and RAY is `before`, to the bit.
         TallyFlux field, ray;
+        // Every crossing, with no label: before + after.
+        TallyFlux total;
         // By block (the `blocks` given): each flux summed over the block's entries, each
         // batch summed first, so the standard error is that of the sum (entries of one
         // block are not independent).
-        TallyFlux block_before, block_after, block_first_exit, block_field, block_ray;
+        TallyFlux block_before, block_after, block_first_exit, block_field, block_ray, block_total;
         // The ledger summed over the batches: the weight of every particle ends in the
         // sink, absorbed, cut, lost, or `laid_in` (held by a cell with no ray part, at
         // the in-entry it is counted in); the S members are zero.

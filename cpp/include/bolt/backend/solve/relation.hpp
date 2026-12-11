@@ -56,6 +56,11 @@ namespace bolt {
         // cells whose unmixed light goes by lines).
         std::vector<char> by_lines;
         RelationMaking made;
+        // The rays' crossings by global in-entry (CSR, `cross_start` has entries + 1 places or
+        // is empty): of the flux that enters by the in-entry, what crosses each global entry as
+        // a ray (the light the field does not hold where it crosses); empty where not made.
+        std::vector<int> cross_start, cross_entry;
+        std::vector<Colour> cross_weight;
 
         // The values stored (rows, and the two vectors by entry) and the multiply-adds of
         // one application (a value, a channel).
@@ -80,6 +85,10 @@ namespace bolt {
     // y place is written by one thread).
     void apply_relation(const EntryRelation& relation, const std::vector<Colour>& x,
                         std::vector<Colour>& y);
+
+    // y += C x: the rays' crossings of the relation (by global entry) of the in-field x.
+    void apply_crossings(const EntryRelation& relation, const std::vector<Colour>& x,
+                         std::vector<Colour>& y);
 
     // The relation that holds exactly the chosen cells' own KEPT blocks: each column of a
     // chosen cell's KEPT blocks (IN -> OUT, any stored format) lands on the same cell's

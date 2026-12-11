@@ -355,6 +355,7 @@ namespace bolt {
             lines.max_events = counts.builder.max_events;
             lines.max_steps = 64 * counts.builder.max_events;
             lines.stream = counts.builder.stream + 2000;
+            lines.share = counts.builder.share;
             all.push_back(kept_relation_stage(lines));
             return all;
         }
