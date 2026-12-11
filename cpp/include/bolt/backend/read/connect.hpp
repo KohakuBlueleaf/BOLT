@@ -28,10 +28,6 @@ namespace bolt {
                           ReadStats* stats) const;
 
     private:
-        Colour transmit(int cell, const LineSegment& segment) const;
-        Colour transmittance(int e, const LineSegment& leaving, Vec3 target,
-                             int target_cell, std::uint64_t key) const;
-
         const Carrier& carrier_;
         std::vector<int> sources_;
     };

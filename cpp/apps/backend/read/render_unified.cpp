@@ -129,31 +129,28 @@ int main(int argc, char** argv) {
                 key("bkey", 1), lamp.lines, lamp.direction_side, key("lkey", 5),
                 solve_options.max_rounds, events, steps);
 
-    const Arrangement arrangement = make_arrangement(name, width, height, counts);
-    std::vector<UnifiedCell> cells;
-    for (const HandmadeCell& h : arrangement.cells) {
-        cells.push_back(h.cell);
-    }
+    counts.handover_m = hm;
+    counts.table_q = q;
+    counts.table_s = s;
     auto t0 = std::chrono::steady_clock::now();
-    AssembledScene scene = assemble(cells, hm, q, s);
-    std::printf("assembled %zu cells: %d entries, %.1f s\n", cells.size(),
-                scene.numbering.entry_count, seconds_since(t0));
-    // The stage that binds every cell to the assembly's entries.
-    t0 = std::chrono::steady_clock::now();
-    const Operators ops = prepare_operators(cells, scene, counts.passage);
+    // The arrangement through the back end's first stages: assemble, prepare_operators,
+    // the table's ray parts; every cell bound to the assembly's entries.
+    BoundArrangement bound = bind(make_arrangement(name, width, height, counts), counts);
+    const std::vector<UnifiedCell>& cells = bound.cells;
+    const AssembledScene& scene = bound.scene;
+    const Operators& ops = bound.operators;
     int in_entries = 0;
     for (const std::vector<int>& list : scene.numbering.in_global) {
         in_entries += static_cast<int>(list.size());
     }
-    std::printf("operators: %ld cells built by the builder (%ld from its cache), %ld "
-                "expressed, builder lines %ld (%.1f an in-entry of the scene), %.1f s\n",
-                ops.builds, ops.cache_hits, ops.expressed, ops.lines,
-                Real(ops.lines) / in_entries, seconds_since(t0));
-    std::vector<const UnifiedCell*> pointers;
-    for (const UnifiedCell& c : cells) {
-        pointers.push_back(&c);
-    }
-    const Carrier carrier(pointers);
+    std::printf("bound %zu cells: %d entries; operators: %ld cells built by the builder "
+                "(%ld from its cache), %ld expressed, builder lines %ld (%.1f an in-entry "
+                "of the scene), %.1f s\n",
+                cells.size(), scene.numbering.entry_count, ops.builds, ops.cache_hits,
+                ops.expressed, ops.lines, Real(ops.lines) / in_entries,
+                seconds_since(t0));
+    const Carrier carrier(bound.pointers());
+    const CarryCamera& camera = bound.camera;
 
     t0 = std::chrono::steady_clock::now();
     const LampSide side = lamp_side(carrier, scene, lamp);
@@ -193,7 +190,7 @@ int main(int argc, char** argv) {
     walk.stream = 7;
     t0 = std::chrono::steady_clock::now();
     const CarryPicture truth =
-        carry_render(carrier, arrangement.camera, truth_samples, walk);
+        carry_render(carrier, camera, truth_samples, walk);
     std::printf("truth (the rays-only walk) %d spp: %.1f s\n", truth_samples,
                 seconds_since(t0));
     const std::string truth_base = std::string(BOLT_OUT_DIR) + "/" + name + "_unified" +
@@ -216,7 +213,7 @@ int main(int argc, char** argv) {
         options.stream = 11;
         t0 = std::chrono::steady_clock::now();
         const Reader reader(carrier, inputs, options);
-        const ReadPicture picture = read_render(reader, arrangement.camera, samples);
+        const ReadPicture picture = read_render(reader, camera, samples);
         const ReadStats& r = picture.stats;
         std::printf("read e = %s, %dx%d, %d spp: %.1f s; camera events %ld, lattice lines "
                     "%ld, line events %ld, answers %ld (+ %ld for the reader's own light), "

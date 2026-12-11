@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "bolt/backend/carry/transmittance.hpp"
+
 namespace bolt {
 
     namespace {
@@ -19,67 +21,6 @@ namespace bolt {
                 sources_.push_back(c);
             }
         }
-    }
-
-    Colour Connector::transmit(int cell, const LineSegment& segment) const {
-        const RayPart& r = carrier_.cell(cell).rays;
-        return r.transmit ? r.transmit(segment) : Colour{};
-    }
-
-    Colour Connector::transmittance(int e, const LineSegment& leaving, Vec3 target,
-                                    int target_cell, std::uint64_t key) const {
-        const UnifiedCell& E = carrier_.cell(e);
-        Colour T{1.0, 1.0, 1.0};
-        LineSegment seg = leaving;
-        if (leaving.face < 0) {
-            return T * transmit(e, seg);
-        }
-        const Vec3 exit_local =
-            E.geometry.faces[static_cast<std::size_t>(leaving.face)].point(leaving.st);
-        seg.length = length(exit_local - leaving.origin);
-        T = T * transmit(e, seg);
-        Vec3 pos = E.placement.to_world(exit_local);
-        const Vec3 start = E.placement.to_world(leaving.origin);
-        const Vec3 dir = normalize(target - start);
-        const Real full = length(target - start);
-        Across x = carrier_.across(e, leaving.face, pos, key);
-        int skip = e;
-        // Every cell the segment crosses is one entry and one exit, so the count of cells
-        // bounds the loop.
-        for (int guard = 0; guard <= 2 * carrier_.count(); ++guard) {
-            if (x.cell < 0) {
-                CarrierHit h;
-                const Real remaining = length(target - pos);
-                if (!carrier_.first_region(pos, dir, skip, key, &h) ||
-                    (h.cell != target_cell && h.distance >= remaining)) {
-                    return T;
-                }
-                x = {h.cell, h.face, h.st};
-                pos = h.point;
-            }
-            if (x.cell == target_cell) {
-                return T;
-            }
-            const UnifiedCell& C = carrier_.cell(x.cell);
-            const Vec3 o = C.placement.to_local(pos);
-            const Vec3 d = C.placement.to_local_direction(dir);
-            RayExit ex;
-            if (!ray_exit(C.geometry, o, d, ex)) {
-                return {};
-            }
-            // The cell is given the whole segment, from the event to the target, in its
-            // frame, with where it leaves this cell.
-            const LineSegment sg{C.placement.to_local(start), d, full, ex.face, ex.st};
-            T = T * transmit(x.cell, sg);
-            if (largest(T) <= 0.0) {
-                return T;
-            }
-            pos = C.placement.to_world(ex.point);
-            const int left = x.cell;
-            x = carrier_.across(left, ex.face, pos, key);
-            skip = left;
-        }
-        return {};
     }
 
     Colour Connector::connection(int e, const Answer& a, Vec3 xw, Colour weight,
@@ -121,7 +62,7 @@ namespace bolt {
             return {};
         }
         stats->connections += 1;
-        const Colour T = transmittance(e, kv.leaving, pw, s, key);
+        const Colour T = segment_transmittance(carrier_, e, kv.leaving, pw, s, key);
         if (largest(T) <= 0.0) {
             stats->blocked += 1;
             return {};
