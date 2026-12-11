@@ -140,8 +140,9 @@ namespace bolt {
                 seg.length = length(exit_local - leaving.origin);
                 T = T * transmit(e, seg);
                 Vec3 pos = E.placement.to_world(exit_local);
-                const Vec3 dir =
-                    normalize(target - E.placement.to_world(leaving.origin));
+                const Vec3 start = E.placement.to_world(leaving.origin);
+                const Vec3 dir = normalize(target - start);
+                const Real full = length(target - start);
                 Across x = carrier_.across(e, leaving.face, pos, key);
                 int skip = e;
                 // Every cell the segment crosses is one entry and one exit, so the
@@ -167,7 +168,11 @@ namespace bolt {
                     if (!ray_exit(C.geometry, o, d, ex)) {
                         return {};
                     }
-                    const LineSegment sg{o, d, std::max<Real>(0.0, ex.distance),
+                    // The cell is given the whole segment, from the event to the
+                    // target, in its frame, with where it leaves this cell (as the
+                    // kernel's `leaving` is given): a surface in the face it enters by
+                    // is then crossed, not merely started on.
+                    const LineSegment sg{C.placement.to_local(start), d, full,
                                          ex.face, ex.st};
                     T = T * transmit(x.cell, sg);
                     if (largest(T) <= 0.0) {

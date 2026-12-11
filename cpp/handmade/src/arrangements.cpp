@@ -1,10 +1,8 @@
 #include "bolt/handmade/arrangements.hpp"
 
-#include <cmath>
 #include <stdexcept>
 
 #include "bolt/carry/rays_from_field.hpp"
-#include "bolt/core/numerics.hpp"
 #include "bolt/handmade/empty_space.hpp"
 
 namespace bolt {
@@ -35,26 +33,6 @@ namespace bolt {
                 h.cell.placement.origin = 0.5 * (lo + hi);
                 out->cells.push_back(std::move(h));
             }
-            // MARKED, to go when the cells' own transmit blocks (cells.cpp): the
-            // hand-written cells' transmit lets every segment through; a segment
-            // that enters by the face that holds the surface meets it at distance 0, so
-            // it is blocked (the origin lies in the face's plane to owner_face_plane of
-            // the face's size, and the direction goes in).
-            static void closed_surface(HandmadeCell* h, int face) {
-                const FaceGeometry g =
-                    h->cell.geometry.faces[static_cast<std::size_t>(face)];
-                const Vec3 m = g.normal();
-                const Real reach =
-                    numerics().owner_face_plane * std::max(length(g.eu), length(g.ev));
-                const auto base = h->cell.rays.transmit;
-                h->cell.rays.transmit = [=](const LineSegment& s) {
-                    if (dot(s.direction, m) < 0.0 &&
-                        std::fabs(dot(s.origin - g.origin, m)) <= reach) {
-                        return Colour{};
-                    }
-                    return base(s);
-                };
-            }
             // The table's ray part for a cell that gives the field part only.
             HandmadeCell tabled(HandmadeCell h) const {
                 if (parts == SlabParts::FIELD_ONLY) {
@@ -64,18 +42,13 @@ namespace bolt {
             }
             void slab(Vec3 lo, Vec3 hi, int face, Colour rho) const {
                 const Vec3 half = 0.5 * (hi - lo);
-                HandmadeCell h = diffuse_slab(half, counts.n, counts.K, face, rho,
-                                              parts, counts.passage);
-                if (parts != SlabParts::FIELD_ONLY) {
-                    closed_surface(&h, face);
-                }
-                place(tabled(std::move(h)), lo, hi);
+                place(tabled(diffuse_slab(half, counts.n, counts.K, face, rho, parts,
+                                          counts.passage)),
+                      lo, hi);
             }
             void mirror(Vec3 lo, Vec3 hi, int face, Colour k) const {
-                HandmadeCell h =
-                    mirror_slab(0.5 * (hi - lo), counts.n, counts.K, face, k);
-                closed_surface(&h, face);
-                place(std::move(h), lo, hi);
+                place(mirror_slab(0.5 * (hi - lo), counts.n, counts.K, face, k), lo,
+                      hi);
             }
             // The panel: a diffuse slab (albedo 0.5) that also emits PANEL_LE over its
             // whole face: the source of the lamp cell of the same box, and the emission
@@ -111,7 +84,6 @@ namespace bolt {
                     }
                     return a;
                 };
-                closed_surface(&h, face);
                 place(std::move(h), lo, hi);
             }
 
