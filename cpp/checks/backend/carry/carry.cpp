@@ -153,6 +153,9 @@ namespace {
     struct Carried {
         Picture picture;
         Ledger ledger;
+        // The framework's builder: cells built, cells that took a built part from the
+        // cache.
+        long builds = 0, cache_hits = 0;
     };
 
     Carried carry(const std::string& name, int w, int h, int samples) {
@@ -160,7 +163,10 @@ namespace {
             bind(make_arrangement(name, w, h, counts()), counts());
         const Carrier carrier(a.pointers());
         const CarryPicture r = carry_render(carrier, a.camera, samples, walk_options());
-        return {{r.width, r.height, r.mean, r.error}, r.ledger};
+        return {{r.width, r.height, r.mean, r.error},
+                r.ledger,
+                a.operators.builds,
+                a.operators.cache_hits};
     }
 
     Picture trace_scene(const Scene& scene, int samples) {
@@ -461,7 +467,51 @@ int main(int argc, char** argv) {
     check_slab("slab_point", w, h, samples);
     check_slab("slab_env", w, h, samples);
 
-    for (const char* name : {"room_glass", "room_glossy"}) {
+    {
+        // The remaining hand-written operators, each in a room whose path tracer's
+        // picture exists (the scene room with the walls' albedos set to what the
+        // operators give).
+        const Carried product = carry("room_product", w, h, samples);
+        report("room_product against the path tracer on the scene room",
+               compare(product.picture,
+                       trace_scene(scene_by_name("room", w, h), samples)));
+        ledger_row("room_product", product.ledger);
+
+        // A wall that gives the field part only, declared zero, is a black wall.
+        const Carried zero = carry("room_zero_field", w, h, samples);
+        Scene black = scene_by_name("room", w, h);
+        black.materials[3].rho = Colour{};
+        report("room_zero_field against the scene room with the right wall black",
+               compare(zero.picture, trace_scene(black, samples)));
+        ledger_row("room_zero_field", zero.ledger);
+
+        // The same operator placed twice, the second turned: built once.
+        const Carried twice = carry("room_twice", w, h, samples);
+        Scene same = scene_by_name("room", w, h);
+        same.materials[3].rho = same.materials[2].rho;
+        report("room_twice against the scene room with both side walls alike",
+               compare(twice.picture, trace_scene(same, samples)));
+        ledger_row("room_twice", twice.ledger);
+        // MEASURED, not held: the builder's key compares the pieces bit for bit, and a
+        // cell turned by half a turn has its pieces' polygons in its own frame to the
+        // last bit of rounding different (a differing word is 1 ulp), so no hit.
+        std::printf("    room_twice: the builder built %ld cells and took %ld from its "
+                    "cache (the two walls are one description, the second turned)\n",
+                    twice.builds, twice.cache_hits);
+
+        // Walls of the three kinds: the BOTH and RAYS_ONLY walls are the plain room's,
+        // the FIELD_ONLY back wall is its bins' average: reported, not held.
+        const Carried mixed = carry("room_mixed_gives", w, h, samples);
+        const Compared cm =
+            compare(mixed.picture, trace_scene(scene_by_name("room", w, h), samples));
+        std::printf("    room_mixed_gives against the scene room: mean deviation %+.3e "
+                    "(%+.2f standard errors), blocks beyond 3: %d of %d, worst block "
+                    "%.2f\n",
+                    cm.deviation, cm.z, cm.beyond3, cm.blocks, cm.worst);
+        ledger_row("room_mixed_gives", mixed.ledger);
+    }
+    for (const char* name :
+         {"room_glass", "room_moved", "room_glossy", "room_gallery"}) {
         // No reference on main yet: the ledger only.
         const Carried c = carry(name, w, h, samples);
         if (big) {

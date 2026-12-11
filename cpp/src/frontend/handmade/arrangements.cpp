@@ -12,7 +12,7 @@ namespace bolt {
 
     namespace {
 
-        // The room's interior is [0, W] x [0, H] x [0, D]; its walls are T thick (the
+        // The room's interior is [0, W] x [0, H] x [0, D]; its walls are T t (the
         // scenes' own numbers).
         constexpr Real W = 4.0, H = 3.0, D = 5.0, T = 0.2;
 
@@ -30,24 +30,51 @@ namespace bolt {
             const ArrangementCounts& counts;
             SlabParts parts;
             Arrangement* out;
+            // The walls' thickness.
+            Real t = T;
 
             // Places a cell of the box [lo, hi].
             void place(HandmadeCell h, Vec3 lo, Vec3 hi) const {
                 h.cell.placement.origin = 0.5 * (lo + hi);
                 out->cells.push_back(std::move(h));
             }
-            // The table's ray part for a cell that gives the field part only.
-            HandmadeCell tabled(HandmadeCell h) const {
-                if (parts == SlabParts::FIELD_ONLY) {
+            void slab_as(Vec3 lo, Vec3 hi, int face, Colour rho, SlabParts as) const {
+                const Vec3 half = 0.5 * (hi - lo);
+                HandmadeCell h = diffuse_slab(half, counts.n, counts.K, face, rho, as,
+                                              counts.passage);
+                if (as == SlabParts::FIELD_ONLY) {
                     h.cell.rays = rays_from_field(h.cell, h.entries);
                 }
-                return h;
+                place(std::move(h), lo, hi);
             }
             void slab(Vec3 lo, Vec3 hi, int face, Colour rho) const {
-                const Vec3 half = 0.5 * (hi - lo);
-                place(tabled(diffuse_slab(half, counts.n, counts.K, face, rho, parts,
-                                          counts.passage)),
+                slab_as(lo, hi, face, rho, parts);
+            }
+            // The wall that is the diffuse slab with a private unknown and its
+            // callbacks (the product of the solved in-light).
+            void product_wall(Vec3 lo, Vec3 hi, int face, Colour rho) const {
+                place(diffuse_slab_with_product(0.5 * (hi - lo), counts.n, counts.K,
+                                                face, rho, counts.passage),
                       lo, hi);
+            }
+            // The wall that gives the field part only, declared zero: it reflects
+            // nothing (a black wall; its premise is false).
+            void zero_wall(Vec3 lo, Vec3 hi, int face, Colour rho) const {
+                place(zero_field_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho),
+                      lo, hi);
+            }
+            // Two walls of ONE cell description: the second is the first turned half a
+            // turn about the vertical axis, standing at the other side of the room.
+            void twice_walls(Vec3 lo, Vec3 hi, int face, Colour rho, Vec3 lo2,
+                             Vec3 hi2) const {
+                const HandmadeCell first =
+                    diffuse_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho,
+                                 SlabParts::RAYS_ONLY, counts.passage);
+                HandmadeCell second = first;
+                second.cell.placement.axis = {Vec3{-1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0},
+                                              Vec3{0.0, 0.0, -1.0}};
+                place(first, lo, hi);
+                place(std::move(second), lo2, hi2);
             }
             void mirror(Vec3 lo, Vec3 hi, int face, Colour k) const {
                 place(mirror_slab(0.5 * (hi - lo), counts.n, counts.K, face, k), lo,
@@ -99,41 +126,71 @@ namespace bolt {
                       lo, hi);
             }
 
+            // What differs in the rooms built on the shell.
+            struct Shell {
+                enum class Top { LAMP, PLAIN, OPEN } top = Top::LAMP;
+                bool glossy_floor = false;
+                // The left wall is the product slab; the right wall is the zero-field
+                // slab; the two side walls are one description placed twice.
+                bool product_left = false, zero_right = false, twice_sides = false;
+                // The parts the walls give where they are not the arrangement's.
+                SlabParts left = SlabParts::BOTH, right = SlabParts::BOTH,
+                          front = SlabParts::BOTH;
+                bool own_parts = false;
+            };
+            using Top = Shell::Top;
+
             // The shell: floor, ceiling (four boxes about the panel [1.5, 2.5] x [2, 3]
             // in x, z; the panel is the lamp, an ordinary ceiling box, or no ceiling at
             // all), the side walls and the front wall; the back wall is `back`.
-            enum class Top { LAMP, PLAIN, OPEN };
-            void shell(Top top, bool glossy = false) const {
-                if (glossy) {
-                    glossy_floor({-T, -T, -T}, {W + T, 0.0, D + T});
+            void shell(const Shell& o) const {
+                if (o.glossy_floor) {
+                    glossy_floor({-t, -t, -t}, {W + t, 0.0, D + t});
                 } else {
-                    slab({-T, -T, -T}, {W + T, 0.0, D + T}, PLUS_Y, FLOOR);
+                    slab({-t, -t, -t}, {W + t, 0.0, D + t}, PLUS_Y, FLOOR);
                 }
-                if (top != Top::OPEN) {
-                    slab({-T, H, -T}, {W + T, H + T, 2.0}, MINUS_Y, CEILING);
-                    slab({-T, H, 3.0}, {W + T, H + T, D + T}, MINUS_Y, CEILING);
-                    slab({-T, H, 2.0}, {1.5, H + T, 3.0}, MINUS_Y, CEILING);
-                    slab({2.5, H, 2.0}, {W + T, H + T, 3.0}, MINUS_Y, CEILING);
+                if (o.top != Top::OPEN) {
+                    slab({-t, H, -t}, {W + t, H + t, 2.0}, MINUS_Y, CEILING);
+                    slab({-t, H, 3.0}, {W + t, H + t, D + t}, MINUS_Y, CEILING);
+                    slab({-t, H, 2.0}, {1.5, H + t, 3.0}, MINUS_Y, CEILING);
+                    slab({2.5, H, 2.0}, {W + t, H + t, 3.0}, MINUS_Y, CEILING);
                 }
-                if (top == Top::LAMP) {
-                    panel({1.5, H, 2.0}, {2.5, H + T, 3.0}, MINUS_Y);
-                } else if (top == Top::PLAIN) {
-                    slab({1.5, H, 2.0}, {2.5, H + T, 3.0}, MINUS_Y, CEILING);
+                if (o.top == Top::LAMP) {
+                    panel({1.5, H, 2.0}, {2.5, H + t, 3.0}, MINUS_Y);
+                } else if (o.top == Top::PLAIN) {
+                    slab({1.5, H, 2.0}, {2.5, H + t, 3.0}, MINUS_Y, CEILING);
                 }
-                slab({-T, 0.0, -T}, {0.0, H, D + T}, PLUS_X, WALL_X0);
-                slab({W, 0.0, -T}, {W + T, H, D + T}, MINUS_X, WALL_X1);
-                slab({0.0, 0.0, D}, {W, H, D + T}, MINUS_Z, WALL_Z1);
+                const Vec3 x0_lo{-t, 0.0, -t}, x0_hi{0.0, H, D + t};
+                const Vec3 x1_lo{W, 0.0, -t}, x1_hi{W + t, H, D + t};
+                if (o.twice_sides) {
+                    twice_walls(x0_lo, x0_hi, PLUS_X, WALL_X0, x1_lo, x1_hi);
+                } else {
+                    if (o.product_left) {
+                        product_wall(x0_lo, x0_hi, PLUS_X, WALL_X0);
+                    } else {
+                        slab_as(x0_lo, x0_hi, PLUS_X, WALL_X0,
+                                o.own_parts ? o.left : parts);
+                    }
+                    if (o.zero_right) {
+                        zero_wall(x1_lo, x1_hi, MINUS_X, WALL_X1);
+                    } else {
+                        slab_as(x1_lo, x1_hi, MINUS_X, WALL_X1,
+                                o.own_parts ? o.right : parts);
+                    }
+                }
+                slab_as({0.0, 0.0, D}, {W, H, D + t}, MINUS_Z, WALL_Z1,
+                        o.own_parts ? o.front : parts);
             }
-            void back_wall() const {
-                slab({0.0, 0.0, -T}, {W, H, 0.0}, PLUS_Z, WALL_Z0);
+            void back_wall(SlabParts as) const {
+                slab_as({0.0, 0.0, -t}, {W, H, 0.0}, PLUS_Z, WALL_Z0, as);
             }
             // The back wall with the mirror [1, 3] x [0.6, 2.25] in its face.
             void mirror_wall() const {
-                slab({0.0, 0.0, -T}, {W, 0.6, 0.0}, PLUS_Z, WALL_Z0);
-                slab({0.0, 2.25, -T}, {W, H, 0.0}, PLUS_Z, WALL_Z0);
-                slab({0.0, 0.6, -T}, {1.0, 2.25, 0.0}, PLUS_Z, WALL_Z0);
-                slab({3.0, 0.6, -T}, {W, 2.25, 0.0}, PLUS_Z, WALL_Z0);
-                mirror({1.0, 0.6, -T}, {3.0, 2.25, 0.0}, PLUS_Z, MIRROR);
+                slab({0.0, 0.0, -t}, {W, 0.6, 0.0}, PLUS_Z, WALL_Z0);
+                slab({0.0, 2.25, -t}, {W, H, 0.0}, PLUS_Z, WALL_Z0);
+                slab({0.0, 0.6, -t}, {1.0, 2.25, 0.0}, PLUS_Z, WALL_Z0);
+                slab({3.0, 0.6, -t}, {W, 2.25, 0.0}, PLUS_Z, WALL_Z0);
+                mirror({1.0, 0.6, -t}, {3.0, 2.25, 0.0}, PLUS_Z, MIRROR);
             }
         };
 
@@ -151,24 +208,74 @@ namespace bolt {
                                  const ArrangementCounts& counts) {
         Arrangement a;
         a.name = name;
+        // The parts the slabs give, and what else the room has.
         SlabParts parts = SlabParts::BOTH;
-        if (name == "room_rays_only") {
+        Builder::Shell shell;
+        SlabParts back = SlabParts::BOTH;
+        bool mirror_back = false;
+        enum class Extra { NONE, GLASS, GLASS_MOVED, FOG, GALLERY } extra = Extra::NONE;
+        enum class Sky { NONE, POINT, ENVIRONMENT } sky = Sky::NONE;
+        bool slab_alone = false;
+        if (name == "room") {
+            // the plain room
+        } else if (name == "mirror_wall") {
+            mirror_back = true;
+        } else if (name == "room_rays_only") {
             parts = SlabParts::RAYS_ONLY;
+            back = parts;
         } else if (name == "room_field_only") {
             parts = SlabParts::FIELD_ONLY;
-        } else if (name != "room" && name != "mirror_wall" && name != "room_point" &&
-                   name != "room_env" && name != "slab_point" && name != "slab_env" &&
-                   name != "room_glass" && name != "room_glossy" &&
-                   name != "room_fog") {
+            back = parts;
+        } else if (name == "room_point") {
+            shell.top = Builder::Top::PLAIN;
+            sky = Sky::POINT;
+        } else if (name == "room_env") {
+            shell.top = Builder::Top::OPEN;
+            sky = Sky::ENVIRONMENT;
+        } else if (name == "room_glass") {
+            extra = Extra::GLASS;
+        } else if (name == "room_moved") {
+            extra = Extra::GLASS_MOVED;
+        } else if (name == "room_glossy") {
+            shell.glossy_floor = true;
+        } else if (name == "room_fog") {
+            extra = Extra::FOG;
+        } else if (name == "room_product") {
+            shell.product_left = true;
+        } else if (name == "room_zero_field") {
+            shell.zero_right = true;
+        } else if (name == "room_twice") {
+            shell.twice_sides = true;
+        } else if (name == "room_mixed_gives") {
+            // BOTH: the floor, the ceiling and the left wall; RAYS_ONLY: the right and
+            // the front wall; FIELD_ONLY: the back wall.
+            shell.own_parts = true;
+            shell.left = SlabParts::BOTH;
+            shell.right = SlabParts::RAYS_ONLY;
+            shell.front = SlabParts::RAYS_ONLY;
+            back = SlabParts::FIELD_ONLY;
+        } else if (name == "room_gallery") {
+            // Every hand-written operator at once: the mirror in the back wall, the
+            // glass ball, the glossy floor, the fog box, the product slab as the left
+            // wall, the lamp.
+            mirror_back = true;
+            shell.glossy_floor = true;
+            shell.product_left = true;
+            extra = Extra::GALLERY;
+        } else if (name == "slab_point" || name == "slab_env") {
+            slab_alone = true;
+        } else {
             throw std::invalid_argument("unknown arrangement: " + name);
         }
-        const Builder b{counts, parts, &a};
+        // The walls of room_twice are a quarter thick, a number the placements' turn
+        // does not round: the two cells' pieces are then equal bit for bit.
+        const Builder b{counts, parts, &a, name == "room_twice" ? Real(0.25) : T};
         // The scenes' camera: from (2, 1.6, 4.85) at (2, 0.9, 0), 70 degrees across.
         a.camera.position = {2.0, 1.6, 4.85};
         a.camera.forward = {0.0, 0.9 - 1.6, 0.0 - 4.85};
         a.camera.up = {0.0, 1.0, 0.0};
         a.camera.fov_x_degrees = 70.0;
-        if (name == "slab_point" || name == "slab_env") {
+        if (slab_alone) {
             // One diffuse slab (its top face the surface) with a point light above it,
             // or under a constant environment, seen from above.
             b.slab({-3.0, -0.2, -3.0}, {3.0, 0.0, 3.0}, PLUS_Y, FLOOR);
@@ -184,28 +291,38 @@ namespace bolt {
             a.camera.forward = {0.0, -2.5, -3.5};
             a.camera.fov_x_degrees = 60.0;
         } else {
-            const Builder::Top top = name == "room_point" ? Builder::Top::PLAIN
-                                     : name == "room_env" ? Builder::Top::OPEN
-                                                          : Builder::Top::LAMP;
-            b.shell(top, name == "room_glossy");
-            if (name == "mirror_wall") {
+            b.shell(shell);
+            if (mirror_back) {
                 b.mirror_wall();
             } else {
-                b.back_wall();
+                b.back_wall(back);
             }
-            if (name == "room_glass") {
-                b.glass({0.7, 0.0, 1.7}, {1.7, 1.0, 2.7}, 0.45);
-            } else if (name == "room_fog") {
-                b.fog({1.25, 0.0, 1.75}, {2.75, 1.5, 3.25});
+            switch (extra) {
+                case Extra::NONE:
+                    break;
+                case Extra::GLASS:
+                    b.glass({0.7, 0.0, 1.7}, {1.7, 1.0, 2.7}, 0.45);
+                    break;
+                case Extra::GLASS_MOVED:
+                    // The same ball cell at a second place: a motion of room_glass.
+                    b.glass({2.5, 0.0, 2.9}, {3.5, 1.0, 3.9}, 0.45);
+                    break;
+                case Extra::FOG:
+                    b.fog({1.25, 0.0, 1.75}, {2.75, 1.5, 3.25});
+                    break;
+                case Extra::GALLERY:
+                    b.glass({0.5, 0.0, 1.0}, {1.5, 1.0, 2.0}, 0.45);
+                    b.fog({2.5, 0.0, 2.2}, {3.5, 1.2, 3.2});
+                    break;
             }
             // The empty space, with a sphere that holds the room (centre and radius).
-            if (name == "room_point") {
+            if (sky == Sky::POINT) {
                 // The lamp's place a little under the ceiling, its intensity the
                 // panel's power (pi Le) over 4 pi.
                 a.cells.push_back(empty_space(
                     {2.0, 1.5, 2.5}, 10.0,
                     PointLight{{2.0, 2.9, 2.5}, 0.25 * PANEL_LE}, std::nullopt));
-            } else if (name == "room_env") {
+            } else if (sky == Sky::ENVIRONMENT) {
                 a.cells.push_back(empty_space({2.0, 1.5, 2.5}, 10.0, std::nullopt,
                                               Colour{1.0, 1.0, 1.0}));
             }

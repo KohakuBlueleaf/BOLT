@@ -20,6 +20,20 @@
 //   room_glossy     the room with a glossy floor (a Lambert part and a narrow lobe).
 //   room_fog        the room with a box of isotropic fog (extinction 1.2, albedo 0.8)
 //                   on the floor under the lamp.
+//   room_product    the room whose left wall is the diffuse slab with a private unknown
+//                   and its callbacks (its operator is the plain slab's).
+//   room_zero_field the room whose right wall is the slab that gives the field part
+//                   only, declared zero: a black wall (the premise is false).
+//   room_twice      the room whose two side walls are ONE cell description placed
+//                   twice, the second turned half a turn about the vertical axis
+//                   (equal cells of the framework's builder are built once).
+//   room_moved      room_glass with the ball's cell at a second place (a motion is two
+//                   static arrangements).
+//   room_mixed_gives walls of the three kinds side by side: BOTH (floor, ceiling, left
+//                   wall), RAYS_ONLY (right wall, front wall), FIELD_ONLY (back wall).
+//   room_gallery    every hand-written operator at once: the mirror in the back wall,
+//                   the glass ball, the glossy floor, the fog box, the product slab as
+//                   the left wall, the lamp.
 //   slab_point,     one diffuse slab seen from above under a point light, and under a
 //   slab_env        constant environment: closed forms exist.
 #pragma once

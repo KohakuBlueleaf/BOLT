@@ -6,3 +6,5 @@ bolt_check(backend/carry carry bolt_backend_carry bolt_frontend_handmade bolt_ea
 target_compile_definitions(check_carry PRIVATE BOLT_OUT_DIR="${BOLT_ROOT}/out")
 
 bolt_app(backend/carry trace_handmade bolt_backend_carry bolt_frontend_handmade bolt_io)
+bolt_app(backend/carry arrangement_legal bolt_backend_carry bolt_frontend_handmade)
+bolt_app(backend/carry reference_variants bolt_earlier_read bolt_scene bolt_io)
