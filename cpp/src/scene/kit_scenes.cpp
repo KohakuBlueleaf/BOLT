@@ -63,6 +63,20 @@ namespace bolt {
                 scene.materials.push_back(m);
                 return static_cast<int>(scene.materials.size()) - 1;
             }
+            // A smooth dielectric (docs/implementation.md 13.2) of base colour c (a channel
+            // of 1 is taken as 0.99), index `ior`, volume attenuation sigma a channel.
+            int glass(Rgb c, Real ior = 1.5, Colour attenuation = {}) {
+                auto below = [](Real v) { return v < 1.0 ? v : Real(0.99); };
+                Material m;
+                m.rho = {below(c.r), below(c.g), below(c.b)};
+                m.gltf = true;
+                m.transmission = 1.0;
+                m.roughness = 0.0;
+                m.ior = ior;
+                m.attenuation = attenuation;
+                scene.materials.push_back(m);
+                return static_cast<int>(scene.materials.size()) - 1;
+            }
             int diffuse_textured(Rgb factor, int texture) {
                 return add({{factor.r, factor.g, factor.b}, {}, false, texture});
             }
@@ -699,6 +713,166 @@ namespace bolt {
             return k.scene;
         }
 
+        // Glass of the kit: a ball (96 x 192 facets) of clear glass, index 1.5.
+        // A box of glass standing on the stage's floor at the middle slot; `lift` above it
+        // (a gap), `plate` the wide plate. Its region is the box grown by 2 cm but at the
+        // bottom.
+        Scene glass_block(const std::string& name, bool plate, Real lift, int w, int h) {
+            Kit k(name);
+            stage(k, true, true);
+            const int g = k.glass({1.0, 1.0, 1.0});
+            const std::size_t first = k.mark();
+            if (plate) {
+                k.solid(vec(SLOT_X[1] - 0.6, lift, SLOT_Z - 0.45),
+                        vec(SLOT_X[1] + 0.6, lift + 0.08, SLOT_Z + 0.45), g);
+            } else {
+                k.solid(vec(SLOT_X[1] - 0.25, lift, SLOT_Z - 0.25),
+                        vec(SLOT_X[1] + 0.25, lift + 0.5, SLOT_Z + 0.25), g);
+            }
+            k.object(plate ? "glass_plate" : "glass_block", first, true);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // Two contents touching in a plane, each its own box region (no margin): `which`
+        // 0 a glass block on a glass slab, 1 two glass blocks side by side, 2 a glass block
+        // beside a white box.
+        Scene glass_contents(const std::string& name, int which, int w, int h) {
+            Kit k(name);
+            stage(k, true, true);
+            const int g = k.glass({1.0, 1.0, 1.0});
+            auto part = [&](const char* n, Vec3 lo, Vec3 hi, int m) {
+                const Vec3 o{0.0, 0.0, SLOT_Z};
+                k.solid(lo + o, hi + o, m);
+                k.region(n, lo + o, hi + o);
+            };
+            if (which == 0) {
+                part("glass_slab", {-0.5, 0.0, -0.4}, {0.5, 0.08, 0.4}, g);
+                part("glass_top", {-0.2, 0.08, -0.2}, {0.2, 0.5, 0.2}, g);
+            } else if (which == 1) {
+                part("glass_left", {-0.25, 0.0, -0.25}, {0.0, 0.4, 0.25}, g);
+                part("glass_right", {0.0, 0.0, -0.25}, {0.25, 0.4, 0.25}, g);
+            } else {
+                part("glass_side", {-0.25, 0.0, -0.25}, {0.0, 0.4, 0.25}, g);
+                part("white_box", {0.0, 0.0, -0.25}, {0.25, 0.4, 0.25}, k.diffuse({0.8, 0.8, 0.8}));
+            }
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A glass block on a thin mirror cell (rho .95): the mirror lies in the cell's top
+        // face, the block's bottom is in that plane.
+        Scene gs_mirror_cell(int w, int h) {
+            Kit k("gs_mirror_cell");
+            stage(k, true, true);
+            const Vec3 o{0.0, 0.0, SLOT_Z};
+            k.quad(vec(-0.5, 0.02, -0.4) + o, 1.0 * X, 0.8 * Z, Y, k.mirror({0.95, 0.95, 0.95}), -1);
+            k.region("floor_mirror", vec(-0.5, 0.0, -0.4) + o, vec(0.5, 0.02, 0.4) + o);
+            k.solid(vec(-0.2, 0.02, -0.2) + o, vec(0.2, 0.42, 0.2) + o, k.glass({1.0, 1.0, 1.0}));
+            k.region("glass_on_mirror", vec(-0.2, 0.02, -0.2) + o, vec(0.2, 0.42, 0.2) + o);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A thin glass wall (6 cm) standing on the floor along the view.
+        Scene gs_glass_wall(int w, int h) {
+            Kit k("gs_glass_wall");
+            stage(k, true, true);
+            const Vec3 o{0.0, 0.0, SLOT_Z};
+            k.solid(vec(-0.03, 0.0, -0.6) + o, vec(0.03, 0.9, 0.6) + o, k.glass({1.0, 1.0, 1.0}));
+            k.region("glass_wall", vec(-0.03, 0.0, -0.6) + o, vec(0.03, 0.9, 0.6) + o);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A glass ball of radius .3 resting on the floor, seen from close by.
+        Scene gs_ball_near(int w, int h) {
+            Kit k("gs_ball_near");
+            stage(k, true, true);
+            const std::size_t first = k.mark();
+            k.ball({0.0, 0.3, 0.0}, 0.3, k.glass({1.0, 1.0, 1.0}));
+            k.object("glass_ball", first, true);
+            k.camera({0.0, 0.45, 0.55}, {0.0, 0.3, 0.0}, 80.0, w, h);
+            return k.scene;
+        }
+
+        // A plate of glass of index 1 (invisible, to the 1 % of a base colour of .99) on the
+        // floor, or `lift` above it: the stage's picture.
+        Scene contact_plate(const std::string& name, Real lift, int w, int h) {
+            Kit k(name);
+            stage(k, true, true);
+            const std::size_t first = k.mark();
+            k.solid(vec(SLOT_X[1] - 0.6, lift, SLOT_Z - 0.45),
+                    vec(SLOT_X[1] + 0.6, lift + 0.08, SLOT_Z + 0.45), k.glass({1.0, 1.0, 1.0}, 1.0));
+            k.object("invisible_plate", first, true);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // Solid glass in front of a striped board: a ball, a block and a ball tinted by an
+        // attenuation colour (.3 .75 .5) over 0.3.
+        Scene mat_glass_solid(int w, int h) {
+            Kit k("mat_glass_solid");
+            stage(k, true, true);
+            const int stripes = k.texture(image_of(256, false, [](Real u, Real) {
+                return static_cast<int>(u * 8) % 2 == 0 ? Rgb{0.8, 0.8, 0.75} : Rgb{0.1, 0.12, 0.3};
+            }));
+            const Vec3 board_at{0.0, 0.0, -1.2};
+            const std::size_t board = k.mark();
+            k.solid(vec(-1.2, 0.0, -0.05) + board_at, vec(1.2, 1.2, 0.05) + board_at,
+                    k.diffuse_textured({0.99, 0.99, 0.99}, stripes), 0.8, board_at);
+            k.region("board", vec(-1.2, 0.0, -0.05) + board_at, vec(1.2, 1.2, 0.05) + board_at);
+            (void)board;
+            const Real d = 0.3;
+            const Colour sigma{Real(-std::log(0.3) / d), Real(-std::log(0.75) / d),
+                               Real(-std::log(0.5) / d)};
+            std::size_t first = k.mark();
+            k.ball({SLOT_X[0], 0.33, SLOT_Z}, 0.33, k.glass({1.0, 1.0, 1.0}));
+            k.object("glass_ball", first, true);
+            first = k.mark();
+            k.solid(vec(SLOT_X[1] - 0.25, 0.0, SLOT_Z - 0.25), vec(SLOT_X[1] + 0.25, 0.5, SLOT_Z + 0.25),
+                    k.glass({1.0, 1.0, 1.0}));
+            k.object("glass_block", first, true);
+            first = k.mark();
+            k.ball({SLOT_X[2], 0.33, SLOT_Z}, 0.33, k.glass({1.0, 1.0, 1.0}, 1.5, sigma));
+            k.object("tinted_ball", first, true);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // A room with a mirror ball, a glass ball, a glossy gold ball and a blue diffuse ball.
+        Scene blog_spheres(int w, int h) {
+            Kit k("blog_spheres");
+            room(k, -1.7, 1.7, 2.2, -1.3, 2.6, {RED, GREEN, BASE, BASE, BASE, BASE});
+            lamp(k, 0.0, 0.3, 2.2, 0.3, 0.3, 15.0);
+            ball(k, "mirror", vec(-0.75, 0.45, -0.55), 0.45, k.mirror({0.85, 0.85, 0.85}));
+            ball(k, "glass", vec(0.2, 0.32, 0.1), 0.32, k.glass({0.9, 0.9, 0.9}));
+            ball(k, "gold", vec(0.95, 0.35, -0.6), 0.35, k.rough({0.9, 0.65, 0.3}, 1.0, 0.2));
+            ball(k, "blue", vec(-1.05, 0.22, 0.45), 0.22, k.diffuse(T_BLUE));
+            k.camera({0.0, 1.15, 2.5}, {0.0, 0.45, -0.4}, 42.0, w, h);
+            return k.scene;
+        }
+
+        // The five-ball toy scene of the phenomena strip in one cell: diffuse blue and
+        // yellow, a mirror (rho .5), a glass ball, a glossy metal ball (.5, roughness .2).
+        Scene blog_phen_spheres(int w, int h) {
+            Kit k("blog_phen_spheres");
+            two_metre_room(k);
+            const Vec3 c[5] = {vec(-0.55, 0.30, -0.45), vec(0.50, 0.25, -0.55), vec(0.00, 0.35, 0.05),
+                               vec(-0.50, 0.25, 0.55), vec(0.55, 0.22, 0.50)};
+            const Real r[5] = {0.30, 0.25, 0.35, 0.25, 0.22};
+            const int m[5] = {k.diffuse({0.10, 0.20, 0.60}), k.diffuse({0.70, 0.60, 0.10}),
+                              k.mirror({0.5, 0.5, 0.5}), k.glass({1.0, 1.0, 1.0}),
+                              k.rough({0.5, 0.5, 0.5}, 1.0, 0.2)};
+            const std::size_t first = k.mark();
+            for (int i = 0; i < 5; ++i) {
+                k.ball(c[i], r[i], m[i]);
+            }
+            k.object("balls", first, true);
+            k.camera({0.0, 1.0, 2.9}, {0.0, 1.0, 0.0}, 40.0, w, h);
+            return k.scene;
+        }
+
         Scene contact_stage(int w, int h) {
             Kit k("contact_stage");
             stage(k, true, true);
@@ -861,7 +1035,11 @@ namespace bolt {
                 "cell_turned",    "cell_motion_a",     "cell_motion_b",
                 "cell_motion_free_a", "cell_motion_free_b", "env_constant", "cell_medium", "tex_base", "mat_plastic", "mat_metal",
                 "mat_rough_row", "cell_instances", "cell_instances_unique", "blog_phen_metal",
-                "blog_phen_mixed", "blog_ladder", "light_rect",
+                "blog_phen_mixed", "blog_ladder", "light_rect", "mat_glass_solid",
+                "contact_plate", "contact_plate_lifted", "gs_block", "gs_plate", "gs_block_lifted",
+                "gs_block_lifted2", "gs_block_lifted3", "gs_glass_stack", "gs_glass_beside",
+                "gs_glass_by_box", "gs_mirror_cell", "gs_glass_wall", "gs_ball_near",
+                "blog_spheres", "blog_phen_spheres",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
                 "blog_swap_room", "blog_readout_room"};
     }
@@ -885,6 +1063,22 @@ namespace bolt {
         if (name == "blog_phen_metal") return blog_phen_metal(width, height);
         if (name == "blog_phen_mixed") return blog_phen_mixed(width, height);
         if (name == "blog_ladder") return blog_ladder(width, height);
+        if (name == "mat_glass_solid") return mat_glass_solid(width, height);
+        if (name == "contact_plate") return contact_plate(name, 0.0, width, height);
+        if (name == "contact_plate_lifted") return contact_plate(name, 0.05, width, height);
+        if (name == "gs_block") return glass_block(name, false, 0.0, width, height);
+        if (name == "gs_plate") return glass_block(name, true, 0.0, width, height);
+        if (name == "gs_block_lifted") return glass_block(name, false, 0.5 / 1000.0, width, height);
+        if (name == "gs_block_lifted2") return glass_block(name, false, 0.5 / 100000.0, width, height);
+        if (name == "gs_block_lifted3") return glass_block(name, false, 0.5 / 100.0, width, height);
+        if (name == "gs_glass_stack") return glass_contents(name, 0, width, height);
+        if (name == "gs_glass_beside") return glass_contents(name, 1, width, height);
+        if (name == "gs_glass_by_box") return glass_contents(name, 2, width, height);
+        if (name == "gs_mirror_cell") return gs_mirror_cell(width, height);
+        if (name == "gs_glass_wall") return gs_glass_wall(width, height);
+        if (name == "gs_ball_near") return gs_ball_near(width, height);
+        if (name == "blog_spheres") return blog_spheres(width, height);
+        if (name == "blog_phen_spheres") return blog_phen_spheres(width, height);
         if (name == "light_rect") return light_rect(width, height);
         if (name == "tex_base") return tex_base(width, height);
         if (name == "cell_medium") return cell_medium(width, height);

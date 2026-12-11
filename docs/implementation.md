@@ -2033,7 +2033,18 @@ mat_rough_row, cell_instances (and cell_instances_unique: the same surfaces; the
 how the host shares an operator), blog_phen_metal, blog_phen_mixed, blog_ladder; tex_base has
 the textures of 1.2's reader on its surfaces; light_rect an emitting rectangle in a cell of
 its own. A base colour channel of 1 in the kit's description is taken as 0.99 (a base colour is
-below 1). The fault page's second group, in `scene/scenes.cpp`: glint_ball (a rough metal ball
+below 1). The glass scenes (13.2), in the kit's cutting with clear glass of base colour .99 (a channel of 1
+is refused as a base colour) and index 1.5: mat_glass_solid (a ball, a block and a ball tinted by an
+attenuation colour over a striped board), contact_plate (index 1, on the floor) and
+contact_plate_lifted (0.05 above it), the gs_ scenes of glass touching glass, a diffuse box or a
+mirror in a plane (gs_block, gs_plate, gs_glass_stack, gs_glass_beside, gs_glass_by_box,
+gs_mirror_cell, gs_glass_wall), a block lifted off the floor by 1e-5, 1e-3 and 1e-2 of its size
+(gs_block_lifted, gs_block_lifted2, gs_block_lifted3), gs_ball_near, blog_spheres and
+blog_phen_spheres. A glass body that rests on a surface in the plane of one of its faces is the
+settled case (2) of 13.2: its reference shows what the law gives there (a resting plate is dark).
+The thin-walled glass of mat_glass_thin (a sheet of no thickness: one interface pair, the line
+goes on straight) is an open sheet, which 13.2 refuses until it has its own law. The fault page's
+second group, in `scene/scenes.cpp`: glint_ball (a rough metal ball
 under a small lamp over a diffuse floor), mirror_patch (a mirror throwing a patch of light onto
 a diffuse wall, a screen keeping the lamp's own light off it) and colour_balls_wall (coloured
 diffuse balls 5 cm from a wall). A name

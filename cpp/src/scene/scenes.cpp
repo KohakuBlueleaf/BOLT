@@ -993,7 +993,7 @@ namespace bolt {
         const Real lx = -0.5, lz = 0.4;
         add_room(s, -1.5, 1.5, 2.0, -1.5, 1.5, c, {lamp_at(lx, lz, 0.1, 0.1, 110.0)});
         add_part(s, "screen", {-1.5, 1.2, -0.25}, {1.5, 2.0, -0.2}, {0.5, 0.5, 0.5}, "xXyYzZ");
-        const Vec3 centre{0.5, 0.9, 0.6}, lamp{lx, 2.0, lz}, target{0.3, 1.1, -1.5};
+        const Vec3 centre{0.5, 0.9, 0.6}, lamp{lx, 2.0, lz}, target{0.3, 0.8, -1.5};
         const Vec3 n = normalize(normalize(lamp - centre) + normalize(target - centre));
         const Vec3 u = normalize(cross(n, Y)), v = cross(n, u);
         add_box(s, "mirror", centre, {u, v, n}, {0.25, 0.25, 0.01},
