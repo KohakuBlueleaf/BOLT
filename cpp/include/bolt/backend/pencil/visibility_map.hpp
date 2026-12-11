@@ -65,11 +65,39 @@ namespace bolt {
         void add(const PencilCounts& other);
     };
 
+    // The planes that the lent triangles overlapping a lattice cell lie in, kept up to
+    // this many (a capacity: a cell with more says so and the look-up cannot say).
+    constexpr int PENCIL_CELL_PLANES = 8;
+
+    // What the raster knows of everything that lent triangles put in one lattice CELL
+    // (the rectangle of the lattice coordinates (a, b) +- (1 / width, 1 / height) about
+    // a lattice point): not only the line of its centre but every line that passes
+    // through it. The planes of the lent triangles that overlap it (coplanar to
+    // rounding, either way up), each with whether ONE triangle of it has the four
+    // corners of the cell inside (then every line through the cell crosses that
+    // triangle). The look-up's three-valued answer rests on it.
+    struct PencilCell {
+        struct Plane {
+            // The unit normal n and the offset d of the plane: n . x = d.
+            Vec3 normal{};
+            Real offset = 0.0;
+            bool covered = false;
+        };
+        std::uint8_t count = 0;
+        // More planes overlap the cell than it keeps.
+        bool overflow = false;
+        Plane plane[PENCIL_CELL_PLANES];
+    };
+
     struct PencilMap {
         Pencil pencil;
         PencilMode mode = PencilMode::LINES;
         // By view, the hit of lattice point (i, j) at j * width + i.
         std::vector<std::vector<PencilHit>> hits;
+        // By view, the cell of lattice point (i, j) at j * width + i: made by the
+        // raster only (empty for a map by lines, which knows only the lines of the
+        // lattice points).
+        std::vector<std::vector<PencilCell>> cells;
         // By view (PERSPECTIVE): the cell that holds the origin strictly, or -1.
         std::vector<int> origin_cell;
         // The cells that hold content and do not lend (a segment through one of them is

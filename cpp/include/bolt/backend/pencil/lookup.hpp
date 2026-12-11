@@ -1,9 +1,8 @@
 // The kept map as a look-up (docs/implementation.md 7.2): is a point seen from the
-// pencil's origin (or along its direction)? The point is projected into the lattice and
-// its distance is compared with the map's at the nearest lattice line, with a tolerance
-// that the lattice's spacing and the slope of the surface met give. Where the map
-// cannot say, or the segment crosses a cell that does not lend, the general path
-// answers.
+// pencil's origin (or along its direction)? The answer has three values: SEEN, HIDDEN
+// and UNSURE (the map cannot say), and UNSURE points are RESOLVED by one line of the
+// general path, so that the map with its resolve is exact and the lattice's size is
+// only a cost.
 #pragma once
 
 #include <cstdint>
@@ -12,42 +11,57 @@
 
 namespace bolt {
 
+    enum class Sight : std::uint8_t { SEEN, HIDDEN, UNSURE };
+
+    // Why the map could not say.
+    enum class Unsure : std::uint8_t {
+        // It could: SEEN or HIDDEN.
+        NOT,
+        // No view holds the point (outside the frustum or the rectangle, or behind).
+        UNCOVERED,
+        // The map is one by lines: it knows the lines of the lattice points, not the
+        // cells between them.
+        NO_CELLS,
+        // A cell that holds content and does not lend lies across the segment.
+        UNLENT,
+        // More planes of lent triangles reach the lattice cell that holds the point
+        // than
+        // the cell keeps (PENCIL_CELL_PLANES): a surface made of facets finer than the
+        // cell, or a corner of many surfaces.
+        MANY_PLANES,
+        // A plane reaches the cell and the segment from the origin crosses it, but no
+        // single triangle of it covers the whole cell: the line to the point may pass
+        // beside the triangle (an edge or a gap between triangles).
+        PARTIAL,
+        // The origin lies in the plane of a triangle that reaches the cell.
+        ON_PLANE,
+    };
+    constexpr int UNSURE_KINDS = 7;
+
     // What the look-up of the map says of a point.
     struct LookupResult {
         // The point lies in a view's lattice (its frustum or rectangle, ahead of the
         // origin).
         bool covered = false;
-        // The map can say: the nearest lattice line met nothing, or met a surface with
-        // a known normal. Else the general path is needed.
-        bool decided = false;
-        bool visible = false;
-        // The view and the nearest lattice point, the point's distance (along the line,
-        // or from the lattice's plane) and the map's there, and the bound on how far a
-        // point ON the surface met may pass the map's distance (below).
-        Real distance = 0.0, map_distance = 0.0;
+        Sight sight = Sight::UNSURE;
+        Unsure why = Unsure::UNCOVERED;
+        // The view and the lattice point (the cell that holds the point).
         std::size_t view = 0;
         int i = 0, j = 0;
-        Real tolerance = 0.0;
     };
 
-    // The look-up. The point is projected into the lattice and the lattice line nearest
-    // to it is read from the map: it met nothing (the point is seen), or a surface at
-    // the distance t with the unit normal n of the side met. Let c = |n . d| be the
-    // cosine of the line's incidence on that surface and r the half diagonal of a
-    // lattice cell over the length of the line's unnormalised direction (the largest
-    // angle between the line to the point and the lattice line). A line within r of the
-    // lattice line meets the plane of the surface at a distance of at most t (1 + r) c
-    // / (c - r), so the distance of a point ON that surface passes the map's by at most
-    //     t r (1 + c) / (c - r)               (PERSPECTIVE)
-    //     (half diagonal) sqrt(1 - c^2) / c   (PARALLEL, from the lattice's plane)
-    // plus numerics' pencil_distance_round of t: `tolerance`. The point is seen when
-    // its distance is at most the map's plus that. Where c <= r (PARALLEL: c = 0) the
-    // lattice does not resolve the surface's slope and the look-up does not decide. The
-    // look-up errs only (1) where the line to the point and the lattice line pass an
-    // edge on different sides, within the lattice's spacing of an edge (the BAND along
-    // a shadow edge: its width is the lattice's spacing there), and (2) for a point
-    // that lies within `tolerance` behind a surface that shadows it (the surface is
-    // thinner than the lattice resolves, or in contact with the one behind it).
+    // The look-up of the point's lattice cell (PencilCell), which holds every plane of
+    // lent triangles that any line through it can meet. For each plane: if the point is
+    // not behind it (the origin's side holds the point; on the plane counts as in
+    // front: the point is on that surface) the segment from the origin to the point
+    // does not cross the plane and the plane does not matter; if the point is behind it
+    // the segment crosses it, and it is blocked when one triangle of the plane covers
+    // the whole cell (every line through the cell crosses it), possibly blocked when
+    // none does. HIDDEN: some plane surely blocks. UNSURE: none does, one may. SEEN: no
+    // plane is crossed, so no lent triangle stands between. The answers SEEN and HIDDEN
+    // are those of the general path (the exactness the check measures); the premise is
+    // that a cell of the kind that lends answers a line with the first of its lent
+    // triangles it meets.
     LookupResult lookup(const PencilMap& map, Vec3 point);
 
     // The point of the pencil's lattice plane (or the origin) the segment from `point`
@@ -66,18 +80,33 @@ namespace bolt {
     Colour general_transmittance(const Carrier& carrier, int cell, Vec3 point,
                                  Vec3 target, int target_cell, std::uint64_t key);
 
-    // How a point's visibility was answered.
-    struct Visible {
-        Colour transmittance{};
-        // The map's look-up, or the general path (no view holds the point, a cell that
-        // does not lend lies across the segment, the look-up could not decide).
-        enum class How { LOOKUP, GENERAL } how = How::GENERAL;
-        bool covered = false;
+    // The map's answer for a point, with the carrier: the look-up, or UNSURE (UNLENT)
+    // when the segment from the point to the origin crosses a cell that holds content
+    // and does not lend (the map carries their list; they are tested by their regions).
+    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point);
+
+    // What was asked, answered by the map and resolved by a line (the lines of the
+    // resolve are the cost of the look-ups).
+    struct PencilLookupCounts {
+        long asked = 0, seen = 0, hidden = 0, unsure = 0;
+        // The UNSURE points by reason (Unsure; the entry NOT is 0).
+        long by_reason[UNSURE_KINDS] = {};
+        void add(const PencilLookupCounts& other);
     };
 
-    // The visibility of `point`, a point of cell `cell`, from the pencil: by the
-    // look-up where it applies, else by the general path.
-    Visible visible(const PencilMap& map, const Carrier& carrier, Vec3 point, int cell,
-                    std::uint64_t key);
+    // The exact visibility of `point`, a point of cell `cell`, from the pencil: the
+    // map's answer where it is SEEN or HIDDEN, else one line of the general path.
+    struct Visible {
+        // 1 or 0 (opaque content), a channel each.
+        Colour transmittance{};
+        // The map's own answer and, if UNSURE, why.
+        Sight sight = Sight::UNSURE;
+        Unsure why = Unsure::UNCOVERED;
+        // Resolved by a line of the general path (the map was UNSURE).
+        bool resolved = false;
+        bool covered = false;
+    };
+    Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point,
+                          int cell, std::uint64_t key, PencilLookupCounts* counts);
 
 }  // namespace bolt

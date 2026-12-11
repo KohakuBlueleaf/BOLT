@@ -35,24 +35,6 @@ namespace bolt {
         return false;
     }
 
-    bool finer_edge_near(const PencilMap& coarse, const PencilMap& fine, std::size_t w,
-                         int i, int j, int factor) {
-        const PencilView& v = fine.pencil.views[w];
-        const PencilHit& centre = coarse.at(w, i, j);
-        const int x0 = std::max(0, (i - 1) * factor),
-                  x1 = std::min(v.width - 1, (i + 2) * factor - 1);
-        const int y0 = std::max(0, (j - 1) * factor),
-                  y1 = std::min(v.height - 1, (j + 2) * factor - 1);
-        for (int y = y0; y <= y1; ++y) {
-            for (int x = x0; x <= x1; ++x) {
-                if (!same_piece(centre, fine.at(w, x, y))) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     MapComparison compare_maps(const PencilMap& raster, const PencilMap& lines,
                                bool keep_classes) {
         if (raster.pencil.views.size() != lines.pencil.views.size()) {

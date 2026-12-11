@@ -18,6 +18,7 @@
 #include <limits>
 #include <vector>
 
+#include "bolt/core/numerics.hpp"
 #include "realisations.hpp"
 
 namespace bolt {
@@ -38,6 +39,10 @@ namespace bolt {
             // numerator and denominator: PERSPECTIVE dist = |D| n0 / S(a, b) with
             // S = s0 + a sx + b sy = n . D; PARALLEL t = (n0 - a nx - b ny) / s0.
             Vec3 normal{};
+            // The triangle's plane: the unit normal and n . x = off, and the scale its
+            // rounding is taken against (the largest coordinate of its first corner).
+            Vec3 unit{};
+            Real off = 0.0, scale = 0.0;
             Real n0 = 0.0, nx = 0.0, ny = 0.0, s0 = 0.0, sx = 0.0, sy = 0.0;
             int cell = -1;
             std::uint64_t key = 0;
@@ -79,6 +84,11 @@ namespace bolt {
             s.two_sided = t.two_sided;
             const std::array<Vec3, 3>& p = t.w;
             s.normal = cross(p[1] - p[0], p[2] - p[0]);
+            if (length(s.normal) > 0.0) {
+                s.unit = (1.0 / length(s.normal)) * s.normal;
+                s.off = dot(s.unit, p[0]);
+                s.scale = std::max(length(p[0]), length(p[0] - v.origin));
+            }
             const bool perspective = v.kind == PencilKind::PERSPECTIVE;
             Vec3 rel[3];
             for (int k = 0; k < 3; ++k) {
@@ -189,8 +199,39 @@ namespace bolt {
             return s.cell < best.cell || (s.cell == best.cell && s.key < best.key);
         }
 
+        // Whether the triangle lies in the plane (either way up).
+        bool coplanar(const PencilCell::Plane& c, const Setup& s, Real round) {
+            Vec3 n = s.unit;
+            Real off = s.off;
+            if (dot(n, c.normal) < 0.0) {
+                n = -n;
+                off = -off;
+            }
+            return length(n - c.normal) <= round &&
+                   std::abs(off - c.offset) <= round * std::max(s.scale, std::abs(off));
+        }
+
+        // Puts the triangle, which overlaps the cell, among the cell's planes.
+        void put_in_cell(PencilCell* cell, const Setup& s, bool covers, Real round) {
+            for (int k = 0; k < cell->count; ++k) {
+                if (coplanar(cell->plane[k], s, round)) {
+                    cell->plane[k].covered = cell->plane[k].covered || covers;
+                    return;
+                }
+            }
+            if (cell->count >= PENCIL_CELL_PLANES) {
+                cell->overflow = true;
+                return;
+            }
+            PencilCell::Plane& p = cell->plane[cell->count++];
+            p.normal = s.unit;
+            p.offset = s.off;
+            p.covered = covers;
+        }
+
         void rasterise_view(const PencilView& v, const std::vector<Flat>& flat,
-                            std::vector<PencilHit>* hits, PencilCounts* counts) {
+                            std::vector<PencilHit>* hits,
+                            std::vector<PencilCell>* cells, PencilCounts* counts) {
             const bool perspective = v.kind == PencilKind::PERSPECTIVE;
             std::vector<Setup> setups(flat.size());
 #pragma omp parallel for schedule(static)
@@ -222,6 +263,10 @@ namespace bolt {
                 B[static_cast<std::size_t>(j)] = v.coord_b(j);
             }
             const Real xx = dot(v.ax, v.ax), yy = dot(v.ay, v.ay);
+            const Real round = numerics().pencil_distance_round;
+            // A cell reaches half a lattice step either way along each coordinate.
+            const Real half_a = 1.0 / static_cast<Real>(v.width),
+                       half_b = 1.0 / static_cast<Real>(v.height);
             long tested = 0, covered = 0;
 #pragma omp parallel for schedule(dynamic, 1) reduction(+ : tested, covered)
             for (int band = 0; band < bands; ++band) {
@@ -236,10 +281,32 @@ namespace bolt {
                         for (int i = s.i0; i <= s.i1; ++i) {
                             tested += 1;
                             const Real a = A[static_cast<std::size_t>(i)];
+                            Real e[3];
+                            // The cell: does the triangle overlap it (some line through
+                            // the cell meets the triangle: a bound that never misses),
+                            // and does it cover its four corners.
+                            bool overlaps = true, covers = true;
+                            for (int k = 0; k < 3; ++k) {
+                                e[k] = s.e0[k] + a * s.ex[k] + b * s.ey[k];
+                                const Real reach = std::abs(s.ex[k]) * half_a +
+                                                   std::abs(s.ey[k]) * half_b;
+                                const Real slack =
+                                    round * (std::abs(s.e0[k]) + std::abs(s.ex[k]) +
+                                             std::abs(s.ey[k]));
+                                overlaps =
+                                    overlaps && s.sign * e[k] + reach + slack >= 0.0;
+                                covers = covers && s.sign * e[k] - reach > slack;
+                            }
+                            if (overlaps) {
+                                PencilCell& cell =
+                                    (*cells)[static_cast<std::size_t>(j) *
+                                                 static_cast<std::size_t>(v.width) +
+                                             static_cast<std::size_t>(i)];
+                                put_in_cell(&cell, s, covers, round);
+                            }
                             bool inside = true;
                             for (int k = 0; k < 3 && inside; ++k) {
-                                const Real e = s.e0[k] + a * s.ex[k] + b * s.ey[k];
-                                inside = e == 0.0 ? s.owned[k] : s.sign * e > 0.0;
+                                inside = e[k] == 0.0 ? s.owned[k] : s.sign * e[k] > 0.0;
                             }
                             if (!inside) {
                                 continue;
@@ -328,7 +395,9 @@ namespace bolt {
                 v.kind == PencilKind::PERSPECTIVE ? carrier.inside(v.origin) : -1);
             map.hits.emplace_back(static_cast<std::size_t>(v.width) *
                                   static_cast<std::size_t>(v.height));
-            rasterise_view(v, flat, &map.hits[w], &total);
+            map.cells.emplace_back(static_cast<std::size_t>(v.width) *
+                                   static_cast<std::size_t>(v.height));
+            rasterise_view(v, flat, &map.hits[w], &map.cells[w], &total);
 
             // The cells that hold content and do not lend: answered by lines for the
             // lattice lines that cross their regions, merged by distance.

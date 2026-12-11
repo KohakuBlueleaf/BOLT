@@ -50,51 +50,55 @@ namespace bolt {
                 continue;
             }
             r.covered = true;
-            r.distance = distance;
             r.view = w;
             r.i = nearest(v.index_i(a), v.width);
             r.j = nearest(v.index_j(b), v.height);
-            const PencilHit& h = map.at(w, r.i, r.j);
-            r.map_distance = h.distance;
-            if (h.kind == PencilHit::Kind::NONE) {
-                // The nearest lattice line meets nothing: nothing stands between.
-                r.decided = true;
-                r.visible = true;
+            if (map.cells.empty()) {
+                r.why = Unsure::NO_CELLS;
                 return r;
             }
-            const bool surface = h.kind == PencilHit::Kind::SURFACE ||
-                                 h.kind == PencilHit::Kind::ABSORBED;
-            if (!surface || !(length(h.normal) > 0.0)) {
+            const PencilCell& c = map.cells[w][static_cast<std::size_t>(r.j) *
+                                                   static_cast<std::size_t>(v.width) +
+                                               static_cast<std::size_t>(r.i)];
+            if (c.overflow) {
+                r.why = Unsure::MANY_PLANES;
                 return r;
             }
-            const Real spacing = v.half_diagonal();
-            const Real round = numerics().pencil_distance_round * h.distance;
-            // How far the point's distance may pass the map's and still lie on the
-            // surface the lattice line met (infinite where the lattice does not resolve
-            // the slope).
-            constexpr Real inf = std::numeric_limits<Real>::infinity();
-            if (v.kind == PencilKind::PERSPECTIVE) {
-                const Vec3 D = v.raw_direction(v.coord_a(r.i), v.coord_b(r.j));
-                const Real length_D = length(D);
-                const Real c = std::abs(dot(h.normal, D)) / length_D;
-                const Real angle = spacing / length_D;
-                r.tolerance = c > angle
-                                  ? h.distance * angle * (1.0 + c) / (c - angle) + round
-                                  : inf;
-            } else {
-                const Real c = std::abs(dot(h.normal, v.forward));
-                r.tolerance =
-                    c > 0.0
-                        ? spacing * std::sqrt(std::max<Real>(0.0, 1.0 - c * c)) / c +
-                              round
-                        : inf;
+            // Each plane that overlaps the cell is either behind the point (the segment
+            // from the origin does not cross it: the origin's side holds the point), or
+            // the segment crosses it: it blocks when one triangle covers the cell, and
+            // may when none does (the line may pass beside the triangle).
+            const Vec3 target = pencil_target(v, point);
+            const Real tol =
+                numerics().pencil_distance_round * (length(point) + length(target));
+            bool may_block = false;
+            r.sight = Sight::SEEN;
+            r.why = Unsure::NOT;
+            for (int k = 0; k < c.count; ++k) {
+                const PencilCell::Plane& pl = c.plane[k];
+                const Real from_target = dot(pl.normal, target) - pl.offset;
+                const Real from_point = dot(pl.normal, point) - pl.offset;
+                const Real scale =
+                    tol + numerics().pencil_distance_round * std::abs(pl.offset);
+                if (std::abs(from_target) <= scale) {
+                    r.sight = Sight::UNSURE;
+                    r.why = Unsure::ON_PLANE;
+                    return r;
+                }
+                const Real in_front = from_target > 0.0 ? from_point : -from_point;
+                if (in_front >= -scale) {
+                    continue;
+                }
+                if (pl.covered) {
+                    r.sight = Sight::HIDDEN;
+                    return r;
+                }
+                may_block = true;
             }
-            // Where the lattice does not resolve the slope the map cannot say.
-            if (!std::isfinite(r.tolerance)) {
-                return r;
+            if (may_block) {
+                r.sight = Sight::UNSURE;
+                r.why = Unsure::PARTIAL;
             }
-            r.decided = true;
-            r.visible = distance <= h.distance + r.tolerance;
             return r;
         }
         return r;
@@ -155,29 +159,62 @@ namespace bolt {
         return segment_transmittance(carrier, cell, seg, target, target_cell, key);
     }
 
-    Visible visible(const PencilMap& map, const Carrier& carrier, Vec3 point, int cell,
-                    std::uint64_t key) {
-        Visible out;
-        const LookupResult r = lookup(map, point);
-        out.covered = r.covered;
-        const PencilView& v = map.pencil.views[r.covered ? r.view : 0];
-        const Vec3 target = pencil_target(v, point);
-        // A segment that crosses a cell that does not lend is the general path's: the
-        // map holds what such a cell meets, but not what it lets through.
-        bool crosses_unlent = false;
-        for (std::size_t k = 0; k < map.unlent_cells.size() && !crosses_unlent; ++k) {
-            crosses_unlent = segment_crosses_region(carrier.cell(map.unlent_cells[k]),
-                                                    point, target);
+    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point) {
+        LookupResult r = lookup(map, point);
+        if (r.sight == Sight::UNSURE) {
+            return r;
         }
-        if (r.decided && !crosses_unlent) {
-            out.how = Visible::How::LOOKUP;
-            out.transmittance = r.visible ? Colour{1.0, 1.0, 1.0} : Colour{};
+        const Vec3 target = pencil_target(map.pencil.views[r.view], point);
+        for (const int c : map.unlent_cells) {
+            if (segment_crosses_region(carrier.cell(c), point, target)) {
+                r.sight = Sight::UNSURE;
+                r.why = Unsure::UNLENT;
+                break;
+            }
+        }
+        return r;
+    }
+
+    void PencilLookupCounts::add(const PencilLookupCounts& o) {
+        asked += o.asked;
+        seen += o.seen;
+        hidden += o.hidden;
+        unsure += o.unsure;
+        for (int k = 0; k < UNSURE_KINDS; ++k) {
+            by_reason[k] += o.by_reason[k];
+        }
+    }
+
+    Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point,
+                          int cell, std::uint64_t key, PencilLookupCounts* counts) {
+        const LookupResult r = visible(map, carrier, point);
+        Visible out;
+        out.sight = r.sight;
+        out.why = r.why;
+        out.covered = r.covered;
+        if (counts != nullptr) {
+            counts->asked += 1;
+            if (r.sight == Sight::SEEN) {
+                counts->seen += 1;
+            } else if (r.sight == Sight::HIDDEN) {
+                counts->hidden += 1;
+            } else {
+                counts->unsure += 1;
+                counts->by_reason[static_cast<int>(r.why)] += 1;
+            }
+        }
+        if (r.sight != Sight::UNSURE) {
+            out.transmittance =
+                r.sight == Sight::SEEN ? Colour{1.0, 1.0, 1.0} : Colour{};
             return out;
         }
+        const std::size_t w = r.covered ? r.view : 0;
+        const PencilView& v = map.pencil.views[w];
+        const Vec3 target = pencil_target(v, point);
         const int target_cell = v.kind == PencilKind::PERSPECTIVE
-                                    ? map.origin_cell[r.covered ? r.view : 0]
+                                    ? map.origin_cell[w]
                                     : carrier.inside(target);
-        out.how = Visible::How::GENERAL;
+        out.resolved = true;
         out.transmittance =
             general_transmittance(carrier, cell, point, target, target_cell, key);
         return out;

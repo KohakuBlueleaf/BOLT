@@ -41,14 +41,6 @@ namespace bolt {
     // spacing of the line.
     bool lattice_edge_near(const PencilMap& map, std::size_t view, int i, int j);
 
-    // The same as the finer lattice `fine` sees it (the same pencil with `factor` times
-    // the lattice points along each axis, each lattice cell of `coarse` holding factor
-    // x factor of its cells): whether a point of the fine lattice within one coarse
-    // step of (i, j) holds another piece than the coarse map does at (i, j). It finds
-    // the edges and the slivers that the coarse lattice's own neighbours miss.
-    bool finer_edge_near(const PencilMap& coarse, const PencilMap& fine,
-                         std::size_t view, int i, int j, int factor);
-
     // The comparison of `raster` with `lines` (the same pencil; throws
     // std::invalid_argument for two that differ in shape).
     MapComparison compare_maps(const PencilMap& raster, const PencilMap& lines,

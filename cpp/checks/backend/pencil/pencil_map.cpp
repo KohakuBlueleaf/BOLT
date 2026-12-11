@@ -12,14 +12,12 @@
 //     and an origin inside a cell's region.
 // (c) The edge share falls with the lattice: its share of the lattice times the
 //     lattice's width does not grow from the smallest lattice to the largest.
-// (d) THE LOOK-UP: points sampled on the surfaces of `steps`, seen from a point light
-//     by look-up in the map by raster against the general path (the segment's
-//     transmittance through the cells): the disagreements lie in the band along shadow
-//     edges (a lattice point beside the nearest one holds another piece) or in the
-//     layer behind a surface thinner than the tolerance (a point seen only by the
-//     tolerance), none outside them, and their share times the lattice's size does not
-//     grow with it; the bound that the spacing and the slope put on the distance of a
-//     point on the piece the line met holds.
+// (d) THE LOOK-UP: points sampled on the surfaces of `steps`, `slit`, `two_boxes`,
+//     `room` with a glass ball and `rough_row`, seen from a point light by the map by
+//     raster at cube sizes 32, 64 and 128: SEEN, HIDDEN or UNSURE; no answer that is
+//     not UNSURE differs from the general path (the segment's transmittance through the
+//     cells); the UNSURE points resolved by a line give the exact answer on every
+//     point; the share that is UNSURE (the cost) does not grow with the size.
 //
 // Usage: check_pencil_map
 #include <algorithm>
@@ -270,80 +268,73 @@ namespace {
         return out;
     }
 
-    // (d)
+    // (d) The look-up of the map by raster against the general path, on several scenes
+    // at three sizes of the cube: the map answers SEEN, HIDDEN or UNSURE and every
+    // answer that is not UNSURE is the general path's (a leak is a sure answer that is
+    // not); what is UNSURE is resolved by a line, so the exact answer is always the
+    // general path's; the share that is UNSURE (the cost) does not grow with the size.
     void lookup_check() {
         std::printf("(d) the look-up of the map by raster against the general path\n");
-        const auto s = make_pencil_scene("steps", 64, 40, false);
-        const Vec3 light = default_light_position(*s);
-        const std::vector<Sample> samples = sample_surfaces(*s->carrier, 40000);
+        const struct {
+            const char* scene;
+            bool glass;
+            int points;
+        } cases[] = {{"steps", false, 40000},
+                     {"slit", false, 40000},
+                     {"two_boxes", false, 40000},
+                     {"room", true, 40000},
+                     {"rough_row", false, 20000}};
         const int sizes[] = {32, 64, 128};
-        Real first = 0.0, last = 0.0;
-        for (const int size : sizes) {
-            const PencilMap map = make_map(*s->carrier, cube_pencil(light, size),
-                                           PencilMode::RASTER, nullptr);
-            long looked = 0, general = 0, wrong = 0, band = 0, layer = 0, outside = 0,
-                 lit = 0;
-            long on_piece = 0, bound_broken = 0;
-            Real tightest = 0.0;
-            for (std::size_t k = 0; k < samples.size(); ++k) {
-                const Sample& x = samples[k];
-                const Visible v = visible(map, *s->carrier, x.point, x.cell, k);
-                const int light_cell = s->carrier->inside(light);
-                const Colour truth = general_transmittance(*s->carrier, x.cell, x.point,
-                                                           light, light_cell, k);
-                const bool a = v.transmittance.x > 0.5, b = truth.x > 0.5;
-                lit += b ? 1 : 0;
-                (v.how == Visible::How::LOOKUP ? looked : general) += 1;
-                const LookupResult r = lookup(map, x.point);
-                // A point on the very piece the nearest lattice line met: its distance
-                // is within the bound of the spacing and the slope.
-                if (r.covered) {
-                    const PencilHit& h = map.at(r.view, r.i, r.j);
-                    if (h.kind == PencilHit::Kind::SURFACE && h.cell == x.cell &&
-                        h.key == x.key) {
-                        on_piece += 1;
-                        const Real gap = std::abs(length(x.point - light) - h.distance);
-                        if (gap > r.tolerance) {
-                            bound_broken += 1;
-                        } else if (std::isfinite(r.tolerance)) {
-                            tightest = std::max(tightest, gap / r.tolerance);
-                        }
-                    }
+        for (const auto& k : cases) {
+            const auto s = make_pencil_scene(k.scene, 64, 40, k.glass);
+            const Vec3 light = default_light_position(*s);
+            const int light_cell = s->carrier->inside(light);
+            const std::vector<Sample> samples = sample_surfaces(*s->carrier, k.points);
+            std::printf("  %s%s, %zu points sampled on its surfaces\n", k.scene,
+                        k.glass ? " + glass ball" : "", samples.size());
+            Real first = 0.0, last = 0.0;
+            for (const int size : sizes) {
+                const PencilMap map = make_map(*s->carrier, cube_pencil(light, size),
+                                               PencilMode::RASTER, nullptr);
+                PencilLookupCounts counts;
+                long leaks = 0, wrong_exact = 0, hidden_truth = 0;
+                for (std::size_t n = 0; n < samples.size(); ++n) {
+                    const Sample& x = samples[n];
+                    const Visible v =
+                        visible_exact(map, *s->carrier, x.point, x.cell, n, &counts);
+                    const Colour truth = general_transmittance(
+                        *s->carrier, x.cell, x.point, light, light_cell, n);
+                    const bool exact = v.transmittance.x > 0.5, b = truth.x > 0.5;
+                    hidden_truth += b ? 0 : 1;
+                    wrong_exact += exact != b ? 1 : 0;
+                    leaks += (v.sight != Sight::UNSURE && exact != b) ? 1 : 0;
                 }
-                if (a != b) {
-                    wrong += 1;
-                    if (a && !b && r.decided && r.distance > r.map_distance) {
-                        // Seen only by the tolerance: it lies behind a surface that
-                        // shadows it, by less than the lattice resolves.
-                        layer += 1;
-                    } else if (r.covered && lattice_edge_near(map, r.view, r.i, r.j)) {
-                        band += 1;
-                    } else {
-                        outside += 1;
-                    }
+                const Real share =
+                    static_cast<Real>(counts.unsure) / static_cast<Real>(counts.asked);
+                std::printf(
+                    "    cube %3d: SEEN %ld, HIDDEN %ld (%ld hidden by the "
+                    "general path), UNSURE %ld (share %.4e, times size %.3f: "
+                    "uncovered %ld, many planes %ld, partial %ld, unlent %ld, on "
+                    "plane %ld); sure answers that are wrong %ld, exact answers "
+                    "that are wrong %ld\n",
+                    size, counts.seen, counts.hidden, hidden_truth, counts.unsure,
+                    share, share * size,
+                    counts.by_reason[static_cast<int>(Unsure::UNCOVERED)],
+                    counts.by_reason[static_cast<int>(Unsure::MANY_PLANES)],
+                    counts.by_reason[static_cast<int>(Unsure::PARTIAL)],
+                    counts.by_reason[static_cast<int>(Unsure::UNLENT)],
+                    counts.by_reason[static_cast<int>(Unsure::ON_PLANE)], leaks,
+                    wrong_exact);
+                verdict("no sure answer differs from the general path", leaks == 0);
+                verdict("the look-up with its resolve is the general path's",
+                        wrong_exact == 0);
+                if (size == sizes[0]) {
+                    first = share;
                 }
+                last = share;
             }
-            const Real share =
-                static_cast<Real>(wrong) / static_cast<Real>(samples.size());
-            std::printf(
-                "    cube %dx%d: %zu points (%ld lit by the general path), look-up "
-                "%ld, general path %ld; disagreements %ld (share %.4e, times size "
-                "%.4f): in the band %ld, in the layer behind a surface within the "
-                "tolerance %ld, outside both %ld; of %ld points on the piece "
-                "the nearest line met, %ld beyond the derived bound (the largest "
-                "gap is %.3f of it)\n",
-                size, size, samples.size(), lit, looked, general, wrong, share,
-                share * size, band, layer, outside, on_piece, bound_broken, tightest);
-            verdict("no disagreement outside the band and the layer", outside == 0);
-            verdict("the derived bound holds for every point on the piece met",
-                    bound_broken == 0);
-            if (size == sizes[0]) {
-                first = share * size;
-            }
-            last = share * size;
+            verdict("the UNSURE share does not grow with the size", last <= first);
         }
-        verdict("share x size does not grow (at most 1.25 times its first value)",
-                last <= 1.25 * first);
     }
 
 }  // namespace

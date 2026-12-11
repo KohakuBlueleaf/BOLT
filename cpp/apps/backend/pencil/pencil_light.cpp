@@ -1,13 +1,12 @@
 // Use (b): a point light's, a spot's and a directional light's pencil. The map from the
 // light by both realisations (the identity between them, the counts), and with it the
-// picture of "lit or shadowed" at the camera's first hits: by look-up in the light's
-// map against by the general path (the transmittance of the segment from the hit to the
-// light through the cells), side by side, at three sizes of the light's lattice. The
-// disagreements lie in a band along shadow edges whose width is the lattice's spacing
-// there (a point of one is within a step of an edge in the lattice's own neighbours or
-// in a lattice four times finer), or in the layer behind a surface thinner than the
-// tolerance; their share falls with the lattice's size, up to how a few long edges fall
-// between the lattice's rows.
+// picture of "lit or shadowed" at the camera's first hits: by the map's look-up with
+// the resolve of what it is UNSURE of (one line of the general path a point) against by
+// the general path alone (the transmittance of the segment from the hit to the light
+// through the cells), side by side, at three sizes of the light's lattice. The look-up
+// answers SEEN, HIDDEN or UNSURE; no answer that is not UNSURE may differ from the
+// general path (printed: leaks), so the map with its resolve is exact and the lattice's
+// size is a cost: the share resolved by a line falls as the lattice gets finer.
 //
 // Usage: pencil_light [--numerics=FILE] SCENE WIDTH HEIGHT
 //        [light=point|spot|directional] [size=N] [pos=x,y,z] [dir=x,y,z] [outer=DEG]
@@ -15,10 +14,10 @@
 //
 // The light's lattice is size x size (a cube's face for the point light) and the sizes
 // run are size / 2, size and 2 size; the pictures are of `size`. Writes
-// out/pencil_light_SCENE_LIGHT[_TAG]_{lit,ids}.{npy,ppm,numerics}: lit: by look-up |
-// by the general path | the two where they differ (red on the general path's
-// picture); ids: the identities of what the light's lines met, by lines (first row)
-// and by raster (second row), a column a view.
+// out/pencil_light_SCENE_LIGHT[_TAG]_{lit,ids}.{npy,ppm,numerics}: lit: by look-up and
+// resolve | by the general path | the look-up's own answers (red: a point resolved by a
+// line; the others dim); ids: the identities of what the light's lines met, by lines
+// (first row) and by raster (second row), a column a view.
 #include <cstdio>
 #include <filesystem>
 
@@ -94,12 +93,6 @@ int main(int argc, char** argv) {
         const PencilMap raster =
             make_map(carrier, pencil, PencilMode::RASTER, &by_raster);
         const MapComparison c = compare_maps(raster, lines, false);
-        // A finer lattice of the same pencil (4 times the points along each axis),
-        // which sees the slivers and edges that the coarse lattice's own neighbours
-        // miss.
-        constexpr int FINER = 4;
-        const PencilMap finer =
-            make_map(carrier, light.pencil(FINER * n), PencilMode::RASTER, nullptr);
         std::printf("\nthe light's lattice %d x %d (%zu views)\n", n, n,
                     pencil.views.size());
         std::printf(
@@ -115,9 +108,8 @@ int main(int argc, char** argv) {
         const int target_cell_point = carrier.inside(light.position);
         const std::size_t pixels = static_cast<std::size_t>(width) * height;
         Shade shade{Panel(3 * pixels), Panel(3 * pixels), Panel(3 * pixels)};
-        long queries = 0, by_lookup = 0, by_general = 0, differ = 0, in_band = 0,
-             in_layer = 0, outside = 0, lit_general = 0, lit_lookup = 0,
-             lines_map_differs = 0, skipped = 0, uncovered = 0;
+        PencilLookupCounts counts;
+        long differ = 0, leaks = 0, lit_exact = 0, lit_general = 0, skipped = 0;
         for (int j = 0; j < height; ++j) {
             for (int i = 0; i < width; ++i) {
                 const std::size_t k = static_cast<std::size_t>(j) * width + i;
@@ -136,66 +128,61 @@ int main(int argc, char** argv) {
                                           : normalize(light.position - P);
                 const Real lambert = std::max<Real>(0.0, dot(h.normal, to_light));
                 const bool reaches = light.reaches(P);
-                const Visible v = visible(raster, carrier, P, h.cell, k);
-                const Visible vl = visible(lines, carrier, P, h.cell, k);
                 const Vec3 target = light.target(P);
                 const int target_cell = light.kind == PencilLight::Kind::DIRECTIONAL
                                             ? carrier.inside(target)
                                             : target_cell_point;
                 const Colour truth =
                     general_transmittance(carrier, h.cell, P, target, target_cell, k);
-                const bool a = reaches && v.transmittance.x > 0.5;
                 const bool b = reaches && truth.x > 0.5;
-                lines_map_differs +=
-                    (reaches && (vl.transmittance.x > 0.5) != (v.transmittance.x > 0.5))
-                        ? 1
-                        : 0;
-                queries += 1;
-                (v.how == Visible::How::LOOKUP ? by_lookup
-                 : v.covered                   ? by_general
-                                               : uncovered) += 1;
-                lit_lookup += a ? 1 : 0;
+                // A point the spot does not reach is not asked of the map.
+                bool a = false, resolved = false;
+                if (reaches) {
+                    const Visible v =
+                        visible_exact(raster, carrier, P, h.cell, k, &counts);
+                    a = v.transmittance.x > 0.5;
+                    resolved = v.resolved;
+                    leaks += (!v.resolved && a != b) ? 1 : 0;
+                }
+                lit_exact += a ? 1 : 0;
                 lit_general += b ? 1 : 0;
+                differ += a != b ? 1 : 0;
                 store(&shade.lookup, k, shaded(a, lambert));
                 store(&shade.general, k, shaded(b, lambert));
-                if (a != b) {
-                    differ += 1;
-                    store(&shade.differ, k, {1.0, 0.0, 0.0});
-                    const LookupResult r = lookup(raster, P);
-                    // Seen only by the tolerance: the point lies behind a surface
-                    // that shadows it, within what the lattice resolves.
-                    const bool layer =
-                        a && !b && r.decided && r.distance > r.map_distance;
-                    const bool near_edge =
-                        r.covered &&
-                        (lattice_edge_near(raster, r.view, r.i, r.j) ||
-                         finer_edge_near(raster, finer, r.view, r.i, r.j, FINER));
-                    if (layer) {
-                        in_layer += 1;
-                    } else if (near_edge) {
-                        in_band += 1;
-                    } else {
-                        outside += 1;
-                    }
-                } else {
-                    store(&shade.differ, k, 0.35 * shaded(b, lambert));
-                }
+                store(&shade.differ, k,
+                      resolved ? Colour{1.0, 0.0, 0.0} : 0.35 * shaded(a, lambert));
             }
         }
-        const Real share = static_cast<Real>(differ) / static_cast<Real>(queries);
+        const Real share = counts.asked > 0 ? static_cast<Real>(counts.unsure) /
+                                                  static_cast<Real>(counts.asked)
+                                            : 0.0;
         std::printf(
-            "lit or shadowed at %ld camera first hits (%ld pixels met nothing or "
-            "were absorbed): lit by look-up %ld, by the general path %ld; answered "
-            "by look-up %ld, by the general path %ld (a cell that does not lend lies "
-            "across, or the look-up could not decide), outside the lattice %ld (not "
-            "reached by the pencil: the spot's cone); disagreements %ld "
-            "(share %.4e, times size %.4f), in the band %ld, in the layer behind a "
-            "surface within the tolerance %ld, outside both %ld; the "
-            "look-up in the map by lines differs from the one in the map by raster "
-            "at %ld points\n",
-            queries, skipped, lit_lookup, lit_general, by_lookup, by_general, uncovered,
-            differ, share, share * n, in_band, in_layer, outside, lines_map_differs);
-        bad += outside > 0 ? 1 : 0;
+            "lit or shadowed at %ld camera first hits asked of the map (%ld pixels met "
+            "nothing or were absorbed): lit by look-up with resolve %ld, by the "
+            "general "
+            "path %ld; the map answered SEEN %ld, HIDDEN %ld, UNSURE %ld (share %.4e, "
+            "times size %.3f; uncovered %ld, too many planes %ld, partial cover %ld, a "
+            "cell "
+            "that does not lend across %ld, origin on the plane %ld); sure answers "
+            "that "
+            "differ from the general path (leaks) %ld; the look-up with resolve "
+            "differs "
+            "from the general path at %ld points\n",
+            counts.asked, skipped, lit_exact, lit_general, counts.seen, counts.hidden,
+            counts.unsure, share, share * n,
+            counts.by_reason[static_cast<int>(Unsure::UNCOVERED)],
+            counts.by_reason[static_cast<int>(Unsure::MANY_PLANES)],
+            counts.by_reason[static_cast<int>(Unsure::PARTIAL)],
+            counts.by_reason[static_cast<int>(Unsure::UNLENT)],
+            counts.by_reason[static_cast<int>(Unsure::ON_PLANE)], leaks, differ);
+        std::printf(
+            "cost of the %ld look-ups: the map made once by raster (%ld triangles "
+            "submitted, %ld lattice points tested, %ld covered) + %ld look-ups with no "
+            "line + %ld lines of the resolve, against one line a point: %ld lines\n",
+            counts.asked, by_raster.triangles_submitted, by_raster.points_tested,
+            by_raster.points_covered, counts.asked - counts.unsure, counts.unsure,
+            counts.asked);
+        bad += (leaks > 0 || differ > 0) ? 1 : 0;
         if (n == size) {
             picture = shade;
             picture_lines = lines;
