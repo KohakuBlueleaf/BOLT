@@ -802,7 +802,11 @@ namespace bolt {
             k.slab("basin_z1", vec(bx0 + t, by0 + t, bz1 - t), vec(bx1 - t, by1, bz1), basin);
             // The water: a closed body of glass of index 1.33 whose top is the height surface of
             // two sines (amplitudes 5 mm and 3 mm about the level 0.12 m), 64 x 64 quads.
-            const Vec3 wlo = vec(bx0 + t, by0 + t, bz0 + t), whi = vec(bx1 - t, 0.12, bz1 - t);
+            // The body floats a millimetre off the boards on every side: glass in exact contact with
+            // a diffuse board (the same plane, faces turned away) is a contact the path tracer does
+            // not cross (a ray leaving the board at distance 0 is not counted into the glass).
+            const Real gap = 0.001;
+            const Vec3 wlo = vec(bx0 + t + gap, by0 + t + gap, bz0 + t + gap), whi = vec(bx1 - t - gap, 0.12, bz1 - t - gap);
             const Real level = 0.12, amp1 = 0.005, amp2 = 0.003, lx = whi.x - wlo.x, lz = whi.z - wlo.z;
             k.height_body(wlo, whi, 64, k.glass({1.0, 1.0, 1.0}, 1.33), [=](Real x, Real z) {
                 const Real u = (x - wlo.x) / lx, v = (z - wlo.z) / lz;
