@@ -1,8 +1,11 @@
 // The solution held against light particles entry by entry (docs/implementation.md 8).
-// Usage: field_truth SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE PER_BATCH BATCHES
-// [FIRST_BATCH], SOURCE lamps or environment (reads the lamp end and the solution written
-// by solve_field; u and xu are held only where all the light is of that source). With
-// --splits=FILE the refined interface and the products solve_field wrote with that option.
+// Usage: field_truth SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE [ref=FILE],
+// SOURCE lamps or environment (reads the lamp end and the solution written by solve_field;
+// u and xu are held only where all the light is of that source). The particles are read from
+// the scene's reference store (made once by reference_store SCENE OUT; ref is the file, or
+// the folder holding it under the scene's name, or the folder in the environment
+// BOLT_REFERENCE). With --splits=FILE the refined interface and the products solve_field
+// wrote with that option.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +14,7 @@
 #include "bolt/frontend/triangles/scene_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/earlier/field/store.hpp"
+#include "bolt/earlier/read/reference_store.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/earlier/solve/truth.hpp"
 
@@ -19,10 +23,22 @@ using namespace bolt;
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     const SplitsOption sp = take_splits_option(argc, argv);
-    if (argc != 15 && argc != 16) {
+    std::string ref;
+    for (int k = 1; k < argc;) {
+        if (std::string(argv[k]).rfind("ref=", 0) == 0) {
+            ref = std::string(argv[k]).substr(4);
+            for (int j = k; j + 1 < argc; ++j) {
+                argv[j] = argv[j + 1];
+            }
+            argc -= 1;
+        } else {
+            ++k;
+        }
+    }
+    if (argc != 13) {
         std::fprintf(stderr,
                      "usage: %s SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE "
-                     "PER_BATCH BATCHES [FIRST_BATCH] [--splits=FILE]\n",
+                     "[ref=FILE] [--splits=FILE]\n",
                      argv[0]);
         return 2;
     }
@@ -32,9 +48,6 @@ int main(int argc, char** argv) {
     const int lamp_p = std::atoi(argv[8]), lamp_d = std::atoi(argv[9]);
     const int env_p = std::atoi(argv[10]), env_d = std::atoi(argv[11]);
     const std::string source = argv[12];
-    const long per_batch = std::atol(argv[13]);
-    const int batches = std::atoi(argv[14]);
-    const int first = argc == 16 ? std::atoi(argv[15]) : 0;
     const Scene scene = scene_by_name(argv[1], 16, 9);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = build_interface(scene, n, K, {}, sp.splits);
@@ -47,8 +60,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "SOURCE is lamps or environment\n");
         return 2;
     }
-    const ParticleCounts c = count_particles(scene, itf, per_batch, batches, first,
-                                             env ? Particles::ENVIRONMENT : Particles::LAMPS);
+    const ReferenceReader store(reference_path(ref, argv[1]));
+    store.require_scene(scene);
+    const ParticleCounts c =
+        count_particles_from_store(store, itf, env ? Particles::ENVIRONMENT : Particles::LAMPS);
     const auto t1 = std::chrono::steady_clock::now();
     std::printf("field_truth %s n %d K %d l_p %d l_d %d m %d q %d lamp %dx%d env %dx%d, "
                 "particles of the %s:\n",

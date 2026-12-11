@@ -6,10 +6,17 @@
 //           arr:NAME for the scene of a hand-written arrangement);
 //   OUT     the file, or a folder (the scene's name in it);
 //   keys    particles (a batch's, 125000), batches (8), first (the number of the first
-//           batch, 0: another value is an independent run).
+//           batch, 0: another value is an independent run), max_bytes (the bound of the
+//           file's size) and budget (seconds of the run): with either, a probe of some
+//           thousand particles (at most 20 s) measures the crossings and the seconds a
+//           particle, and the particles are the fewest of `particles` x batches, what fits
+//           max_bytes (40 bytes a crossing) and what fits budget, each at 0.8 of what the
+//           probe says, in `batches` batches; the probe and the count chosen are printed
+//           and the count is in the file's block headers.
 // The lamps' particles are made if the scene has an emitter, the environment's if it has an
 // environment; each source gets `batches` batches of `particles`. Prints, a source at a
 // time, the particles a second, the crossings and the file's size.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -51,7 +58,9 @@ int main(int argc, char** argv) {
         const auto it = keys.find(k);
         return it == keys.end() ? fallback : std::atol(it->second.c_str());
     };
-    const long per_batch = key("particles", 125000);
+    long per_batch = key("particles", 125000);
+    const Real budget = static_cast<Real>(key("budget", 0));
+    const Real max_bytes = static_cast<Real>(key("max_bytes", 0));
     const int batches = static_cast<int>(key("batches", 8));
     const long first = key("first", 0);
     if (per_batch < 1 || batches < 2 || first < 0) {
@@ -74,6 +83,53 @@ int main(int argc, char** argv) {
                 environment ? "environment" : (lamps ? "" : "no emitter and no environment"),
                 batches, per_batch, first, omp_get_max_threads());
     std::fflush(stdout);
+    if (budget > 0.0 || max_bytes > 0.0) {
+        // The probe: some thousand particles of each source that is made, not stored (their
+        // numbers are far above any batch's, so that the stream is no batch's), stopped
+        // after PROBE_SECONDS; it gives the seconds and the crossings a particle.
+        const long chunk = 500, wanted = 4000;
+        const Real probe_seconds = 20.0;
+        Real seconds_each = 0.0, crossings_each = 0.0;
+        for (const std::uint32_t source : {REFERENCE_LAMPS, REFERENCE_ENVIRONMENT}) {
+            if (!(source == REFERENCE_LAMPS ? lamps : environment)) {
+                continue;
+            }
+            std::vector<long> seen(static_cast<std::size_t>(omp_get_max_threads()), 0);
+            const auto count = [&](int t, const Crossing&) { seen[static_cast<std::size_t>(t)] += 1; };
+            long n = 0;
+            const auto p0 = std::chrono::steady_clock::now();
+            Real elapsed = 0.0;
+            while (n < wanted && elapsed < probe_seconds) {
+                const long at = (1L << 40) + n;
+                if (source == REFERENCE_LAMPS) {
+                    trace_particles(scene, chunk, at, count);
+                } else {
+                    trace_environment_particles(scene, chunk, at, count);
+                }
+                n += chunk;
+                elapsed = std::chrono::duration<Real>(std::chrono::steady_clock::now() - p0).count();
+            }
+            long crossings = 0;
+            for (const long v : seen) {
+                crossings += v;
+            }
+            seconds_each += elapsed / static_cast<Real>(n);
+            crossings_each += static_cast<Real>(crossings) / static_cast<Real>(n);
+        }
+        // What fits: the bytes (40 a crossing) and the budget of seconds, each taken at
+        // PROBE_MARGIN of what the probe says.
+        const Real margin = 0.8;
+        Real fits = static_cast<Real>(per_batch) * batches;
+        const Real by_bytes = max_bytes > 0.0 ? margin * max_bytes / (40.0 * crossings_each) : fits;
+        const Real by_time = budget > 0.0 ? margin * budget / seconds_each : fits;
+        std::printf("  probe: %.1f crossings a particle, %.4g particles/s; asked %.0f particles; "
+                    "fit to %.4g bytes: %.0f; fit to %.0f s: %.0f\n",
+                    crossings_each, 1.0 / seconds_each, fits, max_bytes, by_bytes, budget, by_time);
+        fits = std::min(fits, std::min(by_bytes, by_time));
+        per_batch = std::max<long>(static_cast<long>(fits / batches), 500);
+        std::printf("  taken: %d batches of %ld particles = %ld\n", batches, per_batch,
+                    per_batch * batches);
+    }
     ReferenceWriter writer(path, name, scene);
     for (const std::uint32_t source : {REFERENCE_LAMPS, REFERENCE_ENVIRONMENT}) {
         if (!(source == REFERENCE_LAMPS ? lamps : environment)) {

@@ -7,7 +7,9 @@
 //      that crosses an entry).
 //  (2) WITH NO CELL: the earlier chain's particles (earlier/read/particles: traced on
 //      the Scene's own triangles and materials, counted where they cross the regions'
-//      faces), used as a comparison only.
+//      faces), used as a comparison only. They are not traced here: the reference of the
+//      scene is read from its store (earlier/read/reference_store, made once by
+//      reference_store SCENE OUT).
 // Both are reported by FACE and DIRECTION (the flux entering and leaving a region by a
 // face), and, for a scene of the triangle kind, by PIECE and by ENTRY: the cell-free
 // crossings are binned with the assembly's own entry numbering (find_entry on the
@@ -26,9 +28,9 @@
 //   keys    n, K (the cells' bins), hm, q, s (the assembly's lattices), lp, ld (the
 //           builder), events, steps (the walks' cuts; events 0 takes the scene's walk
 //           cut), calls, per_call (the tally: calls of two batches of per_call
-//           particles), cf_batches, cf_per_batch (the cell-free batches), cf_first (the
-//           index of the first cell-free batch: another value is an independent run),
-//           stream, show (how many worst items to print), probe (PIECE:SIDE:SQUARE,...:
+//           particles), ref (the reference store: a file, or a folder holding it under the
+//           scene's name; the folder of the environment BOLT_REFERENCE if not given; its
+//           batches are the cell-free batches), stream, show (how many worst items to print), probe (PIECE:SIDE:SQUARE,...:
 //           print those entries' values in every call and batch).
 #include <algorithm>
 #include <chrono>
@@ -54,11 +56,12 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/earlier/read/particles.hpp"
+#include "bolt/earlier/read/reference_scene.hpp"
+#include "bolt/earlier/read/reference_store.hpp"
+#include "bolt/scene/scenes.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/geometry/polygon.hpp"
-#include "bolt/scene/kit_scenes.hpp"
-#include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
 
@@ -71,84 +74,6 @@ namespace {
 
     Real sum3(Colour c) {
         return c.x + c.y + c.z;
-    }
-
-    bool ends_with(const std::string& s, const std::string& tail) {
-        return s.size() >= tail.size() &&
-               s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-    }
-
-    Scene load_scene(const std::string& name) {
-        const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
-                            ends_with(name, ".gltf") || ends_with(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, 16, 9) : scene_by_name(name, 16, 9);
-    }
-
-    // The scene a hand-written arrangement stands for.
-    Scene twin_scene(const std::string& name) {
-        if (name == "room" || name == "mirror_wall") {
-            return scene_by_name(name, 16, 9);
-        }
-        if (name == "room_zero_field") {
-            Scene s = scene_by_name("room", 16, 9);
-            s.materials[3].rho = Colour{};
-            return s;
-        }
-        if (name == "room_twice") {
-            Scene s = scene_by_name("room", 16, 9);
-            s.materials[3].rho = s.materials[2].rho;
-            return s;
-        }
-        if (name == "room_fog") {
-            Scene s = scene_by_name("fog", 16, 9);
-            s.media[0].g = 0.0;
-            return s;
-        }
-        if (name == "room_env") {
-            // The room under a constant environment: the scene open_sky without its box
-            // and with the surfaces over the WHOLE of each face (a hand-written slab's
-            // surface covers its face, also where another region touches it; under an
-            // open sky light enters the walls' bodies and meets them there).
-            Scene s = scene_by_name("open_sky", 16, 9);
-            s.regions.pop_back();
-            s.triangles.clear();
-            const Real W = 4.0, H = 3.0, D = 5.0, T = 0.2;
-            // The rectangle corner + a ea + b eb facing `front`, as two triangles.
-            const auto quad = [&](Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int m) {
-                if (dot(cross(ea, eb), front) < 0.0) {
-                    std::swap(ea, eb);
-                }
-                const Vec3 p0 = corner, p1 = corner + ea, p2 = corner + ea + eb,
-                           p3 = corner + eb;
-                s.triangles.push_back({{p0, p1, p2}, m});
-                s.triangles.push_back({{p0, p2, p3}, m});
-            };
-            const Vec3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
-            quad({-T, 0.0, -T}, (W + 2 * T) * X, (D + 2 * T) * Z, Y, 0);
-            quad({0.0, 0.0, -T}, H * Y, (D + 2 * T) * Z, X, 2);
-            quad({W, 0.0, -T}, H * Y, (D + 2 * T) * Z, -1.0 * X, 3);
-            quad({0.0, 0.0, 0.0}, W * X, H * Y, Z, 4);
-            quad({0.0, 0.0, D}, W * X, H * Y, -1.0 * Z, 5);
-            return s;
-        }
-        if (name == "slab_env") {
-            // One diffuse slab under a constant environment (its top face the surface).
-            Scene s;
-            s.name = "slab_env";
-            s.materials.push_back({{0.60, 0.55, 0.50}, {}});
-            s.regions.push_back({"slab",
-                                 {0.0, -0.1, 0.0},
-                                 {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0},
-                                  Vec3{0.0, 0.0, 1.0}},
-                                 {3.0, 0.1, 3.0}});
-            const Vec3 a{-3, 0, -3}, b{-3, 0, 3}, c{3, 0, 3}, d{3, 0, -3};
-            s.triangles.push_back({{a, b, c}, 0});
-            s.triangles.push_back({{a, c, d}, 0});
-            s.environment = {0.8, 0.8, 0.8};
-            return s;
-        }
-        throw std::invalid_argument("no scene twin for the arrangement " + name);
     }
 
     // ---- the faces: scene faces and cell faces matched by geometry ----
@@ -435,9 +360,7 @@ int main(int argc, char** argv) {
     const int lp = static_cast<int>(key("lp", 3)), ld = static_cast<int>(key("ld", 6));
     const int calls = static_cast<int>(key("calls", 16));
     const long per_call = key("per_call", 200000);
-    const int cf_batches = static_cast<int>(key("cf_batches", 16));
-    const long cf_first = key("cf_first", 0);
-    const long cf_per_batch = key("cf_per_batch", 400000);
+    const std::string ref = keys.count("ref") ? keys["ref"] : "";
     const int stream = static_cast<int>(key("stream", 11));
     const int show = static_cast<int>(key("show", 6));
 
@@ -452,7 +375,7 @@ int main(int argc, char** argv) {
     FieldBuildCounts build;
     if (arrangement) {
         const std::string arr = name.substr(4);
-        scene = std::make_shared<const Scene>(twin_scene(arr));
+        scene = std::make_shared<const Scene>(reference_scene(name));
         walk_events = walk_cut(largest_albedo(*scene));
         ArrangementCounts counts;
         counts.n = 6;
@@ -464,7 +387,7 @@ int main(int argc, char** argv) {
         bound = bind(make_arrangement(arr, 16, 9, counts), counts);
         cells = &bound.cells;
     } else {
-        scene = std::make_shared<const Scene>(load_scene(name));
+        scene = std::make_shared<const Scene>(reference_scene(name));
         walk_events = walk_cut(largest_albedo(*scene));
         UnifiedScene unified = unified_scene(scene, n, K);
         own_cells = std::move(unified.cells);
@@ -491,8 +414,33 @@ int main(int argc, char** argv) {
                 "steps); built in %.1f s\n",
                 name.c_str(), scene->regions.size(), cells->size(),
                 asm_scene.numbering.entry_count, events, steps, seconds_since(t0));
+    // The reference store: the cell-free particles, made once.
+    const ReferenceReader store(reference_path(ref, name));
+    store.require_scene(*scene);
+    bool lamps = false;
+    for (const Triangle& t : scene->triangles) {
+        const Material& m = scene->materials[static_cast<std::size_t>(t.material)];
+        lamps = lamps || sum3(m.emitted) > 0.0;
+    }
+    const bool environment = sum3(scene->environment) > 0.0;
+    if ((lamps && !store.has(REFERENCE_LAMPS)) ||
+        (environment && !store.has(REFERENCE_ENVIRONMENT))) {
+        std::fprintf(stderr, "the reference store holds no particles of a source the scene "
+                             "has: make it again with reference_store\n");
+        return 2;
+    }
+    const std::vector<StoredBatch> lamp_batches = store.batches(REFERENCE_LAMPS),
+                                   env_batches = store.batches(REFERENCE_ENVIRONMENT);
+    const std::vector<StoredBatch>& main_batches = lamps ? lamp_batches : env_batches;
+    const int cf_batches = static_cast<int>(main_batches.size());
+    const long cf_per_batch = main_batches.empty() ? 0 : static_cast<long>(main_batches[0].particles);
+    if (cf_batches < 2 || (lamps && environment && lamp_batches.size() != env_batches.size())) {
+        std::fprintf(stderr, "the reference store holds fewer than two batches, or a different "
+                             "number for each source\n");
+        return 2;
+    }
     std::printf("counts: cells' tally %d calls x 2 batches x %ld particles = %ld "
-                "particles; cell-free %d batches x %ld = %ld particles\n",
+                "particles; cell-free (the store) %d batches x %ld = %ld particles\n",
                 calls, per_call, 2L * calls * per_call, cf_batches, cf_per_batch,
                 cf_batches * cf_per_batch);
 
@@ -565,74 +513,76 @@ int main(int argc, char** argv) {
     }
     std::printf("cells' tally: %.1f s\n", seconds_since(t0));
 
-    // ---- (2) the cell-free particles: `cf_batches` batches ----
+    // ---- (2) the cell-free particles: the store's batches ----
     t0 = std::chrono::steady_clock::now();
-    bool lamps = false;
-    for (const Triangle& t : scene->triangles) {
-        const Material& m = scene->materials[static_cast<std::size_t>(t.material)];
-        lamps = lamps || sum3(m.emitted) > 0.0;
-    }
-    const bool environment = sum3(scene->environment) > 0.0;
     const bool by_entry = !arrangement;
     const int threads = omp_get_max_threads();
-    std::vector<std::vector<Real>> free_face, free_entry;
+    std::vector<std::vector<Real>> free_face(static_cast<std::size_t>(cf_batches),
+                                             std::vector<Real>(static_cast<std::size_t>(2 * nf), 0.0)),
+        free_entry(static_cast<std::size_t>(cf_batches),
+                   std::vector<Real>(by_entry ? E : 0, 0.0));
     ParticleLedger free_ledger;
     long unbinned_entries = 0;
-    for (int b = 0; b < cf_batches; ++b) {
-        const std::size_t items = static_cast<std::size_t>(2 * nf);
-        std::vector<std::vector<Real>> tf(static_cast<std::size_t>(threads),
-                                          std::vector<Real>(items, 0.0));
-        std::vector<std::vector<Real>> te(static_cast<std::size_t>(threads),
-                                          std::vector<Real>(by_entry ? E : 0, 0.0));
-        std::vector<long> lost(static_cast<std::size_t>(threads), 0);
-        const auto tally = [&](int th, const Crossing& c) {
-            const std::size_t t = static_cast<std::size_t>(th);
-            const int f = faces.of_scene[static_cast<std::size_t>(c.region)]
-                                        [static_cast<std::size_t>(c.face)];
-            const Real v = sum3(c.flux);
-            tf[t][static_cast<std::size_t>(2 * f + (c.into ? 0 : 1))] += v;
-            if (by_entry) {
-                const int cell =
-                    asm_scene.face_cell_of[static_cast<std::size_t>(c.region)];
-                const int e =
-                    find_entry(asm_scene.faces, cell, c.face, c.st, c.direction);
-                if (e < 0) {
-                    lost[t] += 1;
-                } else {
-                    te[t][static_cast<std::size_t>(e)] += v;
+    for (const std::uint32_t source : {REFERENCE_LAMPS, REFERENCE_ENVIRONMENT}) {
+        if (!(source == REFERENCE_LAMPS ? lamps : environment)) {
+            continue;
+        }
+        int row = -1;
+        std::vector<std::vector<Real>> tf, te;
+        std::vector<long> lost;
+        store.read(
+            source,
+            [&](const StoredBatch& b) {
+                row += 1;
+                tf.assign(static_cast<std::size_t>(threads),
+                          std::vector<Real>(static_cast<std::size_t>(2 * nf), 0.0));
+                te.assign(static_cast<std::size_t>(threads),
+                          std::vector<Real>(by_entry ? E : 0, 0.0));
+                lost.assign(static_cast<std::size_t>(threads), 0);
+                free_ledger.emitted = free_ledger.emitted + b.emitted;
+                free_ledger.entered = free_ledger.entered + b.entered;
+                free_ledger.absorbed = free_ledger.absorbed + b.absorbed;
+                free_ledger.sink = free_ledger.sink + b.sink;
+                free_ledger.cut = free_ledger.cut + b.cut;
+            },
+            [&](const Crossing* chunk, std::size_t count) {
+#pragma omp parallel for schedule(static)
+                for (std::size_t i = 0; i < count; ++i) {
+                    const Crossing& c = chunk[i];
+                    const std::size_t t = static_cast<std::size_t>(omp_get_thread_num());
+                    const int f = faces.of_scene[static_cast<std::size_t>(c.region)]
+                                                [static_cast<std::size_t>(c.face)];
+                    const Real v = sum3(c.flux);
+                    tf[t][static_cast<std::size_t>(2 * f + (c.into ? 0 : 1))] += v;
+                    if (by_entry) {
+                        const int cell =
+                            asm_scene.face_cell_of[static_cast<std::size_t>(c.region)];
+                        const int e =
+                            find_entry(asm_scene.faces, cell, c.face, c.st, c.direction);
+                        if (e < 0) {
+                            lost[t] += 1;
+                        } else {
+                            te[t][static_cast<std::size_t>(e)] += v;
+                        }
+                    }
                 }
-            }
-        };
-        const long first = (cf_first + b) * cf_per_batch;
-        const auto book = [&](const ParticleLedger& led) {
-            free_ledger.emitted = free_ledger.emitted + led.emitted;
-            free_ledger.entered = free_ledger.entered + led.entered;
-            free_ledger.absorbed = free_ledger.absorbed + led.absorbed;
-            free_ledger.sink = free_ledger.sink + led.sink;
-            free_ledger.cut = free_ledger.cut + led.cut;
-        };
-        if (lamps) {
-            book(trace_particles(*scene, cf_per_batch, first, tally));
-        }
-        if (environment) {
-            book(trace_environment_particles(*scene, cf_per_batch, first, tally));
-        }
-        std::vector<Real> face(static_cast<std::size_t>(2 * nf), 0.0),
-            entry(by_entry ? E : 0, 0.0);
-        for (int th = 0; th < threads; ++th) {
-            for (std::size_t i = 0; i < face.size(); ++i) {
-                face[i] += tf[static_cast<std::size_t>(th)][i];
-            }
-            for (std::size_t i = 0; i < entry.size(); ++i) {
-                entry[i] += te[static_cast<std::size_t>(th)][i];
-            }
-            unbinned_entries += lost[static_cast<std::size_t>(th)];
-        }
-        free_face.push_back(std::move(face));
-        free_entry.push_back(std::move(entry));
+            },
+            [&](const StoredBatch&) {
+                for (int th = 0; th < threads; ++th) {
+                    std::vector<Real>& face = free_face[static_cast<std::size_t>(row)];
+                    std::vector<Real>& entry = free_entry[static_cast<std::size_t>(row)];
+                    for (std::size_t i = 0; i < face.size(); ++i) {
+                        face[i] += tf[static_cast<std::size_t>(th)][i];
+                    }
+                    for (std::size_t i = 0; i < entry.size(); ++i) {
+                        entry[i] += te[static_cast<std::size_t>(th)][i];
+                    }
+                    unbinned_entries += lost[static_cast<std::size_t>(th)];
+                }
+            });
     }
-    std::printf("cell-free particles: %.1f s (%s%s%s); crossings binned on no entry: "
-                "%ld\n",
+    std::printf("cell-free particles read from the store: %.1f s (%s%s%s); crossings binned on "
+                "no entry: %ld\n",
                 seconds_since(t0), lamps ? "lamps" : "",
                 lamps && environment ? " + " : "", environment ? "environment" : "",
                 unbinned_entries);
