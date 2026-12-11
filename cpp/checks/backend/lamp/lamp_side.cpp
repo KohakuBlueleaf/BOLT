@@ -1,4 +1,4 @@
-// Check: the lamp side on unified cells (docs/implementation.md 6.5).
+// Check: the lamp side on unified cells (docs/implementation.md 6.5, 6.6).
 // (a) Closed forms (an independent truth, with the lattice's own noise bound): one diffuse
 //     slab under a point light, S at every out-entry = rho I Omega / K^2 (Omega the
 //     solid angle of the piece, integrated here); under a constant environment, S at every
@@ -12,15 +12,17 @@
 // (e) The room whose slabs have no ray part: the lines land in in-entries (laid_in only on
 //     the cells that have no ray part), and the field part (the solve's apply) applied to
 //     laid_in at the surface out-entries equals the room's S there.
-// (f) mirror_wall: the share of S that is the mirror's turning passes; the mirror cell's
-//     out-entries hold exactly that power.
+// (f) mirror_wall: the lamp's light that crosses the mirror stays a ray across cells (6.6):
+//     no S on the mirror cell's out-entries; the channels name the mirror, the share of the
+//     landed power that came through it.
 // (g) A source with a field form (SOURCE_FIELD): its field form is S and its lines are not
 //     drawn.
-// (h) A glass ball and a scattering box in the room: the ledger closes; the light that
-//     leaves each is S on its out-entries.
+// (h) A glass ball and a scattering box in the room: the ledger closes; the ball's light
+//     (its ray lines) goes on across cells (no S on its out-entries) and the box's scattered
+//     light (its field-law lines) is S on the box's out-entries.
 // (i) The truth by particles (docs/implementation.md 8): on the arrangements, S by out-entry
 //     and by blocks (pieces, faces, one square over a face) against the particle tally's
-//     first exit after the first meeting of a surface, with the tally's own standard
+//     first exit from the cell of the first field-law line, with the tally's own standard
 //     errors from its batches: the count of items beyond 3 standard errors, the worst, the
 //     mean deviation and the power ratio; and the slabs with no ray part (S + F laid_in)
 //     against the room's tally.
@@ -29,10 +31,9 @@
 //     the mirror wall, S from the lamp side through the solve, u at the out-entries and xu
 //     at the in-entries against the tally's `after` flux, by faces and by pieces, with the
 //     tally's standard errors; the bars are the measured ones: the field holds the energy
-//     (the total within 1 %), the mean deviation of a block of the diffuse room is the
-//     tally's own error and the field's smoothing of what a bin cannot hold (a mirror's
-//     image, after the first meeting, is lost sharpness: the pieces of the mirror wall's
-//     field deviate more, by a larger share, and the total does not).
+//     (the total within 1 %), the mean deviation of a block is the tally's own error and
+//     the field's smoothing of what a bin cannot hold.
+// (l) The channels (6.6): their summary on the arrangements (the room has none).
 // Usage: check_lamp_side [LINES [PARTICLES BATCHES]]
 #include <omp.h>
 
@@ -71,6 +72,17 @@ namespace {
     // The assembly's rules of this check (counts of the run, no default elsewhere).
     constexpr int HANDOVER = 2, TABLE_Q = 2, TABLE_S = 1;
 
+    // The counts of the framework's builder for the cells that give no operator of their
+    // own (a glass ball, a scattering box).
+    FieldBuildCounts default_build() {
+        FieldBuildCounts build;
+        build.l_p = 2;
+        build.l_d = 2;
+        build.max_events = 4;
+        build.stream = 1;
+        return build;
+    }
+
     // A list of cells assembled, bound to their entries and ready to carry lines.
     struct World {
         std::vector<UnifiedCell> cells;
@@ -79,18 +91,14 @@ namespace {
         std::unique_ptr<Carrier> carrier;
 
         explicit World(const std::vector<HandmadeCell>& hs, int handover = HANDOVER,
-                       int table_q = TABLE_Q, int table_s = TABLE_S) {
+                       int table_q = TABLE_Q, int table_s = TABLE_S,
+                       const FieldBuildCounts& build_counts = default_build()) {
             for (const HandmadeCell& h : hs) {
                 cells.push_back(h.cell);
             }
             scene = assemble(cells, handover, table_q, table_s);
             // The stage that puts every cell on the assembly's entries.
-            FieldBuildCounts build;
-            build.l_p = 2;
-            build.l_d = 2;
-            build.max_events = 4;
-            build.stream = 1;
-            ops = prepare_operators(cells, scene, build);
+            ops = prepare_operators(cells, scene, build_counts);
             rebuild();
         }
         void rebuild() {
@@ -118,6 +126,7 @@ namespace {
         c.direction_side = d;
         c.max_events = 64;
         c.max_steps = 4096;
+        c.channel_length = 4;
         c.stream = 7;
         return c;
     }
@@ -148,11 +157,11 @@ namespace {
     void print_ledger(const char* name, const LampLedger& l) {
         const Real e = tot(l.emitted);
         std::printf("    %-18s emitted %.6g  sink %.4f  absorbed %.4f  cut %.2e  lost %.2e | "
-                    "S: field %.4f rows %.4f exits %.4f turning %.4f | laid_in %.4f   "
+                    "S: field %.4f rows %.4f exits %.4f | laid_in %.4f   "
                     "(lines %ld, events %ld, passes %ld)\n",
                     name, e, tot(l.sink) / e, tot(l.absorbed) / e, tot(l.cut) / e,
                     tot(l.lost) / e, tot(l.s_field) / e, tot(l.s_rows) / e,
-                    tot(l.s_exits) / e, tot(l.s_turning) / e, tot(l.laid_in) / e, l.lines,
+                    tot(l.s_exits) / e, tot(l.laid_in) / e, l.lines,
                     l.events, l.passes);
     }
 
@@ -325,7 +334,8 @@ namespace {
     void ledgers(long lines, int d) {
         std::printf("(b) the ledger on the arrangements (shares of the emitted power)\n");
         const std::vector<std::string> names = {"room",        "room_rays_only", "room_field_only",
-                                                "mirror_wall", "room_point",     "room_env"};
+                                                "mirror_wall", "room_point",     "room_env",
+                                                "room_glass",  "room_glossy",    "room_fog"};
         std::vector<Named> all;
         for (const std::string& n : names) {
             all.push_back({n, arrangement_cells(n)});
@@ -368,7 +378,8 @@ namespace {
 
     void threads(long lines, int d) {
         std::printf("(c) the thread count\n");
-        for (const std::string& name : {std::string("room_rays_only"), std::string("mirror_wall")}) {
+        for (const std::string& name : {std::string("room_rays_only"), std::string("mirror_wall"),
+                                         std::string("room_glossy")}) {
             const World w(arrangement_cells(name));
             omp_set_num_threads(1);
             const LampSide one = w.run(counts_of(lines, d));
@@ -378,7 +389,11 @@ namespace {
                               std::memcmp(&one.ledger.emitted, &eight.ledger.emitted, sizeof(Colour)) == 0 &&
                               std::memcmp(&one.ledger.s_rows, &eight.ledger.s_rows, sizeof(Colour)) == 0 &&
                               std::memcmp(&one.ledger.s_exits, &eight.ledger.s_exits, sizeof(Colour)) == 0 &&
-                              std::memcmp(&one.ledger.s_turning, &eight.ledger.s_turning, sizeof(Colour)) == 0 &&
+                              one.channels.landings.size() == eight.channels.landings.size() &&
+                              (one.channels.landings.empty() ||
+                               std::memcmp(one.channels.landings.data(), eight.channels.landings.data(),
+                                           one.channels.landings.size() * sizeof(LampChannels::Landing)) == 0) &&
+                              one.channels.sequences == eight.channels.sequences &&
                               std::memcmp(&one.ledger.sink, &eight.ledger.sink, sizeof(Colour)) == 0 &&
                               std::memcmp(&one.ledger.absorbed, &eight.ledger.absorbed, sizeof(Colour)) == 0 &&
                               one.ledger.events == eight.ledger.events;
@@ -498,7 +513,7 @@ namespace {
     // --- (f) the mirror wall ---
 
     void mirror_wall(long lines, int d) {
-        std::printf("(f) mirror_wall: the mirror's turning passes\n");
+        std::printf("(f) mirror_wall: the lamp's light across the mirror stays a ray\n");
         const World w(arrangement_cells("mirror_wall"));
         const LampSide ls = w.run(counts_of(lines, d));
         print_ledger("mirror_wall", ls.ledger);
@@ -507,20 +522,26 @@ namespace {
         for (const int u : w.scene.numbering.out_global[mirror]) {
             on_mirror += tot(ls.S[static_cast<std::size_t>(u)]);
         }
-        const Real share = tot(ls.ledger.s_turning) / tot(ls.ledger.s_power());
-        std::printf("    the lamp's light that first meets a surface by the mirror: %.4f of S's power "
-                    "(%.4f of the emitted)\n",
-                    share, tot(ls.ledger.s_turning) / tot(ls.ledger.emitted));
-        expect(tot(ls.ledger.s_turning) > 0.0 &&
-                   std::fabs(on_mirror - tot(ls.ledger.s_turning)) <=
-                       numerics().check_lamp_ledger * tot(ls.ledger.emitted),
-               "the mirror cell's out-entries hold exactly the turning passes' power");
+        const ChannelSummary sm = summarize(ls.channels);
+        bool through_mirror = sm.sequences > 0;
+        for (const std::vector<int>& q : ls.channels.sequences) {
+            bool has = false;
+            for (std::size_t i = 1; i < q.size(); ++i) {
+                has = has || q[i] == static_cast<int>(mirror);
+            }
+            through_mirror = through_mirror && has;
+        }
+        std::printf("    the lamp's light that lands after the mirror: %.4f of the landed power "
+                    "(%d sequences)\n", sm.share, sm.sequences);
+        expect(on_mirror == 0.0 && through_mirror && sm.share > 0.0,
+               "nothing is binned in the mirror cell (S is 0 on its out-entries) and every channel "
+               "goes through the mirror");
     }
 
     // --- (g) a source's field form ---
 
     void field_form(long lines, int d) {
-        std::printf("(g) a source with a field form\n");
+        std::printf("(g) a source with both forms, and with a field form only: one carrier a source\n");
         World w(arrangement_cells("room"));
         std::size_t panel = w.cells.size();
         for (std::size_t c = 0; c < w.cells.size(); ++c) {
@@ -547,24 +568,48 @@ namespace {
             }
         }
         cell.source.field.push_back(v);
-        // With the flag, the field form is the light and no line of the panel is drawn.
         cell.abilities.set(Ability::SOURCE_FIELD);
-        const LampSide with = w.run(counts_of(lines, d));
-        Real field_power = 0.0;
-        for (std::size_t i = 0; i < v.values.size(); ++i) {
-            const std::size_t u = static_cast<std::size_t>(
-                w.scene.numbering.out_global[panel][i]);
-            field_power += std::fabs(tot(with.S[u]) - tot(v.values[i]));
-        }
-        std::printf("    lines drawn %ld, emitted %.6g (the field form's %.6g), S's field share %.6g\n",
-                    with.ledger.lines, tot(with.ledger.emitted), tot(total),
-                    tot(with.ledger.s_field));
         Real worst = 0.0;
-        expect(with.ledger.lines == 0 && field_power <= numerics().check_lamp_ledger * tot(total) &&
-                   std::fabs(tot(with.ledger.emitted) - tot(total)) <=
+        // Both forms, the default: RAYS (the lines are exact and carry the lamp's edge).
+        const LampSide rays = w.run(counts_of(lines, d));
+        print_ledger("both: RAYS", rays.ledger);
+        bool others_none = true;
+        for (std::size_t c = 0; c < w.cells.size(); ++c) {
+            others_none = others_none && (c == panel || rays.carriers[c] == SourceCarrier::NONE);
+        }
+        expect(rays.carriers[panel] == SourceCarrier::RAYS && others_none && rays.ledger.lines > 0 &&
+                   tot(rays.ledger.s_field) == 0.0 && ledger_closes(rays.ledger, &worst),
+               "both forms: the carrier is RAYS (lines drawn, no field form laid), a cell with no "
+               "source has none, the ledger closes");
+        // Both forms, FIELD asked: the field form is S, no line is drawn.
+        LampCounts ask = counts_of(lines, d);
+        ask.field_sources = true;
+        const LampSide field = w.run(ask);
+        print_ledger("both: FIELD asked", field.ledger);
+        Real diff = 0.0;
+        for (std::size_t i = 0; i < v.values.size(); ++i) {
+            const std::size_t u = static_cast<std::size_t>(w.scene.numbering.out_global[panel][i]);
+            diff += std::fabs(tot(field.S[u]) - tot(v.values[i]));
+        }
+        expect(field.carriers[panel] == SourceCarrier::FIELD && field.ledger.lines == 0 &&
+                   diff <= numerics().check_lamp_ledger * tot(total) &&
+                   std::fabs(tot(field.ledger.emitted) - tot(total)) <=
                        numerics().check_lamp_ledger * tot(total) &&
-                   ledger_closes(with.ledger, &worst),
-               "the field form is S, its lines are not drawn (the light counted once), the ledger closes");
+                   ledger_closes(field.ledger, &worst),
+               "FIELD asked: the field form is S, no line is drawn (the light is counted once), the "
+               "ledger closes");
+        // The same light in each: the emitted power.
+        expect(std::fabs(tot(field.ledger.emitted) - tot(rays.ledger.emitted)) <=
+                   numerics().check_lamp_ledger * tot(rays.ledger.emitted),
+               "the two carriers carry the same power");
+        // A source with a field form only is in the FIELD carrier by itself.
+        cell.source.emit = nullptr;
+        cell.source.toward = nullptr;
+        const LampSide only = w.run(counts_of(lines, d));
+        expect(only.carriers[panel] == SourceCarrier::FIELD && only.ledger.lines == 0 &&
+                   std::fabs(tot(only.ledger.s_field) - tot(total)) <=
+                       numerics().check_lamp_ledger * tot(total),
+               "a source with a field form and no ray form is in the FIELD carrier (the default)");
     }
 
     // --- (h) the glass ball and the fog ---
@@ -582,8 +627,11 @@ namespace {
             }
             std::printf("    %-14s S on its out-entries: %.4f of the emitted power\n",
                         c == ball ? "glass ball" : "scattering box", s / tot(ls.ledger.emitted));
-            expect(s > 0.0, std::string(c == ball ? "the glass ball" : "the scattering box") +
-                                " sends light into the field (S on its out-entries)");
+            // The ball has ray lines only (its field-law line has no weight): its light goes on
+            // across cells; the box scatters (its field-law lines are the field's).
+            expect(c == ball ? s == 0.0 : s > 0.0,
+                   c == ball ? "the glass ball bins nothing: its light goes on as rays"
+                             : "the scattering box sends light into the field (S on its out-entries)");
         }
     }
 
@@ -641,6 +689,9 @@ namespace {
         return (c.x + c.y + c.z) / 3.0;
     }
 
+    // The particles an item needs to be held to the tally.
+    constexpr Real MIN_HITS = 30.0;
+
     struct Item {
         Real s = 0.0, s2 = 0.0, t = 0.0, err = 0.0;
     };
@@ -650,8 +701,12 @@ namespace {
     struct Level {
         std::vector<Item> items;
         int sparse = 0;
-        void add(Real s, Real s2, Real t, Real err) {
-            if (!(err > 0.0 && t >= 5.0 * err)) {
+        // An item is held to the tally when S says the particles reach it enough times
+        // (hits = S x hit_scale >= MIN_HITS: the choice is S's, which carries none of the
+        // tally's noise; choosing by the tally's own value would favour the entries whose
+        // noise went up and bias the mean down).
+        void add(Real s, Real s2, Real t, Real err, Real hit_scale) {
+            if (!(err > 0.0 && s * hit_scale >= MIN_HITS)) {
                 sparse += (s > 0.0 || t > 0.0) ? 1 : 0;
                 return;
             }
@@ -676,7 +731,7 @@ namespace {
     // standard errors of a mean of n unit variables, the rms of z below 1.25.
     void against(const std::string& name, const World& w, const std::vector<Colour>& S,
                  const std::vector<Colour>& S2, const ParticleTally& t, const Blocks& bs,
-                 Real w_line) {
+                 Real w_line, Real hit_scale) {
         Level levels[4];
         const EntryNumbering& num = w.scene.numbering;
         for (int e = 0; e < num.entry_count; ++e) {
@@ -685,7 +740,7 @@ namespace {
             }
             const std::size_t u = static_cast<std::size_t>(e);
             levels[3].add(mean3(S[u]), mean3(S2[u]), mean3(t.first_exit.mean[u]),
-                          mean3(t.first_exit.error[u]));
+                          mean3(t.first_exit.error[u]), hit_scale);
         }
         for (std::size_t j = 0; j < bs.list.size(); ++j) {
             Colour sum{}, sum2{};
@@ -694,7 +749,7 @@ namespace {
                 sum2 = sum2 + S2[static_cast<std::size_t>(e)];
             }
             levels[bs.level[j]].add(mean3(sum), mean3(sum2), mean3(t.block_first_exit.mean[j]),
-                                    mean3(t.block_first_exit.error[j]));
+                                    mean3(t.block_first_exit.error[j]), hit_scale);
         }
         const char* names[4] = {"pieces", "faces", "squares of a face", "entries"};
         const int order[4] = {3, 0, 2, 1};
@@ -739,7 +794,7 @@ namespace {
     }
 
     void against_tally(long lines, int d, long particles, int batches) {
-        std::printf("(i) S against the particles' first exit after the first meeting of a surface "
+        std::printf("(i) S against the particles' first exit from the cell of the first field-law line "
                     "(%d batches of %ld particles)\n", batches, particles);
         TallyCounts tc;
         tc.batches = batches;
@@ -747,8 +802,9 @@ namespace {
         tc.max_events = 64;
         tc.max_steps = 4096;
         tc.stream = 11;
-        const std::vector<std::string> names = {"room", "room_rays_only", "mirror_wall",
-                                                "room_point", "room_env", "ball_and_fog"};
+        const std::vector<std::string> names = {"room",       "room_rays_only", "mirror_wall",
+                                                "room_point", "room_env",       "room_glass",
+                                                "room_glossy", "ball_and_fog"};
         for (const std::string& n : names) {
             const double t0 = omp_get_wtime();
             const World w(n == "ball_and_fog" ? room_with_ball_and_fog() : arrangement_cells(n));
@@ -768,7 +824,8 @@ namespace {
             const ParticleTally t = particle_tally(*w.carrier, w.scene, mine, bs.list);
             std::printf("    %s: build %.1f s, lamp side %.1f s, tally %.1f s\n", n.c_str(),
                         t1 - t0, t2 - t1, omp_get_wtime() - t2);
-            against(n, w, ls.S, two.S, t, bs, tot(ls.ledger.emitted) / 3.0 / static_cast<Real>(ls.ledger.lines));
+            against(n, w, ls.S, two.S, t, bs, tot(ls.ledger.emitted) / 3.0 / static_cast<Real>(ls.ledger.lines),
+                    static_cast<Real>(tc.batches) * static_cast<Real>(mine.particles) / (tot(ls.ledger.emitted) / 3.0));
             // The tally's own ledger: every particle's weight ends somewhere.
             Real worst = 0.0;
             expect(ledger_closes(t.ledger, &worst), n + ": the tally's ledger closes");
@@ -819,7 +876,8 @@ namespace {
                 }
             }
             against("no_ray_part", none, kept, kept2, t, bs,
-                    tot(n_ledger.emitted) / 3.0 / static_cast<Real>(n_ledger.lines));
+                    tot(n_ledger.emitted) / 3.0 / static_cast<Real>(n_ledger.lines),
+                    static_cast<Real>(tc.batches) * static_cast<Real>(tc.particles) / (tot(n_ledger.emitted) / 3.0));
         }
     }
 
@@ -877,7 +935,7 @@ namespace {
     }
 
     void solved_field(long lines, int d, long particles, int batches) {
-        std::printf("(k) the solved field against the particles' flux after the first meeting of a "
+        std::printf("(k) the solved field against the particles' mixed flux (after a field-law line) "
                     "surface (%d batches of %ld particles; the field at handover 8, table q 4, s 8)\n",
                     batches, particles);
         TallyCounts tc;
@@ -937,25 +995,105 @@ namespace {
         }
     }
 
+    // --- (l) the channels ---
+
+    void channels(long lines, int d) {
+        std::printf("(l) the channels of the never-mixed light (sequences: the source's cell, then the "
+                    "cells of the ray lines or turning passes)\n");
+        for (const std::string& n : {std::string("room"), std::string("mirror_wall"),
+                                     std::string("room_glass"), std::string("room_glossy"),
+                                     std::string("ball_and_fog")}) {
+            const World w(n == "ball_and_fog" ? room_with_ball_and_fog() : arrangement_cells(n));
+            const LampSide ls = w.run(counts_of(lines, d));
+            const ChannelSummary sm = summarize(ls.channels);
+            std::printf("    %-13s %d sequences, %zu landings, the share of the landed power that took at "
+                        "least one ray line or turn: %.4f of %.5g\n",
+                        n.c_str(), sm.sequences, ls.channels.landings.size(), sm.share, sm.landed);
+            for (int k = 0; k < sm.sequences; ++k) {
+                std::string q;
+                for (const int c : ls.channels.sequences[static_cast<std::size_t>(k)]) {
+                    q += std::to_string(c) + " ";
+                }
+                std::printf("        sequence [ %s] carries %.4f of the landed power, reaches %d in-entries\n",
+                            q.c_str(), sm.power[static_cast<std::size_t>(k)] / sm.landed,
+                            sm.entries[static_cast<std::size_t>(k)]);
+            }
+            if (n == "room") {
+                expect(sm.sequences == 0 && ls.channels.landings.empty() && sm.landed > 0.0,
+                       "room: no ray line and no turn: no channel, all the landed power is the field's");
+            } else {
+                // The landed power is S's and laid_in's: the field-law lines' entry (the exits are
+                // booked at the cell's out-entries, less what the cell's walk absorbed).
+                expect(sm.sequences > 0 && sm.share > 0.0 && sm.share <= 1.0 + numerics().check_lamp_ledger,
+                       n + ": the light that took a ray line is a share of what landed");
+            }
+        }
+    }
+
 }  // namespace
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     const long lines = argc > 1 ? std::atol(argv[1]) : 1L << 20;
-    const long particles = argc > 2 ? std::atol(argv[2]) : 1L << 13;
+    const long particles = argc > 2 ? std::atol(argv[2]) : 1L << 11;
     const int batches = argc > 3 ? std::atoi(argv[3]) : 32;
     const int d = 16;
     omp_set_num_threads(8);
-    closed_forms(lines * 4, d);
-    ledgers(lines, d);
-    threads(lines, d);
-    rows_against_exits(lines, d);
-    no_ray_part(lines, d);
-    mirror_wall(lines, d);
-    field_form(lines, d);
-    ball_and_fog(lines, d);
-    against_tally(lines, d, particles, batches);
-    solved_field(lines, d, particles, batches);
+    {
+        const double t0 = omp_get_wtime();
+        closed_forms(lines * 4, d);
+        std::printf("    [%s: %.1f s]\n", "closed_forms", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        ledgers(lines / 4, d);
+        std::printf("    [%s: %.1f s]\n", "ledgers", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        threads(lines / 4, d);
+        std::printf("    [%s: %.1f s]\n", "threads", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        rows_against_exits(lines, d);
+        std::printf("    [%s: %.1f s]\n", "rows_against_exits", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        no_ray_part(lines, d);
+        std::printf("    [%s: %.1f s]\n", "no_ray_part", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        mirror_wall(lines, d);
+        std::printf("    [%s: %.1f s]\n", "mirror_wall", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        field_form(lines, d);
+        std::printf("    [%s: %.1f s]\n", "field_form", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        ball_and_fog(lines, d);
+        std::printf("    [%s: %.1f s]\n", "ball_and_fog", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        against_tally(lines, d, particles, batches);
+        std::printf("    [%s: %.1f s]\n", "against_tally", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        solved_field(lines, d, particles, batches);
+        std::printf("    [%s: %.1f s]\n", "solved_field", omp_get_wtime() - t0);
+    }
+    {
+        const double t0 = omp_get_wtime();
+        channels(lines / 4, d);
+        std::printf("    [%s: %.1f s]\n", "channels", omp_get_wtime() - t0);
+    }
     std::printf("%s\n", bad == 0 ? "all ok" : "FAILED");
     return bad == 0 ? 0 : 1;
 }

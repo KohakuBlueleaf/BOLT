@@ -68,7 +68,7 @@ namespace bolt {
             }
         }
         const std::vector<lamp_detail::SourcePlan> plans =
-            lamp_detail::plan_sources(carrier, counts.particles, 0);
+            lamp_detail::plan_sources(carrier, counts.particles, 0, nullptr);
 
         // Sums and sums of squares over the batches, added in the batches' order.
         std::vector<Colour> sum[3], square[3];

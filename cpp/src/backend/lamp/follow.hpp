@@ -1,9 +1,10 @@
 // The module's private part: the plan of a source's lines and the follower that carries
-// one line of LIGHT from cell to cell (docs/implementation.md 6.5). Not a header of the
+// one line of LIGHT from cell to cell (docs/implementation.md 6.5, 6.6). Not a header of the
 // module's interface.
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -29,14 +30,16 @@ namespace bolt {
             long first = 0;
         };
 
-        // The sources that draw lines (a cell with `source.emit` and power, and not a
-        // field-form source), their lines in proportion to their power. With
+        // The sources that draw lines (a cell with `source.emit` and power, and, when
+        // `carriers` is given, in the RAYS carrier), their lines in proportion to their
+        // power. With
         // direction_side >= 1 a lattice (positions x positions by direction_side x
         // direction_side lines, `of` the product); with 0 a count of random lines.
         std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
-                                             int direction_side);
+                                             int direction_side,
+                                             const std::vector<SourceCarrier>* carriers);
 
-        // Whether the cell's source is taken by its field form.
+        // Whether the cell has a field form of its source.
         bool field_form(const UnifiedCell& cell);
 
         // The k-th line of a source in the cell's frame: lattice position and
@@ -59,18 +62,30 @@ namespace bolt {
             // The weight at which the chain is cut: walk_cut_weight of the weight the
             // line was emitted with.
             Real cut_at = 0.0;
-            // The line has met its first surface (an event, or a pass that turned it) in
-            // `cell`: it stays in that cell, and leaving it ends its way. (The tally
-            // follows it on after it leaves: `met` says it has met its first surface, `held`
-            // that it has not left that cell yet.)
-            bool held = false, met = false;
+            // The line has taken a field-law line: it is MIXED (6.6). In the lamp side a
+            // mixed line stays in the cell of that event until it leaves it; the tally
+            // follows it on, `held` saying it has not left that cell yet.
+            bool mixed = false, held = false;
+            // The channels (lamp side): the source's cell, the cells whose ray lines or
+            // turning passes the line took, in order, and whether there were more than
+            // channel_length of them; the global in-entry by which the line entered the
+            // cell it is in (-1: it started there).
+            int source = -1;
+            std::vector<int> turns;
+            bool longer = false;
+            int in_entry = -1;
             int events = 0, steps = 0;
             std::uint64_t key = 0;
         };
 
+        // The channels' power by sequence (the source's cell and the cells of the turns)
+        // and global in-entry.
+        using ChannelMap = std::map<std::vector<int>, std::map<int, Colour>>;
+
         // What the particle tally counts in one batch: flux by global entry (in and out
-        // entries in the assembly's one numbering) of lines that have not met a surface
-        // and of lines that have, and by out-entry the first exit after the first meeting.
+        // entries in the assembly's one numbering) of lines that are never mixed and of
+        // lines that are mixed, and by out-entry the first exit from the cell of a line's
+        // first field-law line.
         struct TallyArrays {
             std::vector<Colour> before, after, first;
         };
@@ -88,12 +103,12 @@ namespace bolt {
                      const LampCounts& counts, TallyArrays* tally = nullptr);
 
             // Follows the line `emitted` (the source's own, in the cell's frame) of the
-            // cell `cell`, with its key; every line of its events too.
+            // cell `cell`, with its key; every line of its events too (6.6).
             void follow(int cell, const Line& emitted, std::uint64_t key);
 
-            // Adds what this follower holds to `out` (its S, laid_in and ledger) and
-            // empties it.
-            void merge_into(LampSide* out);
+            // Adds what this follower holds to `out` (its S, laid_in and ledger) and to
+            // `channels` (and the power landed to `landed`) and empties it.
+            void merge_into(LampSide* out, ChannelMap* channels, Colour* landed);
 
             // The ledger of the lines followed since the last take (the tally's batch).
             LampLedger take_ledger() {
@@ -110,6 +125,11 @@ namespace bolt {
             Packet start(int cell, const Line& emitted, std::uint64_t key);
             int global_unknown(int cell, const Unknown& u) const;
             void touch(std::size_t index);
+            // Never-mixed light of `power` enters the field in the cell of `p` (a row, a
+            // field-law line, a line laid on an in-entry): the channels.
+            void land(const Packet& p, Colour power);
+            // A ray line or a turning pass in `cell`: the line's sequence grows.
+            void note_turn(Packet* p, int cell) const;
 
             const Carrier& carrier_;
             const AssembledScene& scene_;
@@ -123,6 +143,8 @@ namespace bolt {
             std::vector<char> marked_;
             std::vector<std::size_t> touched_;
             LampLedger ledger_;
+            ChannelMap channels_;
+            Colour landed_{};
             std::vector<Packet> stack_;
         };
 

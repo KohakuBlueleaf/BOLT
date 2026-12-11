@@ -1159,13 +1159,12 @@ and nothing of what a cell is made of.
 
 ### 6.5 The lamp side on unified cells
 
-> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
-
-The lamp end of section 6 on the unified cell (module `backend/lamp`, after `prepare_operators`).
-The mathematics is section 6's: light that has met no surface is carried by lines, and `S` is
-made by lines to the first meeting of a surface. The form is the cell's: the stage reads a
-source's `emit`, the ray part's `answer` and `line`, the assembly's entries and numbering, and
-nothing of what a cell is made of.
+The lamp end of section 6 on the unified cell (module `backend/lamp`, after
+`prepare_operators`), as 6.6 defines it. The mathematics is the formulation's: `b = s_F + M_FR
+(I - M_RR)^-1 s_R`, the light that has not been mixed carried by lines and entering the field
+at its first field-law line. The form is the cell's: the stage reads a source's `emit`, the
+ray part's `answer` and `line`, the assembly's entries and numbering, and nothing of what a
+cell is made of.
 
 - **The lines.** Every cell whose source has `emit` and a power (`bounds.power`) draws
   lines carrying LIGHT; the run's total `lines` is shared among the sources in proportion to
@@ -1177,60 +1176,87 @@ nothing of what a cell is made of.
   A line the source starts on a face of its cell and sends outward (`Line::face >= 0`)
   leaves the cell at once; any other start is asked of the cell itself (start INSIDE); a
   source of the empty space is a world line.
-- **Free passage, then the first meeting of a surface.** The carrier takes the line from
-  cell to cell while the cell's answer is a PASS that keeps the direction (the carrier's
-  `carry_pass_straight`; a weight lost on the way is booked absorbed). The first answer that
-  is an EVENT or a PASS that turns the line, in a cell `c`, is the first meeting of a
-  surface. From there the light stays in `c`'s hands and nothing is carried into a second
-  cell:
-  - a turning PASS: its weight is added to `S` at the out-entry of `c` the answer leaves by
-    (`EntryLocator` on the answer's face, point and direction);
-  - an EVENT: its row (the cell's weights on its out-entries and private unknowns, mapped to
-    the assembly's numbering) is added to `S`; the event's `n` ray lines always, and the
-    field-law line (`i = n`) too when the cell wrote no row (it is then a realisation of
-    the row), are followed inside `c` by `c`'s own answers (start LEAVE, the handle, the
-    draw's `origin`): a PASS adds its weight to `S` at the out-entry it leaves by, another
-    EVENT is the same again, EMIT and ENDED absorb. A cell that gave a row stands for its
-    field-law line by it, so the line is not followed twice;
-  - a line that reaches a cell with no ray part lands in the in-entry that holds its point and
-    direction and is added to `laid_in` (the solve applies that cell's field part to it); a
-    line held by no piece is booked `lost`;
-  - a line that leaves every region goes to the sink.
-  `S` is zero on in-entries; `laid_in` is zero except on in-entries.
-- **A source's field form** (ability `SOURCE_FIELD` with `source.field` not empty) is its
-  light: its OUT and private vectors are added to `S`, its IN vectors to `laid_in`, and its
-  lines are not drawn. A source's light is its field form where it has one and its lines
-  otherwise, never both, so no light is counted twice. (Arrival classes are the solve's.)
+- **A line is never mixed until it takes a field-law line.** The carrier takes it from cell
+  to cell by the cells' answers: a PASS (free or turning: a mirror, a pane) goes on into the
+  next cell with the answer's weight, a weight lost on the way booked absorbed; an EVENT's ray
+  lines (`i < n`; start LEAVE, the handle, the draw's `origin`) go on as never-mixed lines,
+  inside the cell and through its faces into the next cells. A line that leaves every region
+  goes to the sink. EMIT and ENDED absorb.
+- **It enters the field at its first field-law line**, in the cell `c` of that event:
+  - where the cell writes a row, the row (the cell's weights on its out-entries and private
+    unknowns, mapped to the assembly's numbering) is added to `S`, and the field-law line
+    (`i = n`) is not followed: the row stands for it;
+  - where it writes none, the field-law line is followed inside `c` by `c`'s own answers
+    (every line of that walk is mixed and stays in `c`): a PASS adds its weight to `S` at the
+    out-entry (`EntryLocator` on the answer's face, point and direction) by which it leaves
+    `c`; another EVENT of the walk is the same again (its row, its lines); EMIT and ENDED
+    absorb;
+  - a never-mixed line that enters a cell with no ray part (or a cell that gives the field
+    part only, whose ray part is the framework's table) lands in the in-entry that holds its
+    point and direction and is added to `laid_in` (the solve applies that cell's field part
+    to it); a line held by no piece is booked `lost`.
+  Nothing else is binned on leaving a cell. `S` is zero on in-entries; `laid_in` is zero except
+  on in-entries.
+- **One carrier a source.** `source_carriers` says, for each cell, where its source's light
+  is, and `LampSide::carriers` returns it (the read is given it). NONE: no source. RAYS: the
+  source has a ray form (`emit` or `toward`); the lamp side draws the lines of `emit`; the
+  default for every source that has one. FIELD: the source has a field form (ability
+  `SOURCE_FIELD`, `source.field` not empty) and no ray form, or has both and
+  `LampCounts::field_sources` asks for it: its OUT and private vectors are added to `S`, its IN
+  vectors to `laid_in`, and its lines are not drawn. A source's light is in one carrier,
+  never both, so no light is counted twice (6.6). (Arrival classes are the solve's.)
+- **The channels** (`LampSide::channels`, made with `S`): the never-mixed light that took at
+  least one ray line of an event or one PASS that turned it (the line is a RAY of the
+  channels) before it entered the field. By SEQUENCE: the source's cell and then, in order,
+  the cells in which the line took a ray line or a turning pass (a cell appears once for every
+  time); a sequence longer than `channel_length` is the one sequence `{-1}`, `longer`. By
+  LANDING: the global in-entry by which the line entered the cell of its field-law event (or of
+  the cell with no ray part it was laid in; -1 for a line that started inside that cell). A
+  landing is `(sequence, in-entry, power)`, the power a channel each: a row's sum, the field-law
+  line's weight, the weight laid on the in-entry. `landed` is the power of all never-mixed
+  lines that entered the field, by rays or not. `summarize` gives the number of sequences,
+  each one's power and the number of in-entries it reaches, and the share of `landed` that
+  came through at least one ray line or turn. The channels are the connectivity of the light
+  that rays carry: which entries receive sharp light, from which source, through which
+  sharp cells; they depend on the operators and their placement, not on the solved light. The
+  landings are sorted by sequence and in-entry, and are the same for any number of threads.
 - **The cut.** A line is cut when its largest channel is at most `walk_cut_weight` of the weight it
   was emitted with (a scene in other units cuts at the same relative weight), and after
   `max_events` events along a chain and `max_steps` answers; the weight is booked `cut`.
 - **The ledger**, to rounding (`check_lamp_ledger`): emitted = sink + absorbed + cut + lost +
-  `S`'s power + `laid_in`'s power, with `S`'s power apart by how it arrived: field forms,
-  rows, exits of the lines a row does not stand for, exits of turning passes. An
-  event's removed weight is its weight less its row less the lines it goes on with.
+  `S`'s power + `laid_in`'s power, with `S`'s power apart by how it got there: field forms,
+  rows, and exits (the weight of a mixed line at the out-entry it left its cell by, for a
+  field-law line the cell wrote no row for). An event's removed weight is its weight less its
+  row less the lines it goes on with.
 - **Determinism and threads.** The lines are cut into blocks of 256 lines in the order of the
   sources; each block is summed in its own order and the blocks are added in theirs: the
-  result is the same for any number of threads, to the bit.
+  result (S, laid_in, the ledger and the channels) is the same for any number of threads, to
+  the bit.
 - **The truth by particles** (module `backend/lamp`, `particle_tally`; section 8 on unified
   cells). Light particles from the same sources (random positions and directions, numbers
-  keyed by run, batch, cell and particle; a source's field form has none) are followed by the
+  keyed by run, batch, cell and particle; a source with a ray form has them, whatever carrier the
+  lamp side gives its light, and one with a field form only has none) are followed by the
   WHOLE ray form: every line of every event, the field-law line included, to the cut: the
   rays-only walk carrying light. They are counted where they cross faces, by global entry,
-  in the flux they carry across it: `before` (the particle has not met a surface: free
-  passage only), `after` (it has: every line of the first meeting has), and by out-entry
-  `first_exit`, the exit from the cell of the first meeting that each line makes first, which
-  is what `S` stands for. A turning pass at the first meeting is its own first exit. The
-  batches are independent (each carries the sources' whole power) and give the mean and its
-  standard error from their spread, for every entry and for any list of blocks of entries
-  (summed per batch, so a block's error is the sum's). A batch is followed by one thread, so
-  the result does not depend on their number. This is the independent truth of `S` here and
-  of the solved `u` and `xu` later (`after` at the in-entries and out-entries of the field).
-  The lamp side's scatter is part of what is compared: `S` is a lattice, so a comparison
-  adds its measured scatter to the tally's error (two lamp sides with other streams), and
-  an entry that few lines reach has the scatter of a count of lines.
+  in the flux they carry across it: `before` (the particle is never mixed: it has taken no
+  field-law line, only passes and ray lines, across cells), `after` (it is mixed), and by
+  out-entry `first_exit`, the first exit of each particle from the cell of its first
+  field-law line, which is what `S` stands for. The batches are independent (each carries the
+  sources' whole power) and give the mean and its standard error from their spread, for every
+  entry and for any list of blocks of entries (summed per batch, so a block's error is the
+  sum's). A batch is followed by one thread, so the result does not depend on their number.
+  This is the independent truth of `S` here and of the solved `u` and `xu` (`after` at the
+  out-entries and in-entries of the field). The lamp side's scatter is part of what is
+  compared: `S` is a lattice, so a comparison adds its measured scatter to the tally's error
+  (two lamp sides with other streams), and an entry that few lines reach has the scatter of a
+  count of lines; the items held to the tally are those that S says the particles reach
+  often enough (the tally's own value would favour the entries whose noise went up).
 - **Where the specification was silent.** The line's key and the numbers an event's line
   draws are keyed by the run's stream and the line's own key; a lattice's jitter by the
-  source's cell number, not its content.
+  source's cell number, not its content. A turning pass is counted as a ray line of the
+  channels (a plane mirror is a PASS, not an event); a cell that gives the field part only is
+  a cell with no ray part for the lamp side (its table ray part is the field's, not a ray
+  line), while the tally follows that table's rays.
 
 ### 6.6 The two carriers are told apart by MIXING (this replaces "has met a surface" in 6, 6.5, 7 and 7.1)
 
@@ -1261,6 +1287,16 @@ stays sharp through every sharp event.
   and stays in `c`). A never-mixed line that enters a cell with no ray part is laid on the
   in-entry it enters by (`laid_in`: such a cell cannot carry a ray; the sharpness is lost
   there and nowhere else). Nothing else is binned on leaving a cell.
+  **A source's light is in exactly one carrier** (a source gives its light in two parts, the
+  field part straight into the solve and the ray part by lines, and the same light is counted
+  once: the two are a split, never two stages each claiming the whole). RAYS: its lines (the
+  read connects to it); the default whenever the source has a ray form, because lines are
+  exact and carry the lamp's edge. FIELD: its field form laid as `S` on the bound entries, no
+  line drawn, the light field from its emission on (the read neither connects to such a
+  source nor counts its emission); the default only when the source has no ray form, and an
+  option of the lamp end's counts asks it for a source that has both. The lamp end returns
+  the carrier of every cell with its products, and every later stage is given it and never
+  derives it.
 - **The loop is unchanged**: `u = F H u + S`, a cell's whole field part (KEPT and MIXED blocks)
   on its in-field. The part of `M_RF` that is not smooth (a focusing body, an edge) stays in
   the bins of the KEPT block for now; its size is measured after this change (6.2's `D_dir`

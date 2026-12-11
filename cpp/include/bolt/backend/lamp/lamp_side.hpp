@@ -1,26 +1,27 @@
-// The lamp side of the back end on unified cells (docs/implementation.md 6.5): the
-// right-hand side of the field equation, made by lines from the cells' sources. It
-// reads only what a unified cell is: its source (emit, bounds, an optional field
-// form), its ray part (answer, line) and the assembly's entries and numbering; no
-// triangle, no material, no albedo and no kind.
+// The lamp side of the back end on unified cells (docs/implementation.md 6.5, 6.6): the
+// right-hand side of the field equation, b = s_F + M_FR (I - M_RR)^-1 s_R, made by lines
+// from the cells' sources. It reads only what a unified cell is: its source (emit,
+// bounds, an optional field form), its ray part (answer, line) and the assembly's
+// entries and numbering; no triangle, no material, no albedo and no kind.
 //
-// Every cell with a source draws lines carrying LIGHT (a lattice over the source's
-// own number pairs, jittered by keyed numbers, the lines of a source in proportion to
-// its power). Each is carried from cell to cell by the carrier as free passage (a PASS
-// that keeps the direction) until its FIRST MEETING OF A SURFACE: the first answer
-// that is an EVENT or a PASS that turns the line, in a cell c. From there the light
-// stays in c's hands and nothing is carried into a second cell:
-//   a turning PASS   its weight is added to S at the out-entry of c it leaves by;
-//   an EVENT         its row is added to S (out-entries and private unknowns); every
-//                    line of the event the row does not stand for is followed inside c
-//                    by c's own answers: the n ray lines, and the field-law line (i =
-//                    n) when the cell gave no row; each such line that leaves c adds
-//                    its weight to S at the out-entry it leaves by, another event is
-//                    the same again, EMIT and ENDED absorb;
-//   a cell with no ray part   the line lands in the in-entry that holds its point and
-//                    direction and is added to laid_in: the solve applies that cell's
-//                    field part to it.
-// A line that leaves every region goes to the sink.
+// Every cell with a source draws lines carrying LIGHT (a lattice over the source's own
+// number pairs, jittered by keyed numbers, the lines of a source in proportion to its
+// power). A line is NEVER MIXED until it takes a field-law line (the line i = n of an
+// event); never-mixed light is carried by lines through every pass and every ray line
+// (i < n), ACROSS cells (the hand-over the identity on rays), and enters the field at its
+// first field-law line, in that event's cell c:
+//   an EVENT with a row   the row is added to S (out-entries and private unknowns);
+//   an EVENT with no row  its field-law line is followed inside c by c's own answers and
+//                         laid at the out-entry by which it leaves c (every line of that
+//                         walk is mixed and stays in c);
+//   the ray lines of an event, and every PASS (a turning one too), go on as never-mixed
+//                         lines, through the faces into the next cells;
+//   a cell with no ray part   the never-mixed line lands in the in-entry that holds its
+//                         point and direction and is added to laid_in: the solve applies
+//                         that cell's field part to it.
+// A line that leaves every region goes to the sink. Nothing else is binned on leaving a
+// cell. The channels (LampChannels) say which entries receive the light that took ray
+// lines or turning passes on its way.
 #pragma once
 
 #include <cstdint>
@@ -42,11 +43,19 @@ namespace bolt {
         int direction_side = 0;
         int max_events = 0;
         int max_steps = 0;
+        // The longest sequence of cells kept apart in the channels (below); the rest are
+        // one sequence, `longer`.
+        int channel_length = 0;
+        // Ask the FIELD carrier for the sources that have both forms (a field form and
+        // `emit`): their light is then laid as S from the field form and no line is
+        // drawn. The default (false) is the RAYS carrier for every source that has a ray
+        // form (see source_carriers).
+        bool field_sources = false;
         std::uint64_t stream = 0;
     };
 
     // Where the emitted power went, a channel each. emitted = sink + absorbed + cut +
-    // lost + s_field + s_rows + s_exits + s_turning + laid_in, to rounding.
+    // lost + s_field + s_rows + s_exits + laid_in, to rounding.
     struct LampLedger {
         // The power the sources emitted (the weights of their lines, and the sums of
         // their field forms).
@@ -61,18 +70,69 @@ namespace bolt {
         // blocked by the cell's own content, or held by none by rounding.
         Colour lost{};
         // The power of S, apart by how it got there: the field forms of sources; the
-        // rows of events; the exits, after an event, of the lines the row does not stand
-        // for; the exits of PASSES THAT TURN the line at its first meeting of a surface.
-        Colour s_field{}, s_rows{}, s_exits{}, s_turning{};
+        // rows of events (the light enters the field by the cell's own row); the exits,
+        // from the cell of the event, of the field-law lines that had no row (they were
+        // followed by the cell's own walk).
+        Colour s_field{}, s_rows{}, s_exits{};
         // The power of laid_in.
         Colour laid_in{};
         long lines = 0, events = 0, steps = 0, passes = 0;
         long cut_by_weight = 0, cut_by_count = 0;
 
-        Colour s_power() const { return s_field + s_rows + s_exits + s_turning; }
+        Colour s_power() const { return s_field + s_rows + s_exits; }
         Colour out() const { return sink + absorbed + cut + lost + s_power() + laid_in; }
         void add(const LampLedger& other);
     };
+
+    // The channels of the never-mixed light (6.6): the light that took at least one ray
+    // line of an event or one pass that turned it before it was mixed (before its first
+    // field-law line, or before it landed on a cell with no ray part), by LANDING and by
+    // SEQUENCE. A sequence is the source's cell and then, in order, the cells whose ray
+    // lines or turning passes the line took (a cell once for every time); a sequence
+    // longer than LampCounts::channel_length is the one sequence {-1}, `longer`. A
+    // landing is the power that landed (a channel each) in the global in-entry by which
+    // the line entered the cell of its field-law event (or of the cell with no ray part);
+    // -1 when the line did not enter that cell by an entry (it started inside it). The
+    // landings are sorted by sequence and in-entry. `landed` is all the power that
+    // never-mixed lines put into the field, by rays or not: a row's sum, a field-law
+    // line's weight, a line laid on an in-entry.
+    struct LampChannels {
+        std::vector<std::vector<int>> sequences;
+        struct Landing {
+            int sequence = 0;
+            int in_entry = -1;
+            Colour power{};
+        };
+        std::vector<Landing> landings;
+        Colour landed{};
+    };
+
+    // How the channels read: the number of sequences, for each its landed power (the
+    // channels' mean) and the number of in-entries it reaches, and the share of all
+    // landed power that came through at least one ray line or turning pass.
+    struct ChannelSummary {
+        int sequences = 0;
+        std::vector<Real> power;
+        std::vector<int> entries;
+        Real total = 0.0, landed = 0.0, share = 0.0;
+    };
+    ChannelSummary summarize(const LampChannels& channels);
+
+    // The one carrier of a cell's source light (6.6): a source's light is in exactly ONE
+    // carrier, and every stage that touches it (the lamp side, the read) uses the same
+    // answer, given by source_carriers and returned with the lamp side's products.
+    //   NONE    the cell has no source;
+    //   RAYS    its lines: the source has a ray form (`emit` or `toward`); the lamp side draws
+    //           the lines of `emit`, the read connects to `toward`. The default whenever the
+    //           source has a ray form;
+    //   FIELD   its field form (ability SOURCE_FIELD, `source.field` not empty) laid as S
+    //           on the bound entries from the emission on: no line is drawn, the read
+    //           neither connects to the source nor counts its emission. When the source has
+    //           no ray form, or when `field_for_both` asks for it of a source that has both.
+    enum class SourceCarrier { NONE, RAYS, FIELD };
+
+    // The carrier of every cell of `carrier`, by cell.
+    std::vector<SourceCarrier> source_carriers(const Carrier& carrier, bool field_for_both);
 
     struct LampSide {
         // By unknown (the assembly's numbering): the flux the lamp side puts on the
@@ -83,16 +143,19 @@ namespace bolt {
         // every private unknown.
         std::vector<Colour> laid_in;
         LampLedger ledger;
+        LampChannels channels;
+        // By cell: the carrier of its source's light (source_carriers with the counts'
+        // `field_sources`): the read is given it, and never derives it.
+        std::vector<SourceCarrier> carriers;
     };
 
     // The lamp side of `scene` (assembled from the cells the carrier holds, in the same
     // order, and those cells bound to its entries by prepare_operators: the lamp side
     // runs after it).
     //
-    // A source that has a field form (ability SOURCE_FIELD, `source.field` not empty)
-    // adds it to S (its OUT and PRIVATE vectors) and to laid_in (its IN vectors)
-    // directly, and its lines are not drawn: a source's light is its field form where
-    // it has one and its lines otherwise, never both.
+    // A source in the FIELD carrier adds its field form to S (its OUT and PRIVATE vectors)
+    // and to laid_in (its IN vectors) directly, and its lines are not drawn: a source's
+    // light is in one carrier, never both.
     //
     // A line a source starts on a face of its cell and sends outward (Line::face >= 0
     // and the direction out of that face) leaves the cell at once; any other start is

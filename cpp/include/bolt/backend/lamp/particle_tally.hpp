@@ -5,13 +5,14 @@
 // truth of S here and of the solved u and xu later.
 //
 // What is counted, by global entry (the assembly's one numbering of in-entries and
-// out-entries), in the flux the particles carry across the entry's face:
-//   before      particles that have not met a surface yet (free passage only);
-//   after       particles that have (the first meeting of a surface is an event or a
-//               pass that turns the line; every line of an event, after it, has met);
-//   first_exit  by out-entry, the particles' FIRST exit from the cell of their first
-//               meeting of a surface: the quantity the lamp side's S stands for.
-// A source with a field form (SOURCE_FIELD) has no particles; its light is not counted.
+// out-entries), in the flux the particles carry across the entry's face (6.6):
+//   before      particles that are NEVER MIXED: they have taken no field-law line (the
+//               line i = n of an event); every pass and every ray line (i < n) keeps a
+//               particle never mixed, across cells;
+//   after       particles that are mixed: they have taken a field-law line;
+//   first_exit  by out-entry, the first exit of each particle from the cell of its first
+//               field-law line (every line of that cell's walk after the field-law line
+//               counts its own first exit): the quantity the lamp side's S stands for.
 #pragma once
 
 #include <cstdint>
