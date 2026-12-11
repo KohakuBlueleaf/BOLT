@@ -2,9 +2,8 @@
 // unified cells, make the operators (prepare_operators), the lamp side (lines of the
 // sources to their first meeting of a surface) and the solve, then read the picture for
 // every e of a list, and beside them the rays-only truth's picture by carry_render with
-// the same camera, held against it by blocks. d_pos and d_dir are not made yet (the solve's
-// later part): the read takes them as zero, so the rule allows every read at its first
-// face and every e above 0 gives the picture of e = inf; the program says so.
+// the same camera, held against it by blocks. d_pos and d_dir are made after the solve
+// (make_differences) and the rule of section 7 uses them.
 // Usage: render_unified [--numerics=FILE] ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]]
 //        [key=value ...]
 // e: the boundary between field and rays, a list (0: path tracing through the cells; inf:
@@ -32,6 +31,7 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/walk.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/backend/solve/differences.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/backend/solve/solve.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
@@ -168,8 +168,7 @@ int main(int argc, char** argv) {
                 mean_of(lamp_gap) / std::max<Real>(mean_of(L.emitted), std::numeric_limits<Real>::min()),
                 seconds_since(t0));
     t0 = std::chrono::steady_clock::now();
-    const FieldSolution solution =
-        solve(cells, ops, scene, side.S, side.laid_in, solve_options);
+    FieldSolution solution = solve(cells, ops, scene, side.S, side.laid_in, solve_options);
     const FieldLedger& F = solution.ledger;
     std::printf("solve: %d rounds, %ld applications of T, %ld corrections, coarse block %d "
                 "(%d unknowns); ledger put in %.5f = taken %.5f + sink %.5f + lost %.2e, "
@@ -181,9 +180,12 @@ int main(int argc, char** argv) {
                 mean_of(F.lost_in_transport),
                 mean_of(F.residual) / std::max<Real>(mean_of(F.S + F.laid_in), std::numeric_limits<Real>::min()),
                 solution.last_change, seconds_since(t0));
-    std::printf("d_pos and d_dir: %s (the read takes them as zero: the rule allows every "
-                "read at its first face, so every e above 0 gives the picture of e = inf)\n",
-                solution.d_pos.empty() ? "empty" : "given");
+    long laid_unplaced = 0;
+    t0 = std::chrono::steady_clock::now();
+    make_differences(scene, solution, &laid_unplaced);
+    std::printf("differences: d_pos and d_dir made for %zu entries (%.1f s; an out-entry's "
+                "D_dir is 0 until the cells say which light arrives mixed)\n",
+                solution.d_pos.size(), seconds_since(t0));
 
     WalkOptions walk;
     walk.max_events = events;
@@ -218,11 +220,12 @@ int main(int argc, char** argv) {
         const ReadStats& r = picture.stats;
         std::printf("read e = %s, %dx%d, %d spp: %.1f s; camera events %ld, lattice lines "
                     "%ld, line events %ld, answers %ld (+ %ld for the reader's own light), "
-                    "reads %ld (refused %ld, no entry %ld), table reads %ld, connections "
+                    "reads %ld (refused %ld = %.1f %% of the candidates, no entry %ld), table reads %ld, connections "
                     "%ld (blocked %ld)\n",
                     number(e).c_str(), width, height, samples, seconds_since(t0),
                     r.camera_events, r.lattice_lines, r.reader_events, r.steps,
-                    r.bare_steps, r.reads, r.refused, r.unreadable, r.table_reads,
+                    r.bare_steps, r.reads, r.refused,
+                    100.0 * r.refused / std::max<long>(1, r.reads + r.refused), r.unreadable, r.table_reads,
                     r.connections, r.blocked);
         const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_unified" +
                                  tag + "_e" + number(e) + "_g" + std::to_string(g) + "_" +
