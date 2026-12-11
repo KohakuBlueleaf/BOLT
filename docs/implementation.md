@@ -2090,6 +2090,15 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   least one". The lamp end `S` (the particles' first exit after a surface event, by out-entry),
   `u` and `xu` are held against these counts entry by entry, with the counts' own standard
   errors. `S` must hold within the noise at every `n` and `K`: its lines blur nothing.
+  The particles' sources are drawn in proportion to their power: an emitter's triangle by its
+  area times the channels' sum of its emission (the tracer's own source table), a point uniform
+  on it, so that every lamp particle is born carrying one constant flux, `pi P / count` in the
+  channels' sum (`P` the sum over the emitters of area times that sum), in the colour of its
+  emitter; the environment's particles are born with one constant flux likewise, `L pi R^2 4 pi
+  / count`. A particle's weight at birth is therefore one constant, and the weights a count
+  meets after it are the laws' alone. (Drawn by area, a small bright lamp among large dim
+  emitters is a rare particle about a hundred times heavier than the rest: an entry it lights
+  is a few rare heavy crossings, its mean right and its batch error far under-read.)
   The particles are the cell-free ruler of every stage that works on the faces: they follow the
   Scene's own triangles, materials and media (the path tracer's laws, 13), never a cell, and
   count what crosses a region's face. A crossing is one record handed to a callback, in the order

@@ -61,7 +61,7 @@ namespace bolt {
             static_cast<std::size_t>(cam.width) * static_cast<std::size_t>(cam.height);
         std::vector<std::vector<Colour>> image(static_cast<std::size_t>(batches),
                                                std::vector<Colour>(n));
-        const Real area = control.total_source_area();
+        const Real power = control.total_source_power();
         const Real a_pix =
             (2.0 * cam.tan_half_x / cam.width) * (2.0 * cam.tan_half_y / cam.height);
         const long chunks = (particles + CHUNK - 1) / CHUNK;
@@ -69,7 +69,7 @@ namespace bolt {
         std::vector<std::vector<Deposit>> found(static_cast<std::size_t>(wave));
         std::vector<long> family(static_cast<std::size_t>(wave)),
             connected(static_cast<std::size_t>(wave));
-        for (long first = 0; area > 0.0 && first < chunks; first += wave) {
+        for (long first = 0; power > 0.0 && first < chunks; first += wave) {
             const long last = std::min(chunks, first + wave);
 #pragma omp parallel for schedule(dynamic, 1)
             for (long c = first; c < last; ++c) {
@@ -85,7 +85,7 @@ namespace bolt {
                     auto u = [&](Purpose purpose) {
                         return keyed_uniform(key, 0, 0, purpose);
                     };
-                    const LightPoint lp = control.light_by_area(
+                    const LightPoint lp = control.light_by_power(
                         u(PURPOSE_EMITTER),
                         {u(PURPOSE_EMITTER_U), u(PURPOSE_EMITTER_V)});
                     if (control.sharp(lp.piece)) {
@@ -124,8 +124,8 @@ namespace bolt {
                         continue;
                     }
                     connected[slot] += 1;
-                    const Colour phi = (PI * area / static_cast<Real>(particles)) *
-                                       lp.emitted * e.passage.weight;
+                    const Colour phi =
+                        control.source_flux(lp, particles) * e.passage.weight;
                     const Real g =
                         cos_x / (dist * dist * cos_c * cos_c * cos_c * a_pix);
                     // D's response toward the pinhole: rho / pi at a Lambert event, the

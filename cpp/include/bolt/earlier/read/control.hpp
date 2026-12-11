@@ -77,8 +77,14 @@ namespace bolt {
         // A point of an emitter chosen by area (u) seen from x, uniform in its solid
         // angle there (uv): next-event estimation's point (docs/implementation.md 7).
         LightPoint light(Real u, Vec2 uv, Vec3 x) const;
-        // A point of an emitter chosen by area, uniform in area (the particles' start).
-        LightPoint light_by_area(Real u, Vec2 uv) const;
+        // A point of an emitter chosen in proportion to its power (area times the
+        // channels' sum of its emission), uniform in area on it: the particles' start.
+        LightPoint light_by_power(Real u, Vec2 uv) const;
+        // The flux a particle born at `lp` carries when `count` particles are born over
+        // all the emitters: pi P / count in the channels' sum, in the colour of its
+        // emitter, P = total_source_power(). The sum is one constant for every
+        // particle: the quantum.
+        Colour source_flux(const LightPoint& lp, long count) const;
         // True if the scene has a surface of the glTF law: its paths also end by the
         // weight they carry (docs/implementation.md 7).
         bool cuts_by_weight() const { return cuts_by_weight_; }
@@ -88,8 +94,9 @@ namespace bolt {
         long plane_ties() const { return plane_ties_.load(); }
         // The area of the emitters next-event estimation draws (the smoothing ones).
         Real total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
-        // The area of every emitter (light_by_area draws from them all).
-        Real total_source_area() const {
+        // The sum over every emitter of its area times the channels' sum of its
+        // emission (light_by_power draws from them all).
+        Real total_source_power() const {
             return source_cdf_.empty() ? 0.0 : source_cdf_.back();
         }
         // True if the shadow ray's first event is on the light's emitter's plane,

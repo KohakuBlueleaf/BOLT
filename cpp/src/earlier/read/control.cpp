@@ -132,8 +132,10 @@ namespace bolt {
             const Colour e = mat.emitted;
             if (e.x > 0.0 || e.y > 0.0 || e.z > 0.0) {
                 const Real a = triangle_area(t.p);
+                const Real power = a * (e.x + e.y + e.z);
                 sources_.push_back(static_cast<int>(i));
-                source_cdf_.push_back(source_cdf_.empty() ? a : source_cdf_.back() + a);
+                source_cdf_.push_back(source_cdf_.empty() ? power
+                                                          : source_cdf_.back() + power);
                 // Next-event estimation draws the smoothing emitters only (11).
                 if (!is_sharp(mat)) {
                     light_of_[i] = static_cast<int>(lights_.size());
@@ -524,7 +526,7 @@ namespace bolt {
         return chosen / omega;
     }
 
-    LightPoint ControlTracer::light_by_area(Real u, Vec2 uv) const {
+    LightPoint ControlTracer::light_by_power(Real u, Vec2 uv) const {
         const int i =
             sources_[static_cast<std::size_t>(choose_by_area(source_cdf_, u))];
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
@@ -536,6 +538,12 @@ namespace bolt {
                 scene_.materials[static_cast<std::size_t>(t.material)].emitted,
                 0.0,
                 {}};
+    }
+
+    Colour ControlTracer::source_flux(const LightPoint& lp, long count) const {
+        const Colour e = lp.emitted;
+        const Real quantum = PI * total_source_power() / static_cast<Real>(count);
+        return (quantum / (e.x + e.y + e.z)) * e;
     }
 
     LightPoint ControlTracer::light(Real u, Vec2 uv, Vec3 x) const {

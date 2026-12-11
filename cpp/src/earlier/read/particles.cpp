@@ -251,13 +251,13 @@ namespace bolt {
             out.region_cut.assign(nr, {});
             out.region_in.assign(nr, {});
             out.region_out.assign(nr, {});
-            const Real area = tr.total_source_area();
+            const Real power = tr.total_source_power();
             const Colour env = s.environment;
             Vec3 centre;
             Real radius = 0.0;
             bounding_sphere(s, &centre, &radius);
             const bool none = source == Source::LAMPS
-                                  ? area <= 0.0
+                                  ? power <= 0.0
                                   : (env.x <= 0.0 && env.y <= 0.0 && env.z <= 0.0);
             if (none || count <= 0) {
                 return out;
@@ -298,10 +298,10 @@ namespace bolt {
                     int crossed = 0;  // the crossings reported so far of this particle
                     int skip = -1;
                     if (source == Source::LAMPS) {
-                        const LightPoint lp = tr.light_by_area(
+                        const LightPoint lp = tr.light_by_power(
                             u(0, PURPOSE_EMITTER),
                             {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
-                        flux = (PI * area / static_cast<Real>(count)) * lp.emitted;
+                        flux = tr.source_flux(lp, count);
                         ev = tr.event(lp.piece, lp.point, false);
                         own = owner_of(s, lp.piece, lp.point);
                         led.particles += 1;

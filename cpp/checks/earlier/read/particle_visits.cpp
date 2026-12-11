@@ -162,11 +162,10 @@ namespace {
             pw[t][static_cast<std::size_t>(c.face)].add(f);
             pw2[t][static_cast<std::size_t>(c.face)].add(f * f);
         });
-        // The lines: the lamp's emission by area and cos / pi, keyed apart.
+        // The lines: the lamp's emission by power and cos / pi, keyed apart.
         const ControlTracer tr(s);
         const auto cells = make_cells(s, own_scene(s));
         const Cell& cell = *cells[static_cast<std::size_t>(box)];
-        const Real area = tr.total_light_area();
         std::vector<std::vector<Sum>> lw(threads, std::vector<Sum>(faces)),
             lw2(threads, std::vector<Sum>(faces));
         const std::uint64_t stream = 1ULL << 46;
@@ -176,7 +175,7 @@ namespace {
             auto u = [&](Purpose p) {
                 return keyed_uniform(stream + static_cast<std::uint64_t>(n), 0, 0, p);
             };
-            const LightPoint lp = tr.light_by_area(
+            const LightPoint lp = tr.light_by_power(
                 u(PURPOSE_EMITTER), {u(PURPOSE_EMITTER_U), u(PURPOSE_EMITTER_V)});
             const PathEvent at = tr.event(lp.piece, lp.point, false);
             const Vec3 d =
@@ -196,7 +195,7 @@ namespace {
             if (e.kind != CellEvent::EXIT) {
                 continue;
             }
-            const Real f = total((PI * area / static_cast<Real>(count)) * lp.emitted);
+            const Real f = total(tr.source_flux(lp, count));
             lw[t][static_cast<std::size_t>(e.exit.face)].add(f);
             lw2[t][static_cast<std::size_t>(e.exit.face)].add(f * f);
         }

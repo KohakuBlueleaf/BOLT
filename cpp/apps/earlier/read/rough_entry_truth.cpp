@@ -316,6 +316,13 @@ namespace {
         std::vector<Real> all;
     };
 
+    // Every crossing of the batches (not only the probed entries): the count, the
+    // flux's sum and largest, over all crossings and over the births (ordinal 0).
+    struct Spread {
+        long all = 0, births = 0;
+        Real all_sum = 0.0, all_max = 0.0, birth_sum = 0.0, birth_max = 0.0;
+    };
+
     void particle_record(const Scene& scene, const AssembledScene& assembled,
                          const std::vector<Probe>& probes, int batches, long per_batch,
                          long first_batch) {
@@ -329,6 +336,7 @@ namespace {
             static_cast<std::size_t>(threads),
             std::vector<Record>(probes.size()));
         std::vector<std::vector<Real>> by_batch(probes.size());
+        std::vector<Spread> spread(static_cast<std::size_t>(threads));
         Real quantum = 0.0;
         for (int b = 0; b < batches; ++b) {
             std::vector<std::vector<Real>> mine(static_cast<std::size_t>(threads),
@@ -336,6 +344,16 @@ namespace {
             const ParticleLedger led = trace_particles(
                 scene, per_batch, (first_batch + b) * per_batch,
                 [&](int th, const Crossing& c) {
+                    Spread& sp = spread[static_cast<std::size_t>(th)];
+                    const Real flux = sum3(c.flux);
+                    sp.all += 1;
+                    sp.all_sum += flux;
+                    sp.all_max = std::max(sp.all_max, flux);
+                    if (c.ordinal == 0) {
+                        sp.births += 1;
+                        sp.birth_sum += flux;
+                        sp.birth_max = std::max(sp.birth_max, flux);
+                    }
                     const int cell =
                         assembled.face_cell_of[static_cast<std::size_t>(c.region)];
                     const int e = find_entry(itf, cell, c.face, c.st, c.direction);
@@ -374,6 +392,24 @@ namespace {
         std::printf("(C) cell-free particles: %d batches x %ld, one lamp particle "
                     "carries %.5g (the quantum)\n",
                     batches, per_batch, quantum);
+        {
+            Spread t;
+            for (const Spread& sp : spread) {
+                t.all += sp.all;
+                t.births += sp.births;
+                t.all_sum += sp.all_sum;
+                t.birth_sum += sp.birth_sum;
+                t.all_max = std::max(t.all_max, sp.all_max);
+                t.birth_max = std::max(t.birth_max, sp.birth_max);
+            }
+            std::printf("  every crossing: %ld, mean flux %.5g, largest %.5g = %.2f x "
+                        "the mean; births (ordinal 0): %ld, mean %.5g, largest %.5g = "
+                        "%.3f x the mean\n",
+                        t.all, t.all_sum / t.all, t.all_max,
+                        t.all_max * t.all / t.all_sum, t.births,
+                        t.births > 0 ? t.birth_sum / t.births : 0.0, t.birth_max,
+                        t.births > 0 ? t.birth_max * t.births / t.birth_sum : 0.0);
+        }
         for (std::size_t i = 0; i < probes.size(); ++i) {
             Record t;
             for (int th = 0; th < threads; ++th) {
@@ -519,7 +555,7 @@ int main(int argc, char** argv) {
     }
 
     // (A) the adjoint count.
-    if (!keys.count("entries")) {
+    if (!keys.count("entries") && key("batches", 0) <= 0) {
         return 0;
     }
     Scene loaded = load_scene(positional[0]);
@@ -547,7 +583,8 @@ int main(int argc, char** argv) {
         lamp = std::max(lamp, sum3(m.emitted));
     }
     lamp *= 0.999;
-    const std::vector<Probe> probes = parse_probes(keys["entries"]);
+    const std::vector<Probe> probes =
+        keys.count("entries") ? parse_probes(keys["entries"]) : std::vector<Probe>{};
     int stream = 100;
     for (const Probe& pr : probes) {
         const int cell = itf.pieces[static_cast<std::size_t>(pr.piece)].cell;
