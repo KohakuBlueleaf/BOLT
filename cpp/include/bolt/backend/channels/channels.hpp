@@ -99,6 +99,15 @@ namespace bolt {
         // the point.
         int bundle(int cell, int face, Vec2 st, Vec3 direction) const;
 
+        // What making the channels did: the exposed pieces taken, the (piece, face) pairs
+        // examined, the faces that stayed candidates of a piece (before its squares), the
+        // (square, face) cone tests made, the blocker tests made, and the entries listed.
+        struct BuildCounts {
+            long pieces = 0, pairs = 0, candidates = 0, cone_tests = 0, blocker_tests = 0,
+                 listed = 0;
+        };
+        const BuildCounts& built() const { return built_; }
+
         // What is stored: the bundles (out-entries) and the listed faces in all.
         long bundles() const { return bundles_; }
         long listed_faces() const { return static_cast<long>(faces_.size()); }
@@ -138,6 +147,7 @@ namespace bolt {
         std::vector<std::size_t> first_;
         std::vector<std::pair<int, int>> faces_;
         long bundles_ = 0;
+        BuildCounts built_;
     };
 
 }  // namespace bolt

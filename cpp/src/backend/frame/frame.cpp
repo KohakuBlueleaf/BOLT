@@ -170,8 +170,15 @@ namespace bolt {
             made.entries = static_cast<long>(channels.bundles());
             made.stored_values = static_cast<Real>(channels.listed_faces());
             made.seconds = seconds_since(t_channels);
+            const Channels::BuildCounts& b = channels.built();
             made.note = "bundles " + std::to_string(channels.bundles()) + ", listed faces " +
-                        std::to_string(channels.listed_faces());
+                        std::to_string(channels.listed_faces()) + "; pieces " +
+                        std::to_string(b.pieces) + ", piece-face pairs " +
+                        std::to_string(b.pairs) + ", candidates " +
+                        std::to_string(b.candidates) + ", cone tests " +
+                        std::to_string(b.cone_tests) + ", blocker tests " +
+                        std::to_string(b.blocker_tests) + ", bundles with a list " +
+                        std::to_string(b.listed);
             r.costs.push_back(made);
             // The cells whose unmixed light goes by lines (the empty space never).
             std::vector<char> chosen(cells.size(), 0);
@@ -255,7 +262,7 @@ namespace bolt {
             }
         }
         std::set<std::string> available = {product::CELLS, product::SCENE, product::OPERATORS,
-                                           product::CARRIER, product::KEPT_CELLS};
+                                           product::CARRIER, product::CHANNELS, product::KEPT_CELLS};
         StageOrder order;
         order.before = order_of(stages, When::BEFORE_LOOP, available, maker);
         for (const char* need : {product::S, product::LAID_IN}) {

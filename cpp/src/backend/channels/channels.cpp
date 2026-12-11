@@ -198,7 +198,9 @@ namespace bolt {
         }
         std::vector<std::vector<std::pair<int, int>>> lists(kind_.size());
         const long pieces = static_cast<long>(faces.pieces.size());
-#pragma omp parallel for schedule(dynamic, 8)
+        long n_pieces = 0, n_pairs = 0, n_candidates = 0, n_cone = 0, n_blocker = 0;
+#pragma omp parallel for schedule(dynamic, 8) \
+    reduction(+ : n_pieces, n_pairs, n_candidates, n_cone, n_blocker)
         for (long pi = 0; pi < pieces; ++pi) {
             const PositionPiece& P = faces.pieces[static_cast<std::size_t>(pi)];
             if (faces.parts[static_cast<std::size_t>(P.part)].shared) {
@@ -227,6 +229,7 @@ namespace bolt {
             for (const Vec3& a : pw) {
                 piece_extent = std::max(piece_extent, length(a - pw.front()));
             }
+            n_pieces += 1;
             // The faces some vector from the piece can reach at all.
             struct Cand {
                 std::size_t index;
@@ -239,6 +242,7 @@ namespace bolt {
                 if (F.cell == u) {
                     continue;
                 }
+                n_pairs += 1;
                 Box H;
                 for (const Vec3& X : F.verts) {
                     const Vec3 x = local(X);
@@ -255,6 +259,7 @@ namespace bolt {
                 cands.push_back({i, H, Vec3{dot(F.normal, T[0]), dot(F.normal, T[1]),
                                             dot(F.normal, T[2])}});
             }
+            n_candidates += static_cast<long>(cands.size());
             const int K = cell.geometry.K;
             for (int k = 0; k < K * K; ++k) {
                 const Box& B = boxes.at(K)[static_cast<std::size_t>(k)];
@@ -265,6 +270,7 @@ namespace bolt {
                 const int iu = k % K, iv = k / K;
                 for (std::size_t i = 0; i < cands.size(); ++i) {
                     const Vec3& n = cands[i].n;
+                    n_cone += 1;
                     for (int h = 0; h < SUB * SUB; ++h) {
                         const Box& S = finer[static_cast<std::size_t>(
                             (SUB * iu + h % SUB) + SUB * K * (SUB * iv + h / SUB))];
@@ -286,6 +292,7 @@ namespace bolt {
                 }
                 std::vector<char> hidden(C.size(), 0);
                 for (std::size_t a = 0; a < C.size(); ++a) {
+                    n_blocker += 1;
                     const FaceInfo& G = all[cands[C[a]].index];
                     const UnifiedCell& gc = carrier_.cell(G.cell);
                     const FaceGeometry& gf = gc.geometry.faces[static_cast<std::size_t>(G.face)];
@@ -338,10 +345,16 @@ namespace bolt {
                 std::sort(list.begin(), list.end());
             }
         }
+        built_.pieces = n_pieces;
+        built_.pairs = n_pairs;
+        built_.candidates = n_candidates;
+        built_.cone_tests = n_cone;
+        built_.blocker_tests = n_blocker;
         first_.assign(kind_.size() + 1, 0);
         for (std::size_t g = 0; g < kind_.size(); ++g) {
             first_[g + 1] = first_[g] + lists[g].size();
             faces_.insert(faces_.end(), lists[g].begin(), lists[g].end());
+            built_.listed += lists[g].empty() ? 0 : 1;
         }
     }
 
