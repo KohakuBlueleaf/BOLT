@@ -1,8 +1,9 @@
-// The normals a surface point with vertex normals gives its lobes (docs/implementation.md
+// The normals a surface point with a shading normal (vertex normals or a normal map) gives its lobes (docs/implementation.md
 // 13.4), as pure functions of the geometric normal, the interpolated normal and the
 // viewer's direction.
 #pragma once
 
+#include "bolt/core/frame.hpp"
 #include "bolt/core/vec.hpp"
 
 namespace bolt {
@@ -14,6 +15,9 @@ namespace bolt {
     struct ShadingNormals {
         Vec3 diffuse, glossy;
     };
+
+    // A frame whose normal is n (unit): the frame a lobe is taken in about its normal.
+    Frame frame_about_normal(Vec3 n);
 
     // n_g: the geometric normal facing the line (unit); n_s the interpolated normal
     // (unit, any side); wo the direction toward the viewer (unit, above n_g).

@@ -12,7 +12,7 @@
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/material/normal_map.hpp"
-#include "bolt/material/shaded_surface.hpp"
+#include "bolt/material/shading.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "texture_channel.hpp"
 
@@ -302,29 +302,26 @@ namespace bolt {
                 s.coat = coat_of(scene, scene.materials[static_cast<std::size_t>(pc.material)], pc,
                                  content.origin(), s.point);
             }
-            // A shading normal (smooth triangle, normal map) gives the law its frame. A dielectric's
-            // facets are in the front's orientation (air above, glass below, whichever side the
-            // line met); an opaque surface's in the orientation of the side met.
+            // A shading normal (smooth triangle, normal map) gives the law its frame (13.4): the
+            // diffuse normal for a Lambert surface with no coat, the glossy one for every other
+            // law and the clear coat's lobe (one normal for the law).
             s.law = s.side;
             Vec3 shading;
             if (shading_normal_at(scene, pc, content.origin(), s.point, pc.frame.m, &shading)) {
+                const ShadingNormals sn = shading_normals(s.side.m, shading, -1.0 * s.along);
                 s.shaded = true;
-                if (transmits(s.kind)) {
-                    s.facets = surface_facets(pc.frame.m, turned_to(pc.frame.m, shading));
-                    s.law = frame_about_normal(s.back ? -1.0 * s.facets.n_s : s.facets.n_s);
-                } else {
-                    s.law = frame_about_normal(turned_to(s.side.m, shading));
-                    s.facets = surface_facets(s.side.m, s.law.m);
-                }
+                s.law = frame_about_normal(s.kind == SurfaceKind::LAMBERT && !s.layout.coat
+                                               ? sn.diffuse
+                                               : sn.glossy);
             }
             return s;
         }
 
         namespace {
 
-        // The surface's own line i (< the base's ray lines, else its field-law line).
-        LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u,
-                          Vec3 along) {
+        // The surface's own line i (< the base's ray lines, else its field-law line), in the frame
+        // of the law's normal.
+        LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
             LineDraw d;
             d.origin = s.point;
             const Vec3 n = s.law.m;
@@ -340,7 +337,7 @@ namespace bolt {
                     return d;
                 case SurfaceKind::MIRROR:
                     if (i == 0) {
-                        d.direction = along - (2.0 * dot(along, n)) * n;
+                        d.direction = s.along - (2.0 * dot(s.along, n)) * n;
                         d.weight = s.material.rho;
                         d.density = 1.0;
                     } else {
@@ -387,7 +384,7 @@ namespace bolt {
                     return d;
                 }
                 case SurfaceKind::ROUGH: {
-                    const Vec3 wo = -1.0 * along;
+                    const Vec3 wo = -1.0 * s.along;
                     if (i == 0) {
                         const Real lobe =
                             keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
@@ -416,68 +413,8 @@ namespace bolt {
 
         }  // namespace
 
-        // The line i of a dielectric at a shaded point (13.4, "Dielectrics"): the photon walk in
-        // the sawtooth with the base's event at the mapped facet: the glass's two branches (line
-        // 0 the reflection, line 1 the refraction) or the frosted lobe's draw.
-        LineDraw shaded_dielectric_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
-            LineDraw d;
-            d.origin = s.point;
-            d.density = 1.0;
-            const Real ior = s.material.ior;
-            const Colour volume = s.back ? volume_factor(s.material, s.inside_length)
-                                         : Colour{1.0, 1.0, 1.0};
-            const FacetLaw law = [&](Vec3 travel, Vec3 normal, bool from_glass) {
-                const Vec3 n = from_glass ? -1.0 * normal : normal;
-                FacetEvent e{travel, Colour{}};
-                if (s.kind == SurfaceKind::GLASS) {
-                    const DielectricInterface di = dielectric_interface(
-                        travel, n, from_glass ? ior : 1.0, from_glass ? 1.0 : ior);
-                    if (i == 0) {
-                        e.direction = di.reflected;
-                        e.weight = Colour{di.fresnel, di.fresnel, di.fresnel};
-                    } else {
-                        e.direction = di.total ? di.reflected : di.refracted;
-                        if (!di.total) {
-                            e.weight = (1.0 - di.fresnel) *
-                                       refraction_weight(s.material, from_glass ? ior : 1.0,
-                                                         from_glass ? 1.0 : ior, s.radiance);
-                        }
-                    }
-                } else {
-                    const Real branch =
-                        keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
-                    const LawSample draw = rough_dielectric_sample(
-                        s.material, frame_about_normal(n), from_glass, -1.0 * travel, branch, u,
-                        s.radiance);
-                    e.direction = draw.direction;
-                    e.weight = draw.weight;
-                    d.density = draw.pdf;
-                }
-                return e;
-            };
-            const Real x0 = keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_BRANCH);
-            const FacetWalk w = facet_walk(s.facets, s.along, s.back, x0, law);
-            d.direction = w.direction;
-            d.weight = volume * w.weight;
-            return d;
-        }
-
         LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
             const LineLayout& L = s.layout;
-            if (s.shaded && transmits(s.kind) && !s.facets.flat && i < L.base) {
-                if (s.facets.closed) {
-                    LineDraw d;
-                    d.origin = s.point;
-                    d.direction = s.along;
-                    d.density = 1.0;
-                    return d;
-                }
-                LineDraw d = shaded_dielectric_line(s, handle, i, u);
-                d.weight = s.cover * d.weight;
-                return d;
-            }
-            // The law's normal: the shading normal where the point has one (13.4), else the side's.
-            const Vec3 n = s.law.m;
             const Vec3 wo = -1.0 * s.along;
             if (L.straight && i == L.straight_index) {
                 // The pass: the line goes on, untouched, with the share the surface leaves.
@@ -488,51 +425,30 @@ namespace bolt {
                 d.density = 1.0;
                 return d;
             }
-            // A shaded point: the facet the line's viewer sees first and a point of it; the base
-            // law is drawn from the direction that facet shows, the draw followed through the
-            // geometry (13.4).
-            FacetStart start{wo, 0.0};
-            if (s.shaded) {
-                start = facet_start(s.facets, wo,
-                                    keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_BRANCH));
-            }
-            const Vec3 view = start.view;
-            LineDraw d;
-            BasePdf pdf;
             if (L.coat && i == L.coat_index) {
+                // The coat's lobe about the law's (glossy) normal (13.4).
+                LineDraw d;
                 d.origin = s.point;
-                const LawSample draw = coat_lobe_sample(s.coat, s.law, view, u);
+                const LawSample draw = coat_lobe_sample(s.coat, s.law, wo, u);
                 d.direction = draw.direction;
                 d.density = draw.pdf;
                 d.weight = s.cover * draw.weight;
-                pdf = [&](Vec3 a, Vec3 b) { return coat_lobe(s.coat, s.law, a, b).pdf; };
-            } else {
-                const int base_line = i == L.n ? L.base : i;
-                d = own_line(s, handle, base_line, u, -1.0 * view);
-                Real scale = s.cover;
-                if (L.coat && dot(d.direction, n) > 0.0) {
-                    scale *= coat_attenuation(s.coat, dot(view, n), dot(d.direction, n));
-                }
-                d.weight = scale * d.weight;
-                if (s.kind == SurfaceKind::ROUGH && base_line == 0) {
-                    pdf = [&](Vec3 a, Vec3 b) { return rough_response(s.material, s.law, a, b).pdf; };
-                } else if (s.kind != SurfaceKind::MIRROR || base_line != 0) {
-                    pdf = [&](Vec3 a, Vec3 b) {
-                        return dot(n, a) > 0.0 && dot(n, b) > 0.0 ? dot(n, b) / PI : Real(0.0);
-                    };
-                }
-            }
-            if (s.shaded) {
-                Vec3 wi;
-                const bool valid = facet_exit(s.facets, start, d.direction, &wi);
-                d.direction = wi;
-                if (!valid) {
+                if (s.shaded && !same_side(s.side.m, s.law.m, d.direction)) {
                     d.weight = Colour{};
                 }
-                if (pdf) {
-                    d.density = facets_density(s.facets, wo, wi, pdf);
-                }
+                return d;
             }
+            LineDraw d = own_line(s, handle, i == L.n ? L.base : i, u);
+            Real scale = s.cover;
+            if (L.coat && dot(d.direction, s.law.m) > 0.0) {
+                scale *= coat_attenuation(s.coat, dot(wo, s.law.m), dot(d.direction, s.law.m));
+            }
+            // 13.4's rule for a direction: one the law's normal puts on the other side of the
+            // geometric surface than its own side is dropped (the line is absorbed).
+            if (s.shaded && !same_side(s.side.m, s.law.m, d.direction)) {
+                scale = 0.0;
+            }
+            d.weight = scale * d.weight;
             return d;
         }
 
@@ -541,54 +457,31 @@ namespace bolt {
             KernelValue k;
             const Vec3 p = s.point;
             const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
-            if (s.shaded) {
-                // The mapped facet's field-law part, F cos_g (13.4): the base's smooth part (with
-                // the coat's attenuation) at the directions the facets show.
-                const Vec3 n = s.law.m;
-                const Real cos_g = dot(s.side.m, w);
-                if (cos_g > 0.0 && (s.kind == SurfaceKind::LAMBERT || s.kind == SurfaceKind::ROUGH)) {
-                    const BaseF smooth = [&](Vec3 a, Vec3 b) {
-                        if (!(dot(n, a) > 0.0) || !(dot(n, b) > 0.0)) {
-                            return Colour{};
-                        }
-                        Colour f = s.kind == SurfaceKind::LAMBERT
-                                       ? (1.0 / PI) * s.material.rho
-                                       : diffuse_base(s.material, s.law, a, b);
-                        if (s.layout.coat) {
-                            f = coat_attenuation(s.coat, dot(a, n), dot(b, n)) * f;
-                        }
-                        return f;
-                    };
-                    const Vec3 wo = -1.0 * s.along;
-                    k.value = (s.cover * cos_g) * facets_response(s.facets, wo, w, smooth);
-                    k.density = facets_density(s.facets, wo, w, [&](Vec3 a, Vec3 b) {
-                        return dot(n, a) > 0.0 && dot(n, b) > 0.0 ? dot(n, b) / PI : Real(0.0);
-                    });
-                }
-            } else {
-                const Real cosine = dot(w, s.law.m);
-                Real scale = s.cover;
-                if (s.layout.coat && cosine > 0.0) {
-                    scale *= coat_attenuation(s.coat, dot(-1.0 * s.along, s.law.m), cosine);
-                }
-                if (cosine > 0.0) {
-                    switch (s.kind) {
-                        case SurfaceKind::LAMBERT:
-                            k.value = (cosine / PI) * s.material.rho;
-                            k.density = cosine / PI;
-                            break;
-                        case SurfaceKind::MIRROR:
-                        case SurfaceKind::GLASS:
-                        case SurfaceKind::FROSTED:
-                            break;
-                        case SurfaceKind::ROUGH:
-                            k.value = cosine * diffuse_base(s.material, s.law, -1.0 * s.along, w);
-                            k.density = cosine / PI;
-                            break;
-                    }
-                }
-                k.value = scale * k.value;
+            // The cosine against the law's normal (13.4), for a direction above the geometric
+            // surface as well; a direction on the other side of the geometric surface than the
+            // normal's has no kernel.
+            const Real cosine = dot(w, s.law.m);
+            Real scale = s.cover;
+            if (s.layout.coat && cosine > 0.0) {
+                scale *= coat_attenuation(s.coat, dot(-1.0 * s.along, s.law.m), cosine);
             }
+            if (cosine > 0.0 && (!s.shaded || same_side(s.side.m, s.law.m, w))) {
+                switch (s.kind) {
+                    case SurfaceKind::LAMBERT:
+                        k.value = (cosine / PI) * s.material.rho;
+                        k.density = cosine / PI;
+                        break;
+                    case SurfaceKind::MIRROR:
+                    case SurfaceKind::GLASS:
+                    case SurfaceKind::FROSTED:
+                        break;
+                    case SurfaceKind::ROUGH:
+                        k.value = cosine * diffuse_base(s.material, s.law, -1.0 * s.along, w);
+                        k.density = cosine / PI;
+                        break;
+                }
+            }
+            k.value = scale * k.value;
             k.leaving.origin = p;
             k.leaving.direction = w;
             if (to.is_point) {

@@ -19,7 +19,6 @@
 #include "bolt/material/medium.hpp"
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
-#include "bolt/material/shaded_surface.hpp"
 #include "bolt/material/shading.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -88,15 +87,6 @@ namespace bolt {
             return {Real(1.0 - v - w), v, w};
         }
 
-        // The lobes' normals of a dielectric at the point p of triangle i hit along the viewer's
-        // wo: on the facing geometric normal's side, from the interpolated vertex normals.
-        ShadingNormals normals_at(const Triangle& t, Vec3 facing, Vec3 p, Vec3 wo) {
-            const Vec3 w = barycentric(t.p, p);
-            const Vec3 ns =
-                normalize(w.x * t.normal[0] + w.y * t.normal[1] + w.z * t.normal[2]);
-            return shading_normals(facing, ns, wo);
-        }
-
         // A frame about the unit vector n.
         Frame frame_about(Vec3 n) {
             const Vec3 a = std::abs(n.x) < 0.9 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
@@ -106,12 +96,21 @@ namespace bolt {
 
     }  // namespace
 
+    // The lobes' normals (13.4) of triangle i at the point p, hit along the viewer's wo, on the
+    // side of the facing geometric normal: from the interpolated vertex normals and the normal
+    // map (13.7).
+    ShadingNormals ControlTracer::normals_at(int i, Vec3 facing, Vec3 p, Vec3 wo) const {
+        const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
+        return shading_normals(
+            facing, point_shading_normal(scene_, i, barycentric(t.p, p), frame_[static_cast<std::size_t>(i)].m), wo);
+    }
+
     std::string unread_by_control(const Scene& scene) {
         std::vector<char> used(scene.materials.size(), 0);
         for (const Triangle& t : scene.triangles) {
             used[static_cast<std::size_t>(t.material)] = 1;
         }
-        std::string coat, normal;
+        std::string coat;
         for (std::size_t m = 0; m < scene.materials.size(); ++m) {
             const Material& mat = scene.materials[m];
             if (!used[m]) {
@@ -121,21 +120,12 @@ namespace bolt {
             if (mat.coat.present() && (is_sharp(mat) || transmits)) {
                 coat += (coat.empty() ? "" : ", ") + std::to_string(m);
             }
-            if (mat.normal.present() && transmits) {
-                normal += (normal.empty() ? "" : ", ") + std::to_string(m);
-            }
         }
-        if (coat.empty() && normal.empty()) {
+        if (coat.empty()) {
             return "";
         }
-        std::string out = "scene " + scene.name + ":";
-        if (!coat.empty()) {
-            out += " materials " + coat + " have a clear coat over a mirror or a dielectric";
-        }
-        if (!normal.empty()) {
-            out += std::string(coat.empty() ? "" : ",") + " materials " + normal + " have a normal texture on a transmitting surface";
-        }
-        return out + ": not read yet by the path tracer";
+        return "scene " + scene.name + ": materials " + coat +
+               " have a clear coat over a mirror or a dielectric: not read yet by the path tracer";
     }
 
     // The law at a point (control.hpp).
@@ -144,7 +134,7 @@ namespace bolt {
         Coat coat;
         bool coated = false;
         Vec3 n_g;
-        SurfaceFacets facets;
+        bool shaded = false;
         Frame shading;
     };
 
@@ -358,9 +348,8 @@ namespace bolt {
         const Material& m = scene_.materials[static_cast<std::size_t>(tri.material)];
         const Frame& f = frame_[static_cast<std::size_t>(i)];
         const Vec3 facing = back ? -1.0 * f.m : f.m;
-        // The lobe's normal: the facing one, or with vertex normals the glossy one (13.4).
-        const Vec3 n =
-            tri.smooth() ? normals_at(tri, facing, point, -1.0 * d).glossy : facing;
+        // The lobe's normal: the facing one, or with a shading normal the glossy one (13.4).
+        const Vec3 n = shaded(i) ? normals_at(i, facing, point, -1.0 * d).glossy : facing;
         // The front is the outside (index 1), the back the inside.
         const Real n_i = back ? m.ior : Real(1.0), n_t = back ? Real(1.0) : m.ior;
         const DielectricInterface x = dielectric_interface(d, n, n_i, n_t);
@@ -374,7 +363,7 @@ namespace bolt {
             out.weight = refraction_weight(m, n_i, n_t, radiance);
             out.inside = !back;
         }
-        out.dropped = tri.smooth() && !same_side(facing, n, out.direction);
+        out.dropped = shaded(i) && !same_side(facing, n, out.direction);
         return out;
     }
 
@@ -392,32 +381,19 @@ namespace bolt {
         return point_coverage(scene_, i, barycentric(tri.p, p));
     }
 
-    Vec3 ControlTracer::mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, Real u,
+    Vec3 ControlTracer::mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d,
                                       bool* dropped) const {
         *dropped = false;
         if (!shaded(i)) {
             return sharp_branch(facing, d);
         }
-        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
-        const Vec3 ns = turned_to(facing, point_shading_normal(scene_, i, barycentric(tri.p, point), frame_[static_cast<std::size_t>(i)].m));
-        const SurfaceFacets facets = surface_facets(facing, ns);
-        if (facets.flat) {
-            return sharp_branch(facing, d);
-        }
-        // The two facets of 13.4 with the mirror as the base: the first facet seen and its
-        // point, the reflection about the shading normal, the wall's reflection after it.
-        const FacetStart start = facet_start(facets, -1.0 * d, u);
-        if (facets.closed || !(dot(ns, start.view) > 0.0)) {
-            *dropped = true;
-            return d;
-        }
-        const Vec3 reflected = sharp_branch(ns, -1.0 * start.view);
-        Vec3 out = reflected;
-        *dropped = !facet_exit(facets, start, reflected, &out);
+        const Vec3 n = normals_at(i, facing, point, -1.0 * d).glossy;
+        const Vec3 out = sharp_branch(n, d);
+        *dropped = !same_side(facing, n, out);
         return out;
     }
 
-    ControlTracer::PointLaw ControlTracer::law_at(const PathEvent& at) const {
+    ControlTracer::PointLaw ControlTracer::law_at(const PathEvent& at, Vec3 wo) const {
         const int i = at.surface.piece;
         guard::touch();
         const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
@@ -425,15 +401,19 @@ namespace bolt {
         law.base = scene_.materials[static_cast<std::size_t>(tri.material)];
         law.base.rho = at.surface.rho;  // the base colour at the point (textured or not)
         law.n_g = at.surface.normal;
-        const bool has_coat = law.base.coat.present(), has_normal = shaded(i);
-        const Vec3 w = has_coat || has_normal ? barycentric(tri.p, at.surface.point) : Vec3{};
-        if (has_coat) {
-            law.coat = point_coat(scene_, i, w);
+        if (law.base.coat.present()) {
+            law.coat = point_coat(scene_, i, barycentric(tri.p, at.surface.point));
             law.coated = law.coat.factor > 0.0;
         }
-        const Vec3 ns = has_normal ? turned_to(law.n_g, point_shading_normal(scene_, i, w, frame_[static_cast<std::size_t>(i)].m)) : law.n_g;
-        law.facets = surface_facets(law.n_g, ns);
-        law.shading = law.facets.flat ? side_frame(frame_[static_cast<std::size_t>(i)], at.surface.back) : frame_about_normal(ns);
+        law.shaded = shaded(i);
+        if (!law.shaded) {
+            law.shading = side_frame(frame_[static_cast<std::size_t>(i)], at.surface.back);
+            return law;
+        }
+        // The law's normal (13.4): the diffuse one for a Lambert surface with no coat, the glossy
+        // one for every other law (one normal for the law).
+        const ShadingNormals sn = normals_at(i, law.n_g, at.surface.point, wo);
+        law.shading = frame_about((!law.base.gltf && !law.coated) ? sn.diffuse : sn.glossy);
         return law;
     }
 
@@ -621,8 +601,7 @@ namespace bolt {
             pass.sharp += 1;
             o = e.surface.point;
             bool dropped = false;
-            d = mirror_branch(i, o, e.surface.normal, d, shaded(i) ? next_branch() : Real(0.0),
-                              &dropped);
+            d = mirror_branch(i, o, e.surface.normal, d, &dropped);
             if (dropped) {
                 PathEvent lost;
                 lost.kind = PathEvent::ABSORBED;
@@ -706,44 +685,36 @@ namespace bolt {
         if (is_rough_dielectric(scene_.materials[static_cast<std::size_t>(tri.material)])) {
             Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
             m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-            // A dielectric's lobes take the facing geometric normal, or with vertex normals
+            // A dielectric's lobes take the facing geometric normal, or with a shading normal
             // the glossy one, a direction on the wrong side of the geometric surface dropped.
-            const Frame side = tri.smooth()
-                                   ? frame_about(normals_at(tri, at.surface.normal,
+            const Frame side = shaded(static_cast<int>(i))
+                                   ? frame_about(normals_at(static_cast<int>(i), at.surface.normal,
                                                             at.surface.point, wo).glossy)
                                    : side_frame(frame_[i], at.surface.back);
             const LawSample s = rough_dielectric_sample(m, side, at.surface.back, wo, key.lobe, key.u, radiance);
-            if (tri.smooth() && s.pdf > 0.0 && !same_side(at.surface.normal, side.m, s.direction)) {
+            if (shaded(static_cast<int>(i)) && s.pdf > 0.0 &&
+                !same_side(at.surface.normal, side.m, s.direction)) {
                 return {};
             }
             return {s.direction, s.weight, s.pdf};
         }
         // A non-transmitting surface: the base law (Lambert or 13.1), under its clear coat
-        // (13.6), on the two facets of its shading normal (13.4, 13.7).
-        const PointLaw law = law_at(at);
-        if (law.facets.closed) {
-            return {};
-        }
-        // The numbers of the facet and of the coat's technique derive from the lobe's.
-        const std::uint64_t seed = static_cast<std::uint64_t>(key.lobe * Real(16777216.0));
-        const Real u_facet = keyed_uniform(seed, 1, 0, PURPOSE_LOBE), u_coat = keyed_uniform(seed, 2, 0, PURPOSE_LOBE);
+        // (13.6), about its shading normal where it has one (13.4, 13.7).
+        const PointLaw law = law_at(at, wo);
         LawSample s;
-        if (!law.coated) {
-            s = law.facets.flat && law.base.gltf ? rough_sample(law.base, law.shading, wo, key.lobe, key.u) : shaded_sample(law.base, law.shading, law.n_g, wo, key.lobe, key.u, u_facet);
-        } else if (law.facets.flat) {
-            s = coated_sample(law.base, law.coat, law.shading, wo, u_coat, key.lobe, key.u);
+        if (law.coated) {
+            s = coated_sample(law.base, law.coat, law.shading, wo,
+                              keyed_uniform(static_cast<std::uint64_t>(key.lobe * Real(16777216.0)), 2, 0, PURPOSE_LOBE),
+                              key.lobe, key.u);
+        } else if (law.base.gltf) {
+            s = rough_sample(law.base, law.shading, wo, key.lobe, key.u);
         } else {
-            // The coated base on the facets: the base's own draw from the direction the first
-            // facet shows, followed out of the facets (13.4, "The draw").
-            const FacetStart start = facet_start(law.facets, wo, u_facet);
-            if (!(dot(law.shading.m, start.view) > 0.0)) {
-                return {};
-            }
-            const LawSample drawn = coated_sample(law.base, law.coat, law.shading, start.view, u_coat, key.lobe, key.u);
-            s.direction = drawn.direction;
-            const bool valid = drawn.pdf > 0.0 && facet_exit(law.facets, start, drawn.direction, &s.direction);
-            s.weight = valid ? drawn.weight : Colour{};
-            s.pdf = facets_density(law.facets, wo, s.direction, [&](Vec3 a, Vec3 b) { return coated_response(law.base, law.coat, law.shading, a, b).pdf; });
+            s.direction = lambert_direction(law.shading, false, key.u);
+            s.pdf = dot(law.shading.m, s.direction) / PI;
+            s.weight = law.base.rho;
+        }
+        if (law.shaded && s.pdf > 0.0 && !same_side(law.n_g, law.shading.m, s.direction)) {
+            return {};
         }
         return {s.direction, s.weight, s.pdf};
     }
@@ -756,11 +727,11 @@ namespace bolt {
         if (is_rough_dielectric(scene_.materials[static_cast<std::size_t>(tri.material)])) {
             Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
             m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-            const Frame side = tri.smooth()
-                                   ? frame_about(normals_at(tri, at.surface.normal,
+            const Frame side = shaded(static_cast<int>(i))
+                                   ? frame_about(normals_at(static_cast<int>(i), at.surface.normal,
                                                             at.surface.point, wo).glossy)
                                    : side_frame(frame_[i], at.surface.back);
-            if (tri.smooth() && !same_side(at.surface.normal, side.m, wi)) {
+            if (shaded(static_cast<int>(i)) && !same_side(at.surface.normal, side.m, wi)) {
                 return {};
             }
             const LawResponse r = rough_dielectric_response(m, side, at.surface.back, wo, wi, radiance);
@@ -768,22 +739,21 @@ namespace bolt {
             out.cosine = std::abs(dot(side.m, wi));
             return out;
         }
-        const PointLaw law = law_at(at);
-        if (law.facets.closed) {
+        const PointLaw law = law_at(at, wo);
+        if (law.shaded && !same_side(law.n_g, law.shading.m, wi)) {
             return {};
         }
         LawResponse r;
-        if (!law.coated) {
-            r = law.facets.flat && law.base.gltf ? rough_response(law.base, law.shading, wo, wi) : shaded_response(law.base, law.shading, law.n_g, wo, wi);
-        } else if (law.facets.flat) {
+        if (law.coated) {
             r = coated_response(law.base, law.coat, law.shading, wo, wi);
-        } else {
-            r.f = facets_response(law.facets, wo, wi, [&](Vec3 a, Vec3 b) { return coated_response(law.base, law.coat, law.shading, a, b).f; });
-            r.pdf = facets_density(law.facets, wo, wi, [&](Vec3 a, Vec3 b) { return coated_response(law.base, law.coat, law.shading, a, b).pdf; });
+        } else if (law.base.gltf) {
+            r = rough_response(law.base, law.shading, wo, wi);
+        } else if (dot(law.shading.m, wo) > 0.0 && dot(law.shading.m, wi) > 0.0) {
+            r.f = (1.0 / PI) * law.base.rho;
+            r.pdf = dot(law.shading.m, wi) / PI;
         }
-        // The cosine of a shaded surface's law is the geometric one (13.4: F cos_g).
         Response out{r.f, r.pdf};
-        out.cosine = std::abs(dot(law.n_g, wi));
+        out.cosine = std::abs(dot(law.shading.m, wi));
         return out;
     }
 

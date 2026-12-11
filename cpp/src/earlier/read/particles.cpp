@@ -587,10 +587,10 @@ namespace bolt {
                             drawn_d = b.direction;
                             ended = b.dropped;
                         } else if (!collide && branch && tr.shaded(hit)) {
-                            // A mirror at a point with a shading normal (13.4): the path of
-                            // the two facets, its flux lost where it is not one of the law's.
+                            // A mirror at a point with a shading normal (13.4): the reflection about the glossy normal,
+                            // its flux lost where it leaves on the other side of the geometric surface.
                             bool dropped = false;
-                            const Vec3 dm = tr.mirror_branch(hit, p, ev.surface.normal, d, u(k + 1, PURPOSE_BRANCH), &dropped);
+                            const Vec3 dm = tr.mirror_branch(hit, p, ev.surface.normal, d, &dropped);
                             drawn = true;
                             drawn_d = dm;
                             ended = dropped;

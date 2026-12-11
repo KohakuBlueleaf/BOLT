@@ -12,6 +12,12 @@ namespace bolt {
 
     }  // namespace
 
+    Frame frame_about_normal(Vec3 n) {
+        const Vec3 helper = std::abs(n.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
+        const Vec3 t1 = normalize(cross(helper, n));
+        return {t1, cross(n, t1), n};
+    }
+
     Vec3 raised_normal(Vec3 n_g, Vec3 n, Vec3 wo) {
         const Real iz = dot(wo, n_g);
         const Real t = std::min<Real>(0.9 * iz, 0.01);

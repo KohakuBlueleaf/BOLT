@@ -29,10 +29,8 @@
 //             c at metallic 0, so f_d = (1 - metallic) (f(metallic 0, c) - f(metallic 0,
 //             c = 0)).
 // A point with a shading normal (vertex normals or a normal map, 13.4, 13.7) takes its law (the
-// base law, the clear coat) in the frame of that normal, as the mapped facet of a microsurface of
-// two facets (material/shaded_surface.hpp): a line is the base law's draw from the direction the
-// first facet seen shows, followed through the geometry (its weight the base's or 0), the kernel
-// the law's F cos_g. A transmitting surface does not read shading normals.
+// base law, the clear coat) in the frame of the lobes' normal, and a direction the lobe puts on
+// the other side of the geometric surface than its own is dropped (weight 0, no kernel).
 // The event writes no row: the distribution of what leaves a surface inside a region over
 // the region's faces is the cell's whole walk, which only its lines realise (5.1: an
 // event may write no row; the field-law line is then the realisation of the row).
@@ -42,7 +40,7 @@
 
 #include "region_content.hpp"
 #include "bolt/material/clearcoat.hpp"
-#include "bolt/material/shaded_surface.hpp"
+#include "bolt/material/shading.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
@@ -106,12 +104,11 @@ namespace bolt {
             LineLayout layout;
             // The clear coat at the point (13.6).
             Coat coat;
-            // The frame the surface's law is taken in: the shading normal's where the point has
-            // one (a smooth triangle, a normal map: 13.4, 13.7; `shaded`), else `side`.
+            // The frame of the surface's law at a point with a shading normal (13.4, 13.7;
+            // `shaded`): the diffuse normal's for a Lambert surface with no coat, the glossy one's
+            // for every other law; `side` where the point has none.
             bool shaded = false;
             Frame law;
-            // The two facets of such a point (13.4).
-            SurfaceFacets facets;
         };
 
         // The handle of an event at `point` of piece `piece` (the cell's frame), the

@@ -11,6 +11,7 @@
 
 #include "bolt/earlier/read/estimator.hpp"
 #include "bolt/earlier/read/lamp_light.hpp"
+#include "bolt/material/shading.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
@@ -65,11 +66,10 @@ namespace bolt {
         // 13.7).
         bool shaded(int i) const;
         // The mirror's branch of a line arriving along d at triangle i (met at `point`, the
-        // geometric normal `facing` the line): the reflected direction; at a point with a
-        // shading normal the path of 13.4's two facets with the mirror as the base (the facet
-        // and its point drawn by u, the reflection about the shading normal, the wall's
-        // reflections), `*dropped` set where the path is not one of the law's.
-        Vec3 mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, Real u, bool* dropped) const;
+        // geometric normal `facing` the line): the reflected direction, about the glossy shading
+        // normal where the point has one (13.4); `*dropped` set where it leaves on the other side
+        // of the geometric surface.
+        Vec3 mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, bool* dropped) const;
         // The coverage (13.5) at the point p of triangle i: 1 for an opaque material.
         Real coverage(int i, Vec3 p) const;
         // The body's volume factor over a segment of length l inside triangle i's glass.
@@ -159,12 +159,14 @@ namespace bolt {
         const std::vector<Frame>& frames() const { return frame_; }
 
     private:
+        // The lobes' normals (13.4) of triangle i at the point p hit along the viewer's wo.
+        ShadingNormals normals_at(int i, Vec3 facing, Vec3 p, Vec3 wo) const;
         // The law at a non-transmitting event that the albedo alone does not answer (a glTF
         // surface, a clear coat, a shading normal): the base at the point, its coat, the
-        // geometric normal facing the line and the two facets of 13.4 with the frame the base
-        // law is taken in (the shading normal's; the side's own where the point is flat).
+        // geometric normal facing the line and the frame the base law is taken in (the shading
+        // normal's, 13.4; the side's own where the point has none).
         struct PointLaw;
-        PointLaw law_at(const PathEvent& at) const;
+        PointLaw law_at(const PathEvent& at, Vec3 wo) const;
 
         const Scene& scene_;
         LampLight lamps_;
