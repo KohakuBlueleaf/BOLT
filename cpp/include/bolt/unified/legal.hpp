@@ -60,15 +60,8 @@ namespace bolt {
         }
     };
 
-    // The row `regions` (section 3): the regions every face of the geometry declares lie
-    // inside the face's polygon, overlap no area (one region with another, and the polygons
-    // of one region with each other), each within numerics().piece_sliver of the area it is
-    // held against (the allowance a share is dropped by). `worst` is the largest relative
-    // excess, `bound` the allowance. A geometry that declares nothing is ok.
-    LegalRow regions_row(const CellGeometry& geometry);
-
     // The rows, in order: non_negative, column_sums, reciprocity, linearity,
-    // both_parts, emission_in_source, source_forms, kept_block, premise, regions. A row that
+    // both_parts, emission_in_source, source_forms, kept_block, premise. A row that
     // does not apply to the cell (no ray part, one part alone) is ok and says so in its
     // note.
     //
