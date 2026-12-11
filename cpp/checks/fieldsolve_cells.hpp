@@ -58,7 +58,7 @@ namespace bolt::fieldsolve_cells {
     //   a -> b      a_j feeds b_(j % 2) with 0.3 ("b" has 2 unknowns);
     //   b -> b      b_j feeds b_((j + 1) % 2) with 0.25;
     //   b -> out    b_j feeds every out-entry of piece 0 with 0.1 / K^2 (j = 0, 1).
-    inline const Colour TOY_C{0.30, 0.20, 0.10};
+    inline const Colour TOY_C{0.85, 0.80, 0.75};
 
     inline std::vector<Triplet> toy_in_out(const CellEntries& e, int K) {
         std::vector<Triplet> t;

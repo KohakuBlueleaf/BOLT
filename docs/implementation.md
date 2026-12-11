@@ -711,6 +711,71 @@ every leaf once and then froze it: the ratio fell by about 0.8 a split, not by h
 an in-entry's first difference is its senders', which a split of the receiving leaf does
 not change. The loop then gave a uniform grid's lines at a uniform grid's entries.)
 
+### 6.4 The solve on unified cells
+
+The solve of section 6 and 6.1 on the unified cell (module `fieldsolve`, after the assembly
+and before the lamp side, which needs the cells bound to the assembly's entries). The
+mathematics is 6 and 6.1; what changes is the form: `F` is no longer one table built from a
+scene but the cells' operators on the assembled entries, and the stage reads a cell's blocks
+and nothing of what a cell is made of.
+
+- **Unknowns.** The assembly's numbering: the global entries, then each cell's private
+  unknowns. `u` holds the flux each out-entry sends on and each private unknown's value (zero
+  on in-entries); `F` reads the in-entries and the private unknowns and writes the
+  out-entries and the private unknowns. `X` puts `H u` (the hand-over and the empty space's
+  table) on the in-entries and lets the private values through, `T = F X`, and
+  `u = T u + b`, `b = S + F laid_in`: `S` and `laid_in` are the lamp side's (6.5), `S` zero
+  on the in-entries and `laid_in` zero elsewhere (else the solve refuses). `xu = H u` is the
+  in-field of the solve; `in_field = xu + laid_in` is what a cell is given as its in-field
+  (a cell with no ray part gets the light the lamp side laid on its in-entries too).
+- **The operators** (`prepare_operators`). For every cell with a region: `express(entries)`
+  when set (called once a cell, in the cells' order, serially, with the assembly's entries:
+  it binds the cell, 5.1), else the framework's builder through one cache. The part is also
+  stored as the cell's `field`, and the private unknowns are numbered. `apply` is `F x`
+  block by block, parallel over cells (a cell writes only its own out-entries and private
+  unknowns); a block with a PRODUCT set is a read's row and is never applied here; LOW_RANK
+  and DENSE throw "format not built yet" by name. A block that goes from an out-entry or to
+  an in-entry is refused at prepare.
+- **The iteration.** The plain round `u' = T u + b`, the stop on the plain round's own
+  change (the worst channel's `sum |u' - u| / sum |u'|` at most `solve_stop`), then the
+  correction. A solve that has not stopped after `max_rounds` (an argument, no default)
+  throws.
+- **The coarse level** as in 6.1 with the unknowns of a unified scene: blocks of out
+  position pieces (a part of a face, `b x b` grid cells), `R`, `P`, `R T = (R F) X` made
+  block by block from the SPARSE blocks that end on out-entries (rows summed into their
+  block by the source unknown, then an in-entry source times its row of `H`, a private
+  source straight through), `A_c = I - (R T) P` factored. The private unknowns are not
+  coarse unknowns: the correction `P e_c` lies on out-entries and the private unknowns are
+  carried by the fine rounds; the iteration's fixed point is the solution whatever the
+  coarse space. The block size is the rule of 6.1 with one application of `T` counted as the
+  nonzeros of the SPARSE blocks plus those of `H` plus the unknowns (an APPLY block's cost
+  is the cell's and is not counted).
+- **A block whose rows cannot be read (APPLY).** It has no row to sum, so its part of `R T`
+  is made by applying it: once, to the columns of `X P` (one application of the APPLY
+  blocks a coarse unknown), for `A_c`; and at each correction to `X d` (one application of
+  the APPLY blocks), for `R T d`. The correction is the same linear map as with rows, so a
+  scene whose cells are all APPLY blocks gives the SPARSE form's solution and its rounds
+  (checked). It costs `n_c` applications at set-up and one per correction.
+- **Callbacks.** BEFORE_SOLVE callbacks run once before the loop, given what exists then
+  (only the right-hand sides `b` of their private sets: a callback that takes another
+  vector before the solve is refused), AFTER_SOLVE once after it, given what they declared
+  (the cell's out-field `u`, in-field `in_field`, private solutions, right-hand sides).
+  Serially, cells in order, items by name; each product the callback declared must be made
+  (else the solve throws) and is stored by cell and name.
+- **The ledger** (`FieldLedger`): put in `sum S + sum laid_in`; taken out in the cells made
+  by the builder, by the builder's own losses applied to the cell's input (in-field plus
+  laid-in, private values): `absorbed`, `cut`, `lost_in_cell`; taken out in the cells that
+  state no losses (`express`), their input less their output, `taken`; `sink` and
+  `lost_in_transport` from the table and the hand-over's columns; and `residual`, put in
+  less all of these, which is the convergence error and the builders' columns' gap
+  together (`builder_gap` is the latter alone: a builder cell's input less output less its
+  booked losses). With 6.5 the whole ledger of section 6 closes: emitted = the lamp side's
+  sink, absorbed, cut, lost + the field's absorbed, taken, sunk, lost.
+- **Where the specification was silent.** Callbacks are serial; `in_field` includes
+  `laid_in` and `xu` does not; the coarse level skips the private unknowns; a cell with a
+  region and neither `express` nor a ray part is refused (a cell with no operator is a
+  block-less `express`).
+
 ### 6.5 The lamp side on unified cells
 
 The lamp end of section 6 on the unified cell (module `lampside`, after `prepare_operators`).

@@ -128,6 +128,7 @@ bolt_check(assembly_scene bolt_assembly bolt_handmade)
 bolt_check(assembly_evidence bolt_assembly bolt_handmade bolt_scene bolt_cells)
 bolt_check(fieldsolve_operators bolt_fieldsolve bolt_handmade)
 bolt_check(lamp_side bolt_lampside bolt_fieldsolve bolt_handmade)
+bolt_check(fieldsolve_solve bolt_fieldsolve bolt_lampside bolt_carry bolt_handmade)
 bolt_check(numerics)
 target_compile_definitions(check_numerics PRIVATE
                            BOLT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
