@@ -15,6 +15,7 @@
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "common/chain_run.hpp"
 #include "frontend/emitter/emitter_scenes.hpp"
 
 using namespace bolt;
@@ -220,12 +221,8 @@ namespace {
         for (const std::string layout : {"floor", "room"}) {
             for (const std::string kind : {"face", "half", "volume"}) {
                 for (const bool field : {false, true}) {
-                    Arrangement scene = make_scene(layout, kind, 8, 8, counts, 6);
-                    if (!field) {
-                        scene.cells.back().cell.abilities.flags &=
-                            ~(1u << static_cast<unsigned>(Ability::SOURCE_FIELD));
-                    }
-                    BoundArrangement b = bind(std::move(scene), counts);
+                    BoundArrangement b =
+                        bind(make_scene(layout, kind, 8, 8, counts, 6), counts);
                     const Carrier carrier(b.pointers());
                     LampCounts lc;
                     lc.lines = 200000;
@@ -233,6 +230,7 @@ namespace {
                     lc.max_events = 64;
                     lc.max_steps = 4096;
                     lc.stream = 3;
+                    lc.field_sources = field;
                     const LampSide lamp = lamp_side(carrier, b.scene, lc);
                     const UnifiedCell& source = b.cells.back();
                     const Real power = sum3(source.source.bounds.power);
@@ -271,12 +269,84 @@ namespace {
         }
     }
 
+    // ---- (3) one carrier a source, through the whole chain -----------------------
+
+    // The emitter's light carried by its rays and by its field form, each read at e =
+    // 0.02
+    // and at e = infinity against the rays-only truth (the room, 64 x 48). Carried by
+    // the
+    // field, the read neither connects to the emitter nor counts its emission: no
+    // double
+    // count (the earlier read gave +53 % and +17 % at e = infinity for the half face
+    // and
+    // the volume). At e = infinity the picture is the bare field, bins and all: its
+    // mean
+    // is held below BARE_FIELD, and it is printed beside the rays-carried run's.
+    constexpr Real BARE_FIELD = 0.02;
+
+    void carriers() {
+        std::printf("(3) the emitter's light carried by its rays and by its field "
+                    "form, through the whole chain\n");
+        chain_run::Options o;
+        o.samples = 16;
+        o.truth = 64;
+        o.lines = 200000;
+        o.q = 8;
+        const int width = 64, height = 48;
+        const ArrangementCounts counts = chain_run::counts_of(o);
+        for (const std::string kind : {"half", "volume"}) {
+            BoundArrangement original =
+                bind(make_scene("room", kind, width, height, counts, 6), counts);
+            const CarryPicture truth = chain_run::truth_of(original, o);
+            Real mean_truth = 0.0;
+            for (const Real x : truth.mean) {
+                mean_truth += x / static_cast<Real>(truth.mean.size());
+            }
+            Real at_inf[2] = {0.0, 0.0};
+            for (const int field : {0, 1}) {
+                o.field_sources = field;
+                BoundArrangement b =
+                    bind(make_scene("room", kind, width, height, counts, 6), counts);
+                const CarryCamera camera = b.camera;
+                const FrameResult frame = chain_run::solve_chain(b, o);
+                for (const Real e
+                     : {Real(0.02), std::numeric_limits<Real>::infinity()}) {
+                    const ReadPicture p = chain_run::read_at(frame, camera, e, o);
+                    const PictureComparison c = compare_pictures(
+                        {width, height, p.mean, p.error},
+                        {width, height, truth.mean, truth.error}, 8);
+                    const Real relative = c.deviation / mean_truth;
+                    std::printf("    %-6s carried by %-5s e = %-5g deviation %+.3f %% "
+                                "(%+.2f se), blocks beyond 3 se %d of %d\n",
+                                kind.c_str(), field ? "field" : "rays",
+                                std::isinf(e) ? 999.0 : static_cast<double>(e),
+                                100.0 * relative, c.z, c.beyond3, c.blocks);
+                    if (std::isinf(e)) {
+                        at_inf[field] = relative;
+                    } else {
+                        expect(std::abs(c.z) < STANDARD_ERRORS,
+                               kind + " carried by "
+                                       + (field ? "its field form" : "its rays") +
+                                   ", e = 0.02: within the picture's noise");
+                    }
+                }
+            }
+            expect(std::abs(at_inf[1]) <= BARE_FIELD,
+                   kind + " carried by its field form, e = infinity: the bare field, "
+                          "no double count ("
+                                  + std::to_string(100.0 * at_inf[1]).substr(0, 5) +
+                       " %, the rays-carried run's " +
+                       std::to_string(100.0 * at_inf[0]).substr(0, 5) + " %)");
+        }
+    }
+
 }  // namespace
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     pictures();
     ledger();
+    carriers();
     std::printf("%s\n", bad == 0 ? "emitter_pictures: ok" : "emitter_pictures: FAILED");
     return bad == 0 ? 0 : 1;
 }

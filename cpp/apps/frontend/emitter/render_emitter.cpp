@@ -3,15 +3,14 @@
 // lamp side, the solve, the differences, the read at e = 0, at the default e and at
 // e = infinity, each against the rays-only truth (the same cells followed by lines
 // only), picture by picture and by blocks with standard errors.
-// Usage: render_emitter LAYOUT KIND WIDTH HEIGHT [lines] [key=value ...]
-//   The emitter's light enters the solve by its field form (the cell's express_source,
-//   filled by prepare_operators); `lines` takes the ability SOURCE_FIELD off the
-//   cell, so the lamp side draws its lines instead.
+// Usage: render_emitter LAYOUT KIND WIDTH HEIGHT [key=value ...]
 //   LAYOUT  floor | room;  KIND  face | half | volume
 //   (checks/frontend/emitter/emitter_scenes.hpp).
+//   The emitter's light is carried by its rays (the default) or by its field form
+//   (field_sources=1): one carrier a source, handed to the read.
 // Keys: every count of common/chain_run.hpp (the values not given are printed in the
-// first line). Writes out/emitter_LAYOUT_KIND_{truth,e0,edefault,einf}.{npy,ppm,
-// numerics} and their _error.npy.
+// first line; field_sources is the carrier). Writes out/emitter_LAYOUT_KIND_{rays,
+// field}_{truth,e0,edefault,einf}.{npy,ppm,numerics} and their _error.npy.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -25,8 +24,7 @@ using namespace bolt;
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     const chain_run::Options o = chain_run::parse(argc, argv);
-    const bool lines = o.positional.size() == 5 && o.positional[4] == "lines";
-    if (o.positional.size() != 4 && !lines) {
+    if (o.positional.size() != 4) {
         std::fprintf(stderr, "usage: %s LAYOUT KIND WIDTH HEIGHT [key=value ...]\n",
                      argv[0]);
         return 2;
@@ -36,22 +34,16 @@ int main(int argc, char** argv) {
     const int height = std::atoi(o.positional[3].c_str());
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
-    Arrangement scene =
-        emitter_check::make_scene(layout, kind, width, height, counts, 6);
-    if (lines) {
-        scene.cells.back().cell.abilities.flags &=
-            ~(1u << static_cast<unsigned>(Ability::SOURCE_FIELD));
-    }
-    BoundArrangement b = bind(std::move(scene), counts);
+    BoundArrangement b = bind(
+        emitter_check::make_scene(layout, kind, width, height, counts, 6), counts);
     std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n",
-                b.cells.size(),
-                b.scene.numbering.entry_count, b.operators.builds,
-                        b.operators.expressed);
+                b.cells.size(), b.scene.numbering.entry_count, b.operators.builds,
+                b.operators.expressed);
     const CarryPicture truth = chain_run::truth_of(b, o);
     const CarryCamera camera = b.camera;
     const FrameResult frame = chain_run::solve_chain(b, o);
     const std::string name = "emitter_" + layout + "_" + kind;
     chain_run::read_chain(frame, camera, truth,
-                          name + (lines ? "_lines" : "_field"), o);
+                          name + (o.field_sources ? "_field" : "_rays"), o);
     return 0;
 }

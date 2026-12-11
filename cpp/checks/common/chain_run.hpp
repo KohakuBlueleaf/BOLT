@@ -41,6 +41,9 @@ namespace chain_run {
         int g = 4, gd = 4, samples = 16, truth = 64;
         // The lamp side's lines and direction side; the cuts of every walk.
         int lines = 400000, d = 8, events = 128, steps = 1024;
+        // 1: the sources that have both forms are carried by their field form (the lamp
+        // end's field_sources); 0: by their rays.
+        int field_sources = 0;
         // The cells' bins and the assembly's lattices.
         int n = 6, K = 4, hm = 4, q = 4, s = 8;
         std::vector<std::string> positional;
@@ -76,6 +79,7 @@ namespace chain_run {
         get("d", o.d);
         get("events", o.events);
         get("steps", o.steps);
+        get("field_sources", o.field_sources);
         get("n", o.n);
         get("K", o.K);
         get("hm", o.hm);
@@ -98,9 +102,10 @@ namespace chain_run {
     inline void print_counts(const Options& o) {
         std::printf("counts: e %g, g %d, gd %d, samples %d, truth %d, lamp lines %d "
                     "(d %d), n %d, K %d, assembly m %d q %d s %d, cuts %d events %d "
-                    "steps\n",
+                    "steps, sources carried by %s\n",
                     static_cast<double>(o.e), o.g, o.gd, o.samples, o.truth, o.lines,
-                    o.d, o.n, o.K, o.hm, o.q, o.s, o.events, o.steps);
+                    o.d, o.n, o.K, o.hm, o.q, o.s, o.events, o.steps,
+                    o.field_sources ? "their field form" : "their rays");
     }
 
     inline Real seconds_since(std::chrono::steady_clock::time_point t0) {
@@ -188,6 +193,7 @@ namespace chain_run {
         lc.max_events = o.events;
         lc.max_steps = o.steps;
         lc.stream = 1;
+        lc.field_sources = o.field_sources != 0;
         FrameResult frame =
             run_frame_bound(std::move(b.cells), std::move(b.scene),
                             std::move(b.operators), counts, standard_stages(lc));
@@ -218,6 +224,12 @@ namespace chain_run {
         ReadInputs inputs;
         inputs.scene = &frame.scene();
         inputs.solution = &frame.solution();
+        // The carrier of each cell's source light is the lamp end's: the read gets it.
+        const auto& carriers = frame.products.get<std::vector<SourceCarrier>>(
+            product::SOURCE_CARRIERS);
+        for (const SourceCarrier c : carriers) {
+            inputs.source_in_field.push_back(c == SourceCarrier::FIELD ? 1 : 0);
+        }
         ReadOptions options;
         options.e = e;
         options.g = o.g;
