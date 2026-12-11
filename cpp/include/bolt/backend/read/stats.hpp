@@ -1,6 +1,9 @@
 // What a read counted (docs/implementation.md 7.1): the work of a picture, by kind.
 #pragma once
 
+#include <algorithm>
+#include <vector>
+
 namespace bolt {
 
     struct ReadStats {
@@ -21,10 +24,23 @@ namespace bolt {
         long connections = 0, blocked = 0;
         // Answers asked in all, and by the lines that find the reader's own light.
         long steps = 0, bare_steps = 0;
+        // The refused candidates by the cell whose in-entry they would have read: those
+        // the direction term alone refuses (w D_dir > e L(p) in a channel) and the rest
+        // (the position term).
+        std::vector<long> refused_dir, refused_pos;
         // Paths cut by weight and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
 
+        static void add_to(std::vector<long>& a, const std::vector<long>& b) {
+            a.resize(std::max(a.size(), b.size()), 0);
+            for (std::size_t k = 0; k < b.size(); ++k) {
+                a[k] += b[k];
+            }
+        }
+
         void add(const ReadStats& o) {
+            add_to(refused_dir, o.refused_dir);
+            add_to(refused_pos, o.refused_pos);
             camera_events += o.camera_events;
             reader_events += o.reader_events;
             lattice_lines += o.lattice_lines;

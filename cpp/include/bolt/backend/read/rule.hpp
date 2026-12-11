@@ -17,4 +17,8 @@ namespace bolt {
     // channel allowing it. e = 0 never reads; e = infinity reads at the first face.
     bool reads_entry(Real e, Colour w, Real t, Colour d_pos, Colour d_dir, Colour lref);
 
+    // Whether the direction term alone refuses: w d_dir > e lref in some channel (a
+    // statistic of the refusals: a refusal the position term makes is the rest).
+    bool dir_alone_refuses(Real e, Colour w, Colour d_dir, Colour lref);
+
 }  // namespace bolt

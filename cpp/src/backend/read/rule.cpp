@@ -25,4 +25,13 @@ namespace bolt {
         return true;
     }
 
+    bool dir_alone_refuses(Real e, Colour w, Colour d_dir, Colour lref) {
+        for (int ch = 0; ch < 3; ++ch) {
+            if (w[ch] * d_dir[ch] > e * lref[ch]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 }  // namespace bolt

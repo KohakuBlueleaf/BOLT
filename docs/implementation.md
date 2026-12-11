@@ -1093,8 +1093,9 @@ shift of every lattice) and the standard error of that mean.
   own light per unit weight. If it allows, the line adds weight times the radiance of `xu`
   and ends: the one way its light is completed, with no emitter counted beyond. Otherwise it
   goes on as a ray: through the next cells to its next event or emitter. At an event of a
-  reader line the direct light is taken by ONE connection, its ray lines go on as camera
-  lines, and the line continues by ONE draw `line(h, n, u)` (a new last event: `t` restarts;
+  reader line the direct light is taken by ONE connection, its ray lines go on in the same
+  reader's tree (one draw an event: a lattice at each would multiply at every sharp event), and
+  the line continues by ONE draw `line(h, n, u)` (a new last event: `t` restarts;
   `w` and `L(p)` stay those of the reader's first event). At `e = 0` it never reads: path
   tracing through the cells, which equals the rays-only walk in expectation. At `e = inf` it
   reads at the first face (the bare field).

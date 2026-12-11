@@ -177,12 +177,15 @@ int main(int argc, char** argv) {
                 mean_of(F.lost_in_transport),
                 mean_of(F.residual) / std::max<Real>(mean_of(F.S + F.laid_in), std::numeric_limits<Real>::min()),
                 solution.last_change, seconds_since(t0));
-    long laid_unplaced = 0;
+    DifferenceReport report;
     t0 = std::chrono::steady_clock::now();
-    make_differences(scene, solution, &laid_unplaced);
-    std::printf("differences: d_pos and d_dir made for %zu entries (%.1f s; an out-entry's "
-                "D_dir is 0 until the cells say which light arrives mixed)\n",
-                solution.d_pos.size(), seconds_since(t0));
+    make_differences(scene, ops, solution, &report);
+    std::printf("differences: d_pos and d_dir made for %zu entries (%.1f s); laid light "
+                "unplaced %ld, out-entries whose kept shares overfill %ld (worst %.3f, "
+                "beyond the builder's noise %ld), out-entries not readable %ld\n",
+                solution.d_pos.size(), seconds_since(t0), report.laid_unplaced,
+                report.overfilled, report.worst_overfill, report.beyond_noise,
+                report.unreadable);
 
     WalkOptions walk;
     walk.max_events = events;
@@ -229,6 +232,25 @@ int main(int argc, char** argv) {
                                  std::to_string(samples);
         write_picture(base, width, height, picture.mean);
         write_npy(base + "_error.npy", picture.error, shape);
+        if (r.refused > 0) {
+            // The refusals by the cell of the entry (cell index: direction term alone /
+            // position term), the largest few.
+            std::vector<std::pair<long, std::size_t>> order;
+            for (std::size_t k = 0; k < cells.size(); ++k) {
+                const long d = k < r.refused_dir.size() ? r.refused_dir[k] : 0;
+                const long ps = k < r.refused_pos.size() ? r.refused_pos[k] : 0;
+                order.push_back({d + ps, k});
+            }
+            std::sort(order.rbegin(), order.rend());
+            std::printf("  refused by the cell of the entry (cell: by D_dir alone / by D_pos):");
+            for (std::size_t k = 0; k < std::min<std::size_t>(order.size(), 6); ++k) {
+                const std::size_t c = order[k].second;
+                std::printf(" %zu: %ld / %ld;", c,
+                            c < r.refused_dir.size() ? r.refused_dir[c] : 0,
+                            c < r.refused_pos.size() ? r.refused_pos[c] : 0);
+            }
+            std::printf("\n");
+        }
         const PictureComparison c = compare_pictures(
             {width, height, picture.mean, picture.error},
             {width, height, truth.mean, truth.error}, 8);

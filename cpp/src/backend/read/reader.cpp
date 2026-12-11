@@ -328,6 +328,11 @@ namespace bolt {
                                 return L;
                             }
                             st.refused += 1;
+                            std::vector<long>& by_cell =
+                                dir_alone_refuses(e, w, dd, p.lref) ? st.refused_dir
+                                                                    : st.refused_pos;
+                            by_cell.resize(static_cast<std::size_t>(carrier_.count()), 0);
+                            by_cell[static_cast<std::size_t>(cell)] += 1;
                         }
                     }
                     p.point = pw;
@@ -394,8 +399,11 @@ namespace bolt {
                     child.direction = c.placement.to_world_direction(d.direction);
                     child.handle = a.handle;
                     child.weight = p.weight * d.weight;
+                    // A sharp line of a camera event is a camera line (it gets a lattice
+                    // at its next event); one of an event of a reader's line stays in
+                    // that reader's tree (one draw an event), or the lattices would
+                    // multiply at every such event.
                     child.connected = false;
-                    child.reader = false;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
                     r.stack.push_back(child);
