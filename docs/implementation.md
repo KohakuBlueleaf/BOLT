@@ -1403,6 +1403,165 @@ slabs with a constant in-field `L0` and no source, where every pixel is `rho L0`
 `e = inf` and at `e = 0.02` and the rule refuses what it should; the row on a product against
 the lines' read; a cell with no ray part; the rule's own numbers.
 
+### 7.2 A pencil of regular lines: its visibility, once, for all the cells that lend triangles
+
+A line asked alone is "where does this line go?", and the walk (5.1, carry) answers it by going from cell to cell. A **pencil** is a whole set of REGULAR lines that share one origin (a point light, a spot, the camera) or one direction (a directional light), laid on a regular lattice. Its visibility is not many independent questions: it is ONE MAP from the lattice to what each line meets first, and for the cells whose content is triangles it can be made at once, by rasterisation. The result is a picture that is kept and looked up (an identity and a distance a lattice point), its error is the lattice's resolution (never noise) and its cost is known before it runs (triangles times the lattice points they cover). This is what the ability `LENDS_TRIANGLES` (5.1) is for: a cell whose content is triangles lends them with their pose and their keys, and the short cut across its boundary is this map; the general path (the walk) stays, and every use of the map has the identity below against it.
+
+**The pencil.** A pencil is a list of VIEWS, each a lattice of `W x H` lines: a frustum (the camera, a spot) is one view, a full sphere about an origin six (the faces of a cube, each a frustum of 90 degrees), parallel lines (a directional light) one view. The lattice point `(i, j)` has the coordinates `a = 2 (i + 1/2) / W - 1`, `b = 2 (j + 1/2) / H - 1` (rows from the top), and its line starts at the origin `O` along `D = f + a A_x + b A_y` (perspective) or at `C + a A_x + b A_y` along `f` (parallel), with `f`, `A_x`, `A_y` mutually orthogonal (a perspective view's `A_x`, `A_y` are the tangent-plane vectors at unit distance, so that the camera's pencil is exactly the camera's pixel-centre lines). A lattice point stands for a solid angle (perspective: the exact solid angle of its lattice cell, which sums to `4 pi` over a cube) or an area across the lines (parallel).
+
+**The map.** For every lattice point the first thing its line meets, and nothing else: no light is computed from it. It is `SURFACE` (an event of a cell: the cell, the cell's key of what was met (`Visibility::key`: the lent triangle), the distance along the line (perspective: the distance along the line from the origin, not the depth of a projection), the side met and the unit normal of that side), `ABSORBED` (the cell took the line: the back of a one-sided surface, or a cell with no ray part), `TURNED` (a cell's pass that turns the line: the pencil ends there, for the lines after it share no origin or direction), `EMITTER`, or `NONE` (the line leaves every region). One interface, `make_map(carrier, pencil, mode)`, two realisations of the same object:
+
+- **BY LINES** is the carrier's walk of every lattice line (the general path, every cell): from the cell that holds the origin or from the empty space, to the first answer that is not a pass that keeps the direction. It is what a camera line does in `carry/walk` stopped at its first meeting.
+- **BY RASTER** takes the lent triangles of every cell with `LENDS_TRIANGLES`, placed by the cell's pose, and rasterises them into the lattice. For a triangle `p_0 p_1 p_2` with `n = (p_1 - p_0) x (p_2 - p_0)` the line of direction `D` from `O` meets it ahead of `O` exactly when the three edge functions `E_k(D) = D . ((p_k - O) x (p_{k+1} - O))` all have the sign of `V = n . (p_0 - O)`. Each `E_k` is affine in `(a, b)` (its coefficients are three dot products), `S = n . D = E_0 + E_1 + E_2`, `E_k / S` are the barycentric coordinates and the distance along the line is `|D| V / S`, exact: the intersection of the line with the triangle's plane. For parallel lines the same with `E_k(o) = f . ((p_k - o) x (p_{k+1} - o))` (affine in the lattice coordinates too), the sign of `n . f`, and the distance `n . (p_0 - o) / (n . f)`, which must be positive. Nothing is clipped: the signs say where the triangle is ahead of the origin, so a triangle that crosses the plane through the origin across the axis is simply tested on the whole lattice and one that lies wholly behind it is set aside. Of the lattice only the box of the triangle's projection is tested (widened by one point, so that no rounding of the bound decides a point).
+  - *One tie rule.* The edge function of the edge `(q, p)` is exactly the negative of that of `(p, q)` (the cross product, the dot products and the affine form are antisymmetric in rounding), so of two triangles that share an edge the gradients of the edge functions over `(a, b)` are opposite, and a lattice point on the edge (an edge function exactly 0) belongs to the triangle whose gradient increases along `a` (along `b` where it does not move along `a`): to exactly one of the two, never to both and never to neither (a half-open fill rule). Of two hits at the same distance (a line through a seam, two surfaces in contact in one plane) the back side wins, because the line reaches it from inside the cell it travels in before it reaches the cell behind, then the lower cell and key; so the result does not depend on the order of the triangles.
+  - *The cells that do not lend* (an analytic sphere, a medium, the hand-written cells: `holds_unlent_content`) are answered by lines for the lattice lines that cross their region (a test on the region's planes) and merged by distance: the cell's answer depends only on the line and the cell, so it is what the walk would meet in that cell. The map of the two realisations is the same object.
+
+**The identity (9).** Raster against lines on the same lattice: the same kind, cell and key (where both know it: an `ENDED` answer carries no record, so the back of a one-sided surface has no key by lines), the same side and the distance to rounding (`pencil_distance_round`), at every lattice point except those on an edge. A lattice point of another class is counted: TIED (the same distance, another piece: a seam shared by two pieces, where the two realisations' tie rules differ), BAND (different, and a lattice point within one step of it holds another piece, in either map: the line passes within the lattice's spacing of an edge as the lattice sees it) and UNEXPLAINED (a fault: none). Because both realisations ask the same question of the same lattice lines, the classes TIED and BAND hold only the lines that pass exactly through an edge or a vertex (rounding decides there; the walk's strict test can pass through the crack between two triangles where the raster, which owns every edge point, hits one): their share is 0 on most scenes, 1.5e-4 on dining's camera lattice and 6.9e-4 on the light cube of `two_boxes`, whose edges lie on rational planes through the light (below).
+
+Measured (`pencil_camera`, `pencil_light`, `pencil_lamp_end`, and `check_pencil_map`, which runs `room`, `steps` and the glass-ball arrangement in under a second): a lattice point is AGREE, TIED, BAND or UNEXPLAINED. The camera's lattice is 480 x 300 (dining 960 x 540), the light's cube `6 x n x n`, the lamp end's `6 x 128 x 128`; the sides agree wherever the distances do (0 sides wrong), the worst relative difference of two distances is about 1e-14 (fp64; 1e-6 under fp32 with the fp32 numerics file). `room + glass ball` is the arrangement that mixes cells that lend with one that does not (a hand-written glass ball on the floor: the raster answered the 21 438 camera lines and 694 light lines that cross its region by lines and merged them).
+
+| scene | camera lattice: points, agree, tied, band | light cube 6 x n x n: points, agree, tied, band | lamp lattice 6 x 128 x 128: points, agree, tied, band |
+| --- | --- | --- | --- |
+| room | 480 x 300: 144 000, 144 000, 0, 0 | n = 64: 24 576, 24 576, 0, 0 | 98 304, 98 304, 0, 0 |
+| steps | 480 x 300: 144 000, 144 000, 0, 0 | n = 96: 55 296, 55 295, 1, 0 | 98 304, 98 304, 0, 0 |
+| slit | 480 x 300: 144 000, 144 000, 0, 0 | n = 64: 24 576, 24 576, 0, 0 | 98 304, 98 304, 0, 0 |
+| two_boxes | 480 x 300: 144 000, 144 000, 0, 0 | n = 64: 24 576, 24 559, 1, 16 | 98 304, 98 300, 1, 3 |
+| mirror_wall | 480 x 300: 144 000, 144 000, 0, 0 | n = 64: 24 576, 24 576, 0, 0 | 98 304, 98 304, 0, 0 |
+| rough_row (10 balls) | 480 x 300: 144 000, 144 000, 0, 0 | n = 64: 24 576, 24 576, 0, 0 | 98 304, 98 304, 0, 0 |
+| dining | 960 x 540: 518 400, 518 322, 78, 0 | n = 64: 24 576, 24 576, 0, 0 | 98 304, 98 304, 0, 0 |
+| room + glass ball | 480 x 300: 144 000, 144 000, 0, 0 | n = 64: 24 576, 24 576, 0, 0 | 98 304, 98 304, 0, 0 |
+
+The classes are as empty on the other lattices the check runs: the floor's two triangles under parallel lines whose lattice falls on the floor's diagonals (8 x 8, dyadic numbers: 3 points exactly on the shared edge are TIED, the other 61 AGREE, no point falls in a crack and each is covered by exactly one of the two triangles), a point light inside a closed mesh (6 144 lines start inside the cell and are absorbed by back faces: all AGREE) and the camera of `steps` at widths 64, 128 and 256 (no edge point at all). The edge share is therefore a property of the scene's coincidences: `two_boxes` (whose edges lie on rational planes through the light) has 17 of 24 576 at `n = 64` and 4 of 98 304 at `n = 128`; dining's 78 are in 518 400.
+
+**The look-up (the stored channel of a pencil).** `visible(map, point)`: is the point seen from the pencil's origin (along its direction)? The point is projected into the lattice (the view whose frustum or rectangle holds it, ahead of the origin) and the lattice line nearest to it is read from the map: it met nothing (the point is seen), or a surface at the distance `t` with the unit normal `n` of the side met. The point is seen when its distance is at most `t` plus a tolerance that the lattice's spacing and the surface's slope give, with no constant to tune. Let `c = |n . d|` be the cosine of the line's incidence on the surface and `r` the half diagonal of a lattice cell over the length of the line's unnormalised direction: the largest angle between the line to the point and the lattice line (the lattice's own coordinates make it a length; a point is at most one half cell from its nearest lattice point in each coordinate). A line within `r` of the lattice line meets the plane of the surface at a distance of at most `t (1 + r) c / (c - r)`, so the distance of a point ON that surface passes the map's by at most
+
+    tolerance = t r (1 + c) / (c - r) + (rounding)     (perspective)
+    tolerance = (half diagonal) sqrt(1 - c^2) / c + (rounding)     (parallel, distances from the lattice's plane)
+
+(the rounding is `pencil_distance_round` of `t`). Where `c <= r` (parallel: `c = 0`) the lattice does not resolve the slope, the look-up does not decide and the general path answers. The look-up errs in two ways only, both as wide as the lattice's spacing: (1) a BAND along shadow edges: the line to the point and the lattice line pass an edge on different sides (the shadow is cast too wide or too narrow by at most the spacing there), and (2) a LAYER: a point that lies behind the surface its nearest line met by less than the tolerance is taken for a point of that surface (the surface that shadows it is thinner than the lattice resolves, or in contact with it; at a grazing incidence `c` is small and the tolerance large). The tolerance is a statement about points on the surface met and `check_pencil_map` measures it there (`LookupResult::tolerance`; the largest gap seen is 0.62 of the bound); a test against the plane of what the line met instead of this depth bound was tried and is wrong on curved surfaces (the neighbouring facet of a convex surface lies behind the tangent plane of the facet the line met by an amount of the order of the spacing squared, which a bound of the order of the spacing absorbs and a plane test does not: it shadows 22 percent of the first hits of `rough_row`, against 4 percent by the depth bound). A segment that crosses a cell that does not lend is answered by the general path (the segment's transmittance from the point's own cell to the origin, as a connection takes it), and the service knows which: the map carries the list of the cells that hold content and do not lend (no loan of triangles), and the segment is tested against their regions; so is a point that no view holds and a point at which the nearest lattice line's answer has no normal (a map by lines at an `ENDED` answer).
+
+Measured on the camera's first hits of the scenes above (`pencil_light`: the shadow of every first hit, from the light's map by raster and by the general path), at three sizes of the light's lattice (`n x n` a view; the point light's cube six views). "answered by the general path" counts what the look-up did not answer: the glass ball's region lay across the segment (17 854 of the 144 000 for the point light of `room + glass ball`), or the slope was not resolved. "band" is a disagreement within one lattice step of an edge in the lattice's own neighbours or in a lattice four times finer; "layer" one where the look-up saw a point that lies behind the surface its nearest line met by less than the tolerance; "outside both" is a fault: none in any row. `room` and `mirror_wall` under a point light have no disagreement at any of the three sizes. The check's own measurement, with points sampled on the surfaces of `steps` (40 000, by area) seen from a point light: cube 32, 64, 128: 3.36e-2, 1.16e-2, 5.2e-3 of them disagree (times the size: 1.08, 0.74, 0.67), the bound of the derived tolerance holds for all 100 970 points that lie on the very piece the nearest line met (the largest gap 0.62 of the bound).
+
+| scene, light | n | camera first hits asked | answered by the general path | disagreements | share | share x n | band | layer | outside both |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| steps, point | 48 | 144 000 | 0 | 1580 | 1.10e-02 | 0.53 | 938 | 642 | 0 |
+| steps, point | 96 | 144 000 | 425 | 489 | 3.40e-03 | 0.33 | 432 | 57 | 0 |
+| steps, point | 192 | 144 000 | 0 | 399 | 2.77e-03 | 0.53 | 362 | 37 | 0 |
+| steps, spot | 48 | 144 000 | 0 | 57 | 3.96e-04 | 0.02 | 45 | 12 | 0 |
+| steps, spot | 96 | 144 000 | 0 | 41 | 2.85e-04 | 0.03 | 33 | 8 | 0 |
+| steps, spot | 192 | 144 000 | 0 | 16 | 1.11e-04 | 0.02 | 14 | 2 | 0 |
+| steps, directional | 48 | 144 000 | 0 | 949 | 6.59e-03 | 0.32 | 266 | 683 | 0 |
+| steps, directional | 96 | 144 000 | 0 | 515 | 3.58e-03 | 0.34 | 233 | 282 | 0 |
+| steps, directional | 192 | 144 000 | 0 | 329 | 2.28e-03 | 0.44 | 58 | 271 | 0 |
+| slit, point | 32 | 144 000 | 200 | 25024 | 1.74e-01 | 5.56 | 1857 | 23167 | 0 |
+| slit, point | 64 | 144 000 | 0 | 1385 | 9.62e-03 | 0.62 | 961 | 424 | 0 |
+| slit, point | 128 | 144 000 | 0 | 950 | 6.60e-03 | 0.84 | 559 | 391 | 0 |
+| two_boxes, point | 32 | 144 000 | 0 | 4443 | 3.09e-02 | 0.99 | 2358 | 2085 | 0 |
+| two_boxes, point | 64 | 144 000 | 0 | 2239 | 1.55e-02 | 1.00 | 1888 | 351 | 0 |
+| two_boxes, point | 128 | 144 000 | 0 | 1150 | 7.99e-03 | 1.02 | 227 | 923 | 0 |
+| rough_row (10 balls), point | 32 | 144 000 | 1022 | 8924 | 6.20e-02 | 1.98 | 4299 | 4625 | 0 |
+| rough_row (10 balls), point | 64 | 144 000 | 0 | 5954 | 4.13e-02 | 2.65 | 3926 | 2028 | 0 |
+| rough_row (10 balls), point | 128 | 144 000 | 0 | 3835 | 2.66e-02 | 3.41 | 1859 | 1976 | 0 |
+| open_sky, point | 48 | 144 000 | 0 | 1346 | 9.35e-03 | 0.45 | 429 | 917 | 0 |
+| open_sky, point | 96 | 144 000 | 0 | 632 | 4.39e-03 | 0.42 | 234 | 398 | 0 |
+| open_sky, point | 192 | 144 000 | 0 | 255 | 1.77e-03 | 0.34 | 63 | 192 | 0 |
+| open_sky, spot | 48 | 144 000 | 0 | 249 | 1.73e-03 | 0.08 | 90 | 159 | 0 |
+| open_sky, spot | 96 | 144 000 | 0 | 128 | 8.89e-04 | 0.09 | 45 | 83 | 0 |
+| open_sky, spot | 192 | 144 000 | 0 | 60 | 4.17e-04 | 0.08 | 21 | 39 | 0 |
+| open_sky, directional | 48 | 144 000 | 0 | 4634 | 3.22e-02 | 1.54 | 2637 | 1997 | 0 |
+| open_sky, directional | 96 | 144 000 | 0 | 4797 | 3.33e-02 | 3.20 | 3581 | 1216 | 0 |
+| open_sky, directional | 192 | 144 000 | 0 | 935 | 6.49e-03 | 1.25 | 328 | 607 | 0 |
+| room + glass ball, point | 32 | 144 000 | 17854 | 0 | 0.00e+00 | 0.00 | 0 | 0 | 0 |
+| room + glass ball, point | 64 | 144 000 | 17854 | 0 | 0.00e+00 | 0.00 | 0 | 0 | 0 |
+| room + glass ball, point | 128 | 144 000 | 17854 | 0 | 0.00e+00 | 0.00 | 0 | 0 | 0 |
+| room + glass ball, spot | 32 | 144 000 | 17832 | 0 | 0.00e+00 | 0.00 | 0 | 0 | 0 |
+| room + glass ball, spot | 64 | 144 000 | 17832 | 0 | 0.00e+00 | 0.00 | 0 | 0 | 0 |
+| room + glass ball, spot | 128 | 144 000 | 17832 | 0 | 0.00e+00 | 0.00 | 0 | 0 | 0 |
+| room + glass ball, directional | 32 | 144 000 | 13275 | 3052 | 2.12e-02 | 0.68 | 2012 | 1040 | 0 |
+| room + glass ball, directional | 64 | 144 000 | 13275 | 2802 | 1.95e-02 | 1.25 | 1378 | 1424 | 0 |
+| room + glass ball, directional | 128 | 144 000 | 13275 | 1721 | 1.20e-02 | 1.53 | 1306 | 415 | 0 |
+| dining, point | 32 | 99 705 | 0 | 4120 | 4.13e-02 | 1.32 | 2618 | 1502 | 0 |
+| dining, point | 64 | 99 705 | 0 | 3058 | 3.07e-02 | 1.96 | 1803 | 1255 | 0 |
+| dining, point | 128 | 99 705 | 0 | 2285 | 2.29e-02 | 2.93 | 816 | 1469 | 0 |
+| dining, spot | 32 | 99 705 | 0 | 3842 | 3.85e-02 | 1.23 | 2655 | 1187 | 0 |
+| dining, spot | 64 | 99 705 | 0 | 2837 | 2.85e-02 | 1.82 | 1624 | 1213 | 0 |
+| dining, spot | 128 | 99 705 | 0 | 1894 | 1.90e-02 | 2.43 | 528 | 1366 | 0 |
+| dining, directional | 32 | 99 705 | 0 | 6037 | 6.05e-02 | 1.94 | 4459 | 1578 | 0 |
+| dining, directional | 64 | 99 705 | 0 | 4179 | 4.19e-02 | 2.68 | 3105 | 1074 | 0 |
+| dining, directional | 128 | 99 705 | 0 | 2838 | 2.85e-02 | 3.64 | 1668 | 1170 | 0 |
+
+The share falls as 1 over the size where the lattice resolves what shadows (`two_boxes`: share times size 0.99, 1.00, 1.02; `open_sky` point light 0.45, 0.42, 0.34; the check above) and does not where the geometry is finer than the lattice: dining at `n` = 128, 256, 512 is 2.3e-2, 1.7e-2, 3.9e-3 (consistent with the chairs' rods and the table's frame being thinner than a lattice cell until `n` is a few hundred) and the balls of `rough_row` stay at 2.7e-2 at `n` = 128, about half of it in the layer along their grazing terminator, where the tolerance grows as the incidence turns grazing. A directional light's share varies with how its few long straight edges fall between the lattice's rows (`open_sky`: 3.2e-2, 3.3e-2, 6.5e-3 at `n` = 48, 96, 192).
+
+**Where it is used.** *Once before the solve, for the lights*: a point light's pencil is the cube about it, a spot's the square lattice that holds its cone, a directional light's the square across its direction on the scene's sphere; the lamp end's first segment (6.6) of every source line is the map's entry at its lattice point, with the power a point carries (the intensity times the exact solid angle of its cell, times the spot's law; the irradiance times the cell's area) laid on the piece it names, and the lines go on from that piece by the walk. The power laid on each piece by the map equals that by lines to the edge band (`pencil_lamp_end`). The same map answers the connection toward the light at a camera event: `visible` replaces the walk of the shadow segment (a point, a spot and a directional light are delta sources: one pencil each). *The read, for the camera*: the camera's pencil gives each pixel's first event (the cell, the key, the distance) at once; the camera's lines are the pixel centres.
+
+**What it is not used for.** The builder's lines inside a cell (they start at points drawn on each in-entry and go in drawn directions: no shared origin or direction, and the cell's content may not lend). Area lamps (every point of the emitter is an origin: a family of pencils, not one). Lines after a curved sharp surface (a sphere's reflection has no common origin or direction: a caustic). Lines after a turning pass.
+
+**The image source of a plane mirror is the next pencil of a channel** (stated, not built). The lines of a pencil that meet a plane mirror of a cell leave it as the lines of ANOTHER pencil: those from the image of the origin in the mirror's plane (perspective), or parallel along the reflected direction. It is again a regular lattice (the same lattice, restricted to the mirror's footprint in it), so its visibility is the same map, from the image origin, over the cells behind the mirror: a chain of sharp events across plane mirrors (6.6, channels by sequence) becomes a chain of pencils, one map a mirror in the sequence. A curved or rough sharp surface breaks it.
+
+**Counts** (a table for each use; no timing). By lines the cost is the segments walked (the answers of cells asked, and the stretches through the empty space, each a search for the next region) and the cells crossed. By raster it is the triangles submitted (the lent triangles, once a view), set aside (behind the origin, outside the lattice, edge-on), the lattice points tested (the sum of the boxes) and the lattice points covered (the sum over triangles: the lattice points plus the overdraw), and for the cells that do not lend the lattice lines that crossed them. They are known before the map is made, from the triangles' projected boxes.
+
+Camera's pencil (A), a point light's cube `6 x 64 x 64` (B; `steps` 96) and the lamp end's lattice `6 x 128 x 128` (C). "Segments walked" is the answers of cells plus the stretches through the empty space (each a search for the next region); "triangles submitted" is the lent triangles once a view (a cube six times), "points tested" the sum of the boxes of their projections, "points covered" the sum over triangles of the lattice points inside (the lattice points plus the overdraw). Dining's 460 032 triangles are the pieces its 458 853 triangles are cut into by the regions.
+
+A, the camera:
+
+| scene | lines | segments walked (answers + empty stretches) | cells crossed | triangles submitted (set aside) | points tested | points covered | merged lines |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| room | 144 000 | 288 000 (144 000 + 144 000) | 144 000 | 20 (8) | 1 355 961 | 144 000 | 0 |
+| steps | 144 000 | 288 000 (144 000 + 144 000) | 144 000 | 70 (13) | 1 953 063 | 214 035 | 0 |
+| slit | 144 000 | 288 000 (144 000 + 144 000) | 144 000 | 40 (16) | 1 629 244 | 279 263 | 0 |
+| two_boxes | 144 000 | 288 000 (144 000 + 144 000) | 144 000 | 48 (12) | 2 099 049 | 205 476 | 0 |
+| mirror_wall | 144 000 | 288 000 (144 000 + 144 000) | 144 000 | 28 (8) | 1 362 115 | 144 000 | 0 |
+| rough_row (10 balls) | 144 000 | 347 146 (179 370 + 167 776) | 179 370 | 364 860 (40) | 11 128 232 | 226 612 | 0 |
+| dining | 518 400 | 1 416 698 (561 998 + 854 700) | 561 998 | 460 032 (187) | 15 337 586 | 324 939 | 0 |
+| room + glass ball | 144 000 | 307 925 (154 775 + 153 150) | 154 775 | 20 (8) | 1 355 961 | 144 000 | 21 438 |
+
+B, the point light:
+
+| scene | lines | segments walked (answers + empty stretches) | cells crossed | triangles submitted (set aside) | points tested | points covered | merged lines |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| room | 24 576 | 49 152 (24 576 + 24 576) | 24 576 | 120 (28) | 311 444 | 24 576 | 0 |
+| steps | 55 296 | 110 592 (55 296 + 55 296) | 55 296 | 420 (204) | 846 962 | 61 598 | 0 |
+| slit | 24 576 | 49 152 (24 576 + 24 576) | 24 576 | 240 (93) | 426 635 | 34 382 | 0 |
+| two_boxes | 24 576 | 49 152 (24 576 + 24 576) | 24 576 | 288 (132) | 374 904 | 27 316 | 0 |
+| mirror_wall | 24 576 | 49 152 (24 576 + 24 576) | 24 576 | 168 (58) | 345 700 | 24 576 | 0 |
+| rough_row (10 balls) | 24 576 | 50 915 (25 563 + 25 352) | 25 563 | 2 189 160 (1 805 428) | 31 017 465 | 26 580 | 0 |
+| dining | 24 576 | 70 063 (25 517 + 44 546) | 25 517 | 2 760 192 (2 292 491) | 29 979 238 | 8 190 | 0 |
+| room + glass ball | 24 576 | 49 993 (25 019 + 24 974) | 25 019 | 120 (28) | 311 444 | 24 576 | 694 |
+
+C, the lamp end's lattice:
+
+| scene | lines | segments walked (answers + empty stretches) | cells crossed | triangles submitted (set aside) | points tested | points covered | merged lines |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| room | 98 304 | 196 608 (98 304 + 98 304) | 98 304 | 120 (28) | 1 234 594 | 98 304 | 0 |
+| steps | 98 304 | 196 608 (98 304 + 98 304) | 98 304 | 420 (204) | 1 497 098 | 109 406 | 0 |
+| slit | 98 304 | 196 608 (98 304 + 98 304) | 98 304 | 240 (93) | 1 688 613 | 137 790 | 0 |
+| two_boxes | 98 304 | 196 608 (98 304 + 98 304) | 98 304 | 288 (132) | 1 480 998 | 109 413 | 0 |
+| mirror_wall | 98 304 | 196 608 (98 304 + 98 304) | 98 304 | 168 (58) | 1 368 512 | 98 304 | 0 |
+| rough_row (10 balls) | 98 304 | 203 504 (102 165 + 101 339) | 102 165 | 2 189 160 (1 811 464) | 105 771 667 | 106 460 | 0 |
+| dining | 98 304 | 280 542 (102 039 + 178 503) | 102 039 | 2 760 192 (2 292 856) | 96 998 982 | 32 254 | 0 |
+| room + glass ball | 98 304 | 199 940 (100 075 + 99 865) | 100 075 | 120 (28) | 1 234 594 | 98 304 | 2 767 |
+
+The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each piece its lines meet first, a point light of intensity 1: `4 pi`; a spot: its law's integral over the lattice; a directional light of irradiance 1: the area of the square): the power by the map and by lines differ only by the power of the lattice points on which the two hits differ (the sum of the absolute differences over pieces is at most twice that power, which the program checks), 0 on every scene but `two_boxes` and `open_sky` and dining's spot, and the totals agree to rounding (1e-13 of the source's power):
+
+| scene, light | lattice | total power | on pieces (number, power) | absorbed | escaped | sum of absolute differences | power of the points whose hits differ | difference / total |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| room, point | 128 | 12.5664 | 20 pieces 12.566 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| steps, point | 128 | 12.5664 | 45 pieces 12.566 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| steps, spot | 128 | 0.980297 | 14 pieces 0.9803 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| steps, directional | 128 | 39.29 | 0 pieces 0 | 16.21 | 23.084 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| slit, point | 128 | 12.5664 | 36 pieces 12.566 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| two_boxes, point | 128 | 12.5664 | 38 pieces 12.566 | 0 | 0 | 1.70e-03 | 8.49e-04 | 1.351e-04 |
+| mirror_wall, point | 128 | 12.5664 | 28 pieces 12.566 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| rough_row (10 balls), point | 128 | 12.5664 | 4134 pieces 12.566 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| open_sky, point | 128 | 12.5664 | 14 pieces 9.6916 | 0 | 2.8748 | 8.44e-03 | 4.22e-03 | 6.714e-04 |
+| open_sky, spot | 128 | 0.980297 | 5 pieces 0.9803 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| open_sky, directional | 128 | 58.76 | 12 pieces 18.847 | 6.527 | 33.386 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| room + glass ball, point | 128 | 12.5664 | 21 pieces 12.566 | 0 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| dining, point | 128 | 12.5664 | 1816 pieces 3.0918 | 0.003961 | 9.4706 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| dining, spot | 128 | 0.980297 | 2597 pieces 0.77344 | 0.001514 | 0.20535 | 3.46e-05 | 1.73e-05 | 3.528e-05 |
+| dining, directional | 128 | 29.4649 | 709 pieces 8.3446 | 1.797 | 19.324 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+| box_inside, point | 64 | 12.5664 | 0 pieces 0 | 12.57 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+
 ## 8. The truth for the stages
 
 - **Particles.** Light particles from the emitters, followed by the control's own walk, are
