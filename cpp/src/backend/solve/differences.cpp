@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "bolt/backend/solve/relation.hpp"
 #include "bolt/backend/solve/transport.hpp"
 #include "bolt/core/numerics.hpp"
 
@@ -35,7 +36,7 @@ namespace bolt {
     }  // namespace
 
     void make_differences(const AssembledScene& scene, const Operators& ops, FieldSolution& f,
-                          DifferenceReport* report) {
+                          DifferenceReport* report, const EntryRelation* relation) {
         const EntryNumbering& num = scene.numbering;
         const std::size_t nE = static_cast<std::size_t>(num.entry_count);
         if (f.u.size() < nE || f.xu.size() < nE || f.in_field.size() < nE ||
@@ -87,9 +88,10 @@ namespace bolt {
             }
             const std::vector<int>& in_global = num.in_global[c];
             const std::vector<int>& out_global = num.out_global[c];
+            const bool replaced = relation && relation->chosen(c);
             bool kept_apply = false;
             for (const Block& blk : ops.parts[c]->blocks) {
-                if (blk.arrival != Arrival::KEPT || blk.from.kind != SetKind::IN ||
+                if (replaced || blk.arrival != Arrival::KEPT || blk.from.kind != SetKind::IN ||
                     blk.to.kind != SetKind::OUT) {
                     continue;
                 }
@@ -114,7 +116,7 @@ namespace bolt {
                 continue;
             }
             for (const Block& blk : ops.parts[c]->blocks) {
-                if (blk.arrival != Arrival::KEPT || blk.from.kind != SetKind::IN ||
+                if (replaced || blk.arrival != Arrival::KEPT || blk.from.kind != SetKind::IN ||
                     blk.to.kind != SetKind::OUT) {
                     continue;
                 }

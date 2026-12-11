@@ -1,5 +1,7 @@
 #include "bolt/backend/solve/operators.hpp"
 
+#include "bolt/backend/solve/relation.hpp"
+
 #include <exception>
 #include <map>
 #include <stdexcept>
@@ -77,18 +79,25 @@ namespace bolt {
             }
         }
 
-        bool taken(const Block& b, unsigned formats) {
-            return !is_row_of_a_read(b) &&
+        // A KEPT block of a cell whose unmixed light goes by lines: the relation G is
+        // applied in its place.
+        bool is_replaced(const Block& b, bool chosen) {
+            return chosen && b.arrival == Arrival::KEPT && b.from.kind == SetKind::IN &&
+                   b.to.kind == SetKind::OUT;
+        }
+
+        bool taken(const Block& b, unsigned formats, bool chosen) {
+            return !is_row_of_a_read(b) && !is_replaced(b, chosen) &&
                    ((formats >> static_cast<unsigned>(b.format())) & 1u) != 0;
         }
 
         // y += the cell's blocks on x, all by the global unknowns.
         void apply_cell(const FieldPart& part, const EntryNumbering& num, std::size_t u,
                         const std::vector<Colour>& x, std::vector<Colour>& y,
-                        unsigned formats) {
+                        unsigned formats, bool chosen) {
             bool any = false;
             for (const Block& b : part.blocks) {
-                any = any || taken(b, formats);
+                any = any || taken(b, formats, chosen);
             }
             if (!any) {
                 return;
@@ -110,7 +119,7 @@ namespace bolt {
                 y_set[k].assign(count, Colour{});
             }
             for (const Block& b : part.blocks) {
-                if (!taken(b, formats)) {
+                if (!taken(b, formats, chosen)) {
                     continue;
                 }
                 const std::vector<Colour>& from =
@@ -206,8 +215,9 @@ namespace bolt {
         return ops;
     }
 
-    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene,
-                              const std::vector<Colour>& x, unsigned formats) {
+    std::vector<Colour> apply_blocks(const Operators& ops, const AssembledScene& scene,
+                                     const std::vector<Colour>& x, unsigned formats,
+                                     const EntryRelation* relation) {
         const EntryNumbering& num = scene.numbering;
         if (x.size() != static_cast<std::size_t>(num.unknown_count)) {
             throw std::invalid_argument("apply: x has " + std::to_string(x.size()) +
@@ -225,7 +235,8 @@ namespace bolt {
             }
             try {
                 apply_cell(*ops.parts[static_cast<std::size_t>(u)], num,
-                           static_cast<std::size_t>(u), x, y, formats);
+                           static_cast<std::size_t>(u), x, y, formats,
+                           relation && relation->chosen(static_cast<std::size_t>(u)));
             } catch (...) {
 #pragma omp critical(bolt_fieldsolve_failure)
                 {
@@ -241,24 +252,47 @@ namespace bolt {
         return y;
     }
 
-    long apply_count(const Operators& ops) {
-        long count = 0;
-        for (const std::shared_ptr<const FieldPart>& part : ops.parts) {
-            if (part) {
-                count += cost_of(*part).multiply_adds;
-            }
+    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene,
+                              const std::vector<Colour>& x, unsigned formats,
+                              const EntryRelation* relation) {
+        std::vector<Colour> y = apply_blocks(ops, scene, x, formats, relation);
+        if (relation && (formats & FORMAT_SPARSE)) {
+            apply_relation(*relation, x, y);
         }
-        return count;
+        return y;
     }
 
-    long stored_count(const Operators& ops) {
-        long count = 0;
-        for (const std::shared_ptr<const FieldPart>& part : ops.parts) {
-            if (part) {
-                count += cost_of(*part).stored;
+    namespace {
+
+        // The cost of the blocks that are applied (those a relation replaces left out).
+        BlockCost applied_cost(const Operators& ops, const EntryRelation* relation) {
+            BlockCost total;
+            for (std::size_t c = 0; c < ops.parts.size(); ++c) {
+                if (!ops.parts[c]) {
+                    continue;
+                }
+                const bool chosen = relation && relation->chosen(c);
+                for (const Block& b : ops.parts[c]->blocks) {
+                    if (is_row_of_a_read(b) || is_replaced(b, chosen)) {
+                        continue;
+                    }
+                    const BlockCost k = cost_of(b);
+                    total.stored += k.stored;
+                    total.multiply_adds += k.multiply_adds;
+                }
             }
+            return total;
         }
-        return count;
+
+    }  // namespace
+
+    long apply_count(const Operators& ops, const EntryRelation* relation) {
+        return applied_cost(ops, relation).multiply_adds +
+               (relation ? relation->multiply_adds() : 0);
+    }
+
+    long stored_count(const Operators& ops, const EntryRelation* relation) {
+        return applied_cost(ops, relation).stored + (relation ? relation->stored() : 0);
     }
 
 }  // namespace bolt

@@ -1,5 +1,7 @@
 #include "bolt/backend/solve/coarse.hpp"
 
+#include "bolt/backend/solve/relation.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -152,8 +154,8 @@ namespace bolt {
     }
 
     CoarseLevel::CoarseLevel(const Operators& ops, const AssembledScene& scene,
-                             const Transport& transport, int b)
-        : ops_(ops), scene_(scene), transport_(transport) {
+                             const Transport& transport, int b, const EntryRelation* relation)
+        : ops_(ops), relation_(relation), scene_(scene), transport_(transport) {
         const Interface& itf = scene.faces;
         const EntryNumbering& num = scene.numbering;
         const int N = num.unknown_count;
@@ -198,12 +200,28 @@ namespace bolt {
                 if (blk.format() == BlockFormat::APPLY) {
                     continue;
                 }
+                if (relation && relation->chosen(u) && blk.arrival == Arrival::KEPT &&
+                    blk.from.kind == SetKind::IN) {
+                    continue;  // G stands in its place
+                }
                 // The rows of a block of any stored format: its values as triplets.
                 const SparseBlock s = triplets_of(blk);
                 for (std::size_t k = 0; k < s.vals.size(); ++k) {
                     const int out = num.out_global[u][static_cast<std::size_t>(s.rows[k])];
                     bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
                         .push_back({unknown_of(num, u, blk.from, s.cols[k]), s.vals[k]});
+                    products += 1.0;
+                }
+            }
+        }
+        // G's rows: each value lands on an out-entry, from an in-entry.
+        if (relation) {
+            for (int in = 0; in < relation->entries; ++in) {
+                for (int k = relation->row_start[static_cast<std::size_t>(in)];
+                     k < relation->row_start[static_cast<std::size_t>(in) + 1]; ++k) {
+                    const int out = relation->row_out[static_cast<std::size_t>(k)];
+                    bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
+                        .push_back({in, relation->row_weight[static_cast<std::size_t>(k)]});
                     products += 1.0;
                 }
             }
@@ -316,7 +334,7 @@ namespace bolt {
                         z[i] = z[i] + (s * HT.vals[static_cast<std::size_t>(k)]) * Colour{1.0, 1.0, 1.0};
                     }
                 }
-                const std::vector<Colour> y = apply(ops, scene, z, FORMAT_APPLY);
+                const std::vector<Colour> y = apply(ops, scene, z, FORMAT_APPLY, relation);
                 ++apply_passes_;
                 for (int c = 0; c < nc_; ++c) {
                     Colour sum{};
@@ -361,7 +379,7 @@ namespace bolt {
             for (std::size_t k = 0; k < d.size(); ++k) {
                 xd[k] = static_cast<int>(k) < nE ? hd[k] : d[k];
             }
-            const std::vector<Colour> y = apply(ops_, scene_, xd, FORMAT_APPLY);
+            const std::vector<Colour> y = apply(ops_, scene_, xd, FORMAT_APPLY, relation_);
             for (int c = 0; c < nc_; ++c) {
                 for (const int e : entries_[static_cast<std::size_t>(c)]) {
                     r[static_cast<std::size_t>(c)] =

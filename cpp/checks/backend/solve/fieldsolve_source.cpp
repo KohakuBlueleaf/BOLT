@@ -91,14 +91,17 @@ namespace {
         throw std::runtime_error("no panel");
     }
 
+    // `field_sources`: a source that has both forms is laid by its field form (its lines
+    // not drawn); the default of the lamp side is its lines.
     LampSide lamp_of(const BoundArrangement& b, const Carrier& carrier, long lines,
-                     std::uint64_t stream) {
+                     std::uint64_t stream, bool field_sources = false) {
         LampCounts c;
         c.lines = lines;
         c.direction_side = 8;
         c.max_events = 64;
         c.max_steps = 4096;
         c.stream = stream;
+        c.field_sources = field_sources;
         return lamp_side(carrier, b.scene, c);
     }
 
@@ -204,7 +207,7 @@ namespace {
 
         // (b) the lamp side from the field form, and from the lines.
         const Carrier carrier_field(field.pointers());
-        const LampSide lamp_f = lamp_of(field, carrier_field, 100000, 1);
+        const LampSide lamp_f = lamp_of(field, carrier_field, 100000, 1, true);
         bool same = true;
         for (std::size_t o = 0; o < values.size(); ++o) {
             const Colour s = lamp_f.S[static_cast<std::size_t>(

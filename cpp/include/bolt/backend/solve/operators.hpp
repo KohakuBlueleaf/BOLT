@@ -18,6 +18,8 @@
 
 namespace bolt {
 
+    struct EntryRelation;  // relation.hpp
+
     // The field parts of all cells of a scene.
     struct Operators {
         // By cell given: its field part on the assembly's entries (equal cells built by
@@ -79,14 +81,28 @@ namespace bolt {
     // an APPLY callback is called from one thread at a time for a cell and may be called
     // from several for different cells. x must have unknown_count places (else
     // std::invalid_argument).
+    //
+    // `relation` (relation.hpp; absent: every cell's blocks as they are, bit for bit):
+    // the KEPT blocks (IN -> OUT) of the cells the relation chooses are NOT applied, and
+    // G x is added (the unmixed light of those cells goes by lines and lands as field at
+    // its first exit from a cell that mixes it); G is added when `formats` has the
+    // SPARSE bit (it is a table), so an APPLY-only application leaves it out.
     std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene,
-                              const std::vector<Colour>& x,
-                              unsigned formats = FORMAT_ALL);
+                              const std::vector<Colour>& x, unsigned formats = FORMAT_ALL,
+                              const EntryRelation* relation = nullptr);
+
+    // The same without G: the cells' blocks only (the chosen cells' KEPT blocks skipped);
+    // what the ledger needs to count each cell's own output.
+    std::vector<Colour> apply_blocks(const Operators& ops, const AssembledScene& scene,
+                                     const std::vector<Colour>& x, unsigned formats = FORMAT_ALL,
+                                     const EntryRelation* relation = nullptr);
 
     // The multiply-adds of one application of F (the sum of cost_of over the cells' parts:
     // a value of a table, a matrix or a factor a channel; an APPLY block's cost is the
     // cell's, not counted) and the values F stores.
-    long apply_count(const Operators& ops);
-    long stored_count(const Operators& ops);
+    // With a relation: the blocks that are applied (the chosen cells' KEPT blocks left out)
+    // and G's values.
+    long apply_count(const Operators& ops, const EntryRelation* relation = nullptr);
+    long stored_count(const Operators& ops, const EntryRelation* relation = nullptr);
 
 }  // namespace bolt

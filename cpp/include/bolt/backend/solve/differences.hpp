@@ -89,7 +89,18 @@ namespace bolt {
     //     D_dir(i) = sum phi_o (D_dir(o) + |L_o - Lbar_i|) + rest |L_rest - Lbar_i|
     // with Lbar_i = in_field_i / measure_i.
     // The scatter of the estimate (D_scatter) is not made here.
+    //
+    // WITH A RELATION (relation.hpp): a chosen cell's KEPT blocks are not applied (their
+    // unmixed light goes by lines and lands as field where it first takes a field-law
+    // line), so they are no lights of its out-entries: they are left out of the lights of
+    // 5.1 above. What G lands on an out-entry has taken a field-law line in that
+    // entry's cell: it is mixed light, one light over the rest of the entry's measure
+    // (it is in u_e, which the rest light is the remainder of). So an out-entry of a
+    // cell all of whose KEPT blocks are replaced is one light, D_dir 0 exactly, and the
+    // in-entries' D_dir (made of the out-entries' lights) follows. A KEPT APPLY block of
+    // a chosen cell is not "not readable": it is not applied.
     void make_differences(const AssembledScene& scene, const Operators& ops,
-                          FieldSolution& solution, DifferenceReport* report = nullptr);
+                          FieldSolution& solution, DifferenceReport* report = nullptr,
+                          const EntryRelation* relation = nullptr);
 
 }  // namespace bolt

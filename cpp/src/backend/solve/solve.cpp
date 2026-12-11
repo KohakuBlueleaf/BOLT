@@ -8,6 +8,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/solve/coarse.hpp"
+#include "bolt/backend/solve/relation.hpp"
 #include "bolt/backend/solve/transport.hpp"
 
 namespace bolt {
@@ -123,11 +124,15 @@ namespace bolt {
     FieldSolution solve(const std::vector<UnifiedCell>& cells, const Operators& ops,
                         const AssembledScene& scene, const std::vector<Colour>& S,
                         const std::vector<Colour>& laid_in_given,
-                        const SolveOptions& options) {
+                        const SolveOptions& options, const EntryRelation* relation) {
         const EntryNumbering& num = scene.numbering;
         const std::size_t N = static_cast<std::size_t>(num.unknown_count);
         if (options.max_rounds < 1) {
             throw std::invalid_argument("solve: max_rounds must be given (at least 1)");
+        }
+        if (relation && (relation->entries != num.entry_count ||
+                         relation->by_lines.size() != cells.size())) {
+            throw std::invalid_argument("solve: the relation is not of this scene");
         }
         if (cells.size() != ops.parts.size()) {
             throw std::invalid_argument("solve: the cells of the operators");
@@ -151,7 +156,8 @@ namespace bolt {
         // The right-hand side b = S + F laid_in.
         std::vector<Colour> b = S;
         {
-            const std::vector<Colour> deposit = apply(ops, scene, laid_in);
+            const std::vector<Colour> deposit =
+                apply(ops, scene, laid_in, FORMAT_ALL, relation);
             for (std::size_t k = 0; k < N; ++k) {
                 b[k] = b[k] + deposit[k];
             }
@@ -159,9 +165,10 @@ namespace bolt {
         run_callbacks(CallbackWhen::BEFORE_SOLVE, cells, ops, num, {}, {}, b, fs);
 
         // The coarse level.
-        const Real values = static_cast<Real>(apply_count(ops)) +
+        const Real values = static_cast<Real>(apply_count(ops, relation)) +
                             static_cast<Real>(transport.H.vals.size()) + static_cast<Real>(N);
         fs.t_count = values;
+        fs.relation_count = relation ? static_cast<Real>(relation->multiply_adds()) : Real(0);
         int coarse_unknowns = 0;
         int block = options.coarse_block;
         if (block == COARSE_BY_COUNTS) {
@@ -171,7 +178,7 @@ namespace bolt {
         }
         std::unique_ptr<CoarseLevel> coarse;
         if (block != COARSE_NONE && coarse_unknowns > 0) {
-            coarse = std::make_unique<CoarseLevel>(ops, scene, transport, block);
+            coarse = std::make_unique<CoarseLevel>(ops, scene, transport, block, relation);
             fs.coarse_block = block;
             fs.coarse_unknowns = coarse->unknowns();
             fs.coarse_build_count = coarse->build_count();
@@ -187,7 +194,7 @@ namespace bolt {
             for (std::size_t k = 0; k < N; ++k) {
                 x[k] = u[k] + hu[k];
             }
-            next = apply(ops, scene, x);
+            next = apply(ops, scene, x, FORMAT_ALL, relation);
             ++fs.t_applications;
             for (std::size_t k = 0; k < N; ++k) {
                 next[k] = next[k] + b[k];
@@ -236,7 +243,10 @@ namespace bolt {
             for (std::size_t k = 0; k < N; ++k) {
                 xtot[k] = k < static_cast<std::size_t>(num.entry_count) ? fs.in_field[k] : u[k];
             }
-            const std::vector<Colour> y = apply(ops, scene, xtot);
+            // The cells' own output (the chosen cells' KEPT blocks skipped): what each cell
+            // sends on itself; G's output is booked as it is made (the unmixed light
+            // that left a chosen cell by lines, less what never landed).
+            const std::vector<Colour> y = apply_blocks(ops, scene, xtot, FORMAT_ALL, relation);
             l.S = sum_of(S);
             l.laid_in = sum_of(laid_in);
             for (std::size_t c = 0; c < cells.size(); ++c) {
@@ -258,7 +268,15 @@ namespace bolt {
                         output = output + y[g];
                     }
                 }
-                const Colour gone = input - output;
+                Colour by_lines{};
+                if (relation && relation->chosen(c)) {
+                    // The unmixed light of the cell's in-entries: it left by lines.
+                    for (const int e : num.in_global[c]) {
+                        by_lines = by_lines + relation->kept[static_cast<std::size_t>(e)] *
+                                                  xtot[static_cast<std::size_t>(e)];
+                    }
+                }
+                const Colour gone = input - output - by_lines;
                 if (ops.losses[c]) {
                     const FieldLosses& L = *ops.losses[c];
                     Colour booked{};
@@ -282,8 +300,14 @@ namespace bolt {
                 l.sink = l.sink + transport.sink[i] * u[i];
                 l.lost_in_transport = l.lost_in_transport + transport.lost[i] * u[i];
             }
+            if (relation) {
+                for (int e = 0; e < num.entry_count; ++e) {
+                    l.lost_by_lines = l.lost_by_lines + relation->lost[static_cast<std::size_t>(e)] *
+                                                            xtot[static_cast<std::size_t>(e)];
+                }
+            }
             l.residual = l.S + l.laid_in - l.absorbed - l.cut - l.lost_in_cell - l.taken -
-                         l.sink - l.lost_in_transport;
+                         l.sink - l.lost_in_transport - l.lost_by_lines;
         }
 
         run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b, fs);

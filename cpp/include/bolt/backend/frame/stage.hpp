@@ -46,6 +46,12 @@ namespace bolt {
         constexpr const char* OPERATORS = "operators";    // Operators
         constexpr const char* CARRIER = "carrier";        // Carrier
         constexpr const char* SOLUTION = "solution";      // FieldSolution (after the loop)
+        // The cells whose unmixed light goes by lines, std::vector<char> by cell (the
+        // frame's choice, FrameCounts::kept; the empty space never).
+        constexpr const char* KEPT_CELLS = "kept_cells";
+        // The relation G (EntryRelation): made once before the loop when a stage makes it;
+        // the loop uses it when it is there. Absent: every cell's KEPT blocks in bins.
+        constexpr const char* KEPT_RELATION = "kept_relation";
         // What the standard stages make.
         constexpr const char* S = "S";                    // std::vector<Colour> (lamp end)
         constexpr const char* LAID_IN = "laid_in";        // std::vector<Colour> (lamp end)
@@ -86,6 +92,12 @@ namespace bolt {
     // 6.6). Makes product::S, product::LAID_IN (the vectors by unknown the solve takes),
     // product::LAMP_LEDGER, product::LAMP_CHANNELS and product::SOURCE_CARRIERS.
     Stage lamp_end_stage(const LampCounts& counts);
+
+    // The relation G of the cells chosen (before the loop; product::KEPT_RELATION), here
+    // from the cells' own KEPT blocks (relation_from_kept_blocks: lost 0, the exact identity
+    // with today's solve). The lamp side's lines make the same product by their own stage
+    // function; the frame adds this stage when a choice is made and no stage makes it.
+    Stage kept_relation_stage();
 
     // The differences of 6.2 (after the loop): d_pos and d_dir of the solution by entry
     // (in place in product::SOLUTION), and their report as product::DIFFERENCES.

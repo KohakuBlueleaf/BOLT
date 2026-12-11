@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "bolt/backend/solve/differences.hpp"
+#include "bolt/backend/solve/relation.hpp"
 
 namespace bolt {
 
@@ -36,6 +37,25 @@ namespace bolt {
         return stage;
     }
 
+    Stage kept_relation_stage() {
+        Stage stage;
+        stage.name = "kept relation";
+        stage.when = When::BEFORE_LOOP;
+        stage.needs = {product::SCENE, product::OPERATORS, product::KEPT_CELLS};
+        stage.makes = {product::KEPT_RELATION};
+        stage.run = [name = stage.name](StageContext& ctx, StageCost& cost) {
+            EntryRelation relation = relation_from_kept_blocks(
+                ctx.ops, ctx.scene, ctx.products.get<std::vector<char>>(product::KEPT_CELLS));
+            cost.lines = relation.made.lines;
+            cost.segments = relation.made.segments;
+            cost.stored_values = static_cast<Real>(relation.stored());
+            cost.note = text("values %ld, answers %ld", relation.multiply_adds(),
+                             relation.made.answers);
+            ctx.products.make(product::KEPT_RELATION, std::move(relation), name);
+        };
+        return stage;
+    }
+
     Stage differences_stage() {
         Stage stage;
         stage.name = "differences";
@@ -45,7 +65,11 @@ namespace bolt {
         stage.run = [name = stage.name](StageContext& ctx, StageCost& cost) {
             FieldSolution& solution = ctx.products.get<FieldSolution>(product::SOLUTION);
             DifferenceReport report;
-            make_differences(ctx.scene, ctx.ops, solution, &report);
+            const EntryRelation* relation =
+                ctx.products.has(product::KEPT_RELATION)
+                    ? &ctx.products.get<EntryRelation>(product::KEPT_RELATION)
+                    : nullptr;
+            make_differences(ctx.scene, ctx.ops, solution, &report, relation);
             cost.entries = ctx.scene.numbering.entry_count;
             cost.stored_values = 2.0 * static_cast<Real>(ctx.scene.numbering.entry_count);
             cost.note = text("overfilled %ld, unreadable %ld, laid light unplaced %ld",

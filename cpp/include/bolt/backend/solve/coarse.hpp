@@ -37,8 +37,13 @@ namespace bolt {
     public:
         // Throws std::runtime_error when A_c is singular. `ops`, `scene` and `transport`
         // must outlive the object.
+        // With a relation (relation.hpp) the operator is the loop's own T = F X with G in
+        // F: the rows of the chosen cells' KEPT blocks are left out of R F and G's rows
+        // are summed into the blocks of their out-entries (the relation must outlive
+        // the object).
         CoarseLevel(const Operators& ops, const AssembledScene& scene,
-                    const Transport& transport, int b);
+                    const Transport& transport, int b,
+                    const EntryRelation* relation = nullptr);
 
         // u += P A_c^-1 (R T d), d the last plain round's change (by unknown).
         void correct(const std::vector<Colour>& d, std::vector<Colour>& u) const;
@@ -54,6 +59,7 @@ namespace bolt {
 
     private:
         const Operators& ops_;
+        const EntryRelation* relation_ = nullptr;
         const AssembledScene& scene_;
         const Transport& transport_;
         int nc_ = 0;

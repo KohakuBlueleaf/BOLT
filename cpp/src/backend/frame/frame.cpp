@@ -1,11 +1,13 @@
 #include "bolt/backend/frame/frame.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <set>
 #include <stdexcept>
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
+#include "bolt/backend/solve/relation.hpp"
 
 namespace bolt {
 
@@ -23,7 +25,8 @@ namespace bolt {
 
         // The products the frame itself makes, before the stages and the loop.
         const char* const FRAME_MADE[] = {product::CELLS, product::SCENE, product::OPERATORS,
-                                          product::CARRIER, product::SOLUTION};
+                                          product::CARRIER, product::SOLUTION,
+                                          product::KEPT_CELLS};
 
         bool made_by_frame(const std::string& name) {
             for (const char* made : FRAME_MADE) {
@@ -152,16 +155,32 @@ namespace bolt {
             }
             const Carrier& carrier =
                 r.products.make<Carrier>(product::CARRIER, Carrier(pointers), "frame");
+            // The cells whose unmixed light goes by lines (the empty space never).
+            std::vector<char> chosen(cells.size(), 0);
+            if (counts.kept == KeptChoice::LIST && counts.kept_cells.size() != cells.size()) {
+                refuse("kept_cells is a vector by cell");
+            }
+            for (std::size_t c = 0; c < cells.size(); ++c) {
+                const bool wanted = counts.kept == KeptChoice::CONTENT ||
+                                    (counts.kept == KeptChoice::LIST && counts.kept_cells[c]);
+                chosen[c] = wanted && cells[c].geometry.has_region() ? 1 : 0;
+            }
+            r.products.make<std::vector<char>>(product::KEPT_CELLS, chosen, "frame");
             StageContext ctx{cells, r.scene(), r.operators(), carrier, r.products};
             for (const std::size_t i : order.before) {
                 run_stage(stages[i], ctx, r.costs);
             }
             // The loop.
             const auto t0 = Clock::now();
+            const EntryRelation* relation =
+                r.products.has(product::KEPT_RELATION)
+                    ? &r.products.get<EntryRelation>(product::KEPT_RELATION)
+                    : nullptr;
             FieldSolution solution =
                 solve(cells, r.operators(), r.scene(),
                       r.products.get<std::vector<Colour>>(product::S),
-                      r.products.get<std::vector<Colour>>(product::LAID_IN), counts.solve);
+                      r.products.get<std::vector<Colour>>(product::LAID_IN), counts.solve,
+                      relation);
             StageCost loop;
             loop.name = "loop";
             loop.seconds = seconds_since(t0);
@@ -171,7 +190,7 @@ namespace bolt {
                                  static_cast<Real>(solution.corrections) *
                                      solution.coarse_correction_count +
                                  solution.coarse_build_count;
-            loop.stored_values = static_cast<Real>(stored_count(r.operators())) +
+            loop.stored_values = static_cast<Real>(stored_count(r.operators(), relation)) +
                                  static_cast<Real>(r.scene().handover.vals.size() +
                                                    r.scene().table.G.vals.size()) +
                                  static_cast<Real>(solution.coarse_unknowns) *
@@ -179,6 +198,14 @@ namespace bolt {
             loop.note = "applications of T " + std::to_string(solution.t_applications) +
                         ", corrections " + std::to_string(solution.corrections) +
                         ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
+            if (relation) {
+                loop.note += ", G " + std::to_string(relation->multiply_adds()) + " values (" +
+                             std::to_string(relation->by_lines.size() -
+                                            static_cast<std::size_t>(std::count(
+                                                relation->by_lines.begin(),
+                                                relation->by_lines.end(), char(0)))) +
+                             " cells by lines)";
+            }
             r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");
             r.costs.push_back(loop);
             for (const std::size_t i : order.after) {
@@ -211,7 +238,7 @@ namespace bolt {
             }
         }
         std::set<std::string> available = {product::CELLS, product::SCENE, product::OPERATORS,
-                                           product::CARRIER};
+                                           product::CARRIER, product::KEPT_CELLS};
         StageOrder order;
         order.before = order_of(stages, When::BEFORE_LOOP, available, maker);
         for (const char* need : {product::S, product::LAID_IN}) {
@@ -225,9 +252,36 @@ namespace bolt {
         return order;
     }
 
+    namespace {
+
+        // The stages as given, with the exact-identity relation's stage added when a choice
+        // is made and no stage makes the relation.
+        std::vector<Stage> with_relation_stage(const std::vector<Stage>& stages,
+                                               const FrameCounts& counts) {
+            std::vector<Stage> all = stages;
+            if (counts.kept == KeptChoice::NONE) {
+                return all;
+            }
+            for (const Stage& s : stages) {
+                for (const std::string& made : s.makes) {
+                    if (made == product::KEPT_RELATION) {
+                        return all;
+                    }
+                }
+            }
+            all.push_back(kept_relation_stage());
+            return all;
+        }
+
+    }  // namespace
+
     FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts,
-                          const std::vector<Stage>& stages) {
+                          const std::vector<Stage>& given) {
         check_counts(counts);
+        if (counts.kept == KeptChoice::LIST && counts.kept_cells.size() != cells.size()) {
+            refuse("kept_cells is a vector by cell");
+        }
+        const std::vector<Stage> stages = with_relation_stage(given, counts);
         const StageOrder order = order_stages(stages);
         const auto t_all = Clock::now();
         FrameResult r;
@@ -258,7 +312,11 @@ namespace bolt {
 
     FrameResult run_frame_bound(std::vector<UnifiedCell> cells, AssembledScene scene,
                                 Operators operators, const FrameCounts& counts,
-                                const std::vector<Stage>& stages) {
+                                const std::vector<Stage>& given) {
+        if (counts.kept == KeptChoice::LIST && counts.kept_cells.size() != cells.size()) {
+            refuse("kept_cells is a vector by cell");
+        }
+        const std::vector<Stage> stages = with_relation_stage(given, counts);
         const StageOrder order = order_stages(stages);
         const auto t_all = Clock::now();
         FrameResult r;

@@ -442,9 +442,11 @@ then on. The back end's first stage after the assembly calls it once a cell, bef
 asks that cell for a row; one cell object is bound to one set of entries. The field part of
 an in-entry holds everything the cell sends on of the light that entered there, whatever the
 surface was (a diffuse part, a lobe, a mirror image, refracted light), averaged over the
-bins: light already in the field has the bins' resolution and leaves as field. A field part
-a cell gives beside its ray part must equal the one the framework builds from that ray part,
-which follows every line.
+bins. What happens to the part of it that leaves the cell unmixed (its KEPT block) is the
+solve's choice by cell (6.7): in the cell's own bins, as the block says (the default), or by
+lines across the cells until it first takes a field-law line (the entry relation G). A field
+part a cell gives beside its ray part must equal the one the framework builds from that ray
+part, which follows every line.
 
 **The storage formats of a block** are modes of one structure, converted into one another
 (`unified/storage.hpp`); the grouping is in all of them: the in-entries of one piece are a
@@ -828,7 +830,8 @@ that makes what the frame makes, a stage before the loop that needs the solution
 each other are refused by name before anything runs, and the stages run in an order their needs
 give. The one entry takes unified cells and the counts and does assemble, bind (`prepare_operators`;
 a cell that gives the field part only gets the framework's table ray part), the carrier, the stages
-before the loop, the loop (6.1, 6.4), the stages after it, and returns the registry and each stage's
+before the loop (one of them makes the entry relation of 6.7 when cells are chosen), the loop
+(6.1, 6.4, 6.7), the stages after it, and returns the registry and each stage's
 cost; the read (7, 7.1) stays its own call on that result, so that several cameras and several `e`
 read one solve. The cost table is by stage, in counts (lines and segments; matrix multiply-adds;
 stored values) with the time beside, and when a read's stats are given, the read's row.
@@ -1312,7 +1315,8 @@ The formulation's solve is on the field, `u_F = A u_F + b`, with rays eliminated
 mirror, a refraction, the part of a lobe that is a ray line) ACROSS cells; `M_FR` is where
 it lands in the field. Sharpness is a property of the light, not of the cell it crosses:
 field light through a plane mirror or a free passage is as smooth as it came in and stays
-field (`M_FF`; a cell's KEPT block carries it); a source's unreflected light is sharp and
+field (`M_FF`; a cell's KEPT block carries it, in that cell's bins, until 6.7's relation
+replaces the block by lines for the cells chosen); a source's unreflected light is sharp and
 stays sharp through every sharp event.
 
 - **A line is MIXED** once it has taken a field-law line (the line `i = n` of an event) since
@@ -1341,8 +1345,8 @@ stays sharp through every sharp event.
   option of the lamp end's counts asks it for a source that has both. The lamp end returns
   the carrier of every cell with its products, and every later stage is given it and never
   derives it.
-- **The loop is unchanged**: `u = F H u + S`, a cell's whole field part (KEPT and MIXED blocks)
-  on its in-field. The part of `M_RF` that is not smooth (a focusing body, an edge) stays in
+- **The loop**: `u = F H u + S`, a cell's whole field part (KEPT and MIXED blocks) on its
+  in-field, except in the cells whose unmixed light goes by lines (6.7). The part of `M_RF` that is not smooth (a focusing body, an edge) stays in
   the bins of the KEPT block for now; its size is measured after this change (6.2's `D_dir`
   on out-entries, the field against the particles) before anything is built for it.
 - **The channels** (a product of the lamp end, made with `b`): for the never-mixed light that
@@ -1364,6 +1368,54 @@ stays sharp through every sharp event.
   the general path.
 - **The truth by particles** (8): `before` is the never-mixed crossings, `after` the mixed
   ones; `first_exit` is the first exit from the cell of the particle's first field-law line.
+
+### 6.7 The unmixed light of the cells by lines: the entry relation G
+
+The definition eliminates the rays from the equation of the field, `u_F = A u_F + b`, with
+
+    A = M_FF + M_FR (I - M_RR)^-1 M_RF .
+
+`M_FF` is the field law of the cells (the blocks the loop applies; the MIXED blocks, the private
+blocks, 6.4); `b` is the lamp end (6.6); the second term of `A` is light that is already in the
+field, enters a cell and leaves it WITHOUT being mixed (a pass, a mirror's reflection, refracted
+light, a narrow lobe: no field-law line taken in that cell). That light is RAYS: it goes on by
+lines, across cells, through every pass and ray line (`(I - M_RR)^-1`), until it first takes a
+field-law line in some cell, and enters the field again at its first exit from that cell
+(`M_FR`), the rule 6.6 gives the lamp's never-mixed light. Putting it back into bins at its own
+cell's exit (the KEPT block of that cell, `M_FF` taken to include it) is the first realisation
+and stays the default; it is a choice by cell, and the realisation of the second term is the
+**entry relation** `G` (`backend/solve/relation.hpp`):
+
+    G[global out-entry <- global in-entry] : of the flux that enters by that in-entry (uniform in
+    its bin, the builder's measure), the share that leaves the entry's cell unmixed, travels by
+    lines and first leaves a cell as field by that out-entry (anywhere in the scene);
+
+with, by in-entry, `kept` (the share that leaves its cell unmixed) and `lost` (of that, what never
+lands: absorbed on the way, sent to the sink, cut): `kept` is the row's sum plus `lost`. `G` is made
+once before the loop (the frame's stage `kept relation`; by lines it is the lamp side's function,
+and `relation_from_kept_blocks` makes the relation that holds exactly the chosen cells' own KEPT
+blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blocks:
+
+    u_out = (MIXED blocks and private blocks) x + G x_in + S ,        x = H u .
+
+- **Which cells**: a vector by cell. The empty space never (its passage is its table: the field
+  crossing the empty space stays field). The frame's choice is NONE (every KEPT block in bins;
+  today), CONTENT (every cell with a region) or a list.
+- **The loop and the coarse level**: the round is `u' = T u + b` with `T = F X`, `F` holding the
+  cells' other blocks and `G`; the coarse level is made from the same `T`: the rows of the skipped
+  blocks are left out of `R F`, and the rows of `G` are summed into the blocks of their out-entries
+  like any row, so the plain and the two-level iteration solve one equation. The storage modes act
+  on the blocks that stay (the MIXED ones). A cell with private unknowns or callbacks is as before.
+- **The ledger**: of the light a chosen cell's in-entries sent on unmixed (`kept x`), what `G` did
+  not land (`lost x`) is its own line, `lost_by_lines`; with it the ledger closes. A cell's own
+  `taken` is its input less its output less what left by lines.
+- **The differences (6.2)**: a chosen cell's KEPT blocks are no lights of its out-entries; what `G`
+  lands on an out-entry has taken a field-law line in that entry's cell, so it is mixed light, one
+  light over the rest of the entry's measure, already in `u_e`. An out-entry of a cell all of whose
+  KEPT blocks are replaced is one light, `D_dir` 0; the in-entries follow.
+- **The exact identity of the realisation**: with `G` made from the cells' own KEPT blocks, solving
+  with `G` in the place of the chosen cells' blocks is today's solve to rounding (`u`, `xu`, the
+  ledger), for no cell, every content cell and a subset.
 
 ## 7. The read
 

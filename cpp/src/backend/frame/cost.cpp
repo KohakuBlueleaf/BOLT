@@ -28,6 +28,13 @@ namespace bolt {
             if (c.multiply_adds_per_round > 0.0) {
                 std::fprintf(out, "%-16s %-7s %12s %12s %12.4g  (one round)\n", "", "", "", "",
                              c.multiply_adds_per_round);
+                if (c.name == "loop" && frame.products.has(product::KEPT_RELATION)) {
+                    const FieldSolution& s = frame.solution();
+                    std::fprintf(out,
+                                 "%-16s %-7s %12s %12s %12.4g  (of those, G's; the blocks' "
+                                 "%.4g)\n", "", "", "", "", s.relation_count,
+                                 s.t_count - s.relation_count);
+                }
             }
         };
         for (const StageCost& c : frame.costs) {

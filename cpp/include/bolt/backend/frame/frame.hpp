@@ -25,8 +25,17 @@ namespace bolt {
     // The counts of the run: none has a default. The assembly's lattices (the hand-over's
     // m, the empty space's table q and s), the framework's builder's counts, the solve's
     // options and the refinements of the faces' grids (as for assemble).
+    // Which cells' unmixed light (their KEPT blocks) goes by lines, and lands as field at its
+    // first exit from a cell that mixes it (the entry relation G, relation.hpp). NONE: every
+    // cell's KEPT blocks in bins (today); CONTENT: every cell with a region (not the empty
+    // space, never); LIST: the cells of `kept_cells` (a vector by cell; a cell with no
+    // region is never chosen).
+    enum class KeptChoice { NONE, CONTENT, LIST };
+
     struct FrameCounts {
         int handover_m = 0, table_q = 0, table_s = 0;
+        KeptChoice kept = KeptChoice::NONE;
+        std::vector<char> kept_cells;
         FieldBuildCounts builder;
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;

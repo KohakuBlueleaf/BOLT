@@ -28,6 +28,9 @@ namespace bolt {
         // Sent to the sink by the empty space's table, and sent by no hand-over and no
         // table (the share the transport does not place).
         Colour sink{}, lost_in_transport{};
+        // The light the relation G sent by lines that did not land in the field again
+        // (absorbed on the way, sent to the sink, cut): zero without a relation.
+        Colour lost_by_lines{};
         // put in - taken out in the cells - sink - lost: the solve's convergence error
         // and the builders' columns' gap together.
         Colour residual{};
@@ -65,6 +68,8 @@ namespace bolt {
         // The values one application of T touches (F's nonzeros, the transport's, the
         // unknowns).
         Real t_count = 0;
+        // Of those, the values of the relation G (zero without one).
+        Real relation_count = 0;
         // The last plain round's change, relative to the solution's sum (the worst
         // channel): what the stop read.
         Real last_change = 0;
