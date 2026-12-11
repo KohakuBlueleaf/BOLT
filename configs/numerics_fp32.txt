@@ -97,3 +97,4 @@ check_dpos_linear = 0.000345266983
 check_legal_round = 0.000345266983
 carry_pass_straight = 0.000345266983
 check_carry_ledger = 0.000345266983
+check_operator_columns = 0.000345266983

@@ -312,6 +312,10 @@ namespace bolt {
         // Rounding: check carry: the ledger of the walk's weights closes (relative to the
         // weight in).
         Real check_carry_ledger;
+        // Check fieldsolve_operators: the operators' columns sum to what the
+        // builder's losses leave of them (a weighted sum over a cell's in-entries,
+        // relative to the weighted input).
+        Real check_operator_columns;
     };
 
     // The defaults for Real.

@@ -1,0 +1,201 @@
+#include "bolt/fieldsolve/operators.hpp"
+
+#include <exception>
+#include <stdexcept>
+#include <string>
+
+namespace bolt {
+
+    namespace {
+
+        std::string where(std::size_t cell) {
+            return "cell " + std::to_string(cell);
+        }
+
+        bool is_row_of_a_read(const Block& b) {
+            return b.from.kind == SetKind::PRODUCT || b.to.kind == SetKind::PRODUCT;
+        }
+
+        // The structure of a part: which sets its blocks go between.
+        void validate(const FieldPart& part, std::size_t cell) {
+            const auto private_ok = [&](const SetId& s) {
+                return s.index >= 0 &&
+                       static_cast<std::size_t>(s.index) < part.sets.size();
+            };
+            for (const Block& b : part.blocks) {
+                if (is_row_of_a_read(b)) {
+                    continue;
+                }
+                if (b.from.kind == SetKind::OUT || b.to.kind == SetKind::IN) {
+                    throw std::invalid_argument(
+                        "prepare_operators: " + where(cell) +
+                        ": a block goes from IN or PRIVATE to OUT or PRIVATE");
+                }
+                if ((b.from.kind == SetKind::PRIVATE && !private_ok(b.from)) ||
+                    (b.to.kind == SetKind::PRIVATE && !private_ok(b.to))) {
+                    throw std::invalid_argument("prepare_operators: " + where(cell) +
+                                                ": a block names a private set the cell "
+                                                "does not declare");
+                }
+            }
+        }
+
+        bool taken(const Block& b, unsigned formats) {
+            return !is_row_of_a_read(b) &&
+                   ((formats >> static_cast<unsigned>(b.format())) & 1u) != 0;
+        }
+
+        // y += the cell's blocks on x, all by the global unknowns.
+        void apply_cell(const FieldPart& part, const EntryNumbering& num, std::size_t u,
+                        const std::vector<Colour>& x, std::vector<Colour>& y,
+                        unsigned formats) {
+            bool any = false;
+            for (const Block& b : part.blocks) {
+                any = any || taken(b, formats);
+            }
+            if (!any) {
+                return;
+            }
+            const std::vector<int>& in_global = num.in_global[u];
+            const std::vector<int>& out_global = num.out_global[u];
+            const std::size_t sets = part.sets.size();
+            std::vector<Colour> x_in(in_global.size());
+            for (std::size_t i = 0; i < in_global.size(); ++i) {
+                x_in[i] = x[static_cast<std::size_t>(in_global[i])];
+            }
+            std::vector<Colour> y_out(out_global.size());
+            std::vector<std::vector<Colour>> x_set(sets), y_set(sets);
+            for (std::size_t k = 0; k < sets; ++k) {
+                const std::size_t first = static_cast<std::size_t>(num.private_first[u][k]);
+                const std::size_t count = static_cast<std::size_t>(part.sets[k].count);
+                x_set[k].assign(x.begin() + static_cast<long>(first),
+                                x.begin() + static_cast<long>(first + count));
+                y_set[k].assign(count, Colour{});
+            }
+            for (const Block& b : part.blocks) {
+                if (!taken(b, formats)) {
+                    continue;
+                }
+                const BlockFormat f = b.format();
+                if (f == BlockFormat::LOW_RANK || f == BlockFormat::DENSE) {
+                    throw std::logic_error(std::string("apply: ") +
+                                           (f == BlockFormat::LOW_RANK ? "LOW_RANK"
+                                                                       : "DENSE") +
+                                           " format not built yet");
+                }
+                const std::vector<Colour>& from =
+                    b.from.kind == SetKind::IN
+                        ? x_in
+                        : x_set[static_cast<std::size_t>(b.from.index)];
+                std::vector<Colour>& to = b.to.kind == SetKind::OUT
+                                              ? y_out
+                                              : y_set[static_cast<std::size_t>(b.to.index)];
+                apply_block(b, from, to);
+            }
+            for (std::size_t i = 0; i < out_global.size(); ++i) {
+                y[static_cast<std::size_t>(out_global[i])] = y_out[i];
+            }
+            for (std::size_t k = 0; k < sets; ++k) {
+                const std::size_t first = static_cast<std::size_t>(num.private_first[u][k]);
+                for (std::size_t i = 0; i < y_set[k].size(); ++i) {
+                    y[first + i] = y_set[k][i];
+                }
+            }
+        }
+
+    }  // namespace
+
+    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
+                                const FieldBuildCounts& counts) {
+        if (cells.size() != scene.cell_entries.size()) {
+            throw std::invalid_argument("prepare_operators: the cells of the assembly");
+        }
+        Operators ops;
+        ops.parts.assign(cells.size(), nullptr);
+        ops.losses.assign(cells.size(), nullptr);
+        FieldCache cache;
+        for (std::size_t u = 0; u < cells.size(); ++u) {
+            UnifiedCell& cell = cells[u];
+            if (!cell.geometry.has_region()) {
+                continue;
+            }
+            const CellEntries& entries = scene.cell_entries[u];
+            if (cell.callbacks.express) {
+                ops.parts[u] = std::make_shared<const FieldPart>(
+                    cell.callbacks.express(entries));
+                ++ops.expressed;
+            } else if (cell.rays.present()) {
+                const long misses = cache.misses;
+                const std::shared_ptr<const BuiltFieldPart> built =
+                    cache.get(cell, entries, counts);
+                ops.parts[u] = std::shared_ptr<const FieldPart>(built, &built->part);
+                ops.losses[u] = std::shared_ptr<const FieldLosses>(built, &built->losses);
+                if (cache.misses > misses) {
+                    ops.lines += built->total_rays;
+                }
+            } else {
+                throw std::invalid_argument(
+                    "prepare_operators: " + where(u) +
+                    " has a region and neither `express` nor a ray part to build its "
+                    "field part from");
+            }
+            validate(*ops.parts[u], u);
+            cell.field = *ops.parts[u];
+        }
+        ops.builds = cache.misses;
+        ops.cache_hits = cache.hits;
+        number_private_unknowns(scene, cells);
+        return ops;
+    }
+
+    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene,
+                              const std::vector<Colour>& x, unsigned formats) {
+        const EntryNumbering& num = scene.numbering;
+        if (x.size() != static_cast<std::size_t>(num.unknown_count)) {
+            throw std::invalid_argument("apply: x has " + std::to_string(x.size()) +
+                                        " places, the scene has " +
+                                        std::to_string(num.unknown_count) + " unknowns");
+        }
+        std::vector<Colour> y(x.size());
+        std::exception_ptr failure;
+        const int cells = static_cast<int>(ops.parts.size());
+        // A cell writes only its own out-entries and private unknowns.
+#pragma omp parallel for schedule(dynamic, 1)
+        for (int u = 0; u < cells; ++u) {
+            if (!ops.parts[static_cast<std::size_t>(u)]) {
+                continue;
+            }
+            try {
+                apply_cell(*ops.parts[static_cast<std::size_t>(u)], num,
+                           static_cast<std::size_t>(u), x, y, formats);
+            } catch (...) {
+#pragma omp critical(bolt_fieldsolve_failure)
+                {
+                    if (!failure) {
+                        failure = std::current_exception();
+                    }
+                }
+            }
+        }
+        if (failure) {
+            std::rethrow_exception(failure);
+        }
+        return y;
+    }
+
+    long apply_count(const Operators& ops) {
+        long count = 0;
+        for (const std::shared_ptr<const FieldPart>& part : ops.parts) {
+            if (!part) {
+                continue;
+            }
+            for (const Block& b : part->blocks) {
+                if (!is_row_of_a_read(b) && b.format() == BlockFormat::SPARSE) {
+                    count += static_cast<long>(std::get<SparseBlock>(b.payload).vals.size());
+                }
+            }
+        }
+        return count;
+    }
+
+}  // namespace bolt

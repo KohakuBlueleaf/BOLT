@@ -1,0 +1,73 @@
+// What the solve of the field returns (docs/implementation.md 6.4). Every vector by
+// unknown has the assembly's numbering (EntryNumbering): the global entries, then each
+// cell's private unknowns.
+#pragma once
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "bolt/core/colour.hpp"
+
+namespace bolt {
+
+    // The ledger of the field (6): where the light that was put into the solve went.
+    // Every member is a flux, a channel each.
+    struct FieldLedger {
+        // Put in: the right-hand side's S (out-entries and private unknowns) and the
+        // flux laid on in-entries.
+        Colour S{}, laid_in{};
+        // Taken out in the cells that the framework's builder made, by the builder's own
+        // losses applied to the cell's input (in-field and laid-in, private values):
+        // absorbed (a line ended or met an emitter), cut (a walk's cut weight), and
+        // lost (left by no entry).
+        Colour absorbed{}, cut{}, lost_in_cell{};
+        // Taken out in the cells that stated no losses (`express`): their input less
+        // their output, the cell's own sum.
+        Colour taken{};
+        // Sent to the sink by the empty space's table, and sent by no hand-over and no
+        // table (the share the transport does not place).
+        Colour sink{}, lost_in_transport{};
+        // put in - taken out in the cells - sink - lost: the solve's convergence error
+        // and the builders' columns' gap together.
+        Colour residual{};
+        // For the cells made by the builder: their input less their output less the
+        // builder's own losses: what their columns do not book (rounding).
+        Colour builder_gap{};
+    };
+
+    struct FieldSolution {
+        // By unknown: the flux each out-entry sends on and each private unknown's value;
+        // zero on the in-entries.
+        std::vector<Colour> u;
+        // By unknown: the in-field T u on the in-entries (T = hand-over + the empty
+        // space's table, applied to u); zero elsewhere.
+        std::vector<Colour> xu;
+        // By unknown: the in-field a cell gets as input, xu plus the flux laid on the
+        // in-entries of the cells that have no ray part (what callbacks are given as
+        // `in_field`).
+        std::vector<Colour> in_field;
+        // By global entry, radiances (6.2): the first difference in position and the
+        // distance in direction of the light an entry holds; empty until made.
+        std::vector<Colour> d_pos, d_dir;
+        // By cell: the named products its callbacks made.
+        std::vector<std::map<std::string, std::vector<Colour>>> products;
+        FieldLedger ledger;
+        // Rounds made (plain rounds; each is one application of T), and the
+        // applications of T, of an APPLY-only pass and of the coarse level's
+        // corrections made in all.
+        int rounds = 0;
+        long t_applications = 0, apply_passes = 0, corrections = 0;
+        // The coarse level: its block size (0 a face part, -2 none), its unknowns, and
+        // the counts of its set-up and one correction, in values touched.
+        int coarse_block = -2, coarse_unknowns = 0;
+        Real coarse_build_count = 0, coarse_correction_count = 0;
+        // The values one application of T touches (F's nonzeros, the transport's, the
+        // unknowns).
+        Real t_count = 0;
+        // The last plain round's change, relative to the solution's sum (the worst
+        // channel): what the stop read.
+        Real last_change = 0;
+    };
+
+}  // namespace bolt
