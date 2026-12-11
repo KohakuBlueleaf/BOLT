@@ -296,6 +296,12 @@ namespace bolt {
         // non-negative, a column sums to at most 1, a closed form is reciprocal, the ray
         // part is linear (relative to the quantity compared).
         Real check_legal_round;
+        // Rounding: the carried walk takes a pass for one that keeps the line's direction
+        // (the length of the difference of the two unit directions, absolute).
+        Real carry_pass_straight;
+        // Rounding: check carry: the ledger of the walk's weights closes (relative to the
+        // weight in).
+        Real check_carry_ledger;
     };
 
     // The defaults for Real.
