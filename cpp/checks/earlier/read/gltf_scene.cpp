@@ -26,7 +26,7 @@
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/gltf.hpp"
 #include "bolt/scene/scenes.hpp"
-#include "png_encoder.hpp"
+#include "../../scene/png_encoder.hpp"
 
 using namespace bolt;
 

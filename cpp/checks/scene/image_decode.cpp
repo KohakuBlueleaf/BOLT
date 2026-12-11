@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "bolt/core/numerics.hpp"
-#include "bolt/io/image.hpp"
+#include "bolt/scene/image.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/texture.hpp"
 #include "image_data.hpp"

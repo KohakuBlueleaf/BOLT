@@ -12,7 +12,7 @@
 #include <stdexcept>
 
 #include "bolt/core/squares.hpp"
-#include "bolt/io/image.hpp"
+#include "bolt/scene/image.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "gltf_document.hpp"
 

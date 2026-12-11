@@ -2,3 +2,5 @@
 bolt_module(scene)
 
 bolt_check(scene scene_build bolt_scene)
+bolt_check(scene image_decode bolt_scene)
+bolt_app(scene base_colour_view bolt_scene bolt_io)

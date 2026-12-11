@@ -4,7 +4,7 @@
 
 #include "bolt/core/colour.hpp"
 #include "bolt/core/vec.hpp"
-#include "bolt/io/image.hpp"
+#include "bolt/scene/image.hpp"
 
 namespace bolt {
 

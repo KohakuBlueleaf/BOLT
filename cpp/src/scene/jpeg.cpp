@@ -9,7 +9,7 @@
 #include <stdexcept>
 
 #include "bolt/core/real.hpp"
-#include "bolt/io/image.hpp"
+#include "bolt/scene/image.hpp"
 
 namespace bolt {
 

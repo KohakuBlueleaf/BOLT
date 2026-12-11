@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-#include "bolt/io/image.hpp"
+#include "bolt/scene/image.hpp"
 
 namespace bolt {
 
