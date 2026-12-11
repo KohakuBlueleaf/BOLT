@@ -8,6 +8,16 @@
 //             side met, weight rho; the kernel is rho cos / pi.
 //   mirror    n = 1. The ray line is the reflected direction, weight rho; the field-law
 //             line has weight 0; the kernel is 0 (a sharp surface is no connection's).
+//   smooth dielectric (13.2): n = 2, no field-law line (weight 0) and no kernel. A line meets
+//             the interface from outside (the front, indices 1 and n) or from inside (the back,
+//             n and 1): the ray lines are the reflection (weight F) and the refraction (weight
+//             (1 - F) sqrt(c) with the radiance form's factor of the index, 0 beyond the critical
+//             angle), both times the body's volume over the length travelled inside. The
+//             refracted line goes on inside the closed mesh to its next interface, which is an
+//             event of the same cell.
+//   frosted dielectric (13.3): n = 1: the ray line is the law's own draw (a visible normal,
+//             then the reflection by Fresnel's probability or the transmission), its weight the
+//             law's, times the volume inside; the field-law line has weight 0, no kernel.
 //   metallic-roughness (material/gltf.hpp). The law's diffuse base, the dielectric
 //             layer's coupling, (1 - metallic) c g, is its smooth part, the field-law
 //             line: the cosine draw with weight pi f_d, f_d the diffuse base, and the
@@ -32,9 +42,14 @@ namespace bolt {
 
     namespace detail {
 
-        enum class SurfaceKind { LAMBERT, MIRROR, ROUGH };
+        enum class SurfaceKind { LAMBERT, MIRROR, ROUGH, GLASS, FROSTED };
 
+        // The kind of a material; throws std::invalid_argument for a transmitting surface that
+        // is neither the smooth nor the frosted dielectric (13.2, 13.3).
         SurfaceKind surface_kind(const Material& m);
+        // True for the dielectrics: a line is met from both sides (the back of a closed mesh
+        // is its inside).
+        bool transmits(SurfaceKind kind);
         // The number n of ray lines of an event of this kind.
         int ray_line_count(SurfaceKind kind);
 
@@ -51,6 +66,11 @@ namespace bolt {
             // The scene's material with rho the base colour at the point.
             Material material;
             SurfaceKind kind = SurfaceKind::LAMBERT;
+            // A dielectric's event: the line carries radiance (else flux: the refraction's
+            // factor of the index is in the radiance form only) and the length it has
+            // travelled since its last event (inside the body when the back was met).
+            bool radiance = false;
+            Real inside_length = 0.0;
         };
 
         // The handle of an event at `point` of piece `piece` (the cell's frame), the
@@ -58,8 +78,12 @@ namespace bolt {
         // the point's two barycentric coordinates in the piece, and the arrival's two
         // components in the triangle's tangent plane as 32-bit fixed point (the third
         // follows from the side met).
-        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point,
-                            Vec3 along);
+        // A dielectric's handle (`transmits`: the piece's two_sided is set) also keeps whether
+        // the line carries radiance and the length travelled, and holds the point's two
+        // barycentric coordinates as 32-bit fixed point beside the arrival's two (the words
+        // are four).
+        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along,
+                            bool radiance = false, Real inside_length = 0.0);
         // The piece a handle names.
         int piece_of(const Handle& handle);
         MetSurface met_surface(const Scene& scene, const RegionContent& content,

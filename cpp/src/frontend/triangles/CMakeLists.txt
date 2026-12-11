@@ -15,3 +15,6 @@ bolt_check(frontend/triangles unified_kind bolt_frontend_triangles bolt_backend_
 
 bolt_app(frontend/triangles legal_scene bolt_frontend_triangles bolt_backend_assembly
          bolt_unified)
+
+bolt_app(frontend/triangles furnace_faces bolt_frontend_triangles bolt_backend_lamp
+         bolt_backend_carry bolt_backend_assembly)

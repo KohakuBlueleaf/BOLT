@@ -790,6 +790,20 @@ by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-secti
     `f` is linear in `metallic`, and at `metallic = 0` the only term that depends on the base
     colour `c` is the diffuse base, linear in `c`, so `f_d = (1 - metallic) (f(metallic = 0, c)
     - f(metallic = 0, c = 0))`.
+  - *smooth dielectric* (13.2): `n = 2`, no field-law line (weight 0), no kernel. A surface of a
+    closed mesh is met from both sides (a dielectric's pieces are two-sided in the cell): the
+    front is the outside (indices 1 and `n`), the back the inside (`n` and 1). The ray lines are
+    the reflection (weight `F`, untinted) and the refraction (weight `(1 - F) sqrt(c)`, times the
+    factor `(n_i / n_t)^2` for a line that carries radiance, the handle keeps what it carries;
+    0 beyond the critical angle: one line), both times the body's Beer-Lambert factor over the
+    length travelled inside (the handle keeps it: the distance of the answer). The refracted
+    line goes on inside the closed mesh to its next interface, an event of the same cell
+    (a surface lying in a face lets the line into the region). Light that goes through the
+    body is KEPT in the builder's table.
+  - *frosted dielectric* (13.3): `n = 1`, the field-law line weight 0, no kernel: the ray line
+    is the law's own draw (a visible normal, then the reflection by Fresnel's probability or the
+    transmission) with its weight, times the volume inside. A smooth or a frosted surface is
+    opaque to a shadow segment (`transmit`): the light through a body is found by the lines.
   The kernel is the field-law line's part only: the ray lines count the emission they meet
   (the classical rule of 11), so a connection must not count it too. The base colour is the
   scene's (`base_colour`: the texture at the point).
@@ -809,7 +823,7 @@ by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-secti
 - **The field part** is not given: the framework's builder makes it from the ray part
   (declaration: rays only; the content id is a hash of every number that decides the ray part,
   so regions of equal content and geometry are built once). No closed form is made.
-- **Not here**: a medium, a two-sided surface lying in a face, a two-sided emitter's back as
+- **Not here**: a medium in a region with triangles, a two-sided surface lying in a face, a two-sided emitter's back as
   a source, a mirror emitter seen by a connected line, a rough surface that emits.
 
 ## 6. The solve (CARRY)

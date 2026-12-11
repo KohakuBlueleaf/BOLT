@@ -4,10 +4,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
+#include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/base_colour.hpp"
 
@@ -25,6 +27,16 @@ namespace bolt {
                 return static_cast<std::uint64_t>(
                     std::llround((clamped + 1.0) * 0.5 * FIXED_ONE));
             }
+            // A barycentric coordinate lies in [0, 1] up to rounding: [-1, 2] on 32 bits.
+            std::uint64_t quantise_barycentric(Real b) {
+                const Real clamped = std::clamp<Real>(b, -1.0, 2.0);
+                return static_cast<std::uint64_t>(
+                    std::llround((clamped + 1.0) / 3.0 * FIXED_ONE));
+            }
+            Real dequantise_barycentric(std::uint64_t q) {
+                return static_cast<Real>(q) / FIXED_ONE * 3.0 - 1.0;
+            }
+
             Real dequantise(std::uint64_t q) {
                 return static_cast<Real>(q) / FIXED_ONE * 2.0 - 1.0;
             }
@@ -79,24 +91,54 @@ namespace bolt {
         }  // namespace
 
         SurfaceKind surface_kind(const Material& m) {
+            if (m.gltf && m.transmission > 0.0) {
+                if (is_smooth_dielectric(m)) {
+                    return SurfaceKind::GLASS;
+                }
+                if (is_rough_dielectric(m)) {
+                    return SurfaceKind::FROSTED;
+                }
+                throw std::invalid_argument(
+                    "a transmitting surface that is neither the smooth nor the frosted "
+                    "dielectric is not built");
+            }
             return m.gltf ? SurfaceKind::ROUGH
                           : (m.mirror ? SurfaceKind::MIRROR : SurfaceKind::LAMBERT);
         }
 
-        int ray_line_count(SurfaceKind kind) {
-            return kind == SurfaceKind::LAMBERT ? 0 : 1;
+        bool transmits(SurfaceKind kind) {
+            return kind == SurfaceKind::GLASS || kind == SurfaceKind::FROSTED;
         }
 
-        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point,
-                            Vec3 along) {
+        int ray_line_count(SurfaceKind kind) {
+            switch (kind) {
+                case SurfaceKind::LAMBERT:
+                    return 0;
+                case SurfaceKind::GLASS:
+                    return 2;
+                default:
+                    return 1;
+            }
+        }
+
+        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along,
+                            bool radiance, Real inside_length) {
             const Vec2 b = barycentric(pc.p, point);
             Handle h;
             h.word[0] = static_cast<std::uint64_t>(static_cast<std::uint32_t>(piece)) |
                         (back ? (std::uint64_t(1) << 32) : 0);
-            std::memcpy(&h.word[1], &b.x, sizeof(Real));
-            std::memcpy(&h.word[2], &b.y, sizeof(Real));
-            h.word[3] = (quantise(dot(along, pc.frame.t1)) << 32) |
-                        quantise(dot(along, pc.frame.t2));
+            const std::uint64_t arrival =
+                (quantise(dot(along, pc.frame.t1)) << 32) | quantise(dot(along, pc.frame.t2));
+            if (!pc.two_sided) {
+                std::memcpy(&h.word[1], &b.x, sizeof(Real));
+                std::memcpy(&h.word[2], &b.y, sizeof(Real));
+                h.word[3] = arrival;
+                return h;
+            }
+            h.word[0] |= radiance ? (std::uint64_t(1) << 33) : 0;
+            h.word[1] = (quantise_barycentric(b.x) << 32) | quantise_barycentric(b.y);
+            h.word[2] = arrival;
+            std::memcpy(&h.word[3], &inside_length, sizeof(Real));
             return h;
         }
 
@@ -111,11 +153,20 @@ namespace bolt {
             s.back = ((handle.word[0] >> 32) & 1u) != 0;
             const Piece& pc = content.pieces()[static_cast<std::size_t>(s.piece)];
             Vec2 b;
-            std::memcpy(&b.x, &handle.word[1], sizeof(Real));
-            std::memcpy(&b.y, &handle.word[2], sizeof(Real));
+            std::uint64_t arrival = handle.word[3];
+            if (!pc.two_sided) {
+                std::memcpy(&b.x, &handle.word[1], sizeof(Real));
+                std::memcpy(&b.y, &handle.word[2], sizeof(Real));
+            } else {
+                b = {dequantise_barycentric(handle.word[1] >> 32),
+                     dequantise_barycentric(handle.word[1] & 0xffffffffu)};
+                arrival = handle.word[2];
+                s.radiance = ((handle.word[0] >> 33) & 1u) != 0;
+                std::memcpy(&s.inside_length, &handle.word[3], sizeof(Real));
+            }
             s.point = pc.p[0] + b.x * (pc.p[1] - pc.p[0]) + b.y * (pc.p[2] - pc.p[0]);
-            const Real a = dequantise(handle.word[3] >> 32),
-                       c = dequantise(handle.word[3] & 0xffffffffu);
+            const Real a = dequantise(arrival >> 32),
+                       c = dequantise(arrival & 0xffffffffu);
             const Real z = std::sqrt(std::max<Real>(0.0, 1.0 - a * a - c * c));
             s.front = pc.frame;
             s.along = a * pc.frame.t1 + c * pc.frame.t2 + (s.back ? z : -z) * pc.frame.m;
@@ -148,6 +199,45 @@ namespace bolt {
                         cosine_draw();
                     }
                     return d;
+                case SurfaceKind::GLASS: {
+                    const bool inside = s.back;
+                    const Real ior = s.material.ior;
+                    const DielectricInterface di = dielectric_interface(
+                        s.along, n, inside ? ior : 1.0, inside ? 1.0 : ior);
+                    const Colour volume = inside ? volume_factor(s.material, s.inside_length)
+                                                 : Colour{1.0, 1.0, 1.0};
+                    d.density = 1.0;
+                    if (i == 0) {
+                        d.direction = di.reflected;
+                        d.weight = di.fresnel * volume;
+                    } else if (i == 1) {
+                        d.direction = di.total ? di.reflected : di.refracted;
+                        if (!di.total) {
+                            d.weight = ((1.0 - di.fresnel) *
+                                        refraction_weight(s.material, inside ? ior : 1.0,
+                                                          inside ? 1.0 : ior, s.radiance)) *
+                                       volume;
+                        }
+                    } else {
+                        cosine_draw();
+                    }
+                    return d;
+                }
+                case SurfaceKind::FROSTED: {
+                    if (i != 0) {
+                        cosine_draw();
+                        return d;
+                    }
+                    const Real branch =
+                        keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
+                    const LawSample draw = rough_dielectric_sample(
+                        s.material, s.side, s.back, -1.0 * s.along, branch, u, s.radiance);
+                    d.direction = draw.direction;
+                    d.density = draw.pdf;
+                    d.weight = draw.weight * (s.back ? volume_factor(s.material, s.inside_length)
+                                                     : Colour{1.0, 1.0, 1.0});
+                    return d;
+                }
                 case SurfaceKind::ROUGH: {
                     const Vec3 wo = -1.0 * s.along;
                     if (i == 0) {
@@ -189,6 +279,8 @@ namespace bolt {
                         k.density = cosine / PI;
                         break;
                     case SurfaceKind::MIRROR:
+                    case SurfaceKind::GLASS:
+                    case SurfaceKind::FROSTED:
                         break;
                     case SurfaceKind::ROUGH:
                         k.value = cosine * diffuse_base(s.material, s.side,

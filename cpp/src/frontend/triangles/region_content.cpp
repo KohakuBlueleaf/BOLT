@@ -134,7 +134,7 @@ namespace bolt {
             if (pc.face >= 0) {
                 // A surface in a face looks out of the region: a line leaving it along d
                 // above the surface leaves by that face at once; below it, it is into
-                // matter and absorbed.
+                // matter and absorbed (a transmitting surface lets it into the region).
                 const FaceGeometry& fg = geometry_.faces[static_cast<std::size_t>(pc.face)];
                 if (dot(d, fg.normal()) > 0.0) {
                     Meeting m;
@@ -145,7 +145,8 @@ namespace bolt {
                     m.point = from;
                     return m;
                 }
-                return absorbed(0.0);
+                // A transmitting surface lets the line into the region.
+                return pc.two_sided ? march(from, d, pc.plane) : absorbed(0.0);
             }
             return march(from, d, pc.plane);
         }

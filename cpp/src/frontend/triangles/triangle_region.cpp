@@ -105,10 +105,22 @@ namespace bolt {
         std::shared_ptr<const EmitterSet> emitters;
         std::uint64_t id = 0;
 
+        // The pieces of a dielectric are met from both sides (the back of a closed mesh is its
+        // inside): they are two-sided in the cell. A transmitting surface that is not built is
+        // refused here (surface_kind throws).
+        static std::vector<Piece> met_both_sides(const Scene& scene, std::vector<Piece> pieces) {
+            for (Piece& pc : pieces) {
+                pc.two_sided = pc.two_sided ||
+                               transmits(surface_kind(
+                                   scene.materials[static_cast<std::size_t>(pc.material)]));
+            }
+            return pieces;
+        }
+
         Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin,
               CellGeometry geometry, Real tolerance)
             : scene(std::move(s)),
-              content(pieces, origin, std::move(geometry), tolerance),
+              content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance),
               emitters(std::make_shared<const EmitterSet>(*scene, content)),
               id(content_id(*scene, content)) {}
 
@@ -147,7 +159,8 @@ namespace bolt {
             const Material& mat = scene->materials[static_cast<std::size_t>(pc.material)];
             a.kind = Answer::Kind::EVENT;
             a.point = m.point;
-            a.handle = pack_surface(pc, m.piece, m.back, m.point, line.direction);
+            a.handle = pack_surface(pc, m.piece, m.back, m.point, line.direction,
+                                    line.carries == Line::Carries::RADIANCE, m.distance);
             a.lines = ray_line_count(surface_kind(mat));
             if (mat.emitted.x > 0.0 || mat.emitted.y > 0.0 || mat.emitted.z > 0.0) {
                 a.value = line.weight * mat.emitted;
@@ -223,7 +236,7 @@ namespace bolt {
         }
         // An event: its ray line (a sharp or rough surface has one) and the field-law
         // line; it writes no row.
-        c.declaration.costs.max_event_lines = sharp ? 2 : 1;
+        c.declaration.costs.max_event_lines = sharp ? 3 : 1;
         c.declaration.costs.max_row_entries = 0;
         return c;
     }
