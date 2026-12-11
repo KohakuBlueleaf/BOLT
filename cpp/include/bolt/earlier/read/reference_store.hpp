@@ -73,7 +73,10 @@ namespace bolt {
         // `name` is kept in the header; throws std::runtime_error if the file cannot be
         // made, std::invalid_argument for a scene the record cannot hold (65536 regions or
         // more, 256 faces or more).
-        ReferenceWriter(const std::string& path, const std::string& name, const Scene& scene);
+        // A thread hands its crossings to the file in groups of whole particles of at least
+        // `flush_records` (a check makes it small to meet the group's edges often).
+        ReferenceWriter(const std::string& path, const std::string& name, const Scene& scene,
+                        std::size_t flush_records = 1 << 16);
         ~ReferenceWriter();
         ReferenceWriter(const ReferenceWriter&) = delete;
         ReferenceWriter& operator=(const ReferenceWriter&) = delete;
@@ -95,7 +98,9 @@ namespace bolt {
     class ReferenceReader {
     public:
         // Throws std::runtime_error with a sentence if the file is missing or is no store.
-        explicit ReferenceReader(const std::string& path);
+        // `read_records`: the records one read of the file takes (the chunk handed on is up
+        // to it, cut at a particle).
+        explicit ReferenceReader(const std::string& path, std::size_t read_records = 1 << 18);
         ~ReferenceReader();
         ReferenceReader(const ReferenceReader&) = delete;
         ReferenceReader& operator=(const ReferenceReader&) = delete;

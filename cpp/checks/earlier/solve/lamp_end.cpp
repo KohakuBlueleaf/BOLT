@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
     const Scene box = scene_by_name("box", 16, 9);
     const Interface room_itf = build_interface(room, 4, 2);
     const Interface box_itf = build_interface(box, 4, 2);
-    const LampEnd le_room = booked("room", room, room_itf, 64, 64);
+    const LampEnd le_room = booked("room", room, room_itf, 32, 32);
     booked("box", box, box_itf, 32, 32);
     const Scene sky = scene_by_name("open_sky", 16, 9);
     booked("open_sky", sky, build_interface(sky, 4, 2), 32, 32);
@@ -107,8 +107,8 @@ int main(int argc, char** argv) {
         const Scene m =
             transform_scene(*s, 10.0, normalize(Vec3{1.0, 2.0, 3.0}), 37.0, {3.0, -1.0, 2.0});
         const LampEnd& a = s == &room ? le_room : le_hp;
-        const LampEnd b = lamp(m, build_interface(m, 4, 2), s == &room ? 64 : 16,
-                               s == &room ? 64 : 16);
+        const LampEnd b = lamp(m, build_interface(m, 4, 2), s == &room ? 32 : 16,
+                               s == &room ? 32 : 16);
         Real d = 0.0;
         for (std::size_t e = 0; e < a.S.size(); ++e) {
             d = std::max(d, max_channel(100.0 * a.S[e] - b.S[e]));
@@ -119,8 +119,8 @@ int main(int argc, char** argv) {
         expect(d <= numerics().check_field_moved, "the moved scene has the same S");
     }
 
-    std::printf("S against particles (room, n 4, K 2, lamp 64x64)\n");
-    const ParticleCounts c = count_particles(room, room_itf, 62500, 32);
+    std::printf("S against particles (room, n 4, K 2, lamp 32x32)\n");
+    const ParticleCounts c = count_particles(room, room_itf, 15625, 16);
     const std::vector<Agreement> a = report_against_particles(room_itf, le_room.S, nullptr, c, false);
     const Real allowed = a[0].allowed + 4.0 * std::sqrt(a[0].allowed) + 2.0;
     Real tse = 0.0;

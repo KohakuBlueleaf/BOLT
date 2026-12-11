@@ -25,6 +25,7 @@
 // (6) The scatter density's normaliser against the mean the response reads: printed.
 // Arguments: none.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -39,7 +40,11 @@ using namespace bolt::quad;
 
 namespace {
 
-    constexpr long DRAWS = 1L << 20;
+    constexpr long DRAWS = 1L << 16;
+    // The quadrature's grid is this many times coarser (96 panels by 1024 azimuths for the
+    // albedo, 192 by 2048 for the histogram) and resolves the lobes that are that many times
+    // wider.
+    constexpr int GRID_COARSE = 4, HIST_COARSE = 2;
 
     struct Case {
         const char* name;
@@ -191,15 +196,20 @@ int main(int argc, char** argv) {
                           {"plastic 0.5", {0.8, 0.12, 0.08}, 0.0, 0.5},
                           {"plastic 1.0", {0.8, 0.12, 0.08}, 0.0, 1.0},
                           {"half 0.5", {0.7, 0.3, 0.2}, 0.5, 0.5}};
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto lap = [&](const char* what) {
+        std::printf("  (%s: %.1f s so far)\n", what,
+                    std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count());
+    };
     bool ok = reciprocity(cases, 8, side);
 
     // (2) The literal mix of the glTF appendix: a brute-force midpoint quadrature of
-    // 16000 x 6000 (polar x azimuth) points, the lobe at this angle being the narrowest
+    // 8000 x 3000 (polar x azimuth) points, the lobe at this angle being the narrowest
     // thing in the check; the law of 13.1 there by its draws.
     {
         Material m = material_of(cases[4]);
         const Vec3 wo = wo_of(0.1);
-        constexpr int NT = 16000, NP = 6000;
+        constexpr int NT = 8000, NP = 3000;
         Real a[3] = {0, 0, 0};
 #pragma omp parallel for reduction(+ : a[:3]) schedule(static)
         for (int i = 0; i < NT; ++i) {
@@ -225,12 +235,13 @@ int main(int argc, char** argv) {
             a[0], a[1], a[2], d.sum[0] / n, d.sum[1] / n, d.sum[2] / n);
     }
 
+    lap("(1) and (2)");
     // (3) The albedo on the grid.
     const Real roughness[] = {0.05, 0.15, 0.3, 0.6, 1.0};
     const Real metallic[] = {0.0, 0.5, 1.0};
     const Colour bases[] = {{0.95, 0.95, 0.95}, {0.9, 0.5, 0.2}};
     const Real grid_cosines[] = {0.05, 0.1, 0.4, 0.75, 1.0};
-    const long grid_draws = 1L << 18;
+    const long grid_draws = 1L << 16;
     Real worst_excess = -1.0, worst_table = 0.0;
     long id = 1000, grid_cases = 0, failed = 0;
     for (Real r : roughness) {
@@ -247,9 +258,9 @@ int main(int argc, char** argv) {
                     const Real n = static_cast<Real>(grid_draws);
                     const Colour closed = rough_albedo(m, co);
                     Colour quad = closed;
-                    bool have_quad = resolves(r, co);
+                    bool have_quad = resolves(r, co, GRID_COARSE);
                     if (have_quad) {
-                        quad = quadrature(m, side, wo).albedo;
+                        quad = quadrature(m, side, wo, false, GRID_COARSE).albedo;
                     }
                     for (int ch = 0; ch < 3; ++ch) {
                         const Real mean = d.sum[ch] / n;
@@ -296,20 +307,21 @@ int main(int argc, char** argv) {
         grid_ok ? "ok" : "FAIL");
     ok = grid_ok && ok;
 
+    lap("(3)");
     // (4) The sampler against its density.
     const Real cosines[] = {0.1, 0.4, 0.75, 1.0};
     id = 0;
     for (const Case& c : cases) {
         const Material m = material_of(c);
         for (Real co : cosines) {
-            if (!resolves(c.roughness, co)) {
+            if (!resolves(c.roughness, co, HIST_COARSE)) {
                 std::printf("%-12s cos_o %.2f  skipped: the quadrature does not resolve "
                             "the lobe\n",
                             c.name, co);
                 continue;
             }
             const Vec3 wo = wo_of(co);
-            const Quadrature q = quadrature(m, side, wo, true);
+            const Quadrature q = quadrature(m, side, wo, true, HIST_COARSE);
             const Draws d = draw(m, side, wo, id++, DRAWS);
             const Real n = static_cast<Real>(DRAWS);
             Real zmax = 0.0;
@@ -341,6 +353,7 @@ int main(int argc, char** argv) {
             ok = good && ok;
         }
     }
+    lap("(4)");
     // (5) The weights of the draw: the largest over the mean, by case.
     {
         struct Row {

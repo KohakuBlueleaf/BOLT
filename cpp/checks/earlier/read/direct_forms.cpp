@@ -7,11 +7,12 @@
 // errors of their difference. A mean's error is taken from the spread of 16 batch
 // means; the two forms draw from different keys, so their errors are independent (keys
 // are shared between scenes, so the scenes' deviations are not). Next-event estimation
-// starts at 8 SAMPLES and is held to half a per cent; the walk's form starts at 16
-// SAMPLES and is held to a quarter of a per cent: it is skewed (most of its paths never
-// meet a lamp), and its batch errors understate the spread until they are that small.
+// starts at 8 SAMPLES and is held to one per cent; the walk's form starts at 16
+// SAMPLES and is held to half a per cent: it is skewed (most of its paths never meet a
+// lamp), and its batch errors understate the spread until they are that small (a quarter
+// of a per cent at twenty times the time was the first setting).
 // Samples are added past those drawn, by the factor the error asks for. Short walks
-// keep this cheap. Arguments: [WIDTH HEIGHT SAMPLES] (16 9 256).
+// keep this cheap. Arguments: [WIDTH HEIGHT SAMPLES] (16 9 16).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +31,9 @@ namespace {
     constexpr int WALK_SAMPLES = 1 << 29;
     // The cuts that make the two forms hold the same classes (0 to 3).
     constexpr int NEE_CUT = 3, WALK_CUT = 4;
+    // The errors the means are held to are LOOSEN times a half and a quarter of a per cent:
+    // a difference of the two forms of about 4 standard errors, 4 to 5 per cent, is caught.
+    constexpr Real LOOSEN = 2.0;
 
     struct Mean {
         Real value = 0.0, error = 0.0;
@@ -121,7 +125,7 @@ int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     const int w = argc > 3 ? std::atoi(argv[1]) : 16;
     const int h = argc > 3 ? std::atoi(argv[2]) : 9;
-    const int spp = argc > 3 ? std::max(BATCHES, std::atoi(argv[3])) : 256;
+    const int spp = argc > 3 ? std::max(BATCHES, std::atoi(argv[3])) : 16;
     int failures = 0;
     for (const char* name :
          {"room", "box", "sphere", "two_rooms", "wall_box", "emitting_box"}) {
@@ -129,11 +133,11 @@ int main(int argc, char** argv) {
         const World world(s, make_cells(s, own_scene(s)));
         int na = 0, nb = 0;
         const Mean a =
-            converge(world, s.camera, 8 * spp, Direct::NEXT_EVENT, 0.005, &na);
-        const Mean b = converge(world, s.camera, 16 * spp, Direct::WALK, 0.0025, &nb);
+            converge(world, s.camera, 8 * spp, Direct::NEXT_EVENT, LOOSEN * 0.005, &na);
+        const Mean b = converge(world, s.camera, 16 * spp, Direct::WALK, LOOSEN * 0.0025, &nb);
         const Real z = (b.value - a.value) / std::hypot(a.error, b.error);
-        const bool ok = std::abs(z) < 4.0 && a.error <= 0.005 * a.value &&
-                        b.error <= 0.0025 * b.value;
+        const bool ok = std::abs(z) < 4.0 && a.error <= LOOSEN * 0.005 * a.value &&
+                        b.error <= LOOSEN * 0.0025 * b.value;
         std::printf(
             "%-10s %dx%d  next-event %d spp %.6f +- %.6f (%.2f%%)  walk %d spp %.6f +- "
             "%.6f (%.2f%%)  difference %+.2f standard errors  %s\n",

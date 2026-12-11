@@ -16,8 +16,14 @@
 //     estimator's picture 12 times finer.
 // (4) room (no sharp surface): F is empty: the light tracer finds no particle of F and
 //     adds 0, and the estimator without F equals it with F to the bit.
-// Arguments: [WIDTH HEIGHT SAMPLES PARTICLES] (16 9 128 4000000; the estimator's
-// picture is 6 times finer, so a coarse pixel has 36 x SAMPLES lines).
+// Arguments: [WIDTH HEIGHT SAMPLES PARTICLES] (16 9 16 100000; the estimator's picture is 6
+// times finer, so a coarse pixel has 36 x SAMPLES lines; the small lamp (2) and the glass
+// ball take a quarter of the samples (the glass ball of the particles too: its lines make
+// thousands of events). The estimator is the noisy side: at these counts (1) judges F's
+// total to about 6 percent and so catches a fault of 25 percent; (2) and (3) are there
+// to run the small lamp and the glass and judge only a fault of the order of the total.
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -200,11 +206,20 @@ int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     const int w = argc > 4 ? std::atoi(argv[1]) : 16;
     const int h = argc > 4 ? std::atoi(argv[2]) : 9;
-    const int samples = argc > 4 ? std::atoi(argv[3]) : 128;
-    const long particles = argc > 4 ? std::atol(argv[4]) : 4000000;
+    const int samples = argc > 4 ? std::atoi(argv[3]) : 16;
+    const long particles = argc > 4 ? std::atol(argv[4]) : 100000;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto lap = [&](const char* what) {
+        std::printf("  (%s: %.1f s so far)\n", what,
+                    std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count());
+    };
     bool ok = compare("mirror_tilt_wide", w, h, samples, particles, true);
-    ok = compare("mirror_tilt", w, h, samples, particles, false) && ok;
-    ok = compare("glass_caustic", w, h, samples, particles / 4, true, true) && ok;
+    lap("mirror_tilt_wide");
+    ok = compare("mirror_tilt", w, h, std::max(1, samples / 4), particles, false) && ok;
+    lap("mirror_tilt");
+    ok = compare("glass_caustic", w, h, std::max(1, samples / 4), particles / 4, true, true) && ok;
+    lap("glass_caustic");
     ok = empty(w, h, 4, particles / 10) && ok;
+    lap("room");
     return ok ? 0 : 1;
 }

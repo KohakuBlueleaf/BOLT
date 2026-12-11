@@ -1,6 +1,6 @@
 // Check: the cell-free particles (read/particles, solve/truth's count_particles) cover every
 // scene class: the rooms, the stages of the kit, the textured, rough and mirror scenes, the
-// medium and the environment. On each scene of the list, with 3000 particles of the lamps
+// medium and the environment. On each scene of the list, with 150 particles of the lamps
 // (the environment's for env_constant):
 // - the ledger closes: emitted + entered = absorbed + sink + cut, and for every region flux out
 //   - flux in = emitted in it - absorbed in it - cut in it, each to 1e-12 of the power;
@@ -10,7 +10,10 @@
 //   from the crossings alone and keyed by the particle's number (not by the thread's state):
 //   S the first exit after the particle's first smoothing event or scattering, u every exit
 //   after one, xu every entry after one, to 1e-12 of the power.
-// Arguments: [PARTICLES] (3000).
+// Arguments: [PARTICLES] (150: every identity here is exact or a count of flux that must be 0;
+// rough_row (ten balls of 36,480 triangles, 7 s to build) is left to glossy_gold, mat_rough_row,
+// mat_plastic and mat_metal, which hold the same law on meshes as large).
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -36,6 +39,15 @@ namespace {
     }
 
     bool run(const std::string& name, long particles) {
+        const auto started = std::chrono::steady_clock::now();
+        struct Lap {
+            std::chrono::steady_clock::time_point t0;
+            ~Lap() {
+                std::printf("      (%.1f s)\n",
+                            std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0)
+                                .count());
+            }
+        } lap{started};
         const Scene s = scene_by_name(name, 16, 9);
         const bool environment = s.environment.x + s.environment.y + s.environment.z > 0.0 &&
                                  name == "env_constant";
@@ -137,12 +149,12 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const long particles = argc > 1 ? std::atol(argv[1]) : 3000;
+    const long particles = argc > 1 ? std::atol(argv[1]) : 150;
     bool ok = true;
     for (const char* name :
          {"room", "steps", "slit", "three_rooms", "sphere", "mirror_wall", "blog_mirror",
           "mat_diffuse", "cell_contact", "cell_turned", "contact_stage", "tex_base",
-          "glossy_gold", "rough_row", "cell_medium", "env_constant", "mat_plastic",
+          "glossy_gold", "cell_medium", "env_constant", "mat_plastic",
           "mat_metal", "mat_rough_row", "light_rect"}) {
         ok = run(name, particles) && ok;
     }

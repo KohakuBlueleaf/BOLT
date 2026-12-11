@@ -18,7 +18,8 @@
 //     it has visit_events 0 (a sharp surface is not a smoothing event), some have
 //     visit_sharp_events > 0, and none has fewer sharp events since its last smoothing
 //     event than in the visit.
-// Arguments: [PARTICLES] (100000; the hand-in's run used 4e6).
+// Arguments: [PARTICLES] (20000: the identities of (1), (2) and (4) are exact; (3) is held to 3
+// standard errors a face, so that a lamp light passed to the wrong face is caught).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -261,7 +262,7 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const long count = argc > 1 ? std::atol(argv[1]) : 100000;
+    const long count = argc > 1 ? std::atol(argv[1]) : 20000;
     bool ok = partition("big_lamp", count);
     ok = partition("sphere", count) && ok;
     ok = empty_region(count) && ok;

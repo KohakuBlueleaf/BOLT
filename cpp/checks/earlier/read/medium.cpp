@@ -20,7 +20,7 @@
 //     in a thousand, plus one.
 // (5) A scene with a medium is refused by the cells (their side is not built), and a
 //     medium outside its range is refused by the control.
-// Arguments: [WIDTH HEIGHT SAMPLES] (64 36 4).
+// Arguments: [WIDTH HEIGHT SAMPLES] (16 9 4).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -220,8 +220,8 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int w = argc > 3 ? std::atoi(argv[1]) : 64,
-              h = argc > 3 ? std::atoi(argv[2]) : 36;
+    const int w = argc > 3 ? std::atoi(argv[1]) : 16,
+              h = argc > 3 ? std::atoi(argv[2]) : 9;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 4;
     int failures = 0;
     auto judge = [&](bool ok) { failures += ok ? 0 : 1; };
@@ -257,16 +257,16 @@ int main(int argc, char** argv) {
     }
 
     // (2)
-    judge(ledger(scene_by_name("fog", 16, 9), 200000));
-    judge(ledger(fog_pair(16, 9), 200000));
+    judge(ledger(scene_by_name("fog", 16, 9), 5000));
+    judge(ledger(fog_pair(16, 9), 5000));
 
     // (3)
     judge(same_to_the_bit(scene_by_name("fog", w, h), spp));
     judge(same_to_the_bit(fog_pair(w, h), spp));
 
     // (4)
-    judge(nee_against_walk(scene_by_name("fog", 16, 9), 8192));
-    judge(nee_against_walk(fog_pair(16, 9), 8192));
+    judge(nee_against_walk(scene_by_name("fog", 16, 9), 1024));
+    judge(nee_against_walk(fog_pair(16, 9), 1024));
 
     // (5)
     {

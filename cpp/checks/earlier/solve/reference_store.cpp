@@ -1,6 +1,7 @@
 // Check: the reference store (read/reference_store.hpp) holds the cell-free particles'
 // crossings and the tally made from the file is the tally made from the live particles.
-// On `room` (4 batches of 20000 particles of the lamp, an interface of n 4, K 4):
+// On `room` (4 batches of 2000 particles of the lamp, an interface of n 4, K 4; the file's
+// groups are 1000 records and a read 4000, so the edges of both are met many times):
 // (1) with ONE thread, the counts S, u, xu (their means, their errors, the batches' totals,
 //     the flux placed on no entry) built by count_particles_from_store equal, bit for bit,
 //     those built by the same tally (EntryTally) from the live crossings of the same
@@ -34,7 +35,10 @@ using namespace bolt;
 namespace {
 
     constexpr int BATCHES = 4;
-    constexpr long PER_BATCH = 20000;
+    constexpr long PER_BATCH = 2000;
+    // Small groups and small reads, so that the file's group edges and a read's cut of a
+    // particle (its carry) are met many times in a store this small.
+    constexpr std::size_t FLUSH = 1000, READ = 4000;
 
     Real total(Colour c) {
         return c.x + c.y + c.z;
@@ -78,7 +82,7 @@ namespace {
     ParticleCounts store_and_count_live(const Scene& scene, const Interface& itf,
                                         const std::string& path, ParticleLedger* ledger,
                                         std::uint64_t* crossings, std::uint64_t* bytes) {
-        ReferenceWriter writer(path, "room", scene);
+        ReferenceWriter writer(path, "room", scene, FLUSH);
         EntryTally tally(itf);
         for (int b = 0; b < BATCHES; ++b) {
             writer.begin_batch(REFERENCE_LAMPS, static_cast<std::uint64_t>(b), PER_BATCH);
@@ -115,7 +119,7 @@ int main(int argc, char** argv) {
         std::uint64_t crossings = 0, bytes = 0;
         const ParticleCounts live =
             store_and_count_live(scene, itf, path, &first_ledger, &crossings, &bytes);
-        const ReferenceReader reader(path);
+        const ReferenceReader reader(path, READ);
         reader.require_scene(scene);
         const ParticleCounts stored = count_particles_from_store(reader, itf);
         Real power = 0.0;

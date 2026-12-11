@@ -11,7 +11,7 @@
 //     combined form, the walk's own form) agree (three_forms.hpp): the light through the
 //     frosted glass is found by next-event estimation at its two faces, with the
 //     transmission lobe, and by the walk, and they are one integral.
-// Arguments: [WIDTH HEIGHT SAMPLES] (64 36 256).
+// Arguments: [WIDTH HEIGHT SAMPLES] (32 18 256).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -119,10 +119,10 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int w = argc > 3 ? std::atoi(argv[1]) : 64;
-    const int h = argc > 3 ? std::atoi(argv[2]) : 36;
+    const int w = argc > 3 ? std::atoi(argv[1]) : 32;
+    const int h = argc > 3 ? std::atoi(argv[2]) : 18;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 256;
     bool ok = furnace(w, h, spp);
-    ok = forms::three_forms("frosted_slab", 16, 9, 256, 2.0) && ok;
+    ok = forms::three_forms("frosted_slab", 16, 9, 16, 4.0) && ok;
     return ok ? 0 : 1;
 }

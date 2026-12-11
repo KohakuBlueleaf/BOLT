@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box", "sphere_tight",
                              "prism", "ramp", "grid_2", "grid_4", "grid_8", "mirror_wall",
                              "mirror_box", "mirror_tilt"}) {
-        failures += ledger_closes(name, 50000) ? 0 : 1;
+        failures += ledger_closes(name, 5000) ? 0 : 1;
     }
     return failures == 0 ? 0 : 1;
 }

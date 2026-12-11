@@ -22,9 +22,10 @@ namespace bolt::quad {
 
     // True if the quadrature resolves the specular lobe of a material of roughness r seen
     // at cos_o: the lobe's width in the azimuth is about 2 alpha cos_o, to be several
-    // steps of the grid (alpha = r^2).
-    inline bool resolves(Real roughness, Real cos_o) {
-        return roughness * roughness * cos_o >= 0.006;
+    // steps of the grid (alpha = r^2). On a grid `coarse` times coarser (quadrature's
+    // argument) the lobe has to be that many times wider.
+    inline bool resolves(Real roughness, Real cos_o, int coarse = 1) {
+        return roughness * roughness * cos_o >= 0.006 * coarse;
     }
 
     // A frame whose normal is m.
@@ -52,6 +53,7 @@ namespace bolt::quad {
         Real a[3] = {0.0, 0.0, 0.0}, p = 0.0, g1 = 0.0, g2 = 0.0;
         Real mass[THETA_BINS * PHI_BINS] = {};
         const Real panel = 0.5 * PI / panels_used;
+        const int step = PANELS / panels_used;
         int theta_bin[PANELS];
         for (int i = 0, b = 0; i < PANELS; ++i) {
             b += i >= EDGE[b + 1] ? 1 : 0;
@@ -79,7 +81,7 @@ namespace bolt::quad {
                     g1 += w * r.pdf * c * c;
                     g2 += w * r.pdf * dot(wi, side.t1) * dot(wi, side.t1);
                     if (histogram) {
-                        mass[theta_bin[i] * PHI_BINS + j / (n_phi / PHI_BINS)] +=
+                        mass[theta_bin[i * step] * PHI_BINS + j / (n_phi / PHI_BINS)] +=
                             w * r.pdf;
                     }
                 }
@@ -95,10 +97,12 @@ namespace bolt::quad {
         return q;
     }
 
+    // `coarse` (a divisor of PANELS and N_PHI): the grid's panels and azimuths each
+    // `coarse` times fewer, for a check that needs the albedo and not the finest lobe.
     inline Quadrature quadrature(const Material& m, const Frame& side, Vec3 wo,
-                                 bool histogram = false) {
+                                 bool histogram = false, int coarse = 1) {
         return quadrature_of([&](Vec3 wi) { return rough_response(m, side, wo, wi); },
-                             side, histogram);
+                             side, histogram, PANELS / coarse, N_PHI / coarse);
     }
 
     // The histogram cell of a direction above `side`.

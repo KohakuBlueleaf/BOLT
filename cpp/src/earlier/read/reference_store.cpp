@@ -15,10 +15,6 @@ namespace bolt {
 
         constexpr char MAGIC[8] = {'B', 'O', 'L', 'T', 'R', 'E', 'F', '1'};
         constexpr std::uint32_t BLOCK_MAGIC = 0x314b4c42;  // "BLK1"
-        // Records a thread keeps before it hands them to the file, and the records a read
-        // takes at once.
-        constexpr std::size_t FLUSH_RECORDS = 1 << 16;
-        constexpr std::size_t READ_RECORDS = 1 << 18;
 
         struct FileHeader {
             char magic[8];
@@ -159,6 +155,7 @@ namespace bolt {
         std::string path;
         std::mutex lock;
         std::vector<std::vector<StoredCrossing>> buffers;
+        std::size_t flush_records = 0;
         long block_at = 0;
         BlockHeader block{};
         std::uint64_t total_bytes = 0, total_crossings = 0;
@@ -181,8 +178,9 @@ namespace bolt {
     };
 
     ReferenceWriter::ReferenceWriter(const std::string& path, const std::string& name,
-                                     const Scene& scene)
+                                     const Scene& scene, std::size_t flush_records)
         : impl_(new Impl) {
+        impl_->flush_records = flush_records;
         for (const Region& r : scene.regions) {
             if (r.face_count() > 255) {
                 throw std::invalid_argument("reference store: a region has 256 faces or more");
@@ -234,7 +232,7 @@ namespace bolt {
         std::vector<StoredCrossing>& buffer = m.buffers[static_cast<std::size_t>(thread)];
         // A buffer is handed over whole particles at a time: only when a new particle
         // starts.
-        if (c.ordinal == 0 && buffer.size() >= FLUSH_RECORDS) {
+        if (c.ordinal == 0 && buffer.size() >= m.flush_records) {
             m.flush(buffer);
         }
         buffer.push_back(to_stored(c));
@@ -273,6 +271,7 @@ namespace bolt {
         std::FILE* file = nullptr;
         FileHeader header{};
         std::string name;
+        std::size_t read_records = 0;
         struct Block {
             BlockHeader h;
             long data_at;
@@ -280,8 +279,10 @@ namespace bolt {
         std::vector<Block> blocks;
     };
 
-    ReferenceReader::ReferenceReader(const std::string& path) : impl_(new Impl) {
+    ReferenceReader::ReferenceReader(const std::string& path, std::size_t read_records)
+        : impl_(new Impl) {
         Impl& m = *impl_;
+        m.read_records = read_records;
         m.path = path;
         m.file = std::fopen(path.c_str(), "rb");
         if (m.file == nullptr) {
@@ -369,9 +370,8 @@ namespace bolt {
         Impl& m = *impl_;
         const std::vector<StoredBatch> listed = batches(source);
         std::size_t next = 0;
-        std::vector<StoredCrossing> raw(READ_RECORDS);
+        std::vector<StoredCrossing> raw(m.read_records);
         std::vector<Crossing> converted;
-        converted.reserve(READ_RECORDS);
         for (const Impl::Block& b : m.blocks) {
             if (b.h.source != source) {
                 continue;
@@ -406,9 +406,10 @@ namespace bolt {
                                                  "a read's buffer");
                     }
                 }
-                converted.clear();
+                converted.resize(upto);
+#pragma omp parallel for schedule(static)
                 for (std::size_t i = 0; i < upto; ++i) {
-                    converted.push_back(from_stored(raw[i]));
+                    converted[i] = from_stored(raw[i]);
                 }
                 chunk(converted.data(), converted.size());
                 carried = have - upto;

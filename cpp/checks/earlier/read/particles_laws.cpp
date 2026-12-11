@@ -12,7 +12,9 @@
 // The laws, each on one small scene: Lambert, mirror, the metallic-roughness law at two
 // roughnesses (a plastic of roughness 0.15, a gold metal of 0.6), a texture (tex_base's ball),
 // smooth glass, frosted glass (0.3), the medium at g = 0 and at g = 0.7.
-// Arguments: [BATCHES PER_BATCH RAYS] (20 4000 40000).
+// Arguments: [BATCHES PER_BATCH RAYS] (10 600 4000: a face's flux to about 4 percent of the
+// particles' error, so a law's flux wrong by 15 percent is beyond 4.5 standard errors).
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -68,6 +70,7 @@ namespace {
             std::printf("%-22s no region %s\n", name.c_str(), region.c_str());
             return false;
         }
+        const auto started = std::chrono::steady_clock::now();
         const Region& reg = s.regions[ri];
         const int faces = reg.face_count();
         const int threads = omp_get_max_threads();
@@ -154,6 +157,8 @@ namespace {
                 ok = good && ok;
             }
         }
+        std::printf("  (%.1f s)\n",
+                    std::chrono::duration<Real>(std::chrono::steady_clock::now() - started).count());
         return ok;
     }
 
@@ -161,13 +166,17 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int batches = argc > 3 ? std::atoi(argv[1]) : 20;
-    const long per_batch = argc > 3 ? std::atol(argv[2]) : 4000;
-    const long rays = argc > 3 ? std::atol(argv[3]) : 40000;
+    const int batches = argc > 3 ? std::atoi(argv[1]) : 10;
+    const long per_batch = argc > 3 ? std::atol(argv[2]) : 600;
+    const long rays = argc > 3 ? std::atol(argv[3]) : 4000;
     bool ok = true;
-    auto ball = [&](const std::string& name, Material m, int lat = 16, int lon = 32) {
+    // `share` of the counts: a law whose particles walk long (the smooth glass ball traps a
+    // particle in its flat faces for thousands of crossings) takes a part of them.
+    auto ball = [&](const std::string& name, Material m, Real share = 1.0, int lat = 16,
+                    int lon = 32) {
         const Scene s = scene_law_ball(16, 9, m, lat, lon);
-        return law(name, s, "ball", batches, per_batch, rays);
+        return law(name, s, "ball", batches, static_cast<long>(share * per_batch),
+                   static_cast<long>(share * rays));
     };
     Material lambert;
     lambert.rho = {0.8, 0.4, 0.2};
@@ -194,10 +203,10 @@ int main(int argc, char** argv) {
     glass.transmission = 1.0;
     glass.roughness = 0.0;
     glass.ior = 1.5;
-    ok = ball("smooth glass", glass) && ok;
+    ok = ball("smooth glass", glass, 0.25) && ok;
     Material frosted = glass;
     frosted.roughness = 0.3;
-    ok = ball("frosted glass, roughness 0.3", frosted) && ok;
+    ok = ball("frosted glass, roughness 0.3", frosted, 0.5) && ok;
     ok = law("texture (tex_base's ball)", scene_by_name("tex_base", 16, 9), "noise_ball", batches,
              per_batch, rays) && ok;
     for (Real g : {0.0, 0.7}) {

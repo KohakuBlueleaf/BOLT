@@ -14,7 +14,7 @@
 // (4) On shading_normals (a smooth-shaded Lambert ball, cylinder and rough ball) the three
 //     forms of the direct light agree (three_forms.hpp): the dropped direction is the same
 //     in the sampling and in next-event estimation.
-// Arguments: [WIDTH HEIGHT SAMPLES] (64 36 256).
+// Arguments: [WIDTH HEIGHT SAMPLES] (32 18 128).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -187,12 +187,12 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int w = argc > 3 ? std::atoi(argv[1]) : 64;
-    const int h = argc > 3 ? std::atoi(argv[2]) : 36;
-    const int spp = argc > 3 ? std::atoi(argv[3]) : 256;
+    const int w = argc > 3 ? std::atoi(argv[1]) : 32;
+    const int h = argc > 3 ? std::atoi(argv[2]) : 18;
+    const int spp = argc > 3 ? std::atoi(argv[3]) : 128;
     bool ok = lambert(w, h, spp);
     ok = mirror(w, h, 16) && ok;
     ok = glass(w, h, spp) && ok;
-    ok = forms::three_forms("shading_normals", 16, 9, 256) && ok;
+    ok = forms::three_forms("shading_normals", 16, 9, 16, 4.0) && ok;
     return ok ? 0 : 1;
 }

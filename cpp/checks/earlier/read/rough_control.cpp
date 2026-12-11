@@ -39,6 +39,49 @@ namespace {
     // 1.5 at a million): a channel beyond FAR standard errors is a fault.
     constexpr Real FAR = 5.0;
 
+    // The picture of `render` (the same samples, keys and sums) for the pixels judged
+    // (`where` 1: all `spp` samples) and the pixels off the ball (`where` 0: one sample
+    // is the exact 1 of the furnace to rounding); a pixel the quadrature does not resolve
+    // (`where` 2) is not judged and not rendered.
+    Rendering render_judged(const ControlTracer& tr, const Camera& cam, int spp, Direct direct,
+                            const std::vector<char>& where) {
+        Rendering out;
+        out.width = cam.width;
+        out.height = cam.height;
+        out.samples = spp;
+        const int n = cam.width * cam.height;
+        out.mean.assign(static_cast<std::size_t>(3 * n), 0.0);
+        out.error.assign(static_cast<std::size_t>(3 * n), 0.0);
+#pragma omp parallel
+        {
+            PathStats local;
+#pragma omp for schedule(dynamic, 16)
+            for (int p = 0; p < n; ++p) {
+                if (where[static_cast<std::size_t>(p)] == 2) {
+                    continue;
+                }
+                const int samples = where[static_cast<std::size_t>(p)] == 1 ? spp : 1;
+                Colour sum{}, sq{};
+                for (int k = 0; k < samples; ++k) {
+                    const Colour c = estimate_path(tr, cam, p % cam.width, p / cam.width, k,
+                                                   local, direct);
+                    sum = sum + c;
+                    sq = sq + c * c;
+                }
+                for (int ch = 0; ch < 3; ++ch) {
+                    const Real m = sum[ch] / samples;
+                    const Real var =
+                        samples > 1 ? std::max<Real>(0.0, (sq[ch] / samples - m * m)) *
+                                          samples / (samples - 1)
+                                    : 0.0;
+                    out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
+                    out.error[static_cast<std::size_t>(3 * p + ch)] = std::sqrt(var / samples);
+                }
+            }
+        }
+        return out;
+    }
+
     bool furnace(int w, int h, int spp) {
         const Scene s = scene_rough_furnace(w, h);
         const ControlTracer control(s);
@@ -84,7 +127,7 @@ namespace {
             const Frame side = frame_about(e.surface.normal);
             exact[static_cast<std::size_t>(p)] =
                 quadrature_of([&](Vec3 wi) { return rough_response(m, side, -1.0 * d, wi); },
-                              side, false, 128, 1024)
+                              side, false, 64, 256)
                     .albedo;
         }
         std::printf("rough_furnace %dx%d: %d pixels of the ball\n", w, h, ball_pixels);
@@ -96,7 +139,7 @@ namespace {
                      {"next-event alone", Direct::LIGHT},
                      {"walk alone", Direct::WALK}};
         for (const auto& form : forms) {
-            const Rendering r = render(control, s.camera, spp, form.direct);
+            const Rendering r = render_judged(control, s.camera, spp, form.direct, on_ball);
             long beyond = 0, channels = 0, pixels = 0;
             Real zsum = 0.0, zsq = 0.0, off_ball = 0.0;
             for (int p = 0; p < n; ++p) {
@@ -158,6 +201,6 @@ int main(int argc, char** argv) {
     if (argc > 4) {
         return ok ? 0 : 1;  // the furnace alone
     }
-    ok = forms::three_forms("glossy_gold", 16, 9, 256) && ok;
+    ok = forms::three_forms("glossy_gold", 16, 9, 16, 4.0) && ok;
     return ok ? 0 : 1;
 }

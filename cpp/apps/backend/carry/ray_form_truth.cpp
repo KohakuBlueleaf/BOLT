@@ -28,7 +28,8 @@
 //   keys    n, K (the cells' bins), hm, q, s (the assembly's lattices), lp, ld (the
 //           builder), events, steps (the walks' cuts; events 0 takes the scene's walk
 //           cut), calls, per_call (the tally: calls of two batches of per_call
-//           particles), ref (the reference store: a file, or a folder holding it under the
+//           particles; 8 and 10000: with no key a run is seconds and the faces that
+//           carry light have a few tenths of a percent of error), ref (the reference store: a file, or a folder holding it under the
 //           scene's name; the folder of the environment BOLT_REFERENCE if not given; its
 //           batches are the cell-free batches), stream, show (how many worst items to print), probe (PIECE:SIDE:SQUARE,...:
 //           print those entries' values in every call and batch).
@@ -358,8 +359,8 @@ int main(int argc, char** argv) {
     const int hm = static_cast<int>(key("hm", 8)), q = static_cast<int>(key("q", 4)),
               s = static_cast<int>(key("s", 8));
     const int lp = static_cast<int>(key("lp", 3)), ld = static_cast<int>(key("ld", 6));
-    const int calls = static_cast<int>(key("calls", 16));
-    const long per_call = key("per_call", 200000);
+    const int calls = static_cast<int>(key("calls", 8));
+    const long per_call = key("per_call", 10000);
     const std::string ref = keys.count("ref") ? keys["ref"] : "";
     const int stream = static_cast<int>(key("stream", 11));
     const int show = static_cast<int>(key("show", 6));

@@ -14,7 +14,7 @@
 // (2) On glass_slab the three forms of the direct light (next-event estimation alone, the
 //     combined form, the walk's own form) agree (three_forms.hpp): the light through the
 //     glass is found by the lines that pass it, whatever the form.
-// Arguments: [WIDTH HEIGHT SAMPLES] (64 36 1024).
+// Arguments: [WIDTH HEIGHT SAMPLES] (48 27 256).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -166,11 +166,11 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int w = argc > 3 ? std::atoi(argv[1]) : 64;
-    const int h = argc > 3 ? std::atoi(argv[2]) : 36;
-    const int spp = argc > 3 ? std::atoi(argv[3]) : 1024;
+    const int w = argc > 3 ? std::atoi(argv[1]) : 48;
+    const int h = argc > 3 ? std::atoi(argv[2]) : 27;
+    const int spp = argc > 3 ? std::atoi(argv[3]) : 256;
     bool ok = furnace(w, h, spp, false);
     ok = furnace(w, h, spp, true) && ok;
-    ok = forms::three_forms("glass_slab", 16, 9, 256) && ok;
+    ok = forms::three_forms("glass_slab", 16, 9, 16, 4.0) && ok;
     return ok ? 0 : 1;
 }

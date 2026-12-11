@@ -257,7 +257,7 @@ int main(int argc, char** argv) {
     std::printf("the furnace, Le 1, rho 0.5: u is the reflected part, Le rho / (1 - rho)\n");
     const Scene f = scene_by_name("furnace", 16, 9);
     Real last = 2.0, last_in = 1e300, last_pos = 1e300;
-    for (const auto& [l_p, l_d] : {std::pair{4, 2}, std::pair{8, 4}, std::pair{16, 8}}) {
+    for (const auto& [l_p, l_d] : {std::pair{4, 2}, std::pair{6, 3}, std::pair{8, 4}}) {
         const Run r = run(f, 4, 2, l_p, l_d, 4, 16, 4 * l_p, 2 * l_d);
         const Real want = 0.5 / (1.0 - 0.5);
         Real total = 0.0, nu = 0.0, worst = 0.0, mean = 0.0;
