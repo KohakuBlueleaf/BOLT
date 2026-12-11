@@ -44,9 +44,10 @@ namespace bolt {
         // bit) is the previous round's, and those that changed (all of them in round 0).
         int cells_unchanged = 0, cells_changed = 0;
         // The operators: cells the framework's builder built, cells that took a built part
-        // from the cache, cells that expressed their own, and the lines the builder walked;
-        // of those lines, the share in cells whose key had not changed (what a cache kept
-        // between rounds would have spared), by the cell's entries.
+        // from the cache (the cache lives one call), cells that expressed their own, and the
+        // lines the builder walked; of the cells the builder built or took from the cache,
+        // those whose key was the previous round's (what a cache kept between rounds would
+        // have spared).
         long builds = 0, cache_hits = 0, expressed = 0, builder_lines = 0;
         int builder_cells_unchanged = 0;
         // The lamp side's lines (both streams) and answers.
