@@ -462,6 +462,13 @@ namespace bolt {
                     lines.push_back(child);
                 }
             }
+            // A draw of weight 0 carries nothing (an event whose field law has no weight:
+            // a glass ball, a forward-peaked medium): it is not carried.
+            lines.erase(std::remove_if(lines.begin(), lines.end(),
+                                       [](const Packet& q) {
+                                           return !(largest(q.weight) > 0.0);
+                                       }),
+                        lines.end());
             st.lattice_lines += static_cast<long>(lines.size());
             // The reader's own light (section 7), needed only where the boundary is
             // neither end: the direct light and the same lines read at their first face,

@@ -1265,7 +1265,19 @@ shift of every lattice) and the standard error of that mean.
   camera line (the sharp chain: weight by the draw, not connected, a new event of its own
   later); (iv) its field part: the lattice of `g x g` draws of the field-law line
   `line(h, n, u)`, `u` shifted by a keyed offset, each a **reader line**: connected where the
-  event has a kernel, weight by the draw, standing for `1/g^2` of the event.
+  event has a kernel, weight by the draw, standing for `1/g^2` of the event (a draw of weight
+  0 is not carried). **The work along one path is bounded by its length.** A lattice is drawn
+  only at an event met by a CAMERA line, and a camera line is the camera's own line and the
+  ray lines (iii) of the events of that chain: so there is at most one lattice an event of the
+  camera's own chain (a mirror seen by the camera, then a wall: the wall's event is the first
+  event with a field law and gets the lattice that integrates the pixel's light). Every line of
+  a lattice and every line that descends from one, ray lines of its events included, is a
+  reader line of that lattice's tree and takes ONE draw an event (an event of a reader's line
+  never starts a lattice, whatever its kind: a medium that scatters every line along a ray
+  line, a glass ball). The estimator is the same sum (each line of the walk's tree is
+  followed, each with its weight by the draw); only the lines spent differ: along one path the
+  work is the number of events of its chain times `g^2`, plus one draw an event in each tree,
+  and it does not grow with the events a path may take.
 - **A reader line** may read only while it is connected (its unreflected light was taken by
   connection at its last event and nothing has turned it since; a pass that changes the
   direction turns it; the read also needs every source of the scene to have `toward`, else no
