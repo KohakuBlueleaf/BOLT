@@ -827,14 +827,17 @@ operators' own rows, and stored an entry and a channel, as radiances; the read l
 - **The scatter of the estimate is not the light's.** The lamp end is made by a finite
   lattice of lines, so every entry's mean carries a scatter, larger where pieces are smaller
   (fewer lines reach each), and a first difference of scattered means is not a property of
-  the light. It is measured, not guessed: the lamp end keeps, beside `S`, the same sum with
-  the sign alternating from one line of its lattice to the next, `dS` (the half difference
-  of the two interleaved half lattices; `S` itself is made as before). The solve is linear,
-  so one more solve, `du = F H du + dS`, carries that scatter to every entry: `du` is one
-  draw of the solved light's own scatter. `D_scatter` of an out-entry is the first
-  difference of `du`, by the rule of `D_pos` above (the same neighbours, the same widths).
-  It is stored beside `D_pos`. (The field form's own lattice gives about a tenth of the lamp
-  end's scatter and is left out.)
+  the light. It is measured, not guessed: the lamp side is made twice from the same sources
+  with two streams (`lamp_side`'s `stream`), each of half the lines; their mean `S` is the
+  estimate the field is solved from, and their half difference `dS = (S_1 - S_2) / 2` has
+  the scatter of that mean exactly (two independent draws of one distribution: `S_1 - S_2`
+  has twice the variance of one, halved in amplitude) and none of the light (its expectation
+  is 0). The solve is linear, so one more solve, `du = T du + dS + F dlaid`, carries that
+  scatter to every entry: `du` is one draw of the solved light's own scatter.
+  `D_scatter` of an out-entry is the first difference of `du`, by the rule of `D_pos` above
+  (the same neighbours, the same widths; the code makes it with the same service). It is
+  stored beside `D_pos`. (The field form's own lattice gives about a tenth of the lamp end's
+  scatter and is left out.)
 
 They are radiances and the read divides by the reader's own light: nothing is a length,
 and no scale is a cell's. Finer bins make them smaller where the light is
@@ -843,41 +846,65 @@ smooth, and then more lines read earlier: that is all finer bins do.
 ### 6.3 Which leaves a cell splits (after a solve; the loop build, solve, split)
 
 A reader of weight 1 at `t` widths of a piece reads an entry when (section 7)
-`b_pos(t) D_pos <= e L`, and `b_pos(t)` falls as `(3/4) / t^2`: around every piece there is
-a zone, `t* = sqrt((3/4) D_pos / (e L))` of its own widths, inside which a line cannot read
-and goes on as a ray. What a line reads through a piece is the light that the cell beyond
-it SENDS through that piece: its out-entries there, which a neighbour or a far cell holds
-as in-entries only by the hand-over (6.2: an in-entry's `D_pos` is its senders'). So the
-position in which that light is held is the sending cell's to refine, and a cell judges
-each of its pieces by the light it sends through it, by its own light alone:
+`b_pos(t) D_pos + D_dir <= e L`, and `b_pos(t)` falls as `(3/4) / t^2`: around every piece
+there is a zone, `t* = sqrt((3/4) D_pos / (e L - D_dir))` of its own widths, inside which a
+line cannot read and goes on as a ray. What a line reads through a piece is the light that
+the cell beyond it SENDS through that piece: its out-entries there, which a neighbour or a
+far cell holds as in-entries only by the hand-over (6.2: an in-entry's `D_pos` is its
+senders'). So the position in which that light is held is the sending cell's to refine, and
+a cell judges each of its pieces by the light it sends through it, by its own light alone.
+Over the OUT-entries `E_Pk` of the piece `P` (the three channels summed in all the sums):
 
     r(P) = sum over the squares k of max(0, D_pos(E_Pk) - D_scatter(E_Pk))
            /  sum over k of Lbar(E_Pk)
+    d(P) = sum over k of D_dir(E_Pk)  /  sum over k of Lbar(E_Pk)
 
-over the OUT-entries `E_Pk` of the piece `P` (the three channels summed in both sums): the
-first difference of the light leaving through `P`, less what the estimate's scatter alone
-gives there (6.2), against that light itself. Without the subtraction a small piece's `r`
-is its scatter (measured on the faces of small boxes: 0.24 of 0.26), "settled" and "at an
-edge" are both decided by chance, and the loop splits without end. Halving a
-piece halves it where the light is smooth. The cell splits the leaf of `P` when
-`r(P) > tau`, with `tau = (4/3) e T^2`: `T` is the zone a piece may keep, in its own widths,
-a pure number and the one knob (lines against entries). A piece through which no light
-leaves is not split. After the next solve, a child whose `r` is not below `3/4` of its
-parent's is at an EDGE of the light (a shadow's edge, a contact): no size of piece holds an
-edge, that light is the rays'. Such a leaf is not left where the edge was first met: it
-goes on being split, like any leaf, while its level is below the deepest level at which a
-leaf of the same face has settled (its `r` at most `tau`): an edge is held as finely as the
-smooth light of its face, so that the edge is isolated in small leaves and what is smooth
-beside it is judged on its own; beyond that level it is not split. The loop ends when a
-round splits nothing, or after the rounds the program is given. Nothing here is the scene's: no
-budget, no criterion over cells, no length; a cell given the same light makes the same
-leaves wherever it stands. The splits are a product (a file, in order); every later stage
-takes it and builds the same interface from it.
+`r` is the first difference of the light leaving through `P`, less what the estimate's
+scatter alone gives there (6.2), against that light itself; `d` is the distance in direction
+of the lights it is made of (a mirror's or a passage's patchwork), which the read also
+spends from `e` and which every reader of this light inherits (6.2: an in-entry's `D_dir`
+contains its senders'). Without the subtraction a small piece's `r` is its scatter (measured
+on the faces of small boxes: 0.24 of 0.26, and 0.03, 0.14, 0.43 of the lamp's wall at
+n = 6, 12, 24 of the room), "settled" and "at an edge" are both decided by chance, and the
+loop splits without end. Halving a piece halves `r` where the light is smooth. The cell
+splits the leaf of `P` when
+
+    r(P) > tau(P),   tau(P) = (4/3) T^2 (e - d(P)),
+
+that is when the zone `t*` of its light exceeds `T`: `T` is the zone a piece may keep, in its
+own widths, a pure number and the one knob (lines against entries). With `d(P) >= e` no
+position bin makes the light readable: the piece is the rays', not split, and not counted
+for the settled level below. With `d = 0` (a diffuse cell: one light) `tau = (4/3) e T^2`.
+A piece through which no light leaves is not split. After the next solve, a child whose `r`
+is not below `3/4` of its parent's is at an EDGE of the light (a shadow's edge, a contact),
+or at a floor that position does not lower: no size of piece holds it, that light is the
+rays'. Such a leaf is not left where the edge was first met: it goes on being split, like
+any leaf, while its level is below the deepest level at which a leaf of the same face has
+settled (its pieces' `r` at most their `tau`): an edge is held as finely as the smooth light
+of its face, so that the edge is isolated in small leaves and what is smooth beside it is
+judged on its own; beyond that level it is not split, and on a face where no leaf has
+settled it waits. The loop ends when a round splits nothing, or after the rounds the program
+is given. Nothing here is the scene's: no budget, no criterion over cells, no length; a cell
+given the same light makes the same leaves wherever it stands. The splits are a product (a
+file, in order); every later stage takes it and builds the same interface from it.
+
+Measured on the room (K 4 and 8, n 6 to 24, 1 M lamp lines): `D_dir` of the in-entries the
+read looks up is about 0.15 `L` (0.12 to 0.18 on every face) and does not fall with `n` (the
+leaves) and little with `K`: it is the direction squares' and the empty space's table's, so
+no leaf is split for it and a read at `e` below that never reads, whatever `T`. The rule
+above therefore reads only the out-entries' `d`, which a sending cell's own bins lower.
 
 (The first form of this rule took the in-entries. Measured on four scenes it split nearly
 every leaf once and then froze it: the ratio fell by about 0.8 a split, not by half, because
 an in-entry's first difference is its senders', which a split of the receiving leaf does
 not change. The loop then gave a uniform grid's lines at a uniform grid's entries.)
+
+**The loop** (`backend/refine`): assemble with the splits so far, bind the cells to the new
+entries (`prepare_operators`: every cell is expressed or built again, the builder's cache
+lives one call; a cell whose key is the last round's is counted), the lamp side twice, the
+two solves (`S` and `dS`), the differences of both, the rule, the splits. The products of
+the last round are those of the interface with all the splits so far. With no leaf split
+they are those of the unrefined assembly.
 
 ### 6.4 The solve on unified cells
 
