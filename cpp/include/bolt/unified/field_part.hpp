@@ -1,7 +1,10 @@
 // The field part of a unified cell (docs/implementation.md 5.1): the operator on the
 // cell's entries as blocks, each from one set to one set in one storage format. The
-// formats are modes side by side: SPARSE is built, LOW_RANK and DENSE are declared
-// (their apply is not built yet), APPLY is the cell's own callback.
+// formats are modes side by side: SPARSE (triplets), DENSE (a dense matrix for each
+// pair of groups that holds values), LOW_RANK (a factor pair for each such pair, a pair
+// kept dense where its rank would not pay), APPLY (the cell's own callback). The groups
+// are the pieces: the in-entries of one piece are a column group, the out-entries of
+// one piece a row group. unified/storage.hpp converts between them.
 #pragma once
 
 #include <functional>
@@ -55,25 +58,31 @@ namespace bolt {
         std::vector<int> group_begin;
     };
 
-    // One group of a low rank block: y[rows[i]] += sum over r of left[i * rank + r] *
-    // (sum over j of right[j * rank + r] x[cols[j]]); rank 1 is a diffuse surface.
-    struct LowRankGroup {
-        std::vector<int> rows, cols;
-        int rank = 0;
-        std::vector<Colour> left, right;
-    };
-    struct LowRankBlock {
-        std::vector<LowRankGroup> groups;
-    };
-
-    // One group of a dense block: y[rows[i]] += sum over j of values[i * cols.size() +
-    // j] x[cols[j]].
+    // One pair of groups of a dense block: y[rows[i]] += sum over j of values[i *
+    // cols.size() + j] x[cols[j]], a channel at a time (a contiguous matrix; rows are
+    // the out-entries of one piece, cols the in-entries of one piece).
     struct DenseGroup {
         std::vector<int> rows, cols;
         std::vector<Colour> values;
     };
     struct DenseBlock {
         std::vector<DenseGroup> groups;
+    };
+
+    // One pair of groups of a low rank block: y[rows[i]] += sum over r of left[i * rank
+    // + r] * (sum over j of right[j * rank + r] x[cols[j]]), a channel at a time with
+    // the channel's own factors (a channel of less rank has zeros in the rest); rank 1
+    // is a diffuse surface.
+    struct LowRankGroup {
+        std::vector<int> rows, cols;
+        int rank = 0;
+        std::vector<Colour> left, right;
+    };
+    struct LowRankBlock {
+        // The pairs of groups kept as factor pairs.
+        std::vector<LowRankGroup> groups;
+        // The pairs of groups kept dense because their rank would not pay.
+        std::vector<DenseGroup> dense;
     };
 
     // A block applied by the cell itself: adds B x to y (x the from-set's vector).
@@ -115,15 +124,31 @@ namespace bolt {
                                   const std::vector<int>& group_of_column,
                                   int group_count);
 
-    // The triplets of every SPARSE block of the part from the in-entries to the
-    // out-entries, one after the other (the table of the whole operator when blocks
-    // split it, as the builder's two blocks do); the blocks of other formats are not
-    // read.
+    // The triplets of a block of any stored format (SPARSE as it is; DENSE and LOW_RANK
+    // as their values, an entry with all three channels 0 left out), kept by the group
+    // of their column when `group_of_column` (by column, with `group_count`) is given.
+    // An APPLY block has no stored values: std::logic_error.
+    SparseBlock triplets_of(const Block& block);
+
+    // One column of a block: the rows it has values on and the values (an entry with
+    // all three channels 0 left out), in the order the block stores them.
+    struct BlockColumn {
+        std::vector<int> rows;
+        std::vector<Colour> values;
+    };
+
+    // Column `column` of a block of any stored format (APPLY: std::logic_error), and
+    // all its columns 0 .. column_count - 1 at once (one pass over the block).
+    BlockColumn column_of(const Block& block, int column);
+    std::vector<BlockColumn> columns_of(const Block& block, int column_count);
+
+    // The triplets of every non-APPLY block of the part from the in-entries to the
+    // out-entries, one after the other, whatever their format (the table of the whole
+    // operator when blocks split it, as the builder's two blocks do).
     SparseBlock summed_table(const FieldPart& part);
 
-    // y += B x for one block, channels independent. SPARSE and APPLY are built;
-    // LOW_RANK and DENSE throw std::logic_error("not built yet"). An index out of x's
-    // or y's range throws std::out_of_range.
+    // y += B x for one block, channels independent, in its own format (APPLY: the
+    // cell's callback). An index out of x's or y's range throws std::out_of_range.
     void apply_block(const Block& block, const std::vector<Colour>& x,
                      std::vector<Colour>& y);
 

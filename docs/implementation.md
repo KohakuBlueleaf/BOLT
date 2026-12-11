@@ -446,6 +446,32 @@ bins: light already in the field has the bins' resolution and leaves as field. A
 a cell gives beside its ray part must equal the one the framework builds from that ray part,
 which follows every line.
 
+**The storage formats of a block** are modes of one structure, converted into one another
+(`unified/storage.hpp`); the grouping is in all of them: the in-entries of one piece are a
+column group, the out-entries of one piece a row group, and a **pair of groups holds
+values** when the table has one in it. SPARSE stores the triplets (`nnz` values). DENSE
+stores, for each pair of groups that holds values, its sub-block as one contiguous matrix
+(`R x C` values a pair, `R = C = K^2` for a cell's `K`; the stored pairs are indexed by their
+rows and columns). LOW_RANK stores for each such pair a factor pair `U V^T`, `rank (R + C)`
+values, with the rank chosen by ONE knob, a relative tolerance `eps`: per channel the least
+rank for which the Frobenius norm of what is left out (the singular values beyond it) is at
+most `eps` times the Frobenius norm of the sub-block (a channel's factors are its own, the
+pair's rank is the largest of the three); a pair whose rank would not pay (`rank (R + C)` not
+below `R C`) is kept dense, so a low rank block holds factor pairs and dense pairs. A block's
+count is its stored values (the triplets, the matrices' entries, the factors' entries) and the
+multiply-adds of one apply, the same numbers. A SPARSE block converts to either, and any
+format back to triplets (`convert_block`, `convert_field_part`: every IN -> OUT block that has
+stored values, KEPT and MIXED alike; a block of a private set, a read's row and an APPLY block
+stay as the cell gave them). Every user of a block calls the **block services** instead of
+reading a payload: `apply_block(block, x, y)` (y += B x, a channel each, in the block's own
+format), `column_of` and `columns_of` (a column as rows and values), `triplets_of` and
+`summed_table` (the triplets, whatever the format), and `cost_of` (stored values and
+multiply-adds, counted); `legal()` reads blocks through them and holds a LOW_RANK block to its
+tolerance (`LegalOptions::storage_tolerance`: the most negative value and the excess of a
+column sum are measured to stay below it). The mode is a property of storage: it changes no
+operator but by the tolerance of LOW_RANK, which is what the evidence measures (the apply's
+error falls with it).
+
 **The ray part.** What the operator does to one line, as four callables.
 - `answer(line, receiver)`: a line enters through a face, starts inside the region, or
   leaves an event of this cell. A line says what it **carries**: light (it comes from a

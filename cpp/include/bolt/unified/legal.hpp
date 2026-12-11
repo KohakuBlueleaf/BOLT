@@ -26,6 +26,11 @@ namespace bolt {
         int source_lines = 0;
         // The counts of the build that a cell giving both parts is compared with.
         FieldBuildCounts build;
+        // The relative tolerance the cell's LOW_RANK blocks were truncated at (0:
+        // none). The rows about the stored values are held to rounding plus this: a
+        // truncated block is legal to its tolerance (measured: the most negative value
+        // and the excess of a column sum stay below it).
+        Real storage_tolerance = 0.0;
         // The number of standard errors a sampled quantity may stand from its truth.
         Real standard_errors = 0.0;
     };

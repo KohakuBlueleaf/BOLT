@@ -12,6 +12,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/unified/storage.hpp"
 #include "bolt/unified/unified_cell.hpp"
 
 using namespace bolt;
@@ -124,7 +125,7 @@ int main(int argc, char** argv) {
         sparse.to = {SetKind::OUT, 0};
         sparse.payload =
             make_sparse_block(rows, cols, vals, group_of_column, e.in_count());
-        fp.blocks.push_back(sparse);
+        fp.blocks.push_back(std::move(sparse));
         fp.sets.push_back({"total", 2, 1});
         Block applied;
         applied.from = {SetKind::IN, 0};
@@ -135,7 +136,7 @@ int main(int argc, char** argv) {
                     y.at(0) = y.at(0) + c;
                 }
             }};
-        fp.blocks.push_back(applied);
+        fp.blocks.push_back(std::move(applied));
         return fp;
     };
     cell.field = cell.callbacks.express(entries);
@@ -181,23 +182,46 @@ int main(int argc, char** argv) {
                same(total[0], {21.0, 42.0, 84.0}) && same(total[1], {}),
            "an APPLY block into a private set calls the cell's callback");
 
-    bool throws = false;
-    Block low;
-    low.payload = LowRankBlock{};
-    try {
-        apply_block(low, x, y);
-    } catch (const std::logic_error&) {
-        throws = true;
+    // The other storage formats of the same block (storage.hpp): the same apply, the same
+    // columns, the same triplets; the pairs of groups are 1 x 1 here (K = 1), where a
+    // factor pair never pays, so the low rank block keeps them dense.
+    {
+        std::vector<Colour> ys(static_cast<std::size_t>(n));
+        apply_block(sparse, x, ys);
+        bool same_apply = true, same_columns = true, same_triplets = true;
+        for (const BlockFormat f : {BlockFormat::DENSE, BlockFormat::LOW_RANK}) {
+            const Block other = convert_block(sparse, entries, {f, 0.0});
+            std::vector<Colour> yo(static_cast<std::size_t>(n));
+            apply_block(other, x, yo);
+            for (int p = 0; p < n; ++p) {
+                same_apply = same_apply && same(yo[static_cast<std::size_t>(p)],
+                                                ys[static_cast<std::size_t>(p)]);
+                const BlockColumn a = column_of(other, p), b = column_of(sparse, p);
+                same_columns = same_columns && a.rows.size() == b.rows.size();
+                for (std::size_t k = 0; k < a.rows.size() && k < b.rows.size(); ++k) {
+                    same_columns = same_columns && a.rows[k] == b.rows[k] &&
+                                   same(a.values[k], b.values[k]);
+                }
+            }
+            const SparseBlock t = triplets_of(other);
+            same_triplets = same_triplets && t.vals.size() == sb.vals.size();
+        }
+        expect(same_apply && same_columns && same_triplets,
+               "DENSE and LOW_RANK: the same apply, columns and triplets as SPARSE");
+        const BlockCost c = cost_of(sparse);
+        const BlockCost d = cost_of(convert_block(sparse, entries, {BlockFormat::DENSE, 0.0}));
+        expect(c.stored == 2 * n && c.multiply_adds == 2 * n && d.stored == 2 * n,
+               "the stored values and the multiply-adds of a block are counted");
     }
-    Block dense;
-    dense.payload = DenseBlock{};
-    bool throws_dense = false;
+    bool apply_throws = false;
     try {
-        apply_block(dense, x, y);
+        Block empty;
+        empty.payload = ApplyBlock{};
+        apply_block(empty, x, y);
     } catch (const std::logic_error&) {
-        throws_dense = true;
+        apply_throws = true;
     }
-    expect(throws && throws_dense, "LOW_RANK and DENSE apply throw 'not built yet'");
+    expect(apply_throws, "an APPLY block with no callback throws");
     bool range = false;
     try {
         std::vector<Colour> small(1);

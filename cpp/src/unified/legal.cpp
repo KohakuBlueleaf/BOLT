@@ -212,26 +212,13 @@ namespace bolt {
                         t = t + v;
                     }
                 };
-                switch (b.format()) {
-                case BlockFormat::SPARSE: {
-                    const SparseBlock& s = std::get<SparseBlock>(b.payload);
-                    for (std::size_t k = 0; k < s.vals.size(); ++k) {
-                        put(s.rows[k], s.cols[k], s.vals[k]);
-                    }
-                    break;
-                }
-                case BlockFormat::DENSE:
-                    for (const DenseGroup& d : std::get<DenseBlock>(b.payload).groups) {
-                        for (std::size_t i = 0; i < d.rows.size(); ++i) {
-                            for (std::size_t j = 0; j < d.cols.size(); ++j) {
-                                put(d.rows[i], d.cols[j],
-                                    d.values[i * d.cols.size() + j]);
-                            }
-                        }
-                    }
-                    break;
-                default:
+                if (b.format() == BlockFormat::APPLY) {
                     g.unsupported = true;
+                    continue;
+                }
+                const SparseBlock s = triplets_of(b);
+                for (std::size_t k = 0; k < s.vals.size(); ++k) {
+                    put(s.rows[k], s.cols[k], s.vals[k]);
                 }
             }
             return g;
@@ -290,6 +277,10 @@ namespace bolt {
                       const LegalOptions& options) {
         LegalReport report;
         const Real tol = numerics().check_legal_round;
+        // The rows about the stored values (non-negative, column sums, reciprocity,
+        // both parts) are held to rounding plus the relative tolerance a LOW_RANK block
+        // was truncated at.
+        const Real allow = tol + options.storage_tolerance;
         // A cell with a ray part and no field part has the framework's: the operator
         // its rays induce is what is checked (its lines are the sampling).
         const bool induced = cell.field.blocks.empty() && cell.rays.present();
@@ -386,7 +377,7 @@ namespace bolt {
         }
         smallest = std::min(smallest, least(cell.source.bounds.power));
         report.rows.push_back(row(
-            "non_negative", smallest >= -tol, smallest, -tol,
+            "non_negative", smallest >= -allow, smallest, -allow,
             "the least value of the field part, the probes' weights and the source"));
 
         // 2. Column sums: every column of every set sums to at most 1 (the rest is
@@ -411,8 +402,8 @@ namespace bolt {
             }
         }
         report.rows.push_back(row(
-            "column_sums", excess <= tol || g.column_sum.empty(),
-            g.column_sum.empty() ? 0.0 : excess, tol,
+            "column_sums", excess <= allow || g.column_sum.empty(),
+            g.column_sum.empty() ? 0.0 : excess, allow,
             std::string("the largest (column sum - 1 - its sampling allowance)") +
                 (g.unsupported ? "; a block of a format not built was not read" : "")));
 
@@ -458,7 +449,7 @@ namespace bolt {
                     const Real sa = nu_i * noise(mean / nu_i, rays_of(i));
                     const Real sb = nu_o * noise(mean / nu_o, rays_of(orr));
                     const Real bound =
-                        tol * (channel(a, c) + channel(b, c)) +
+                        allow * (channel(a, c) + channel(b, c)) +
                         options.standard_errors * std::sqrt(sa * sa + sb * sb);
                     const Real dev = std::abs(channel(a, c) - channel(b, c));
                     if (dev > 0.0) {
@@ -496,8 +487,8 @@ namespace bolt {
                 }
             }
             for (const Blocks& bl : blocks) {
-                worst =
-                    std::max(worst, bl.worst_z(tol * scale) / options.standard_errors);
+                worst = std::max(worst,
+                                 bl.worst_z(allow * scale) / options.standard_errors);
             }
             report.rows.push_back(
                 row("reciprocity", worst <= 1.0, worst, 1.0,
@@ -544,7 +535,7 @@ namespace bolt {
                     const Real sy =
                         noise(channel(x, c), built.rays[static_cast<std::size_t>(i)]);
                     const Real bound =
-                        tol * (channel(x, c) + channel(y, c)) +
+                        allow * (channel(x, c) + channel(y, c)) +
                         options.standard_errors * std::sqrt(sx * sx + sy * sy);
                     const Real dev = std::abs(channel(x, c) - channel(y, c));
                     if (dev > 0.0) {
@@ -582,8 +573,8 @@ namespace bolt {
                 }
             }
             for (const Blocks& bl : blocks) {
-                worst =
-                    std::max(worst, bl.worst_z(tol * scale) / options.standard_errors);
+                worst = std::max(worst,
+                                 bl.worst_z(allow * scale) / options.standard_errors);
             }
             report.rows.push_back(
                 row("both_parts", worst <= 1.0, worst, 1.0,

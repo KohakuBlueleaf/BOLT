@@ -317,6 +317,10 @@ namespace bolt {
         // non-negative, a column sums to at most 1, a closed form is reciprocal, the ray
         // part is linear (relative to the quantity compared).
         Real check_legal_round;
+        // The low-rank conversion's one-sided Jacobi SVD skips the rotation of two columns
+        // whose inner product is at most this of the product of their lengths, or whose
+        // lengths' product is at most this of the matrix's squared norm.
+        Real svd_orthogonal;
         // Rounding: the carried walk takes a pass for one that keeps the line's direction
         // (the length of the difference of the two unit directions, absolute).
         Real carry_pass_straight;
