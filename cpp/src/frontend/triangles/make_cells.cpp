@@ -12,6 +12,12 @@ namespace bolt {
         if (!scene.media.empty()) {
             throw std::invalid_argument("the cell side of a medium is not built yet");
         }
+        for (const Material& m : scene.materials) {
+            if (m.gltf) {
+                throw std::invalid_argument(
+                    "the cell side of this material is not built yet");
+            }
+        }
         std::vector<std::unique_ptr<Cell>> cells;
         const int cut = sharp_chain_cut(largest_albedo(scene));
         for (std::size_t r = 0; r < scene.regions.size(); ++r) {

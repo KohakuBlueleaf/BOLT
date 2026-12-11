@@ -22,6 +22,9 @@ namespace bolt {
         // A chain of sharp events is cut at the least N with k_max^N at
         // most this (the weight lost, relative to 1).
         Real sharp_chain_cut_weight;
+        // The glTF model's GGX alpha is at least this (a narrower lobe is not
+        // represented; a mirror is the sharp law).
+        Real rough_alpha_min;
         // A region plane's normal and u count as unit vectors (|length - 1|
         // at most this).
         Real region_unit_length;
@@ -142,6 +145,11 @@ namespace bolt {
         // phase function, its sampler and the free flight against their densities
         // (relative to the total, or to the exact mean).
         Real check_medium_law;
+        // Check rough_law: f(wo, wi) = f(wi, wo) (relative to the larger).
+        Real check_rough_reciprocity;
+        // Check rough_law: the layer tables' quadrature and interpolation (the law's
+        // albedo above 1, the closed form against the quadrature, in absolute albedo).
+        Real check_rough_tables;
         // After a clip, vertices closer than this (relative to the polygon's
         // extent) are one.
         Real polygon_vertex_merge;

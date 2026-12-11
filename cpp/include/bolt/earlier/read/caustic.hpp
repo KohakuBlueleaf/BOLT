@@ -41,7 +41,9 @@ namespace bolt {
     // reflects radiance rho / pi times its irradiance, and a particle carrying flux Phi
     // to D estimates the irradiance by Phi at its point. So a particle adds to the
     // pixel that holds it
-    //     Phi x rho / pi x cos_x / (d^2 cos_c^3 A_pix),
+    //     Phi x rho / pi x cos_x / (d^2 cos_c^3 A_pix)
+    // (at a rough D, docs/implementation.md 13.1, rho / pi is the law's f from the eye's
+    // direction and the particle's),
     // and the sum over particles is the picture in the picture's own units (Phi = pi x
     // total emitting area x Le / particles, times the sharp surfaces' weights on its
     // way). The pixel's value so estimated is its area average; the estimator's is its

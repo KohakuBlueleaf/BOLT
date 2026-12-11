@@ -39,6 +39,7 @@ namespace {
     const Documented DOCUMENTED[] = {
         {"walk_cut_weight", "1e-9"},
         {"sharp_chain_cut_weight", "1e-9"},
+        {"rough_alpha_min", "1e-4"},
         {"region_unit_length", "1e-12"},
         {"region_axes_orthogonal", "1e-12"},
         {"region_corner_determinant", "1e-12"},
@@ -79,6 +80,8 @@ namespace {
         {"check_mirror_bounds", "1e-9"},
         {"check_mirror_same_keys", "1e-12"},
         {"check_medium_law", "1e-5"},
+        {"check_rough_reciprocity", "1e-12"},
+        {"check_rough_tables", "2e-3"},
         {"polygon_vertex_merge", "1e-14"},
         {"convex_touch_overlap", "1e-12"},
         {"canonical_vertex_merge", "1e-12"},

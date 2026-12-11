@@ -15,6 +15,7 @@
 #include "bolt/frontend/triangles/cell.hpp"
 #include "bolt/frontend/triangles/guard.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/material/medium.hpp"
 
@@ -32,9 +33,43 @@ namespace bolt {
         Passage passage;
         // A scattering in a medium (docs/implementation.md 13): the scene's medium index
         // (-1 for a surface event) and the direction the line arrived along; `surface`
-        // holds its point, its albedo as rho, and piece -1.
+        // holds its point, its albedo as rho, and piece -1. The control also gives
+        // `along` at a surface event.
         int medium = -1;
         Vec3 along{};
+        // False if the surface is of the glTF model (13.1): its law, not the albedo,
+        // answers the event. Only a tracer that holds such surfaces sets it.
+        bool lambert = true;
+    };
+
+    // The random numbers a glTF surface draws a direction with: the technique and the
+    // direction (docs/implementation.md 13.1).
+    struct ScatterKey {
+        Real lobe = 0.0;
+        Vec2 u;
+    };
+
+    // A drawn direction, its weight f cos / p and the density p.
+    struct Scatter {
+        Vec3 direction;
+        Colour weight;
+        Real pdf = 0.0;
+    };
+
+    // f(wo, wi) and the density with which the event's scatter draws wi from wo.
+    struct Response {
+        Colour f;
+        Real pdf = 0.0;
+    };
+
+    // True for a tracer that holds surfaces of the glTF model: it answers scatter,
+    // respond and light_pdf (the control; the cells' contract does not yet).
+    template <class Tracer>
+    constexpr bool has_law = requires(const Tracer& t, const PathEvent& e, Vec3 v,
+                                      ScatterKey k) {
+        t.scatter(e, v, k);
+        t.respond(e, v, v);
+        t.light_pdf(e, v);
     };
 
     // A point on an emitter, with the handle of the surface it lies on.
@@ -49,11 +84,14 @@ namespace bolt {
         Vec3 direction;
     };
 
-    // How the direct light is taken: by next-event estimation (the estimator), or by
-    // the walk's own form, the emitted radiance counted wherever the walk meets it, at
-    // every event, with no emitter point drawn (docs/implementation.md 7; for checks
-    // only).
-    enum class Direct { NEXT_EVENT, WALK };
+    // How the direct light is taken (docs/implementation.md 7 and 13.1):
+    // - NEXT_EVENT (the estimator): next-event estimation at a Lambert event; at a glTF
+    //   surface next-event estimation and the walk's own next line combined by multiple
+    //   importance sampling (the power heuristic);
+    // - LIGHT: next-event estimation alone at every event (for checks);
+    // - WALK: the walk's own form, the emitted radiance counted wherever the walk meets
+    //   it, at every event, with no emitter point drawn (for checks).
+    enum class Direct { NEXT_EVENT, WALK, LIGHT };
 
     // The camera ray through the centre of pixel (i, j).
     Vec3 camera_direction(const Camera& c, int i, int j);
@@ -104,6 +142,34 @@ namespace bolt {
             return keyed_uniform(stream, sample, static_cast<std::uint64_t>(event), p);
         };
         Colour L{}, weight{1.0, 1.0, 1.0};
+        // The glTF event the line now traced left from, when its hit of an emitter is
+        // combined with next-event estimation (13.1): its point and the walk's density.
+        bool combined = false;
+        Vec3 from;
+        Real walk_pdf = 0.0;
+        // The weight w_b = p^2 / (p^2 + p_l^2) of the walk's straight hit `hit` of the
+        // emitter, p_l its density seen from that event (13.1).
+        auto combined_weight = [&](const PathEvent& hit) -> Real {
+            if constexpr (has_law<Tracer>) {
+                const Real pl = tr.light_pdf(hit, from);
+                return walk_pdf * walk_pdf / (walk_pdf * walk_pdf + pl * pl);
+            } else {
+                return 0.0;
+            }
+        };
+        // A path ends once the weight it carries is at most the walk's cut weight (13.1):
+        // what it could add after that is below what the cut at the least N with
+        // rho_max^N <= that weight leaves out (a bound by the scene's largest albedo, a
+        // glTF surface's included, is far above the albedo of the surfaces a path
+        // meets). The weight is reported as the cut's.
+        auto carried_out = [&](Colour w) {
+            const Real m = std::max({w.x, w.y, w.z});
+            if (m <= numerics().walk_cut_weight) {
+                stats.cut += m;
+                return true;
+            }
+            return false;
+        };
         const Real area = tr.total_light_area();
         const int cut = cut_events > 0 ? cut_events : tr.cut();
         auto flight = [&](int event) {
@@ -135,8 +201,14 @@ namespace bolt {
                  (count == Count::WITHOUT_FAMILY_DIRECT && camera_sharp == 0));
             if ((k == 0 || ps.sharp > 0 || direct == Direct::WALK) && !family) {
                 L = L + weight * at.emitted;
+            } else if (combined && ps.sharp == 0) {
+                // The walk's straight hit from a glTF surface, weighted against
+                // next-event estimation's density there (13.1).
+                L = L + (combined_weight(ev) * weight) * at.emitted;
             }
-            if (direct == Direct::NEXT_EVENT && area > 0.0) {
+            const bool lambert = !has_law<Tracer> || ev.lambert;
+            const Vec3 wo = -1.0 * ev.along;
+            if (direct != Direct::WALK && area > 0.0) {
                 // A point uniform in the solid angle its emitter subtends at the event:
                 // it carries Le cos solid angle / P(emitter), bounded however near (7).
                 const LightPoint lp = tr.light(
@@ -144,26 +216,84 @@ namespace bolt {
                     {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)}, at.point);
                 if (lp.weight > 0.0) {
                     const Vec3 wn = lp.direction;
-                    // pi times the event's density toward wn (a surface's cosine).
-                    const Real cos_p = tr.response(ev, wn);
+                    // pi times the event's density toward wn (a surface's cosine); at a
+                    // glTF surface the cosine itself, its law answering below.
+                    Real cos_p = 0.0;
+                    if (lambert) {
+                        cos_p = tr.response(ev, wn);
+                    } else {
+                        cos_p = dot(at.normal, wn);
+                    }
                     if (cos_p > 0.0) {
                         stats.shadow_rays += 1;
                         const PathEvent shadow = tr.trace_from(ev, wn);
                         if (tr.is(shadow, lp)) {
-                            L = L + (cos_p * lp.weight / PI * weight) *
-                                        (at.rho * lp.emitted) * shadow.passage.weight;
+                            if (lambert) {
+                                L = L + (cos_p * lp.weight / PI * weight) *
+                                            (at.rho * lp.emitted) * shadow.passage.weight;
+                            } else if constexpr (has_law<Tracer>) {
+                                // The law's own f; with the walk's line combined by
+                                // the power heuristic (13.1).
+                                const Response r = tr.respond(ev, wo, wn);
+                                const Real pl = 1.0 / lp.weight;
+                                const Real w = direct == Direct::NEXT_EVENT
+                                                   ? pl * pl / (pl * pl + r.pdf * r.pdf)
+                                                   : 1.0;
+                                L = L + (cos_p * lp.weight * w * weight) *
+                                            (r.f * lp.emitted) * shadow.passage.weight;
+                            }
                         }
                     }
                 }
             }
-            weight = weight * at.rho;
-            if (k == cut - 1) {
-                stats.cut += std::max({weight.x, weight.y, weight.z});
-                return L;
+            if (lambert) {
+                weight = weight * at.rho;
+                if (carried_out(weight)) {
+                    return L;
+                }
+                if (k == cut - 1) {
+                    stats.cut += std::max({weight.x, weight.y, weight.z});
+                    return L;
+                }
+                const Vec3 d =
+                    tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
+                combined = false;
+                ev = tr.trace_from(ev, d, flight(k + 1));
+                continue;
             }
-            const Vec3 d =
-                tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
-            ev = tr.trace_from(ev, d, flight(k + 1));
+            if constexpr (has_law<Tracer>) {
+                const Scatter sc = tr.scatter(
+                    ev, wo,
+                    {u(k, PURPOSE_LOBE),
+                     {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)}});
+                if (!(sc.pdf > 0.0)) {
+                    return L;
+                }
+                weight = weight * sc.weight;
+                if (carried_out(weight)) {
+                    return L;
+                }
+                combined = direct == Direct::NEXT_EVENT;
+                from = at.point;
+                walk_pdf = sc.pdf;
+                if (k == cut - 1) {
+                    // The cut ends the events, not the pair: the line leaving the last
+                    // event is still followed for its straight hit, so that the
+                    // combined form holds the classes next-event estimation alone
+                    // holds.
+                    stats.cut += std::max({weight.x, weight.y, weight.z});
+                    if (combined) {
+                        const PathEvent last =
+                            tr.trace_from(ev, sc.direction, flight(k + 1));
+                        if (last.kind == PathEvent::SURFACE && last.passage.sharp == 0) {
+                            L = L + (combined_weight(last) * weight) *
+                                        last.surface.emitted;
+                        }
+                    }
+                    return L;
+                }
+                ev = tr.trace_from(ev, sc.direction, flight(k + 1));
+            }
         }
         return L;
     }

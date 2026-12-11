@@ -12,6 +12,7 @@
 #include "bolt/frontend/triangles/surface_law.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/material/medium.hpp"
+#include "bolt/material/gltf.hpp"
 #include "bolt/scene/scenes.hpp"
 
 namespace bolt {
@@ -69,13 +70,14 @@ namespace bolt {
     }  // namespace
 
     ControlTracer::ControlTracer(const Scene& scene) : scene_(scene) {
+        light_of_.assign(scene.triangles.size(), -1);
         refuse_invalid(scene);
         validate_media(scene);
         plane_ = plane_groups(scene);
         // A mesh is culled by runs of CHUNK triangles in index order, each in its box.
         constexpr int CHUNK = 64;
         std::map<std::pair<int, int>, int> group_of_run;
-        std::map<int, int> seen_of_mesh;
+        std::map<int, int> seen_of_mesh, mesh_index;
         for (std::size_t i = 0; i < scene.triangles.size(); ++i) {
             const Triangle& t = scene.triangles[i];
             frame_.push_back(triangle_frame(t.p));
@@ -84,7 +86,10 @@ namespace bolt {
                 auto [it, fresh] = group_of_run.try_emplace(
                     {t.mesh, run}, static_cast<int>(groups_.size()));
                 if (fresh) {
-                    groups_.push_back({t.p[0], t.p[0], {}});
+                    const auto [mit, new_mesh] = mesh_index.try_emplace(
+                        t.mesh, static_cast<int>(mesh_index.size()));
+                    (void)new_mesh;
+                    groups_.push_back({t.p[0], t.p[0], {}, mit->second});
                 }
                 Group& g = groups_[static_cast<std::size_t>(it->second)];
                 g.triangles.push_back(static_cast<int>(i));
@@ -106,6 +111,7 @@ namespace bolt {
                 source_cdf_.push_back(source_cdf_.empty() ? a : source_cdf_.back() + a);
                 // Next-event estimation draws the smoothing emitters only (11).
                 if (!is_sharp(mat)) {
+                    light_of_[i] = static_cast<int>(lights_.size());
                     lights_.push_back(static_cast<int>(i));
                     cdf_.push_back(cdf_.empty() ? a : cdf_.back() + a);
                 }
@@ -119,6 +125,18 @@ namespace bolt {
             const Real pad = numerics().control_cull_pad * length(g.hi - g.lo);
             g.lo = g.lo - Vec3{pad, pad, pad};
             g.hi = g.hi + Vec3{pad, pad, pad};
+        }
+        // A mesh's box holds its runs' boxes.
+        for (const Group& g : groups_) {
+            const std::size_t m = static_cast<std::size_t>(g.mesh);
+            if (mesh_lo_.size() <= m) {
+                mesh_lo_.resize(m + 1, g.lo);
+                mesh_hi_.resize(m + 1, g.hi);
+            }
+            mesh_lo_[m] = {std::min(mesh_lo_[m].x, g.lo.x), std::min(mesh_lo_[m].y, g.lo.y),
+                           std::min(mesh_lo_[m].z, g.lo.z)};
+            mesh_hi_[m] = {std::max(mesh_hi_[m].x, g.hi.x), std::max(mesh_hi_[m].y, g.hi.y),
+                           std::max(mesh_hi_[m].z, g.hi.z)};
         }
     }
 
@@ -158,8 +176,18 @@ namespace bolt {
         for (int i : loose_) {
             test(i);
         }
+        // Whether the ray may meet a mesh, decided once a ray.
+        thread_local std::vector<signed char> mesh_met;
+        mesh_met.assign(mesh_lo_.size(), -1);
         for (const Group& g : groups_) {
-            if (may_meet(o, d, g.lo, g.hi)) {
+            signed char& met = mesh_met[static_cast<std::size_t>(g.mesh)];
+            if (met < 0) {
+                met = may_meet(o, d, mesh_lo_[static_cast<std::size_t>(g.mesh)],
+                               mesh_hi_[static_cast<std::size_t>(g.mesh)])
+                          ? 1
+                          : 0;
+            }
+            if (met == 1 && may_meet(o, d, g.lo, g.hi)) {
                 for (int i : g.triangles) {
                     test(i);
                 }
@@ -186,6 +214,7 @@ namespace bolt {
         e.surface.emitted = m.emitted;
         e.surface.piece = i;
         e.surface.back = back;
+        e.lambert = !m.gltf;
         return e;
     }
 
@@ -275,6 +304,7 @@ namespace bolt {
             PathEvent e = event(i, o + t * d, back);
             if (e.kind != PathEvent::SURFACE || !sharp(i)) {
                 e.passage = pass;
+                e.along = d;
                 return e;
             }
             if (pass.sharp >= sharp_cut_) {
@@ -320,6 +350,45 @@ namespace bolt {
         }
         return lambert_direction(frame_[static_cast<std::size_t>(at.surface.piece)],
                                  at.surface.back, u);
+    }
+
+    Scatter ControlTracer::scatter(const PathEvent& at, Vec3 wo, ScatterKey key) const {
+        const std::size_t i = static_cast<std::size_t>(at.surface.piece);
+        guard::touch();
+        const LawSample s = rough_sample(
+            scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)],
+            side_frame(frame_[i], at.surface.back), wo, key.lobe, key.u);
+        return {s.direction, s.weight, s.pdf};
+    }
+
+    Response ControlTracer::respond(const PathEvent& at, Vec3 wo, Vec3 wi) const {
+        const std::size_t i = static_cast<std::size_t>(at.surface.piece);
+        guard::touch();
+        const LawResponse r = rough_response(
+            scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)],
+            side_frame(frame_[i], at.surface.back), wo, wi);
+        return {r.f, r.pdf};
+    }
+
+    Real ControlTracer::light_pdf(const PathEvent& hit, Vec3 x) const {
+        if (hit.kind != PathEvent::SURFACE || hit.surface.back || cdf_.empty()) {
+            return 0.0;
+        }
+        const int c = light_of_[static_cast<std::size_t>(hit.surface.piece)];
+        if (c < 0) {
+            return 0.0;
+        }
+        const Triangle& t = scene_.triangles[static_cast<std::size_t>(hit.surface.piece)];
+        Vec3 point, direction;
+        Real omega = 0.0;
+        if (!triangle_point_seen(t.p, x, {0.5, 0.5}, &point, &omega, &direction) ||
+            !(omega > 0.0)) {
+            return 0.0;
+        }
+        const Real chosen = (cdf_[static_cast<std::size_t>(c)] -
+                             (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) /
+                            cdf_.back();
+        return chosen / omega;
     }
 
     LightPoint ControlTracer::light_by_area(Real u, Vec2 uv) const {

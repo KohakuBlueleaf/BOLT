@@ -1,6 +1,7 @@
 # An example a user edits: thresholds to start from in single precision (--dtype=fp32 --numerics=THIS FILE).
 walk_cut_weight = 1e-09
 sharp_chain_cut_weight = 1e-09
+rough_alpha_min = 0.0001
 region_unit_length = 0.000345266983
 region_axes_orthogonal = 0.000345266983
 region_corner_determinant = 0.000345266983
@@ -41,6 +42,8 @@ check_solid_angle_outside = 0.000345266983
 check_mirror_bounds = 0.000345266983
 check_mirror_same_keys = 0.000345266983
 check_medium_law = 1e-05
+check_rough_reciprocity = 0.000345266983
+check_rough_tables = 0.002
 polygon_vertex_merge = 5.36870912e-06
 convex_touch_overlap = 0.000345266983
 canonical_vertex_merge = 0.000345266983

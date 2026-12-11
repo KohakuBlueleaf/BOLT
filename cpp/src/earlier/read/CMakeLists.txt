@@ -15,6 +15,7 @@ bolt_check(earlier/read gltf_scene bolt_earlier_read bolt_scene)
 bolt_check(earlier/read mirrors bolt_earlier_read)
 bolt_check(earlier/read medium bolt_earlier_read bolt_material bolt_scene)
 bolt_check(earlier/read caustic bolt_earlier_read)
+bolt_check(earlier/read rough_control bolt_earlier_read)
 
 bolt_app(earlier/read render_control bolt_earlier_read bolt_io)
 bolt_app(earlier/read render_traced bolt_earlier_read bolt_io)

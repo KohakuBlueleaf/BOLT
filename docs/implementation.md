@@ -1274,3 +1274,128 @@ medium's numbers that the path tracer and any later cell kind ask.
   the transmittance).
 - **Scene.** `fog`: scene 1's room and a block of fog standing on the floor under the
   lamp, its own region (`sigma` 1.2, `alpha` 0.8, `g` 0.3), seen from the room's camera.
+
+### The surface model (a material's law)
+
+The ray end (the control, the particles and the scenes with their reference pictures) holds
+every material the goal names before the cells and the field hold it: without a reference
+nothing can be judged. A material enters in three steps. Its LAW is a set of pure functions
+of the material, the side met and two directions (`material/`: evaluate, draw with its
+weight, the density; it depends on no cell, no scene and no tracer). The control (a path
+tracer over one list of triangles) takes it from there, with the direct light by both its
+forms combined as stated below, and the particles follow the same walk. Its scenes have
+reference pictures made by the control. The cell side of a material comes later, behind the
+unified cell of section 5, as another piece: until then a cell made from a scene that holds
+the material refuses it, in words ("the cell side of this material is not built yet").
+
+### 13.1 Rough surfaces (the metallic-roughness surface)
+
+**The material.** `gltf` set: base colour `c` (in [0, 1) a channel), `metallic` `m` and
+`roughness` `r` in [0, 1]. It does not emit (refused at load: an emitter is a Lambert
+emitter). `alpha = max(r^2, alpha_min)`, `alpha_min` a truncation (1e-4): a lobe narrower
+than that is drawn at `alpha_min`, a mirror is the sharp law of section 11.
+
+**Its kind of event.** A lobe is not a finite set of branches, however narrow: the event is
+SMOOTHING in the rule of section 11 (it resets the count of sharp events; emission met after
+it is counted by its own next-event estimate).
+
+**The law.** `n` the normal of the side met, `wo` toward the viewer, `wi` toward the light,
+both above that side, `mu_o = n.wo`, `mu_i = n.wi`, `h = normalize(wo + wi)`, `x = wo.h`:
+
+- `D(h) = alpha^2 / (pi ((n.h)^2 (alpha^2 - 1) + 1)^2)` (GGX) and `V = 1 / (2 (mu_i
+  sqrt(mu_o^2 (1 - alpha^2) + alpha^2) + mu_o sqrt(mu_i^2 (1 - alpha^2) + alpha^2)))`
+  (Smith's height-correlated visibility, `G2 / (4 mu_o mu_i)`, with `G2 = 1 / (1 + L_o +
+  L_i)`, `L` Smith's Lambda, and `G1 = 1 / (1 + L)`);
+- the Fresnel terms of Schlick, `F_m(x) = c + (1 - c)(1 - x)^5` (the metal lobe) and `F_d(x) =
+  0.04 + 0.96 (1 - x)^5` (the dielectric layer over the base: index 1.5, the index enters with
+  the smooth dielectric, 13.2);
+- `f = D V (m F_m(x) + (1 - m) F_d(x))`, the single-scattering reflections;
+- `+ K (m F_ms,m + (1 - m) F_ms,d)`, their multiple scattering (Kulla and Conty 2017), `K =
+  (1 - A1(mu_o)) (1 - A1(mu_i)) / (pi (1 - A1_avg))`, `F_ms = F_avg^2 A1_avg / (1 - F_avg (1 -
+  A1_avg))`, `F_avg = F0 + (1 - F0) / 21` (`F0 = c` of the metal, 0.04 of the dielectric);
+- `+ (1 - m) c (1 - E(mu_o)) (1 - E(mu_i)) / (pi (1 - E_avg))`, the diffuse base under the
+  dielectric layer: it takes what the layer leaves. `E(mu) = 0.04 (A1 - A5) + A5 + F_ms,d (1 -
+  A1)` is the layer's directional albedo at `mu` (multiple scattering included), `E_avg` the
+  same formed of the means below.
+
+`A1(mu, r)` is the albedo of the single-scattering GGX lobe for `F = 1`, `integral D V mu_i
+dwi = E[G2 / G1]` over the normals visible from `wo` (0 where the reflection falls below the
+side), and `A5` the same weighted by `(1 - x)^5`; `A_avg` is the cosine-weighted mean `2
+integral A mu d mu`. They are TABLES made once, at the first use: nodes `mu = (i / 47)^2`,
+`r = (j / 47)^2` (48 x 48, dense where the lobes change fastest), each by a midpoint grid of
+96 x 96 points of the square taken through the visible-normal map (Heitz 2018) to a
+reflection; read bilinearly in the node coordinates `47 sqrt(mu)`, `47 sqrt(r)`; the means
+are integrals of the interpolation in `mu` (exact: a piecewise linear function times `mu`)
+and linear in `r`. A node at `mu = 0` has `G2 / G1 = 1`. Where `1 - A1_avg` or `1 - E_avg`
+is 0 the term it divides is 0 (a lobe that loses nothing has nothing to restore).
+
+**Why this law and not the appendix's literal mix.** The glTF appendix weights the diffuse
+term by `1 - F(wo.h)` per direction; at a grazing view of a narrow lobe the reflection takes
+`F(mu_o)` of the light near the mirror direction and the diffuse term, evaluated at its own
+half vector, is not reduced by it: the literal mix returns 1.31 in a channel (plastic,
+roughness 0.15, `mu_o` 0.1, brute-force quadrature of its own `f`), energy from nowhere.
+The law above is the coupling that cannot: it is reciprocal (`K`, the coupling and the
+reflections are symmetric in `wo, wi`) and passive, because its albedo is
+`m [E_ss,m + F_ms,m (1 - A1)] + (1 - m) [E + c (1 - E)]` with `E_ss,m <= A1`, `F_ms <= 1`
+and `E <= 1`, hence at most 1 in every channel. What survives the tables is their error:
+the specular term is exact and `E` is the tables' quadrature and interpolation; the check
+bounds the albedo's excess above 1 and the closed form's distance to the brute-force
+quadrature by one named threshold (`check_rough_tables`, 2e-3 absolute), and measures them
+(no albedo of the grid is above 1: the largest is 0.996; the closed form is within 1.5e-3 of
+the quadrature).
+
+**Drawing a direction.** Two techniques: the GGX normals visible from `wo`, reflected (its
+density `p_s = G1(mu_o) D(h) / (4 mu_o)`), and the cosine lobe (`mu_i / pi`: the diffuse
+base and the multiple scattering, whose shape in `mu_i` is near the cosine's). The share
+of the first, `P_s`, is the mean over the channels of the single-scattering albedo
+`m (c (A1 - A5) + A5) + (1 - m)(0.04 (A1 - A5) + A5)` at `mu_o` over that plus the albedo of
+what the cosine technique carries, `(1 - A1)(m F_ms,m + (1 - m) F_ms,d) + (1 - m) c (1 - E)`
+(`P_s = 1` when both are 0). The density is the mixture's, `p = P_s p_s + (1 - P_s)
+mu_i / pi`, the weight `f mu_i / p`, 0 where the draw falls below the side. One keyed
+number decides the technique (purpose `LOBE`); the two of a Lambert surface are unchanged.
+
+**The direct light at such an event: both forms, combined.** Next-event estimation draws
+a point uniform in the solid angle its emitter subtends (section 7), density `p_l = P(emitter)
+/ Omega`; the walk draws `wi` by the mixture, density `p`. A narrow lobe under a wide lamp is
+estimated well by the walk, a wide lobe under a small lamp by next-event estimation; the two
+are combined by multiple importance sampling with the power heuristic (Veach 1997): the
+emitter point of next-event estimation adds `f mu_i Le / p_l` times `w_l = p_l^2 / (p_l^2 +
+p^2)`, `p` the mixture's density at that direction; the emitter met by the walk's own next
+line with no sharp surface between adds its weight times `Le` times `w_b = p^2 / (p_l^2 +
+p^2)`, `p_l` that emitter's density seen from the event (the triangle's share of the emitters'
+area over its solid angle there). `w_l + w_b = 1` for every direction both can draw, so the sum
+equals each alone in expectation: next-event estimation alone (`w_l = 1`, the walk's hit not
+counted) and the walk's own form (every emission met counted, no point drawn). A path cut after
+`N` events still follows the line leaving its last event for that hit, so that the combined form
+holds the same classes as next-event estimation alone. A Lambert event keeps next-event
+estimation alone (nothing moves where there is no rough surface); an emitter met after a sharp
+surface counts whole, as before.
+
+**The control and the particles.** The control draws and weighs by the law and combines the
+direct light as above; the walk's cut takes the largest albedo of the law (its closed form's
+largest over a grid of cosines) as a Lambert surface's `rho_max`. That bound is the scene's
+largest and is far above the albedo of most surfaces a path meets (0.996 of a metal against
+0.7 of a wall: 2,000 events against 60), so a path also ends once the weight it carries is at
+most the cut weight: what it could add after that is below what the cut leaves out. A light particle follows the
+same walk: at a rough event the direction is drawn by the mixture with the arriving direction
+as `wo` (the law is reciprocal) and the flux is multiplied by the weight; the light tracer of
+the caustic's truth connects a particle at such an event to the pinhole with the law's `f`
+for (toward the eye, toward where the particle came from).
+
+**Identities (check `rough_law`, `rough_control`).**
+- the law: reciprocity to rounding; the albedo at most 1 in every channel over a grid of
+  roughness (0.05 to 1), metallic (0, 0.5, 1), a bright and a coloured base and `mu_o` (0.05
+  to 1), by brute-force quadrature where its grid resolves the lobe and by the sampler's draws
+  everywhere, the draws' albedo equal to the quadrature's within 4 standard errors; the
+  sampler's draws follow the density they report (two moments, a histogram of nine polar by
+  eight azimuthal cells, the integral of the density against the share of draws that fall below
+  the surface); the literal mix's excess is printed as a row;
+- the control: a ball of a rough material in a room whose every surface emits 1 and reflects
+  nothing shows `A(wo)` at each pixel (the quadrature's, at the facet) by each of the three
+  forms of the direct light; on two scenes with lamps from large to small and lobes from wide
+  to narrow the three forms agree within their standard errors on the light of the paths of at
+  most three events before the emitter.
+
+**Scenes.** A row of balls by roughness, metal and plastic, in a room (a wide ceiling lamp and a
+small bright one); the glossy case of the fault page: a gold ball (metal, roughness 0.2) under a
+ceiling lamp, its highlight, beside a mirror ball and a diffuse ball.

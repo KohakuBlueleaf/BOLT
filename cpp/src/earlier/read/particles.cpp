@@ -337,12 +337,17 @@ namespace bolt {
                     // drawn direction.
                     int sharp_since = 0;
                     bool branch = false;
+                    // A glTF surface's drawn direction (13.1), taken at the next step.
+                    bool drawn = false;
+                    Vec3 drawn_d;
                     for (int k = 0;; ++k) {
                         if (k > 0) {
                             o = ev.surface.point;
-                            d = branch ? sharp_branch(ev.surface.normal, d)
-                                       : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
-                                                        u(k, PURPOSE_DIRECTION_V)});
+                            d = branch  ? sharp_branch(ev.surface.normal, d)
+                                : drawn ? drawn_d
+                                        : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
+                                                         u(k, PURPOSE_DIRECTION_V)});
+                            drawn = false;
                             skip = ev.surface.piece < 0
                                        ? -1
                                        : tr.planes()[static_cast<std::size_t>(
@@ -435,7 +440,20 @@ namespace bolt {
                             (branch ? v.sharp_events : v.events) += 1;
                         }
                         sharp_since = branch ? sharp_since + 1 : 0;
-                        const Colour kept = flux * ev.surface.rho;
+                        // A rough event (13.1): the direction drawn by the law's mixture
+                        // from the arriving one (the law is reciprocal), the flux times
+                        // its weight; its keys are the next step's.
+                        Colour kept = flux * ev.surface.rho;
+                        if (!branch && !ev.lambert) {
+                            const Scatter sc =
+                                tr.scatter(ev, -1.0 * d,
+                                           {u(k + 1, PURPOSE_LOBE),
+                                            {u(k + 1, PURPOSE_DIRECTION_U),
+                                             u(k + 1, PURPOSE_DIRECTION_V)}});
+                            kept = flux * sc.weight;
+                            drawn = true;
+                            drawn_d = sc.direction;
+                        }
                         const Colour lost = flux - kept;
                         if (next.region >= 0) {
                             add(led.region_absorbed, next.region, lost);

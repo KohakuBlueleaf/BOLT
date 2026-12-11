@@ -21,7 +21,9 @@ namespace bolt {
     // (`mirror`: one branch, the reflected direction, with weight rho in [0, 1) a
     // channel). A mirror may emit as a Lambert emitter does: that light is met by
     // lines only (never drawn by next-event estimation: a shadow ray does not pass a
-    // sharp surface), so a line counts it whenever it meets it.
+    // sharp surface), so a line counts it whenever it meets it. `gltf`: the surface of
+    // the glTF 2.0 material model (docs/implementation.md 13), `rho` its base colour;
+    // it does not emit.
     struct Material {
         Colour rho;
         Colour emitted;
@@ -30,6 +32,9 @@ namespace bolt {
         // the base colour of a point is rho times the texture's linear colour there
         // (scene/base_colour.hpp).
         int base_texture = -1;
+        bool gltf = false;
+        // The metallic-roughness surface (13.1): metallic and roughness in [0, 1].
+        Real metallic = 0.0, roughness = 1.0;
     };
 
     // A triangle; its front side is the side its counter-clockwise normal looks out of.

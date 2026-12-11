@@ -41,6 +41,9 @@ namespace bolt {
         PURPOSE_DIRECTION_U = 4,
         PURPOSE_DIRECTION_V = 5,
         PURPOSE_FLIGHT = 6,
+        // Which technique a surface of the glTF model draws its direction by
+        // (docs/implementation.md 13).
+        PURPOSE_LOBE = 7,
     };
 
 }  // namespace bolt

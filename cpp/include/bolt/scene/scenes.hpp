@@ -110,6 +110,22 @@ namespace bolt {
     // region (extinction 1.2, albedo 0.8, g 0.3).
     Scene scene_fog(int width, int height);
 
+    // Rough surfaces (docs/implementation.md 13.1).
+
+    // A room with two rows of five balls by roughness 0.05, 0.15, 0.3, 0.5 and 0.8: metal
+    // (white) in front, plastic (red) behind, under a ceiling panel and a small bright
+    // lamp.
+    Scene scene_rough_row(int width, int height);
+
+    // The fault page's glossy case: a gold ball (metal, roughness 0.2) under a ceiling
+    // lamp, its highlight, beside a mirror ball and a diffuse ball (the scene kit's
+    // blog_spheres without its glass ball).
+    Scene scene_glossy_gold(int width, int height);
+
+    // The furnace room (every surface emits 1, none reflects) with a rough ball on its
+    // floor: a point of the ball shows the law's directional albedo.
+    Scene scene_rough_furnace(int width, int height);
+
     // Scenes of many cells: the room of scene box and its lamp, and K x K boxes
     // standing on its floor in a regular lattice, gaps of half a box's side between
     // them; each box a closed mesh in its own tight region, its height (a half to twice
@@ -124,7 +140,8 @@ namespace bolt {
     // The scene by its name: room, box, sphere, two_rooms, wall_box, big_lamp,
     // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure,
     // emitting_box, open_sky, sphere_tight, prism, ramp, mirror_wall, mirror_box,
-    // mirror_tilt, mirror_tilt_wide, fog, grid_K (K = 1, 2, 4, 8, 16), furnace (le 1, rho
+    // mirror_tilt, mirror_tilt_wide, fog, rough_row, glossy_gold, rough_furnace, grid_K (K =
+    // 1, 2, 4, 8, 16), furnace (le 1, rho
     // 0.5). An unknown name throws std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);
 

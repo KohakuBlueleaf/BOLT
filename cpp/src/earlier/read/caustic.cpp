@@ -122,8 +122,16 @@ namespace bolt {
                                        lp.emitted * e.passage.weight;
                     const Real g =
                         cos_x / (dist * dist * cos_c * cos_c * cos_c * a_pix);
+                    // D's response toward the pinhole: rho / pi at a Lambert event, the
+                    // law's f(toward the eye, toward where the particle came from) at a
+                    // rough one (13.1).
+                    const Colour f =
+                        e.lambert
+                            ? (1.0 / PI) * e.surface.rho
+                            : control.respond(e, -1.0 * w, -1.0 * e.along).f;
                     dep.push_back({j * cam.width + i, static_cast<int>(p % batches),
-                                   (g / PI) * (phi * e.surface.rho)});
+                                   e.lambert ? (g / PI) * (phi * e.surface.rho)
+                                                     : g * (phi * f)});
                 }
             }
             for (long c = first; c < last; ++c) {

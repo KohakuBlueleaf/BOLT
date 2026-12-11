@@ -40,6 +40,16 @@ namespace bolt {
         Real transmittance(Vec3 o, Vec3 d, Real t_max) const;
         // The event of a scattering in medium m at p, the line arriving along d.
         PathEvent scattering(int m, Vec3 p, Vec3 d) const;
+        // A glTF surface's answers by its law (docs/implementation.md 13): a direction
+        // drawn from wo (unit, toward where the line came from) with its weight and
+        // density, and the response to a pair of directions (wo toward the viewer, wi
+        // toward the light).
+        Scatter scatter(const PathEvent& at, Vec3 wo, ScatterKey key) const;
+        Response respond(const PathEvent& at, Vec3 wo, Vec3 wi) const;
+        // The density with which next-event estimation from x draws a point of the
+        // emitter the event `hit` lies on (P(emitter) / its solid angle at x), 0 if it
+        // is on none.
+        Real light_pdf(const PathEvent& hit, Vec3 x) const;
         // A point of an emitter chosen by area (u) seen from x, uniform in its solid
         // angle there (uv): next-event estimation's point (docs/implementation.md 7).
         LightPoint light(Real u, Vec2 uv, Vec3 x) const;
@@ -77,15 +87,19 @@ namespace bolt {
         std::vector<Frame> frame_;
         std::vector<int> plane_;
         // The triangles of each closed mesh in runs of consecutive indices, and the box
-        // around each run (a cull only: the same triangles are tested in the same
-        // order).
+        // around each run and around each mesh (a cull only: the same triangles are
+        // tested in the same order).
         struct Group {
             Vec3 lo, hi;
             std::vector<int> triangles;
+            int mesh = 0;  // the index of its mesh in mesh_lo_, mesh_hi_
         };
         std::vector<Group> groups_;
+        std::vector<Vec3> mesh_lo_, mesh_hi_;
         std::vector<int> loose_;
         std::vector<int> lights_;
+        // Per triangle, its index in lights_, or -1.
+        std::vector<int> light_of_;
         std::vector<Real> cdf_;
         std::vector<int> sources_;
         std::vector<Real> source_cdf_;

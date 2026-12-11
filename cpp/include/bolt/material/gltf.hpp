@@ -1,0 +1,61 @@
+// The law of a surface of the glTF 2.0 model (docs/implementation.md 13), as pure
+// functions of the material, the side met and two directions: no cell, no scene, no
+// tracer. `side` is the frame of the side met (its `m` the normal facing the line);
+// `wo` points toward the viewer and `wi` toward the light, both unit.
+#pragma once
+
+#include "bolt/core/frame.hpp"
+#include "bolt/scene/types.hpp"
+
+namespace bolt {
+
+    // A drawn direction: its weight f cos / p (0 where the draw falls below the side
+    // met) and the density p of drawing it.
+    struct LawSample {
+        Vec3 direction;
+        Colour weight;
+        Real pdf = 0.0;
+    };
+
+    // f(wo, wi) and the density with which the law draws wi from wo.
+    struct LawResponse {
+        Colour f;
+        Real pdf = 0.0;
+    };
+
+    // The frame of the side met of a surface whose front frame is `front`: the frame
+    // itself, or for the back side the one with the normal reversed (right-handed).
+    inline Frame side_frame(const Frame& front, bool back) {
+        return back ? Frame{front.t1, -1.0 * front.t2, -1.0 * front.m} : front;
+    }
+
+    // The metallic-roughness surface (13.1): f and the mixture's density; both 0 if
+    // either direction is below the side.
+    LawResponse rough_response(const Material& m, const Frame& side, Vec3 wo, Vec3 wi);
+
+    // Draws wi by the mixture of 13.1: u_lobe chooses the technique, u the direction.
+    LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe,
+                           Vec2 u);
+
+    // The directional albedo (the integral of f cos over wi) at cos_o of the law as the
+    // tables of 13.1 give it, closed form.
+    Colour rough_albedo(const Material& m, Real cos_o);
+
+    // The largest albedo a material's walk may carry in a channel: rho for a Lambert
+    // reflector or a mirror, the largest rough_albedo over a grid of cosines for the
+    // glTF surface. It sets the walk's cut.
+    Real albedo_bound(const Material& m);
+
+    // The GGX lobe's albedo tables of 13.1 (the dielectric layer's and the metal's
+    // shared part): A1 the albedo for F = 1 and A5 the part of it weighted (1 - o.h)^5,
+    // at cosine cos_o and roughness r, read bilinearly between the nodes. The tables
+    // are made once, at the first call (call it outside a parallel region).
+    struct LayerAlbedo {
+        Real a1 = 0.0, a5 = 0.0;
+    };
+    LayerAlbedo layer_albedo(Real cos_o, Real roughness);
+    // Their cosine-weighted means over cos_o at the roughness, 2 integral of A mu dmu,
+    // exact over the interpolation.
+    LayerAlbedo layer_mean(Real roughness);
+
+}  // namespace bolt

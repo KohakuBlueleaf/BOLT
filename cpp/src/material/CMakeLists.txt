@@ -2,3 +2,4 @@
 bolt_module(material)
 
 bolt_check(material medium_law bolt_material)
+bolt_check(material rough_law bolt_material)
