@@ -21,6 +21,9 @@ namespace bolt {
         // `column_se`), or empty for a closed form: a column may exceed 1 by this many
         // standard errors (below).
         std::vector<Colour> column_se;
+        // The number of lines of the cell's source drawn to compare its field form with
+        // (0: not compared).
+        int source_lines = 0;
         // The counts of the build that a cell giving both parts is compared with.
         FieldBuildCounts build;
         // The number of standard errors a sampled quantity may stand from its truth.
@@ -49,8 +52,9 @@ namespace bolt {
     };
 
     // The rows, in order: non_negative, column_sums, reciprocity, linearity,
-    // both_parts, emission_in_source, kept_block, premise. A row that does not apply to
-    // the cell (no ray part, one part alone) is ok and says so in its note.
+    // both_parts, emission_in_source, source_forms, kept_block, premise. A row that
+    // does not apply to the cell (no ray part, one part alone) is ok and says so in its
+    // note.
     //
     // The sampling noise of a column's value T made of N lines whose weights lie in [0,
     // 1] is at most sqrt(p (1 - p) / N), p = (T N + 1) / (N + 2) (the variance of a

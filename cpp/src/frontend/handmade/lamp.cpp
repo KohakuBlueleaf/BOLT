@@ -26,6 +26,7 @@ namespace bolt {
         h.cell.declaration.gives = Gives::BOTH;
         h.cell.abilities.set(Ability::SOURCE_ONLY);
         h.cell.abilities.set(Ability::ANALYTIC_SOURCE);
+        h.cell.abilities.set(Ability::SOURCE_FIELD);
         // The emitter: the rectangle, counter-clockwise about the outward normal.
         AnalyticEmitter em;
         const Vec2 corners[4] = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
@@ -109,6 +110,35 @@ namespace bolt {
             return part;
         };
         h.cell.field = h.cell.callbacks.express(h.entries);
+        // The source's field form on any entries: the emitted light that leaves through
+        // the face is, on each out-entry of a piece of the face, Le x (the part of the
+        // piece the rectangle covers) x (the square's projected solid angle pi / K^2)
+        // of flux (a Lambert emitter: the same radiance in every direction). The cell
+        // keeps `source.field` itself empty (data on entries that do not exist before
+        // the assembly): the form is given here, for the entries it is bound to.
+        h.cell.callbacks.express_source = [box, lo, hi, Le](const CellEntries& e) {
+            SourceVector v;
+            v.set = {SetKind::OUT, 0};
+            v.arrival_class = 0;
+            v.values.assign(static_cast<std::size_t>(e.out_count()), Colour{});
+            const Polygon rectangle = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
+            const Real mu = PI / static_cast<Real>(box->geometry.K * box->geometry.K);
+            for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                if (e.pieces[p].face != box->face) {
+                    continue;
+                }
+                Real covered = 0.0;
+                for (const Polygon& poly : e.pieces[p].polygons) {
+                    covered += bolt::area(intersect_convex(poly, rectangle));
+                }
+                covered *= box->surface().scale();
+                for (int k = 0; k < e.out_group[p].count; ++k) {
+                    v.values[static_cast<std::size_t>(e.out_group[p].first + k)] =
+                        (covered * mu) * Le;
+                }
+            }
+            return std::vector<SourceVector>{v};
+        };
         return h;
     }
 

@@ -6,8 +6,10 @@
 #include <map>
 #include <tuple>
 
+#include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/unified/locate.hpp"
 
 namespace bolt {
 
@@ -629,6 +631,118 @@ namespace bolt {
                                           "; the cell has a pass or a ray "
                                           "line: " +
                                           (can_keep ? "yes" : "no")));
+        }
+        // 9. A source's two forms agree: the field form (the cell's `express_source` on
+        // these entries, else its `source.field`) equals what the ray form's lines lay
+        // on the out-entries, within the sampling error of those lines. A line that
+        // starts on a face going outward leaves there; any other is followed by the
+        // cell's ray part to the pass that takes it out.
+        {
+            std::vector<SourceVector> forms;
+            if (cell.callbacks.express_source) {
+                forms = cell.callbacks.express_source(entries);
+            } else {
+                forms = cell.source.field;
+            }
+            if (forms.empty() || !cell.source.emit || options.source_lines < 1) {
+                report.rows.push_back(
+                    row("source_forms", true, 0.0, 1.0,
+                        "the cell has no field form of its source (or "
+                        "no lines to compare it with)"));
+            } else {
+                const int of = options.source_lines;
+                const EntryLocator locator(cell.geometry, entries);
+                const std::size_t n_out = static_cast<std::size_t>(entries.out_count());
+                std::vector<Colour> form(n_out), laid(n_out), weight_sq(n_out);
+                Real power = 0.0;
+                bool placed = true;
+                for (const SourceVector& v : forms) {
+                    if (v.set.kind != SetKind::OUT || v.values.size() != n_out) {
+                        placed = false;
+                        continue;
+                    }
+                    for (std::size_t o = 0; o < n_out; ++o) {
+                        form[o] = form[o] + v.values[o];
+                    }
+                }
+                Record discard;
+                for (int k = 0; k < of; ++k) {
+                    const Vec2 u{keyed_uniform(77, k, 0, 1),
+                                 keyed_uniform(77, k, 0, 2)};
+                    const Vec2 w{keyed_uniform(77, k, 0, 3),
+                                 keyed_uniform(77, k, 0, 4)};
+                    const Line l = cell.source.emit(k, of, u, w);
+                    int out = -1;
+                    Colour lands = l.weight;
+                    const bool on_face =
+                        l.face >= 0 &&
+                        static_cast<std::size_t>(l.face) < cell.geometry.faces.size();
+                    if (on_face &&
+                        dot(l.direction,
+                            cell.geometry.faces[static_cast<std::size_t>(l.face)]
+                                .normal()) > 0.0) {
+                        out = locator.find(l.face, l.st, l.direction);
+                    } else {
+                        const Answer a = cell.rays.answer(l, discard);
+                        if (a.kind == Answer::Kind::PASS) {
+                            out = locator.find(a.face, a.st, a.direction);
+                            lands = a.weight;
+                        }
+                    }
+                    power += largest(l.weight);
+                    if (out >= 0) {
+                        laid[static_cast<std::size_t>(out)] =
+                            laid[static_cast<std::size_t>(out)] + lands;
+                        weight_sq[static_cast<std::size_t>(out)] =
+                            weight_sq[static_cast<std::size_t>(out)] + lands * lands;
+                    }
+                }
+                // The error of an entry's tally: the root of the squares of the weights
+                // that landed there, or, where none did, of the form's own value times
+                // the mean line weight (what a line would have laid).
+                const Real mean_line = power / of;
+                Real worst = 0.0;
+                Colour total_form{}, total_laid{}, total_sq{};
+                for (std::size_t o = 0; o < n_out; ++o) {
+                    total_form = total_form + form[o];
+                    total_laid = total_laid + laid[o];
+                    total_sq = total_sq + weight_sq[o];
+                    for (int c = 0; c < 3; ++c) {
+                        const Real sd = std::sqrt(std::max(
+                            channel(weight_sq[o], c), channel(form[o], c) * mean_line));
+                        const Real bound =
+                            tol * channel(form[o], c) + options.standard_errors * sd;
+                        const Real dev =
+                            std::abs(channel(form[o], c) - channel(laid[o], c));
+                        if (dev > 0.0) {
+                            worst = std::max(
+                                worst, bound > 0.0
+                                           ? dev / bound
+                                           : std::numeric_limits<Real>::infinity());
+                        }
+                    }
+                }
+                for (int c = 0; c < 3; ++c) {
+                    const Real bound =
+                        tol * channel(total_form, c) +
+                        options.standard_errors * std::sqrt(channel(total_sq, c));
+                    const Real dev =
+                        std::abs(channel(total_form, c) - channel(total_laid, c));
+                    if (dev > 0.0) {
+                        worst = std::max(
+                            worst, bound > 0.0 ? dev / bound
+                                               : std::numeric_limits<Real>::infinity());
+                    }
+                }
+                report.rows.push_back(
+                    row("source_forms", placed && worst <= 1.0,
+                        placed ? worst : std::numeric_limits<Real>::infinity(), 1.0,
+                        std::to_string(of) +
+                            " lines against the field form on the out-entries, worst "
+                            "|difference| over its allowance (rounding and the "
+                            "standard errors "
+                            "of the lines' tally)"));
+            }
         }
         // 7. The premise of a cell that gives one part. A cell that gives the field
         // only states that its ray part is zero or small: its own test measures what a

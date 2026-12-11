@@ -493,7 +493,16 @@ to its next event or to an emitter, whose emission it counts. Reading the field 
 counting an emitter are the two exclusive ways one line's light is completed.
 
 **The source.** Field part: right-hand-side vectors on the cell's sets, one an arrival
-class. Ray part: `emit(k, of, u, v)` draws a line carrying light; `toward(x, u)` gives the
+class. The vectors are data on entries, and a cell's entries are the assembly's, which do not exist
+before the assembly: so `Source::field` stays empty on a cell as it is made, and a cell with a
+source field form (the ability `SOURCE_FIELD`) gives it by a second callable beside `express`,
+`express_source(entries)`, which returns the vectors (`SourceVector`: the set, the arrival
+class, one colour an unknown) on the entries the cell is bound to; the back end calls it once a
+cell, in the step of `express`, and stores the result as the cell's `source.field`, from which
+the lamp side lays the source's light instead of drawing its lines. The two forms of a source
+are one light: `legal()` draws `source_lines` lines of `emit`, lays each where it leaves (a line
+that starts on a face going outward leaves there, any other by the cell's pass) and holds the
+field form to what they lay, within the standard errors of the tally. Ray part: `emit(k, of, u, v)` draws a line carrying light; `toward(x, u)` gives the
 radiance toward a point with the measure of its density (area or solid angle) and whether a
 line can reach it at all (a point light cannot); the emission a line meets is `answer`'s
 `emit`; and bounds for choosing among sources (a box, a cone of normals, a power).

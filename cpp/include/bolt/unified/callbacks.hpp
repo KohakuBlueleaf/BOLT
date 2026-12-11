@@ -12,6 +12,7 @@
 
 #include "bolt/unified/entries.hpp"
 #include "bolt/unified/field_part.hpp"
+#include "bolt/unified/source.hpp"
 
 namespace bolt {
 
@@ -52,15 +53,25 @@ namespace bolt {
     };
 
     struct Callbacks {
-        // The reserved name of the callback that expresses the field part on the
-        // entries.
+        // The reserved names of the two callables that bind a cell to its entries: the
+        // one that expresses the field part on them, the one that expresses the
+        // source's field form on them.
         static constexpr const char* EXPRESS_NAME = "express";
+        static constexpr const char* EXPRESS_SOURCE_NAME = "express_source";
 
-        // The private items by name (never EXPRESS_NAME).
+        // The private items by name (never a reserved name).
         std::map<std::string, Callback> items;
         // `express`: the field part on the entries the assembly gave (empty: the
         // framework's builder, or the cell is only a table).
         std::function<FieldPart(const CellEntries&)> express;
+        // `express_source`: the source's FIELD FORM on the entries the assembly gave
+        // (the right-hand-side vectors of Source::field, on the cell's OUT-entries or
+        // private unknowns, by arrival class): `source.field` is data on a set of the
+        // cell's own entries, which do not exist before the assembly, so a cell with a
+        // source field form gives it here, called with the same entries and in the same
+        // step as `express` (once a cell, after it); empty: the cell has no field form
+        // of its source, its light is its lines (`source.emit`).
+        std::function<std::vector<SourceVector>(const CellEntries&)> express_source;
 
         // The names of all products of the items, in the order of the item names and of
         // each item's own list (the index of a PRODUCT set).
@@ -75,8 +86,8 @@ namespace bolt {
         // Adds an item; throws std::invalid_argument for the reserved name or a name
         // taken.
         void add(const std::string& name, Callback callback) {
-            if (name == EXPRESS_NAME) {
-                throw std::invalid_argument("callback name 'express' is reserved");
+            if (name == EXPRESS_NAME || name == EXPRESS_SOURCE_NAME) {
+                throw std::invalid_argument("callback name '" + name + "' is reserved");
             }
             if (!items.emplace(name, std::move(callback)).second) {
                 throw std::invalid_argument("callback '" + name + "' is already there");

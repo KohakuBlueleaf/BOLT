@@ -72,6 +72,85 @@ namespace handmade_check {
                    "abilities and bounds: a source only, one analytic emitter, one "
                    "normal");
         }
+
+        // THE SOURCE'S FIELD FORM on the entries a cell is bound to (express_source):
+        // the emitted flux on the out-entries of the face, equal to what the ray form's
+        // lines lay there (legal(), row source_forms), on the box's own entries and on
+        // entries whose pieces are cut in two.
+        {
+            const Colour Le{2.0, 1.5, 1.0};
+            const Vec2 lo{0.25, 0.25}, hi{0.75, 0.75};
+            HandmadeCell lamp2 = lamp(HALF, N, K, SURFACE, lo, hi, Le);
+            const CellEntries cut =
+                split_pieces(lamp2.cell.geometry, lamp2.entries, SURFACE);
+            const FaceGeometry& fg = lamp2.cell.geometry.faces[SURFACE];
+            const Real area = (hi.x - lo.x) * (hi.y - lo.y) * fg.scale();
+            std::printf("the lamp's source field form\n");
+            expect(lamp2.cell.abilities.has(Ability::SOURCE_FIELD) &&
+                       static_cast<bool>(lamp2.cell.callbacks.express_source) &&
+                       lamp2.cell.source.field.empty(),
+                   "the lamp gives its source's field form by express_source, none on "
+                   "its own entries");
+            for (const CellEntries* e : {static_cast<const CellEntries*>(&lamp2.entries), &cut}) {
+                const std::vector<SourceVector> form =
+                    lamp2.cell.callbacks.express_source(*e);
+                Colour total{};
+                for (const Colour& v : form[0].values) {
+                    total = total + v;
+                }
+                expect(form.size() == 1 && form[0].set == SetId{SetKind::OUT, 0} &&
+                           form[0].values.size() ==
+                               static_cast<std::size_t>(e->out_count()) &&
+                           near(total, (area * PI) * Le, numerics().check_legal_round),
+                       std::string(e == &cut ? "cut entries" : "the box's entries") +
+                           ": the flux on the out-entries sums to Le x area x pi, the "
+                           "lamp's power");
+                LegalOptions o;
+                o.build = f.build;
+                o.standard_errors = STANDARD_ERRORS;
+                o.source_lines = 200000;
+                HandmadeCell h = lamp2;
+                h.entries = *e;
+                h.cell.field = h.cell.callbacks.express(*e);
+                const LegalReport r = legal(h.cell, h.entries, o);
+                bool ok = false;
+                Real worst = 0.0;
+                for (const LegalRow& row : r.rows) {
+                    if (row.name == "source_forms") {
+                        ok = row.ok;
+                        worst = row.worst;
+                    }
+                }
+                std::printf(
+                    "    source_forms: worst %.3f of its allowance (200000 lines)\n",
+                    worst);
+                expect(ok && r.ok(),
+                       std::string(e == &cut ? "cut entries" : "the box's entries") +
+                           ": the lines lay what the field form says (legal())");
+            }
+            // A field form 20 % too large is refused.
+            lamp2.cell.callbacks.express_source =
+                [inner = lamp2.cell.callbacks.express_source](const CellEntries& e) {
+                    std::vector<SourceVector> v = inner(e);
+                    for (Colour& c : v[0].values) {
+                        c = 1.2 * c;
+                    }
+                    return v;
+                };
+            LegalOptions o;
+            o.build = f.build;
+            o.standard_errors = STANDARD_ERRORS;
+            o.source_lines = 200000;
+            lamp2.cell.field = lamp2.cell.callbacks.express(lamp2.entries);
+            const LegalReport bad_form = legal(lamp2.cell, lamp2.entries, o);
+            bool refused = false;
+            for (const LegalRow& row : bad_form.rows) {
+                refused = refused || (row.name == "source_forms" && !row.ok);
+            }
+            expect(
+                refused,
+                "a field form 20 % over what the lines lay is refused by source_forms");
+        }
     }
 
 }  // namespace handmade_check
