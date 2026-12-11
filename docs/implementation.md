@@ -471,7 +471,12 @@ It is computed by geometry, without a line:
   other faces (on a face of a room across from a small box, 19 to 33 % of the lines of
   such a sub-square land on faces the centre does not reach; leaving the sample undivided
   over-fed the parallel face by 3 to 4 % and starved the faces beside it, falling with `q`
-  alone). A sample with `m <= c` is not divided:
+  alone). The same holds where the sub-square's lines cross the silhouette of the receivers: if
+  the line from the piece's centroid along the centre direction meets a face and the line
+  along an edge direction meets none (the edge of a wall against the sky), or the reverse,
+  `m` is infinite too (in a corner room open to the sky, the floor's lines that skim the
+  wall's top edge went to the sink 0.9 % too often and the walls were 4 % under-fed at
+  `q = 4`). A sample with `m <= c` is not divided:
   it stays the centre sample, so the undivided samples, and the whole table with the rule
   switched off, are the earlier table to the bit. With `s = 1` a stratum is attributed at
   its rectangle's centre. A sender close to the receiving face,

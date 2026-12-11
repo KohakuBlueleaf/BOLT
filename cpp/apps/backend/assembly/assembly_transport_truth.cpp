@@ -61,6 +61,8 @@
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "common/fog_room.hpp"
+#include "frontend/kinds_solve_scenes.hpp"
 
 using namespace bolt;
 
@@ -269,10 +271,30 @@ int main(int argc, char** argv) {
     const bool fine = key("fine", 1) != 0;
     std::vector<int> focus; // face indices of the interface (cell * faces + face)
 
-    const std::shared_ptr<const Scene> scene =
-        std::make_shared<const Scene>(load_scene(positional[0]));
-    UnifiedScene unified = unified_scene(scene, n, K);
-    const AssembledScene as = assemble(unified.cells, hm, q, s);
+    // The scene: a kind's own (kinds_solve, by name) or a scene of scenes.hpp or the kit (the
+    // triangle kind). The walks' cut: the scene's, or 64 events for a kind's own.
+    std::vector<UnifiedCell> cells;
+    int events_cut = 64;
+    {
+        kinds_solve::Counts kc;
+        kc.n = n, kc.K = K, kc.hm = hm, kc.q = q, kc.s = s;
+        cells = kinds_solve::scene(positional[0], kc);
+        if (cells.empty() && positional[0].rfind("fog:", 0) == 0) {
+            // The fog room (checks/common/fog_room.hpp): fog:SIGMA:G, albedo 0.8.
+            const std::size_t second = positional[0].find(':', 4);
+            const Real sigma = static_cast<Real>(std::atof(positional[0].substr(4, second - 4).c_str()));
+            const Real g = static_cast<Real>(std::atof(positional[0].substr(second + 1).c_str()));
+            cells = fog_room::cells({sigma, {0.8, 0.8, 0.8}, g}, n, K, 3, 6, 11);
+        }
+        if (cells.empty()) {
+            const std::shared_ptr<const Scene> scene =
+                std::make_shared<const Scene>(load_scene(positional[0]));
+            UnifiedScene unified = unified_scene(scene, n, K);
+            cells = std::move(unified.cells);
+            events_cut = walk_cut(largest_albedo(*scene));
+        }
+    }
+    const AssembledScene as = assemble(cells, hm, q, s);
     const Interface& itf = as.faces;
     // The table as the assembly made it, or, with c (in thousandths) given, made again with
     // that c (0: no strata), to see what the rule does.
@@ -359,7 +381,7 @@ int main(int argc, char** argv) {
             const int batches = static_cast<int>(key("tallyn", 32));
             const long particles = key("tallyp", 262144);
             const long lamp_lines = key("lamp", 4000000);
-            const int events = walk_cut(largest_albedo(*scene)), steps = 4 * events;
+            const int events = events_cut, steps = 4 * events;
             LampCounts lamp;
             lamp.lines = lamp_lines;
             lamp.direction_side = 16;
@@ -376,7 +398,7 @@ int main(int argc, char** argv) {
             fc.builder.max_events = events;
             fc.builder.stream = 11;
             fc.solve.max_rounds = 2000;
-            FrameResult frame = run_frame(unified.cells, fc, standard_stages(lamp));
+            FrameResult frame = run_frame(cells, fc, standard_stages(lamp));
             const AssembledScene& fs = frame.scene();
             std::vector<std::vector<int>> lists(static_cast<std::size_t>(F));
             std::vector<int> list_face;

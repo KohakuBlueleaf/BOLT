@@ -48,7 +48,8 @@ namespace bolt {
     // Across d_n (section 4): a sub-square whose centroid landing moves by m (over the
     // square root of the receiving piece's area) between its inner and outer edges is
     // divided into t = ceil(m / c) strata equal in d_n (at most 16; m infinite, so 16,
-    // where an edge direction does not reach a receiver's plane), each with its exact
+    // where an edge direction does not reach a receiver's plane, or the centroid's lines
+    // along the centre and along an edge meet a face and none), each with its exact
     // share and its node at its mean d_n at the centre's azimuth, each landed and
     // attributed by the s x s rule over its own part of the sub-square. Every sub-square
     // of every square is tested. c = 0: no strata.
@@ -81,6 +82,10 @@ namespace bolt {
         // box [lo, hi] in pe's (s, t).
         void candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, Real dne, Vec3 d, Vec2 lo,
                         Vec2 hi, std::vector<int>* out) const;
+
+        // Whether the line from x along w meets the (padded) box of region `r`: a cheap
+        // test before a region's planes.
+        bool ray_meets_box(int r, Vec3 x, Vec3 w) const;
 
         // A piece's bounding box in its face's (s, t).
         Vec2 piece_lo(int piece) const { return piece_lo_[piece]; }

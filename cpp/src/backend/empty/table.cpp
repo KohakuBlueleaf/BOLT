@@ -70,6 +70,48 @@ namespace bolt {
             return alo.x <= hi.x && lo.x <= ahi.x && alo.y <= hi.y && lo.y <= ahi.y;
         }
 
+        // The face (region, face) a line from `x` along `w` first enters among the
+        // regions other than `own` (a convex region: the last of its entering planes
+        // before the first of its leaving planes), as region * 64 + face; -1 when it
+        // meets none.
+        int first_face(const Interface& itf, const ReceiverIndex& index, int own,
+                       Vec3 x, Vec3 w) {
+            int best = -1;
+            Real best_t = INFINITY;
+            for (int r = 0; r < static_cast<int>(itf.regions.size()); ++r) {
+                if (r == own || !index.ray_meets_box(r, x, w)) {
+                    continue;
+                }
+                Real t_in = 0.0, t_out = INFINITY;
+                int in_face = -1;
+                bool miss = false;
+                for (int f = 0; f < itf.face_count(r) && !miss; ++f) {
+                    const Region::Plane pl = itf.regions[r].plane(f);
+                    const Real dn = dot(w, pl.normal);
+                    const Real h = dot(pl.point - x, pl.normal);
+                    // A line within strata_plane_reach of a plane's direction runs along it:
+                    // it is inside the plane's half-space unless it lies outside it by more
+                    // than that fraction of its distance (a line IN the plane, as the rim's
+                    // edge lies in the sending plane, is inside: rounding decides nothing).
+                    if (std::fabs(dn) <= numerics().strata_plane_reach) {
+                        miss = h < -numerics().strata_plane_reach * length(pl.point - x);
+                    } else if (dn < 0.0) {
+                        if (h / dn > t_in) {
+                            t_in = h / dn;
+                            in_face = f;
+                        }
+                    } else {
+                        t_out = std::min(t_out, h / dn);
+                    }
+                }
+                if (!miss && in_face >= 0 && t_in < t_out && t_in < best_t) {
+                    best_t = t_in;
+                    best = r * 64 + in_face;
+                }
+            }
+            return best;
+        }
+
     }  // namespace
 
     ReceiverIndex::ReceiverIndex(const Interface& itf) {
@@ -171,6 +213,29 @@ namespace bolt {
             }
         }
         std::sort(out->begin(), out->end());
+    }
+
+    bool ReceiverIndex::ray_meets_box(int r, Vec3 x, Vec3 w) const {
+        Real t0 = 0.0, t1 = INFINITY;
+        for (int axis = 0; axis < 3; ++axis) {
+            if (w[axis] == 0.0) {
+                if (x[axis] < lo_[r][axis] || x[axis] > hi_[r][axis]) {
+                    return false;
+                }
+                continue;
+            }
+            Real a = (lo_[r][axis] - x[axis]) / w[axis];
+            Real b = (hi_[r][axis] - x[axis]) / w[axis];
+            if (a > b) {
+                std::swap(a, b);
+            }
+            t0 = std::max(t0, a);
+            t1 = std::min(t1, b);
+            if (t0 > t1) {
+                return false;
+            }
+        }
+        return true;
     }
 
     Landing land(const Interface& itf, int piece_id, Vec3 d) {
@@ -563,8 +628,8 @@ namespace bolt {
                     for (int a = 0; a < q; ++a) {
                         const Vec2 ctr{Real((ku + (a + 0.5) / q) / K),
                                        Real((kv + (b + 0.5) / q) / K)};
-                        const Landing l = land(itf, index, p,
-                                               face_square_direction(frame, ctr, true));
+                        const Vec3 d_centre = face_square_direction(frame, ctr, true);
+                        const Landing l = land(itf, index, p, d_centre);
                         EmptyTable::Counts& n = counted[p];
                         n.directions += 1;
                         n.faces_tested += l.faces_tested;
@@ -594,6 +659,18 @@ namespace bolt {
                             const Vec3 e2 =
                                 face_square_direction(frame, out_edge, true);
                             Real move = 0.0;
+                            // The centroid's lines along the centre and along the two
+                            // edges meet a face or none (the sink): where the centre meets
+                            // one and an edge the other, the sub-square's lines cross the
+                            // silhouette of the receivers (the edge of a wall against the
+                            // sky) and the landing has no bound.
+                            const bool hits_centre = !l.entries.empty();
+                            for (const Vec3 d : {e1, e2}) {
+                                if ((first_face(itf, index, piece.cell, centroid, d) >=
+                                     0) != hits_centre) {
+                                    move = INFINITY;
+                                }
+                            }
                             for (const int e : l.entries) {
                                 const PositionPiece& rp =
                                     itf.pieces[itf.entry_piece(e)];
