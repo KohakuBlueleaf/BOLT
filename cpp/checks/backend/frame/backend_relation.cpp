@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -236,6 +237,150 @@ namespace {
         print_cost_table(stdout, all);
     }
 
+    // The flux u sends on by the faces of the cells: a (cell, face) key, a channel mean.
+    std::map<std::pair<int, int>, Real> face_fluxes(const FrameResult& r) {
+        std::map<std::pair<int, int>, Real> m;
+        const EntryNumbering& num = r.scene().numbering;
+        for (std::size_t c = 0; c < r.cells().size(); ++c) {
+            const CellEntries& e = r.scene().cell_entries[c];
+            for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                Real& flux = m[{static_cast<int>(c), e.pieces[p].face}];
+                for (int k = 0; k < e.out_group[p].count; ++k) {
+                    flux += mean3(r.solution().u[static_cast<std::size_t>(
+                        num.out_global[c][static_cast<std::size_t>(e.out_group[p].first + k)])]);
+                }
+            }
+        }
+        return m;
+    }
+
+    Real total_out_flux(const FrameResult& r) {
+        Real total = 0.0;
+        for (const auto& [key, flux] : face_fluxes(r)) {
+            total += flux;
+        }
+        return total;
+    }
+
+    // (f) G made by the lines (the lamp side's kept_relation) through the frame, against the
+    // cells' own KEPT blocks: the first numbers of the two modes, by the frame alone.
+    void check_modes(const Setup& s) {
+        const ArrangementCounts counts = arrangement_counts(s);
+        std::printf("%s (n %d, K %d): G from the blocks, by lines cut at the exit (two streams), by lines\n",
+                    s.name.c_str(), s.n, s.K);
+        const auto run = [&](KeptMaking making, std::uint64_t stream) {
+            FrameCounts f = frame_counts(counts, KeptChoice::CONTENT, COARSE_BY_COUNTS);
+            f.kept_making = making;
+            f.kept_max_events = 64;
+            f.kept_max_steps = 4096;
+            f.kept_stream = stream;
+            return run_frame(make_cells(s, counts), f, standard_stages(lamp_counts()));
+        };
+        FrameResult blocks = run(KeptMaking::BLOCKS, 1);
+        FrameResult cut_a = run(KeptMaking::LINES_CUT, 1);
+        FrameResult cut_b = run(KeptMaking::LINES_CUT, 2);
+        FrameResult lines = run(KeptMaking::LINES, 1);
+        const struct {
+            const char* name;
+            const FrameResult* r;
+        } modes[] = {{"blocks", &blocks}, {"cut, stream 1", &cut_a}, {"cut, stream 2", &cut_b},
+                     {"lines", &lines}};
+        std::printf("  %-14s %6s %10s %10s %10s %10s %10s %12s\n", "mode", "rounds", "put in", "taken",
+                    "lost lines", "sink", "residual", "out flux");
+        for (const auto& m : modes) {
+            const FieldLedger& l = m.r->solution().ledger;
+            std::printf("  %-14s %6d %10.5f %10.5f %10.5f %10.2e %10.2e %12.5f  (builder gap %+.1e)\n",
+                        m.name, m.r->solution().rounds, mean3(l.S + l.laid_in), taken_in_all(l),
+                        mean3(l.lost_by_lines), mean3(l.sink), mean3(l.residual),
+                        total_out_flux(*m.r), mean3(l.builder_gap));
+            const Real input = mean3(l.S + l.laid_in);
+            const Real closes = mean3(l.S + l.laid_in - l.absorbed - l.cut - l.lost_in_cell - l.taken -
+                                      l.lost_by_lines - l.sink - l.lost_in_transport);
+            expect(std::fabs(closes) <= numerics().check_field_ledger * input &&
+                       std::fabs(mean3(l.residual)) <= numerics().check_field_ledger * input,
+                   std::string(m.name) + ": put in = absorbed in cells + lost by lines + sink + lost, to rounding");
+        }
+        const FieldLedger& lb = blocks.solution().ledger;
+        const FieldLedger& ll = lines.solution().ledger;
+        std::printf("  from blocks to lines: taken in cells %+.5f, lost by lines %+.5f, sink %+.2e (these three sum to "
+                    "%.1e: the light is only moved between the cells' absorption and the lines'); total out-flux "
+                    "%+.5f (%+.3f%%)\n",
+                    taken_in_all(ll) - taken_in_all(lb),
+                    mean3(ll.lost_by_lines) - mean3(lb.lost_by_lines), mean3(ll.sink) - mean3(lb.sink),
+                    (taken_in_all(ll) - taken_in_all(lb)) + (mean3(ll.lost_by_lines) - mean3(lb.lost_by_lines)) +
+                        (mean3(ll.sink) - mean3(lb.sink)),
+                    total_out_flux(lines) - total_out_flux(blocks),
+                    100.0 * (total_out_flux(lines) - total_out_flux(blocks)) / total_out_flux(blocks));
+        // What the chosen cells' KEPT blocks send on as field in the blocks' solution (their own
+        // table applied to its in-field): the flux that goes by lines in the other mode.
+        {
+            const EntryRelation& g = blocks.products.get<EntryRelation>(product::KEPT_RELATION);
+            std::vector<Colour> y(blocks.solution().in_field.size());
+            apply_relation(g, blocks.solution().in_field, y);
+            Real kept_out = 0.0;
+            for (const Colour& c : y) {
+                kept_out += mean3(c);
+            }
+            std::printf("  the KEPT blocks' out-flux in the blocks' solution %.5f; the change of the total out-flux "
+                        "%+.5f, so the total out-flux of the lines' solution is the blocks' less that flux, and "
+                        "%+.2e more (the light that the lines' absorption and the bins' differ by, and the "
+                        "re-entry's bins)\n", kept_out,
+                        total_out_flux(lines) - total_out_flux(blocks),
+                        total_out_flux(lines) - total_out_flux(blocks) + kept_out);
+        }
+        // By cell and by face: where the unmixed light went.
+        const auto fb = face_fluxes(blocks), fa = face_fluxes(cut_a), fc = face_fluxes(cut_b),
+                   fl = face_fluxes(lines);
+        const Real total = total_out_flux(blocks);
+        struct Mover {
+            std::pair<int, int> face;
+            Real blocks, cut_change, lines_change;
+        };
+        std::vector<Mover> losers, gainers;
+        long faces = 0, beyond = 0;
+        Real worst_cut = 0.0;
+        Real sum_change = 0.0;
+        for (const auto& [key, flux] : fb) {
+            const Real cut_change = std::max(std::fabs(fa.at(key) - flux), std::fabs(fc.at(key) - flux));
+            const Real change = fl.at(key) - flux;
+            sum_change += change;
+            worst_cut = std::max(worst_cut, cut_change / total);
+            ++faces;
+            // A face moves when the lines' change is beyond twice the floor of the cut
+            // modes (two streams against the blocks) and beyond a thousandth of the
+            // total out-flux.
+            if (std::fabs(change) > 2.0 * cut_change && std::fabs(change) > 1e-3 * total) {
+                ++beyond;
+                (change < 0.0 ? losers : gainers).push_back({key, flux, cut_change, change});
+            }
+        }
+        const auto order = [](const Mover& a, const Mover& b) {
+            return std::fabs(a.lines_change) > std::fabs(b.lines_change);
+        };
+        std::sort(losers.begin(), losers.end(), order);
+        std::sort(gainers.begin(), gainers.end(), order);
+        std::printf("  by face (%ld faces; floor = the larger change of the two cut streams from the blocks, "
+                    "largest %.2e of the total out-flux): %ld faces move beyond twice their floor and a "
+                    "thousandth of the total; the faces' changes sum to %+.5f\n",
+                    faces, worst_cut, beyond, sum_change);
+        const auto show = [&](const char* what, const std::vector<Mover>& v) {
+            for (std::size_t i = 0; i < v.size() && i < 4; ++i) {
+                std::printf("    %s: cell %d face %d: blocks %.4f, lines %+.4f (%+.1f%%), floor %.1e\n", what,
+                            v[i].face.first, v[i].face.second, v[i].blocks, v[i].lines_change,
+                            100.0 * v[i].lines_change / v[i].blocks, v[i].cut_change);
+            }
+        };
+        show("loses", losers);
+        show("gains", gainers);
+        if (s.name == "room_glass") {
+            std::printf("  the frame's cost table with G by lines:\n");
+            print_cost_table(stdout, lines);
+        }
+        // The cut mode is the identity within noise through the whole solve.
+        expect(worst_cut <= 0.02, "cut at the exit: every face within 2% of the total out-flux of the blocks'");
+        // The mode the lines make is its own: the ledger above is what is asserted.
+    }
+
     // (e) a cell with private unknowns and callbacks, and a KEPT block.
     void check_private_cell() {
         std::printf("a cell with private unknowns, callbacks and a KEPT block\n");
@@ -309,6 +454,11 @@ int main(int argc, char** argv) {
     check_scene({"room_glass", 4, 2, false});
     check_scene({"room_gallery", 4, 2, false});
     check_scene({"steps", 4, 2, true});
+    check_modes({"mirror_wall", 4, 2, false});
+    check_modes({"room_glass", 4, 2, false});
+    check_modes({"room_glossy", 4, 2, false});
+    check_modes({"room_gallery", 4, 2, false});
+    check_modes({"steps", 4, 2, true});
     check_private_cell();
     std::printf("backend_relation: %s\n", bad == 0 ? "ok" : "FAILED");
     return bad == 0 ? 0 : 1;

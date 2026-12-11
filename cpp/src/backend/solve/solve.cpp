@@ -279,13 +279,24 @@ namespace bolt {
                 const Colour gone = input - output - by_lines;
                 if (ops.losses[c]) {
                     const FieldLosses& L = *ops.losses[c];
+                    // For a cell whose unmixed light goes by a relation made by lines, the
+                    // `kept` share of the relation and the builder's own losses are two
+                    // estimates of one thing (different lines): the cell's own sum
+                    // (input less output less what left by lines) is booked as `taken`, and
+                    // their difference is the gap (the noise between the two).
+                    const bool own_sum = relation && relation->chosen(c);
                     Colour booked{};
                     for (std::size_t i = 0; i < num.in_global[c].size(); ++i) {
                         const Colour w = xtot[static_cast<std::size_t>(num.in_global[c][i])];
-                        l.absorbed = l.absorbed + L.absorbed[i] * w;
-                        l.cut = l.cut + L.cut[i] * w;
-                        l.lost_in_cell = l.lost_in_cell + L.lost[i] * w;
+                        if (!own_sum) {
+                            l.absorbed = l.absorbed + L.absorbed[i] * w;
+                            l.cut = l.cut + L.cut[i] * w;
+                            l.lost_in_cell = l.lost_in_cell + L.lost[i] * w;
+                        }
                         booked = booked + (L.absorbed[i] + L.cut[i] + L.lost[i]) * w;
+                    }
+                    if (own_sum) {
+                        l.taken = l.taken + gone;
                     }
                     l.builder_gap = l.builder_gap + (gone - booked);
                 } else {

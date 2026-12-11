@@ -36,6 +36,9 @@ namespace bolt {
         Colour residual{};
         // For the cells made by the builder: their input less their output less the
         // builder's own losses: what their columns do not book (rounding).
+        // With a relation made by lines the chosen builder cells are booked by their own
+        // sum (in `taken`), and this is the difference of that sum from the builder's own
+        // losses: the noise between two estimates of the light that left them unmixed.
         Colour builder_gap{};
     };
 

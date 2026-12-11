@@ -14,6 +14,7 @@
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/frame/products.hpp"
+#include "bolt/backend/lamp/kept_relation.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/lamp/particle_tally.hpp"
 #include "bolt/backend/solve/operators.hpp"
@@ -93,11 +94,22 @@ namespace bolt {
     // product::LAMP_LEDGER, product::LAMP_CHANNELS and product::SOURCE_CARRIERS.
     Stage lamp_end_stage(const LampCounts& counts);
 
-    // The relation G of the cells chosen (before the loop; product::KEPT_RELATION), here
-    // from the cells' own KEPT blocks (relation_from_kept_blocks: lost 0, the exact identity
-    // with today's solve). The lamp side's lines make the same product by their own stage
-    // function; the frame adds this stage when a choice is made and no stage makes it.
-    Stage kept_relation_stage();
+    // How the relation G is made (the same stage, three realisations, chosen by name):
+    //   BLOCKS     holds exactly the chosen cells' own KEPT blocks (relation_from_kept_blocks:
+    //              lost 0): the exact identity with today's solve, the check's;
+    //   LINES      the lamp side's kept_relation: the lines of the builder's measure through
+    //              every cell to the first field-law line, where the light re-enters the field
+    //              (the definition's second term of A);
+    //   LINES_CUT  the same with the line stopped at its first exit from the cell it entered
+    //              and binned there (cut_at_exit): the cells' own KEPT columns to noise, the
+    //              identity through the whole solve.
+    enum class KeptMaking { BLOCKS, LINES, LINES_CUT };
+
+    // The relation G of the cells chosen (before the loop; product::KEPT_RELATION), made as
+    // asked (`counts` are the lines' counts of BY_LINES, ignored by FROM_BLOCKS); the frame
+    // adds this stage when a choice is made and no stage makes the relation.
+    Stage kept_relation_stage(KeptMaking making = KeptMaking::BLOCKS,
+                              const KeptCounts& counts = KeptCounts{});
 
     // The differences of 6.2 (after the loop): d_pos and d_dir of the solution by entry
     // (in place in product::SOLUTION), and their report as product::DIFFERENCES.

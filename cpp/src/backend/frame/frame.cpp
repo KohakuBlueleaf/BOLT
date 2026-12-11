@@ -269,7 +269,13 @@ namespace bolt {
                     }
                 }
             }
-            all.push_back(kept_relation_stage());
+            KeptCounts lines;
+            lines.l_p = counts.builder.l_p;
+            lines.l_d = counts.builder.l_d;
+            lines.max_events = counts.kept_max_events;
+            lines.max_steps = counts.kept_max_steps;
+            lines.stream = counts.kept_stream;
+            all.push_back(kept_relation_stage(counts.kept_making, lines));
             return all;
         }
 

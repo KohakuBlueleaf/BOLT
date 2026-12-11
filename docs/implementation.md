@@ -1413,6 +1413,21 @@ blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blo
   lands on an out-entry has taken a field-law line in that entry's cell, so it is mixed light, one
   light over the rest of the entry's measure, already in `u_e`. An out-entry of a cell all of whose
   KEPT blocks are replaced is one light, `D_dir` 0; the in-entries follow.
+- **Three realisations of the one stage** (`KeptMaking`, chosen by name in the frame): BLOCKS holds
+  exactly the chosen cells' own KEPT blocks (`lost` 0): today's solve to rounding; LINES is the
+  lamp side's `kept_relation` (the definition's term: lines of the builder's measure through every
+  cell to the first field-law line, the light re-entering at that cell's first exit); LINES_CUT is
+  the same with the line stopped and binned at its first exit from the cell it entered, the cells' own
+  KEPT columns to noise (the identity through the whole solve). The lines take the builder's own
+  counts (`builder.l_p`, `builder.l_d`) and the frame's `kept_max_events`, `kept_max_steps`,
+  `kept_stream`. With LINES the light that leaves a chosen cell unmixed is no longer field at that
+  cell's out-entries: `u` there loses it and the cells where it re-enters carry it as their own
+  response (the same `u` they had in bins, to the bins' error), so the total out-flux falls by the
+  KEPT blocks' out-flux of the bins' solution (to the lines' and the bins' difference of absorption,
+  well under 1% of it), and the cells' absorption (`taken`) falls by what the lines book as
+  `lost_by_lines`: the ledger moves light between the two lines and closes. A chosen builder cell is
+  booked by its own sum in `taken`; the difference from the builder's own losses is `builder_gap`
+  (the noise between two estimates).
 - **The exact identity of the realisation**: with `G` made from the cells' own KEPT blocks, solving
   with `G` in the place of the chosen cells' blocks is today's solve to rounding (`u`, `xu`, the
   ledger), for no cell, every content cell and a subset.

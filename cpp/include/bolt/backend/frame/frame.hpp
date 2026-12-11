@@ -36,6 +36,12 @@ namespace bolt {
         int handover_m = 0, table_q = 0, table_s = 0;
         KeptChoice kept = KeptChoice::NONE;
         std::vector<char> kept_cells;
+        // How the relation of the chosen cells is made (the stage the frame adds). LINES and
+        // LINES_CUT take the builder's own counts (builder.l_p, builder.l_d) and these (no
+        // default: 0 is refused by the relation).
+        KeptMaking kept_making = KeptMaking::BLOCKS;
+        int kept_max_events = 0, kept_max_steps = 0;
+        std::uint64_t kept_stream = 0;
         FieldBuildCounts builder;
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;
