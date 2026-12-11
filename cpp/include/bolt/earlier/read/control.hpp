@@ -55,6 +55,9 @@ namespace bolt {
         LightPoint light(Real u, Vec2 uv, Vec3 x) const;
         // A point of an emitter chosen by area, uniform in area (the particles' start).
         LightPoint light_by_area(Real u, Vec2 uv) const;
+        // True if the scene has a surface of the glTF law: its paths also end by the
+        // weight they carry (docs/implementation.md 7).
+        bool cuts_by_weight() const { return cuts_by_weight_; }
         // The walk's cut: walk_cut of the scene's largest albedo.
         int cut() const { return cut_; }
         // The ties decided so far: two events in one plane facing opposite ways.
@@ -104,6 +107,7 @@ namespace bolt {
         std::vector<int> sources_;
         std::vector<Real> source_cdf_;
         int cut_ = 1, sharp_cut_ = 1;
+        bool cuts_by_weight_ = false;
         mutable std::atomic<long> plane_ties_{0};
     };
 

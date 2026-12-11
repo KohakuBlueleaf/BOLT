@@ -86,6 +86,9 @@ namespace bolt {
         light_of_.assign(scene.triangles.size(), -1);
         refuse_invalid(scene);
         validate_media(scene);
+        for (const Material& m : scene.materials) {
+            cuts_by_weight_ = cuts_by_weight_ || m.gltf;
+        }
         plane_ = plane_groups(scene);
         // A mesh is culled by runs of CHUNK triangles in index order, each in its box.
         constexpr int CHUNK = 64;

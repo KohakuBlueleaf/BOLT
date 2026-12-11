@@ -1141,6 +1141,18 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   - The lattice of directions is shifted for each pixel by a keyed offset, so that the place
     where lines change from reading to going on is never the same line for a row of pixels.
 
+**The walk's cut** (the control and the traced estimator). A path is cut after `N` events, `N`
+the least number with `rho_max^N <= 1e-9` (`walk_cut_weight`) for the scene's largest albedo
+`rho_max` (the law's largest albedo for a surface of the metallic-roughness law, 13.1): what
+the cut leaves out of a path is at most its carried weight, `rho_max^N <= 1e-9`, times the
+largest radiance a line can bring over `1 - rho_max`. In a scene with no such surface that is
+the whole rule: the cut is the number of events alone (so a mirror's weight `k` leaves a
+picture and its twin scaled by `k` equal to rounding). In a scene with one, `rho_max` is the
+surface's (0.996 of a metal, against 0.7 of a wall: 2,000 events against 60), and a path also
+ends the moment the weight it carries is at most `1e-9`: what it could add after that is
+bounded by the same quantity, the weight times the largest radiance over `1 - rho_max`, that
+the cut by events leaves out. Both report the weight they cut.
+
 **The walk's own form of the direct light (for checks).** The same integral without next-event
 estimation: the emitted radiance is counted wherever the walk meets it, at every event, and
 no emitter point is drawn. It is the control's and the traced estimator's second form and is
@@ -1632,11 +1644,8 @@ surface counts whole, as before.
 
 **The control and the particles.** The control draws and weighs by the law and combines the
 direct light as above; the walk's cut takes the largest albedo of the law (its closed form's
-largest over a grid of cosines) as a Lambert surface's `rho_max`. That bound is the scene's
-largest and is far above the albedo of most surfaces a path meets (0.996 of a metal against
-0.7 of a wall: 2,000 events against 60), so a path also ends once the weight it carries is at
-most the cut weight: what it could add after that is below what the cut leaves out. A light particle follows the
-same walk: at a rough event the direction is drawn by the mixture with the arriving direction
+largest over a grid of cosines) as a Lambert surface's `rho_max`; the cut that follows is the
+one of section 7 ("The walk's cut"). A light particle follows the same walk: at a rough event the direction is drawn by the mixture with the arriving direction
 as `wo` (the law is reciprocal) and the flux is multiplied by the weight; the light tracer of
 the caustic's truth connects a particle at such an event to the pinhole with the law's `f`
 for (toward the eye, toward where the particle came from).

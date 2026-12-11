@@ -157,16 +157,22 @@ namespace bolt {
                 return 0.0;
             }
         };
-        // A path ends once the weight it carries is at most the walk's cut weight (13.1):
-        // what it could add after that is below what the cut at the least N with
-        // rho_max^N <= that weight leaves out (a bound by the scene's largest albedo, a
-        // glTF surface's included, is far above the albedo of the surfaces a path
-        // meets). The weight is reported as the cut's.
+        // In a scene with a surface of the glTF law a path ends once the weight it carries
+        // is at most the walk's cut weight (docs/implementation.md 7, "The walk's cut"):
+        // the cut by the scene's largest albedo, a metal's 0.996, is far above the albedo
+        // of the surfaces a path meets (2000 events against 60). The weight is reported
+        // as the cut's. Elsewhere the cut is the events' number alone: a mirror's weight
+        // k leaves the pictures' identity A = k B to rounding.
         auto carried_out = [&](Colour w) {
-            const Real m = std::max({w.x, w.y, w.z});
-            if (m <= numerics().walk_cut_weight) {
-                stats.cut += m;
-                return true;
+            if constexpr (has_law<Tracer>) {
+                if (!tr.cuts_by_weight()) {
+                    return false;
+                }
+                const Real m = std::max({w.x, w.y, w.z});
+                if (m <= numerics().walk_cut_weight) {
+                    stats.cut += m;
+                    return true;
+                }
             }
             return false;
         };
