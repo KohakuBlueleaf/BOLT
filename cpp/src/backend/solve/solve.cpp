@@ -151,7 +151,8 @@ namespace bolt {
 
         FieldSolution fs;
         fs.products.assign(cells.size(), {});
-        const Transport transport = make_transport(scene);
+        // H in the cells' blocks' storage mode.
+        const Transport transport = make_transport(scene, ops.mode);
 
         // The right-hand side b = S + F laid_in.
         std::vector<Colour> b = S;
@@ -165,8 +166,13 @@ namespace bolt {
         run_callbacks(CallbackWhen::BEFORE_SOLVE, cells, ops, num, {}, {}, b, fs);
 
         // The coarse level.
-        const OpCount values = static_cast<OpCount>(apply_count(ops, relation)) +
-                             static_cast<OpCount>(transport.H.vals.size()) + static_cast<OpCount>(N);
+        const BlockCost h_cost = transport_cost(transport);
+        fs.blocks_stored = static_cast<OpCount>(stored_count(ops, relation));
+        fs.blocks_multiply_adds = static_cast<OpCount>(apply_count(ops, relation));
+        fs.transport_stored = static_cast<OpCount>(h_cost.stored);
+        fs.transport_multiply_adds = static_cast<OpCount>(h_cost.multiply_adds);
+        const OpCount values = fs.blocks_multiply_adds + fs.transport_multiply_adds +
+                             static_cast<OpCount>(N);
         fs.t_count = values;
         fs.relation_count = relation ? static_cast<OpCount>(relation->multiply_adds()) : 0;
         int coarse_unknowns = 0;

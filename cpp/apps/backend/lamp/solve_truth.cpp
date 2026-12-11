@@ -43,7 +43,9 @@
 // out-faces the decomposition is printed for; default the five farthest from the tally),
 // decomp=0 (no decomposition), sources=C:F;C:F (row (c) on those in-faces by the out-pieces their
 // light comes from), operator=C:F;C:F (row (b) on those out-faces by the in-faces the operator
-// takes their light from, with the pieces of the first and of the face itself).
+// takes their light from, with the pieces of the first and of the face itself),
+// storage=sparse|dense|low_rank (the storage mode of the loop's two matrices, the cells' blocks
+// and the transport; default sparse) and tol (low_rank's tolerance; default 0).
 // The solve is the frame's: a shared part has one set of pieces and the light every cell with a
 // ray part sends on unmixed goes by lines (the entry relation G). The tally's classes FIELD and
 // RAY follow the cells the frame chose (product::KEPT_CELLS); rows (b) and (d) hold G in place of
@@ -549,6 +551,18 @@ int main(int argc, char** argv) {
     fc.builder.max_events = events;
     fc.builder.stream = stream;
     fc.solve.max_rounds = rounds;
+    const std::string storage = keys.count("storage") ? keys["storage"] : "sparse";
+    if (storage == "sparse") {
+        fc.storage.format = BlockFormat::SPARSE;
+    } else if (storage == "dense") {
+        fc.storage.format = BlockFormat::DENSE;
+    } else if (storage == "low_rank") {
+        fc.storage.format = BlockFormat::LOW_RANK;
+    } else {
+        std::fprintf(stderr, "storage is sparse, dense or low_rank\n");
+        return 2;
+    }
+    fc.storage.tolerance = keys.count("tol") ? static_cast<Real>(std::atof(keys["tol"].c_str())) : Real(0);
     fc.on_begin = [t_frame = Clock::now()](const std::string& stage) {
         std::printf("stage begins: %s (%.1f s into the frame)\n", stage.c_str(), seconds_since(t_frame));
         std::fflush(stdout);
@@ -571,6 +585,19 @@ int main(int argc, char** argv) {
         std::printf("solved: sum u %.17g %.17g %.17g, sum xu %.17g %.17g %.17g, rounds %d\n",
                     su.x, su.y, su.z, sx.x, sx.y, sx.z,
                     sol.rounds);
+    }
+    {
+        // The loop's two matrices in the mode it ran in, a round each.
+        Real loop_seconds = 0;
+        for (const StageCost& c : frame.costs) {
+            if (c.name == "loop") {
+                loop_seconds = c.seconds;
+            }
+        }
+        std::printf("mode: storage %s tol %g; cells' blocks stored %.4e, multiply-adds a round %.4e; "
+                    "transport stored %.4e, multiply-adds a round %.4e; rounds %d, loop %.2f s\n",
+                    storage.c_str(), fc.storage.tolerance, sol.blocks_stored, sol.blocks_multiply_adds,
+                    sol.transport_stored, sol.transport_multiply_adds, sol.rounds, loop_seconds);
     }
     const std::vector<Colour>& S = frame.products.get<std::vector<Colour>>(product::S);
     const LampLedger& lamp_ledger = frame.products.get<LampLedger>(product::LAMP_LEDGER);

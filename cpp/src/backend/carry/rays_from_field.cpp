@@ -80,39 +80,14 @@ namespace bolt {
                         "the out-entries");
                 }
                 switch (b.format()) {
-                    case BlockFormat::SPARSE: {
-                        const SparseBlock& s = std::get<SparseBlock>(b.payload);
+                    case BlockFormat::SPARSE:
+                    case BlockFormat::DENSE:
+                    case BlockFormat::LOW_RANK: {
+                        // The stored values, whatever the format (the block services:
+                        // a LOW_RANK block's factor pairs and its pairs kept dense).
+                        const SparseBlock s = triplets_of(b);
                         for (std::size_t k = 0; k < s.vals.size(); ++k) {
                             add(s.rows[k], s.cols[k], s.vals[k]);
-                        }
-                        break;
-                    }
-                    case BlockFormat::DENSE: {
-                        const DenseBlock& dense = std::get<DenseBlock>(b.payload);
-                        for (const DenseGroup& g : dense.groups) {
-                            for (std::size_t i = 0; i < g.rows.size(); ++i) {
-                                for (std::size_t j = 0; j < g.cols.size(); ++j) {
-                                    add(g.rows[i], g.cols[j],
-                                        g.values[i * g.cols.size() + j]);
-                                }
-                            }
-                        }
-                        break;
-                    }
-                    case BlockFormat::LOW_RANK: {
-                        for (const LowRankGroup& g :
-                             std::get<LowRankBlock>(b.payload).groups) {
-                            const std::size_t rank = static_cast<std::size_t>(g.rank);
-                            for (std::size_t i = 0; i < g.rows.size(); ++i) {
-                                for (std::size_t j = 0; j < g.cols.size(); ++j) {
-                                    Colour v{};
-                                    for (std::size_t r = 0; r < rank; ++r) {
-                                        v = v + g.left[i * rank + r] *
-                                                    g.right[j * rank + r];
-                                    }
-                                    add(g.rows[i], g.cols[j], v);
-                                }
-                            }
                         }
                         break;
                     }

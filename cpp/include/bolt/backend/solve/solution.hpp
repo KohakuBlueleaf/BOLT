@@ -75,6 +75,11 @@ namespace bolt {
         OpCount t_count = 0;
         // Of those, the values of the relation G (zero without one).
         OpCount relation_count = 0;
+        // The loop's two matrices in the storage mode they ran in (Operators::mode): the
+        // values the cells' blocks (with G) store and the multiply-adds of one round of
+        // them, and the same of the transport H.
+        OpCount blocks_stored = 0, blocks_multiply_adds = 0;
+        OpCount transport_stored = 0, transport_multiply_adds = 0;
         // The last plain round's change, relative to the solution's sum (the worst
         // channel): what the stop read.
         Real last_change = 0;

@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
+#include <exception>
+#include <new>
 #include <stdexcept>
+#include <string>
 
 #include "bolt/core/numerics.hpp"
 
@@ -116,42 +118,122 @@ namespace bolt {
         };
 
         // The pairs of groups of a block's triplets, by (column group, row group) in
-        // increasing order.
-        std::map<std::pair<int, int>, Sub> pairs_of(const Block& block,
-                                                    const CellEntries& e) {
-            const SparseBlock t = triplets_of(block);
-            std::map<std::pair<int, int>, Sub> out;
-            const auto check = [](bool ok) {
-                if (!ok) {
+        // increasing order: each pair's key and its triplets (indices into the triplets,
+        // in their order), without the sub-blocks' values (made a pair at a time).
+        struct Pairs {
+            SparseBlock triplets;
+            std::vector<std::pair<int, int>> keys;
+            // Pair p owns order[begin[p]] .. order[begin[p + 1] - 1].
+            std::vector<std::size_t> order, begin;
+        };
+
+        Pairs pairs_of(const Block& block, const CellEntries& e) {
+            Pairs out;
+            out.triplets = triplets_of(block);
+            const SparseBlock& t = out.triplets;
+            std::vector<std::pair<int, int>> key(t.vals.size());
+            for (std::size_t k = 0; k < t.vals.size(); ++k) {
+                if (!(t.cols[k] >= 0 && t.cols[k] < e.in_count() && t.rows[k] >= 0 &&
+                      t.rows[k] < e.out_count())) {
                     throw std::invalid_argument(
                         "convert_block: an index of the block is outside the entries");
                 }
-            };
-            for (std::size_t k = 0; k < t.vals.size(); ++k) {
-                check(t.cols[k] >= 0 && t.cols[k] < e.in_count() && t.rows[k] >= 0 &&
-                      t.rows[k] < e.out_count());
-                const int cp = e.in_ref[static_cast<std::size_t>(t.cols[k])].piece;
-                const int rp = e.out_ref[static_cast<std::size_t>(t.rows[k])].piece;
-                Sub& s = out[{cp, rp}];
-                if (s.rows.empty()) {
-                    const EntryGroup rg = e.out_group[static_cast<std::size_t>(rp)];
-                    const EntryGroup cg = e.in_group[static_cast<std::size_t>(cp)];
-                    for (int i = 0; i < rg.count; ++i) {
-                        s.rows.push_back(rg.first + i);
-                    }
-                    for (int j = 0; j < cg.count; ++j) {
-                        s.cols.push_back(cg.first + j);
-                    }
-                    s.values.assign(s.rows.size() * s.cols.size(), Colour{});
+                key[k] = {e.in_ref[static_cast<std::size_t>(t.cols[k])].piece,
+                          e.out_ref[static_cast<std::size_t>(t.rows[k])].piece};
+            }
+            out.order.resize(t.vals.size());
+            for (std::size_t k = 0; k < out.order.size(); ++k) {
+                out.order[k] = k;
+            }
+            // Stable: a pair's triplets keep their order (the sums of repeated entries).
+            std::stable_sort(out.order.begin(), out.order.end(),
+                             [&](std::size_t a, std::size_t b) { return key[a] < key[b]; });
+            for (std::size_t k = 0; k < out.order.size(); ++k) {
+                if (k == 0 || key[out.order[k]] != key[out.order[k - 1]]) {
+                    out.keys.push_back(key[out.order[k]]);
+                    out.begin.push_back(k);
                 }
-                const std::size_t i = static_cast<std::size_t>(
-                    t.rows[k] - e.out_group[static_cast<std::size_t>(rp)].first);
-                const std::size_t j = static_cast<std::size_t>(
-                    t.cols[k] - e.in_group[static_cast<std::size_t>(cp)].first);
+            }
+            out.begin.push_back(out.order.size());
+            return out;
+        }
+
+        // The sub-block of pair p: rows the out-entries of its row group, columns the
+        // in-entries of its column group, the triplets summed into it.
+        Sub sub_of(const Pairs& pairs, std::size_t p, const CellEntries& e) {
+            const auto [cp, rp] = pairs.keys[p];
+            const EntryGroup rg = e.out_group[static_cast<std::size_t>(rp)];
+            const EntryGroup cg = e.in_group[static_cast<std::size_t>(cp)];
+            Sub s;
+            for (int i = 0; i < rg.count; ++i) {
+                s.rows.push_back(rg.first + i);
+            }
+            for (int j = 0; j < cg.count; ++j) {
+                s.cols.push_back(cg.first + j);
+            }
+            s.values.assign(s.rows.size() * s.cols.size(), Colour{});
+            const SparseBlock& t = pairs.triplets;
+            for (std::size_t a = pairs.begin[p]; a < pairs.begin[p + 1]; ++a) {
+                const std::size_t k = pairs.order[a];
+                const std::size_t i = static_cast<std::size_t>(t.rows[k] - rg.first);
+                const std::size_t j = static_cast<std::size_t>(t.cols[k] - cg.first);
                 Colour& v = s.values[i * s.cols.size() + j];
                 v = v + t.vals[k];
             }
-            return out;
+            return s;
+        }
+
+        // The values DENSE stores for the pairs: rows x columns summed over them.
+        long dense_values(const Pairs& pairs, const CellEntries& e) {
+            long total = 0;
+            for (const auto& [cp, rp] : pairs.keys) {
+                total += static_cast<long>(e.out_group[static_cast<std::size_t>(rp)].count) *
+                         static_cast<long>(e.in_group[static_cast<std::size_t>(cp)].count);
+            }
+            return total;
+        }
+
+        // The block's size in the mode when it cannot be allocated: std::runtime_error
+        // naming the pairs, the table's values and the values and bytes as dense pairs.
+        [[noreturn]] void cannot_hold(const Pairs& pairs, const CellEntries& e, const char* mode) {
+            const long values = dense_values(pairs, e);
+            throw std::runtime_error(
+                std::string("convert_block: the block cannot be held in ") + mode + ": " +
+                std::to_string(pairs.keys.size()) + " pairs of groups holding " +
+                std::to_string(pairs.triplets.vals.size()) + " values of the table, " +
+                std::to_string(values) + " values as dense pairs (" +
+                std::to_string(values * static_cast<long>(sizeof(Colour))) + " bytes)");
+        }
+
+        // Runs make(p) for every pair, in parallel over the pairs; the first exception
+        // of any pair is thrown after the loop (an allocation that fails: cannot_hold).
+        template <class Make>
+        void for_pairs(const Pairs& pairs, const CellEntries& e, const char* mode, Make make) {
+            std::exception_ptr failure;
+            bool out_of_memory = false;
+            const long n = static_cast<long>(pairs.keys.size());
+#pragma omp parallel for schedule(dynamic, 16)
+            for (long p = 0; p < n; ++p) {
+                try {
+                    make(static_cast<std::size_t>(p));
+                } catch (const std::bad_alloc&) {
+#pragma omp critical(bolt_storage_failure)
+                    out_of_memory = true;
+                } catch (...) {
+#pragma omp critical(bolt_storage_failure)
+                    {
+                        if (!failure) {
+                            failure = std::current_exception();
+                        }
+                    }
+                }
+            }
+            if (out_of_memory) {
+                cannot_hold(pairs, e, mode);
+            }
+            if (failure) {
+                std::rethrow_exception(failure);
+            }
         }
 
         // The factor pair of a sub-block at the tolerance: the rank is the largest over
@@ -330,24 +412,56 @@ namespace bolt {
             return out;
         }
         case BlockFormat::DENSE: {
+            const Pairs pairs = pairs_of(block, entries);
             DenseBlock d;
-            for (const auto& [key, s] : pairs_of(block, entries)) {
-                d.groups.push_back(dense_of(s));
+            try {
+                d.groups.resize(pairs.keys.size());
+            } catch (const std::bad_alloc&) {
+                cannot_hold(pairs, entries, "DENSE");
             }
+            for_pairs(pairs, entries, "DENSE", [&](std::size_t p) {
+                d.groups[p] = dense_of(sub_of(pairs, p, entries));
+            });
             out.payload = std::move(d);
             return out;
         }
         case BlockFormat::LOW_RANK: {
-            LowRankBlock lr;
-            for (const auto& [key, s] : pairs_of(block, entries)) {
+            const Pairs pairs = pairs_of(block, entries);
+            // A pair's result: its factor pair, or (`dense`) the pair kept dense; and
+            // what its conversion reports.
+            struct Made {
+                bool dense = false;
+                LowRankGroup group;
+                DenseGroup kept;
+                ConversionReport report;
+            };
+            std::vector<Made> made(pairs.keys.size());
+            for_pairs(pairs, entries, "LOW_RANK", [&](std::size_t p) {
+                const Sub s = sub_of(pairs, p, entries);
                 const std::size_t R = s.rows.size(), C = s.cols.size();
+                Made& m = made[p];
                 bool exact = true;
-                const LowRankGroup g = factor(s, mode.tolerance, &exact, report);
+                LowRankGroup g = factor(s, mode.tolerance, &exact, &m.report);
                 const std::size_t rank = static_cast<std::size_t>(g.rank);
                 if (exact && rank * (R + C) < R * C) {
-                    lr.groups.push_back(g);
+                    m.group = std::move(g);
                 } else {
-                    lr.dense.push_back(dense_of(s));
+                    m.dense = true;
+                    m.kept = dense_of(s);
+                }
+            });
+            LowRankBlock lr;
+            for (Made& m : made) {
+                if (report) {
+                    report->factor_pairs += m.report.factor_pairs;
+                    report->kept_dense_for_sum += m.report.kept_dense_for_sum;
+                    report->largest_scale_change =
+                        std::max(report->largest_scale_change, m.report.largest_scale_change);
+                }
+                if (m.dense) {
+                    lr.dense.push_back(std::move(m.kept));
+                } else {
+                    lr.groups.push_back(std::move(m.group));
                 }
             }
             out.payload = std::move(lr);
