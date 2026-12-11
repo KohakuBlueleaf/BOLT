@@ -83,6 +83,102 @@ namespace handmade_check {
                    "transmit: through the ball or into it 0; beside it, ending on it, "
                    "leaving it 1");
         }
+
+        // The chain inside the ball is closed form (no iterated rounding): every
+        // returned line is a unit direction from a point on the sphere with a finite
+        // weight, for lines over the whole ball including grazing ones, and for the
+        // line that was found to come back with a direction of length 1592.
+        {
+            const Real tol = numerics().check_legal_round;
+            const Real radius = 0.45;
+            HandmadeCell ball = glass_ball({1.0, 1.0, 1.0}, 3, 4, radius, 1.5);
+            long lines = 0, events = 0, grazing = 0;
+            Real worst_length = 0.0, worst_sphere = 0.0, least_cosine = 1.0,
+                 heaviest = 0.0;
+            bool finite = true;
+            Collect row;
+            for (int k = 0; k < 100000; ++k) {
+                const Real z = 1.0 - 2.0 * keyed_uniform(31, k, 0, 1);
+                const Real az = 2.0 * PI * keyed_uniform(31, k, 0, 2);
+                const Real rho = std::sqrt(std::max<Real>(0.0, 1.0 - z * z));
+                const Vec3 n{rho * std::cos(az), rho * std::sin(az), z};
+                // The cosine of incidence: half of the lines log-uniform down to 1e-4
+                // (grazing), half uniform.
+                const Real r = keyed_uniform(31, k, 0, 3);
+                const Real c = k % 2 == 0 ? std::pow(Real(10.0), -4.0 * r) : r;
+                const Real psi = 2.0 * PI * keyed_uniform(31, k, 0, 4);
+                const Vec3 e1 = normalize(
+                    cross(std::abs(n.x) < 0.5 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, n));
+                const Vec3 e2 = cross(n, e1);
+                const Real sn = std::sqrt(std::max<Real>(0.0, 1.0 - c * c));
+                const Vec3 d =
+                    (-c) * n + (sn * std::cos(psi)) * e1 + (sn * std::sin(psi)) * e2;
+                Line l;
+                l.start = Line::Start::INSIDE;
+                l.origin = radius * n - 0.3 * d;
+                l.direction = d;
+                ++lines;
+                const Answer a = ball.cell.rays.answer(l, row);
+                if (a.kind != Answer::Kind::EVENT) {
+                    continue;
+                }
+                ++events;
+                grazing += c < 0.01 ? 1 : 0;
+                least_cosine = std::min(least_cosine, c);
+                for (int i = 0; i <= 2; ++i) {
+                    for (const Real u :
+                         {Real(0.0), keyed_uniform(31, k, 1, 5), Real(1.0) - tol}) {
+                        const LineDraw dr = ball.cell.rays.line(a.handle, i, {u, 0.5});
+                        worst_length = std::max(worst_length,
+                                                std::abs(length(dr.direction) - 1.0));
+                        worst_sphere =
+                            std::max(worst_sphere,
+                                     std::abs(length(dr.origin) - radius) / radius);
+                        heaviest =
+                            std::max(heaviest,
+                                     std::max({dr.weight.x, dr.weight.y, dr.weight.z}));
+                        finite = finite && std::isfinite(dr.weight.x) &&
+                                 std::isfinite(dr.direction.x) &&
+                                 std::isfinite(dr.direction.y) &&
+                                 std::isfinite(dr.direction.z) && dr.weight.x >= 0.0;
+                    }
+                }
+            }
+            std::printf("  %ld lines, %ld meet the ball (%ld of them grazing, cosine "
+                        "below 0.01, the least "
+                        "%.2e); worst | |direction| - 1 | %.2e, worst |origin| off the "
+                        "sphere %.2e (relative), "
+                        "heaviest weight %.4f\n",
+                        lines, events, grazing, least_cosine, worst_length,
+                        worst_sphere, heaviest);
+            expect(events == lines && finite && worst_length <= tol &&
+                       worst_sphere <= tol && heaviest <= 1.0 + tol,
+                   "10^5 lines over the ball, grazing included: every line is a unit "
+                   "direction from "
+                   "the sphere with a finite weight");
+            // The line of the report: entering face 2 at a grazing angle of a ball of
+            // radius 0.45 in a box of half 0.5; its exit line was a direction of length
+            // 1592.57.
+            HandmadeCell small = glass_ball({0.5, 0.5, 0.5}, 3, 4, 0.45, 1.5);
+            Line rl = entering(
+                small, 2, {0.57382140048364305, 0.88268441477598714},
+                {-0.42823213049236403, 0.65698272182327222, 0.62047638604515476});
+            const Answer ra = small.cell.rays.answer(rl, row);
+            Real worst = 0.0;
+            for (const Real u :
+                 {Real(0.0), Real(0.3), Real(0.9), Real(0.999999), Real(1.0) - tol}) {
+                const LineDraw dr = small.cell.rays.line(ra.handle, 1, {u, 0.5});
+                worst = std::max(worst, std::abs(length(dr.direction) - 1.0));
+            }
+            std::printf("  the reported line: %s, worst | |direction| - 1 | over the "
+                        "exits %.2e\n",
+                        ra.kind == Answer::Kind::EVENT ? "meets the ball"
+                                                       : "misses the ball",
+                        worst);
+            expect(ra.kind == Answer::Kind::EVENT && worst <= tol,
+                   "the line that returned a direction of length 1592.57 now returns "
+                   "unit directions");
+        }
     }
 
 }  // namespace handmade_check

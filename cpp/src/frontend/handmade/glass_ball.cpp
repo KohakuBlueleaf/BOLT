@@ -30,7 +30,9 @@ namespace bolt {
         // against d, the ratio of indices eta = (index of d's side) / (index of the
         // other side).
         Vec3 refract(Vec3 d, Vec3 n, Real eta) {
-            const Real ci = -dot(d, n);
+            // The cosine of a unit vector with a unit normal lies in [0, 1]: rounding
+            // (not the mathematics) can put it a few ulp outside.
+            const Real ci = std::clamp<Real>(-dot(d, n), 0.0, 1.0);
             const Real ct =
                 std::sqrt(std::max<Real>(0.0, 1.0 - eta * eta * (1.0 - ci * ci)));
             return eta * d + (eta * ci - ct) * n;
@@ -84,23 +86,36 @@ namespace bolt {
         }
 
         // The chain inside the ball after the entry at q: the point and direction of
-        // exit h (h = 1, 2, ...).
-        void chain_exit(Vec3 q, Vec3 d, Vec3 n, Real radius, Real nu, int h,
-                        Vec3* origin, Vec3* direction) {
-            Vec3 D = refract(d, n, 1.0 / nu);
-            Vec3 p = q;
-            for (int k = 1;; ++k) {
-                // The chord to the next hit: the sphere is centred at 0, p on it, D
-                // inward.
-                p = p - (2.0 * dot(p, D)) * D;
-                const Vec3 out = (1.0 / radius) * p;
-                if (k == h) {
-                    *origin = p;
-                    *direction = refract(D, -1.0 * out, nu);
-                    return;
-                }
-                D = D - (2.0 * dot(D, out)) * out;
-            }
+        // exit h (h = 1, 2, ...), in closed form. Every chord of the chain meets the
+        // sphere at the same angle theta_t (to the inward normal), so the chain is a
+        // rotation: the chords' ends and directions turn about the axis a (normal to
+        // the plane of incidence) by the central angle phi = pi - 2 theta_t of one
+        // chord a step. The point after h chords is the entry's normal turned by h phi,
+        // the direction of chord h (counted from 1) the first chord's turned by (h - 1)
+        // phi, and the exit refracts that direction at the sphere there. Nothing is
+        // iterated, so rounding does not accumulate: a chain of hundreds of chords (a
+        // grazing entry has a Fresnel reflectance near 1) costs the same as the first.
+        // The clamp of the cosine in refract() and the unit lengths of the rotated
+        // vectors are rounding hygiene on quantities that are exactly of unit length by
+        // the mathematics, not a scale that makes a sum come out.
+        void chain_exit(Vec3 d, Vec3 n, Real radius, Real nu, int h, Vec3* origin,
+                        Vec3* direction) {
+            const Vec3 D0 = refract(d, n, 1.0 / nu);
+            // D0 = -cos(theta_t) n + sin(theta_t) s, s the unit tangent of its travel.
+            const Vec3 tangent = D0 - dot(D0, n) * n;
+            const Real sin_t = length(tangent);
+            const Real cos_t = std::clamp<Real>(-dot(D0, n), 0.0, 1.0);
+            const Vec3 s = sin_t > 0.0 ? (1.0 / sin_t) * tangent : frame_about(n).t1;
+            const Vec3 axis = cross(n, s);
+            const Real phi = PI - 2.0 * std::atan2(sin_t, cos_t);
+            // R(angle) v = v cos + (axis x v) sin, for v normal to the axis.
+            const auto turned = [&axis](Vec3 v, Real angle) {
+                return std::cos(angle) * v + std::sin(angle) * cross(axis, v);
+            };
+            const Vec3 out = turned(n, static_cast<Real>(h) * phi);
+            const Vec3 D = turned(D0, static_cast<Real>(h - 1) * phi);
+            *origin = radius * out;
+            *direction = refract(D, -1.0 * out, nu);
         }
 
         // The first hit of the line (o, d) on the sphere of radius r at 0, from
@@ -162,6 +177,12 @@ namespace bolt {
                 d.weight = i == 0 ? Colour{F, F, F} : Colour{};
                 return d;
             }
+            // The chain is cut at H exits (F^H at most sharp_chain_cut_weight): the
+            // weight beyond them, (1 - F) F^H, is carried by no line. The builder books
+            // what an event's lines do not carry as absorbed (the cell states no cut of
+            // its own), so that weight leaves the ledger as absorbed, below that
+            // threshold of the event's weight; the exits' directions of the chain
+            // beyond H are not drawn.
             const int H = chain_length(F);
             const Real total = (1.0 - F) * (1.0 - std::pow(F, Real(H)));
             // The exit h with the probability of its weight (1 - F)^2 F^(h-1) / total.
@@ -171,7 +192,7 @@ namespace bolt {
                 exit_h = std::clamp(
                     static_cast<int>(std::ceil(std::log(arg) / std::log(F))), 1, H);
             }
-            chain_exit(q, e.d, e.n, radius, index, exit_h, &d.origin, &d.direction);
+            chain_exit(e.d, e.n, radius, index, exit_h, &d.origin, &d.direction);
             d.weight = {total, total, total};
             return d;
         };
