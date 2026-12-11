@@ -771,6 +771,24 @@ and nothing of what a cell is made of.
   together (`builder_gap` is the latter alone: a builder cell's input less output less its
   booked losses). With 6.5 the whole ledger of section 6 closes: emitted = the lamp side's
   sink, absorbed, cut, lost + the field's absorbed, taken, sunk, lost.
+- **The differences of 6.2 on blocks** (`make_differences`, once after the solve; `d_pos` and
+  `d_dir` by global entry, radiances). It reads the solution, the assembly's neighbours and
+  the transport and no block of an operator, so it is the same for every format. An
+  out-entry's `D_pos` is 6.2's first difference over its piece's neighbours (the interface's
+  edge-sharing pieces, those in one leaf left out, the factor `2 w_e / (w_e + w_n)` between
+  leaves of two widths). An out-entry's `D_dir` is 0: it is ONE light, because the rows of a
+  block do not say which of their columns pass light unchanged and which scatter it, and
+  without that the sources of a row are not lights of the entry (a diffuse surface's row
+  would show the directions of the light it receives); an APPLY block has no rows, so for
+  it nothing is lost either. A cell that knows its passing lights may make their distance a
+  named product (not built). An in-entry takes both through `H`: it is made of the lights
+  of the out-entries handed to it, each over the share `phi = H[i,o] nu_o / nu_i` of its
+  measure with its own `D`, and of the rest of its measure (1 less the shares, at least 0:
+  the sink's light and the lamp side's laid light, radiance `laid / (rest nu_i)`, 0 where
+  nothing is laid), so `D_pos(i) = sum phi D_pos(o)` and `D_dir(i) = sum phi (D_dir(o) +
+  |L_o - Lbar_i|) + rest |L_rest - Lbar_i|`, `Lbar_i` the in-field `in_field_i / nu_i`.
+  Laid light on an entry with no rest of measure is in `Lbar_i` and in no light (counted).
+  `D_scatter` is not made here: it needs the lamp side's half-difference right-hand side.
 - **Where the specification was silent.** Callbacks are serial; `in_field` includes
   `laid_in` and `xu` does not; the coarse level skips the private unknowns; a cell with a
   region and neither `express` nor a ray part is refused (a cell with no operator is a
