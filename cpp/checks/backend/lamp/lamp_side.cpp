@@ -804,7 +804,7 @@ namespace {
         tc.stream = 11;
         const std::vector<std::string> names = {"room",       "room_rays_only", "mirror_wall",
                                                 "room_point", "room_env",       "room_glass",
-                                                "room_glossy", "ball_and_fog"};
+                                                "room_glossy", "room_gallery", "ball_and_fog"};
         for (const std::string& n : names) {
             const double t0 = omp_get_wtime();
             const World w(n == "ball_and_fog" ? room_with_ball_and_fog() : arrangement_cells(n));
@@ -820,6 +820,11 @@ namespace {
             TallyCounts mine = tc;
             if (n == "room_env") {
                 mine.particles *= 16;
+            }
+            // The gallery's rays walk through many kinds of cells: a quarter of the particles
+            // keeps the check short.
+            if (n == "room_gallery") {
+                mine.particles /= 4;
             }
             const ParticleTally t = particle_tally(*w.carrier, w.scene, mine, bs.list);
             std::printf("    %s: build %.1f s, lamp side %.1f s, tally %.1f s\n", n.c_str(),
