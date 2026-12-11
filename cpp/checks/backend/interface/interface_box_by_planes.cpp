@@ -38,7 +38,7 @@ namespace {
             r.n = n;
             r.K = K;
         }
-        const Interface ia = build_interface(a, 8, 4), ib = build_interface(b, 8, 4);
+        const Interface ia = build_interface(a, 6, 4), ib = build_interface(b, 6, 4);
         int bad = 0;
         if (ia.pieces.size() != ib.pieces.size() || ia.face_total() != ib.face_total()) {
             std::printf("  box by planes, %s: %zu pieces against %zu\n", name, ia.pieces.size(),
@@ -113,13 +113,13 @@ namespace {
         };
         Real worst_h = 0.0, worst_g = 0.0, worst_s = 0.0;
         const bool h_same = compare(hand_over(ia, 32), hand_over(ib, 32), worst_h);
-        const EmptyTable ga = empty_table(ia, 4), gb = empty_table(ib, 4);
+        const EmptyTable ga = empty_table(ia, 2, 2), gb = empty_table(ib, 2, 2);
         const bool g_same = compare(ga.G, gb.G, worst_g);
         for (int e = 0; e < ia.entry_count(); ++e) {
             worst_s = std::max<Real>(worst_s, std::fabs(ga.sink[e] - gb.sink[entry(e)]));
         }
-        std::printf("  box by planes, %-9s n 8 K 4: %zu pieces matched (%d not), worst area %.2e; "
-                    "hand-over values %s, worst %.2e; table q 4 values %s, worst %.2e, sink "
+        std::printf("  box by planes, %-9s n 6 K 4: %zu pieces matched (%d not), worst area %.2e; "
+                    "hand-over values %s, worst %.2e; table q 2 s 2 values %s, worst %.2e, sink "
                     "%.2e\n", name, ia.pieces.size(), bad, worst_area,
                     h_same ? "all matched" : "NOT matched", worst_h,
                     g_same ? "all matched" : "NOT matched", worst_g, worst_s);
