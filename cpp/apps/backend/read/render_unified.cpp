@@ -31,9 +31,8 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/walk.hpp"
 #include "bolt/core/numerics.hpp"
-#include "bolt/backend/solve/differences.hpp"
-#include "bolt/backend/solve/operators.hpp"
-#include "bolt/backend/solve/solve.hpp"
+#include "bolt/backend/frame/cost.hpp"
+#include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/io/npy.hpp"
@@ -46,10 +45,6 @@ namespace {
 
     Real seconds_since(std::chrono::steady_clock::time_point t0) {
         return std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
-    }
-
-    Real mean_of(Colour c) {
-        return (c.x + c.y + c.z) / 3.0;
     }
 
     std::string number(Real x) {
@@ -133,79 +128,54 @@ int main(int argc, char** argv) {
                 key("bkey", 1), lamp.lines, lamp.direction_side, key("lkey", 5),
                 solve_options.max_rounds, events, steps);
 
-    counts.handover_m = hm;
-    counts.table_q = q;
-    counts.table_s = s;
-    auto t0 = std::chrono::steady_clock::now();
-    // The arrangement through the back end's first stages: assemble, prepare_operators,
-    // the table's ray parts; every cell bound to the assembly's entries.
-    BoundArrangement bound = bind(make_arrangement(name, width, height, counts), counts);
-    const std::vector<UnifiedCell>& cells = bound.cells;
-    const AssembledScene& scene = bound.scene;
-    const Operators& ops = bound.operators;
-    int in_entries = 0;
-    for (const std::vector<int>& list : scene.numbering.in_global) {
-        in_entries += static_cast<int>(list.size());
+    // The whole back end up to the solved field in one call: assemble, bind (prepare
+    // the operators, the table's ray parts), the carrier, the lamp end, the loop, the
+    // differences.
+    FrameCounts frame_counts;
+    frame_counts.handover_m = hm;
+    frame_counts.table_q = q;
+    frame_counts.table_s = s;
+    frame_counts.builder = counts.passage;
+    frame_counts.solve = solve_options;
+    Arrangement arrangement = make_arrangement(name, width, height, counts);
+    const CarryCamera camera = arrangement.camera;
+    std::vector<UnifiedCell> arranged;
+    for (HandmadeCell& h : arrangement.cells) {
+        arranged.push_back(std::move(h.cell));
     }
-    std::printf("bound %zu cells: %d entries; operators: %ld cells built by the builder "
-                "(%ld from its cache), %ld expressed, builder lines %ld (%.1f an in-entry "
-                "of the scene), %.1f s\n",
-                cells.size(), scene.numbering.entry_count, ops.builds, ops.cache_hits,
-                ops.expressed, ops.lines, Real(ops.lines) / in_entries,
-                seconds_since(t0));
-    const Carrier carrier(bound.pointers());
-    const CarryCamera& camera = bound.camera;
-
-    t0 = std::chrono::steady_clock::now();
-    const LampSide side = lamp_side(carrier, scene, lamp);
-    const LampLedger& L = side.ledger;
-    const Colour lamp_gap = L.emitted - L.out();
-    std::printf("lamp side: %ld lines, %ld events, %ld answers, %ld turning passes; "
-                "emitted %.5f = sink %.5f + absorbed %.5f + cut %.2e + lost %.2e + S %.5f "
-                "+ laid in %.5f (mean of the channels; closure gap %.2e), %.1f s\n",
-                L.lines, L.events, L.steps, L.passes, mean_of(L.emitted), mean_of(L.sink),
-                mean_of(L.absorbed), mean_of(L.cut), mean_of(L.lost), mean_of(L.s_power()),
-                mean_of(L.laid_in),
-                mean_of(lamp_gap) / std::max<Real>(mean_of(L.emitted), std::numeric_limits<Real>::min()),
-                seconds_since(t0));
-    t0 = std::chrono::steady_clock::now();
-    FieldSolution solution = solve(cells, ops, scene, side.S, side.laid_in, solve_options);
-    const FieldLedger& F = solution.ledger;
-    std::printf("solve: %d rounds, %ld applications of T, %ld corrections, coarse block %d "
-                "(%d unknowns); ledger put in %.5f = taken %.5f + sink %.5f + lost %.2e, "
-                "residual %.2e of it; last change %.1e, %.1f s\n",
-                solution.rounds, solution.t_applications, solution.corrections,
-                solution.coarse_block, solution.coarse_unknowns,
-                mean_of(F.S + F.laid_in),
-                mean_of(F.absorbed + F.cut + F.lost_in_cell + F.taken), mean_of(F.sink),
-                mean_of(F.lost_in_transport),
-                mean_of(F.residual) / std::max<Real>(mean_of(F.S + F.laid_in), std::numeric_limits<Real>::min()),
-                solution.last_change, seconds_since(t0));
-    DifferenceReport report;
-    t0 = std::chrono::steady_clock::now();
-    make_differences(scene, ops, solution, &report);
-    std::printf("differences: d_pos and d_dir made for %zu entries (%.1f s); laid light "
-                "unplaced %ld, out-entries whose kept shares overfill %ld (worst %.3f, "
-                "beyond the builder's noise %ld), out-entries not readable %ld\n",
-                solution.d_pos.size(), seconds_since(t0), report.laid_unplaced,
-                report.overfilled, report.worst_overfill, report.beyond_noise,
-                report.unreadable);
+    FrameResult frame = run_frame(std::move(arranged), frame_counts, standard_stages(lamp));
+    const AssembledScene& scene = frame.scene();
+    const Carrier& carrier = frame.carrier();
+    FieldSolution& solution = frame.solution();
+    std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
+                frame.cells().size(), scene.numbering.entry_count, frame.seconds,
+                solution.rounds, solution.last_change);
 
     WalkOptions walk;
     walk.max_events = events;
     walk.max_steps = steps;
     walk.stream = 7;
-    t0 = std::chrono::steady_clock::now();
-    const CarryPicture truth =
-        carry_render(carrier, camera, truth_samples, walk);
-    std::printf("truth (the rays-only walk) %d spp: %.1f s\n", truth_samples,
-                seconds_since(t0));
-    const std::string truth_base = std::string(BOLT_OUT_DIR) + "/" + name + "_unified" +
-                                   tag + "_truth_" + std::to_string(truth_samples);
+    auto t0 = std::chrono::steady_clock::now();
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height),
                                          static_cast<std::size_t>(width), 3};
-    write_picture(truth_base, width, height, truth.mean);
-    write_npy(truth_base + "_error.npy", truth.error, shape);
+    std::vector<Real> truth_mean, truth_error;
+    if (keys.count("truthfile")) {
+        // A truth made elsewhere (NAME.npy and NAME_error.npy of the same size).
+        truth_mean = read_npy_f8(keys["truthfile"] + ".npy");
+        truth_error = read_npy_f8(keys["truthfile"] + "_error.npy");
+        std::printf("truth: %s\n", keys["truthfile"].c_str());
+    } else {
+        const CarryPicture t = carry_render(carrier, camera, truth_samples, walk);
+        truth_mean = t.mean;
+        truth_error = t.error;
+        std::printf("truth (the rays-only walk) %d spp: %.1f s\n", truth_samples,
+                    seconds_since(t0));
+        const std::string truth_base = std::string(BOLT_OUT_DIR) + "/" + name +
+                                       "_unified" + tag + "_truth_" +
+                                       std::to_string(truth_samples);
+        write_picture(truth_base, width, height, truth_mean);
+        write_npy(truth_base + "_error.npy", truth_error, shape);
+    }
 
     ReadInputs inputs;
     inputs.scene = &scene;
@@ -222,6 +192,14 @@ int main(int argc, char** argv) {
         const Reader reader(carrier, inputs, options);
         const ReadPicture picture = read_render(reader, camera, samples);
         const ReadStats& r = picture.stats;
+        if (e == es.front()) {
+            // The cost of the run by stage, the read's row beside (the first e).
+            ReadCost cost;
+            cost.stats = picture.stats;
+            cost.primary_lines = static_cast<long>(width) * height * samples;
+            cost.seconds = seconds_since(t0);
+            print_cost_table(stdout, frame, &cost);
+        }
         std::printf("read e = %s, %dx%d, %d spp: %.1f s; camera events %ld, lattice lines "
                     "%ld, line events %ld, answers %ld (+ %ld for the reader's own light), "
                     "reads %ld (refused %ld = %.1f %% of the candidates, no entry %ld), table reads %ld, connections "
@@ -240,7 +218,7 @@ int main(int argc, char** argv) {
             // The refusals by the cell of the entry (cell index: direction term alone /
             // position term), the largest few.
             std::vector<std::pair<long, std::size_t>> order;
-            for (std::size_t k = 0; k < cells.size(); ++k) {
+            for (std::size_t k = 0; k < frame.cells().size(); ++k) {
                 const long d = k < r.refused_dir.size() ? r.refused_dir[k] : 0;
                 const long ps = k < r.refused_pos.size() ? r.refused_pos[k] : 0;
                 order.push_back({d + ps, k});
@@ -257,7 +235,7 @@ int main(int argc, char** argv) {
         }
         const PictureComparison c = compare_pictures(
             {width, height, picture.mean, picture.error},
-            {width, height, truth.mean, truth.error}, 8);
+            {width, height, truth_mean, truth_error}, 8);
         std::printf("  against the truth: mean deviation %+.3e (%+.2f standard errors; the "
                     "standard error is %.3f %% of the mean; %+.3f %% of the mean %.5f); blocks of 8 x 8 beyond 3 standard errors: "
                     "%d of %d (%.2f %%; noise gives 0.27 %%), worst %.2f -> %s\n",

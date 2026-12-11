@@ -5,5 +5,5 @@ bolt_module(backend/read bolt_backend_carry bolt_backend_assembly bolt_backend_s
 bolt_check(backend/read readout bolt_backend_read bolt_backend_solve bolt_backend_carry
            bolt_backend_assembly bolt_frontend_handmade bolt_io)
 
-bolt_app(backend/read render_unified bolt_backend_read bolt_backend_solve bolt_backend_lamp
+bolt_app(backend/read render_unified bolt_backend_read bolt_backend_frame bolt_backend_solve bolt_backend_lamp
          bolt_backend_carry bolt_backend_assembly bolt_frontend_handmade bolt_io)
