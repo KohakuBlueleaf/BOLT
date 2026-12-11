@@ -42,7 +42,7 @@ namespace bolt {
                             side.map_counts.empty_stretches;
             cost.events = side.ledger.events;
             cost.draws = side.ledger.line_draws;
-            const Count unknowns = static_cast<Count>(ctx.scene.numbering.unknown_count);
+            const Real unknowns = static_cast<Real>(ctx.scene.numbering.unknown_count);
             cost.stored = {{"S", unknowns}, {"laid_in", unknowns}};
             cost.note = text("of the segments passes %ld", side.ledger.passes);
             if (maps) {
@@ -53,10 +53,10 @@ namespace bolt {
                 if (counts.pencil_first == PencilFirst::RASTER) {
                     // The map by raster: geometric operations, no line.
                     cost.geometric = {
-                        {"map triangles submitted", static_cast<Count>(m.triangles_submitted)},
-                        {"map lattice points tested", static_cast<Count>(m.points_tested)},
-                        {"map lattice points covered", static_cast<Count>(m.points_covered)},
-                        {"map edges looked up", static_cast<Count>(m.edges_looked_up)}};
+                        {"map triangles submitted", static_cast<Real>(m.triangles_submitted)},
+                        {"map lattice points tested", static_cast<Real>(m.points_tested)},
+                        {"map lattice points covered", static_cast<Real>(m.points_covered)},
+                        {"map edges looked up", static_cast<Real>(m.edges_looked_up)}};
                     cost.note += text("; map by raster, lines merged %ld (answers %ld)",
                                       m.merged_lines, m.merged_answers);
                 } else {
@@ -125,7 +125,7 @@ namespace bolt {
             cost.draws = ledger.line_draws;
             cost.entries = ledger.in_entries;
             cost.channel = ledger.channel;
-            cost.stored = {{"G (rows, kept and lost by entry)", static_cast<Count>(relation.stored())}};
+            cost.stored = {{"G (rows, kept and lost by entry)", static_cast<Real>(relation.stored())}};
             ctx.products.make(product::KEPT_RELATION, std::move(relation), name);
         };
         return stage;
@@ -146,10 +146,10 @@ namespace bolt {
                     : nullptr;
             make_differences(ctx.scene, ctx.ops, solution, &report, relation);
             cost.entries = ctx.scene.numbering.entry_count;
-            cost.matrices = {{"the KEPT blocks' values", 0.0, 0, static_cast<Count>(report.kept_values)},
-                             {"the transport (two passes)", 0.0, 0, static_cast<Count>(report.transport_values)},
-                             {"the first differences", 0.0, 0, static_cast<Count>(report.first_differences)}};
-            cost.stored = {{"d_pos and d_dir", 2.0 * static_cast<Count>(ctx.scene.numbering.entry_count)}};
+            cost.matrices = {{"the KEPT blocks' values", 0.0, 0, static_cast<Real>(report.kept_values)},
+                             {"the transport (two passes)", 0.0, 0, static_cast<Real>(report.transport_values)},
+                             {"the first differences", 0.0, 0, static_cast<Real>(report.first_differences)}};
+            cost.stored = {{"d_pos and d_dir", 2.0 * static_cast<Real>(ctx.scene.numbering.entry_count)}};
             cost.note = text("overfilled %ld, unreadable %ld, laid light unplaced %ld",
                              report.overfilled, report.unreadable, report.laid_unplaced);
             ctx.products.make(product::DIFFERENCES, report, name);

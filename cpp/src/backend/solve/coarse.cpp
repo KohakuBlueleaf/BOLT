@@ -134,7 +134,7 @@ namespace bolt {
         return out;
     }
 
-    int coarse_block_size(const AssembledScene& scene, Count apply_values, int* unknowns) {
+    int coarse_block_size(const AssembledScene& scene, Real apply_values, int* unknowns) {
         const Interface& itf = scene.faces;
         int largest = 1;
         for (std::size_t f = 0; f < itf.face_nu.size(); ++f) {
@@ -143,7 +143,7 @@ namespace bolt {
         for (int b = 1; b < largest; b *= 2) {
             int nc = 0;
             coarse_blocks(scene, b, &nc);
-            const Count factor = static_cast<Count>(nc) * nc * nc / 3.0;
+            const Real factor = static_cast<Real>(nc) * nc * nc / 3.0;
             if (factor <= 8.0 * apply_values) {
                 *unknowns = nc;
                 return b;
@@ -187,7 +187,7 @@ namespace bolt {
         // (R F): the SPARSE rows of F that end on out-entries, summed into their block,
         // by the source unknown (an in-entry, or a private unknown).
         std::vector<std::vector<RowEntry>> bucket(static_cast<std::size_t>(nc_));
-        Count products = 0.0;
+        Real products = 0.0;
         for (std::size_t u = 0; u < ops.parts.size(); ++u) {
             if (!ops.parts[u]) {
                 continue;
@@ -300,9 +300,9 @@ namespace bolt {
                            vals[static_cast<std::size_t>(c)].end());
         }
         rt_ = std::move(rt_vals);
-        build_count_ = products + static_cast<Count>(rt_.size());
-        correction_count_ = static_cast<Count>(rt_.size()) + static_cast<Count>(nc_) * nc_ +
-                            static_cast<Count>(N);
+        build_count_ = products + static_cast<Real>(rt_.size());
+        correction_count_ = static_cast<Real>(rt_.size()) + static_cast<Real>(nc_) * nc_ +
+                            static_cast<Real>(N);
         // A_c = I - (R T) P, a channel; (R T)'s out-entry columns times the shares.
         const std::size_t n2 = static_cast<std::size_t>(nc_) * static_cast<std::size_t>(nc_);
         std::vector<Colour> a_colour(n2);
