@@ -28,7 +28,7 @@ namespace bolt {
     // A count of one kind inside a class, named by its unit.
     struct NamedCount {
         std::string name;
-        Real count = 0.0;
+        OpCount count = 0.0;
     };
 
     // The multiply-adds of one matrix (a channel): `per_round` times the `applications`
@@ -36,11 +36,11 @@ namespace bolt {
     // rounds).
     struct MatrixCount {
         std::string matrix;
-        Real per_round = 0.0;
+        OpCount per_round = 0.0;
         long applications = 0;
-        Real once = 0.0;
+        OpCount once = 0.0;
 
-        Real total() const { return per_round * static_cast<Real>(applications) + once; }
+        OpCount total() const { return per_round * static_cast<OpCount>(applications) + once; }
     };
 
     // What a stage did, by class, as counts (the time beside; docs/implementation.md 6,
@@ -57,10 +57,10 @@ namespace bolt {
         std::vector<NamedCount> geometric;
         std::vector<MatrixCount> matrices;
         std::vector<NamedCount> stored;
-        Real multiply_adds = 0.0, stored_values = 0.0;
+        OpCount multiply_adds = 0.0, stored_values = 0.0;
         // The multiply-adds of one round (the loop only), the rounds, the entries a stage
         // made a value for.
-        Real multiply_adds_per_round = 0.0;
+        OpCount multiply_adds_per_round = 0.0;
         long rounds = 0, entries = 0;
         Real seconds = 0.0;
         // What else the stage counted that is not a cost (shares, faults counted), in words.
@@ -71,8 +71,8 @@ namespace bolt {
         ChannelCounts channel;
 
         // The sum of the geometric operations (all units).
-        Real geometric_total() const {
-            Real s = 0.0;
+        OpCount geometric_total() const {
+            OpCount s = 0.0;
             for (const NamedCount& g : geometric) {
                 s += g.count;
             }

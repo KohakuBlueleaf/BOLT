@@ -18,4 +18,8 @@ namespace bolt {
     using StoredReal = float;
     using StoredWide = double;
 
+    // A count of operations or values (the cost table's): wide in either build, since a
+    // float is wrong in the eighth digit of a count of 1e9.
+    using OpCount = double;
+
 }  // namespace bolt

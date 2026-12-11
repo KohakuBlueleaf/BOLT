@@ -165,10 +165,10 @@ namespace bolt {
         run_callbacks(CallbackWhen::BEFORE_SOLVE, cells, ops, num, {}, {}, b, fs);
 
         // The coarse level.
-        const Real values = static_cast<Real>(apply_count(ops, relation)) +
-                            static_cast<Real>(transport.H.vals.size()) + static_cast<Real>(N);
+        const OpCount values = static_cast<OpCount>(apply_count(ops, relation)) +
+                             static_cast<OpCount>(transport.H.vals.size()) + static_cast<OpCount>(N);
         fs.t_count = values;
-        fs.relation_count = relation ? static_cast<Real>(relation->multiply_adds()) : Real(0);
+        fs.relation_count = relation ? static_cast<OpCount>(relation->multiply_adds()) : OpCount(0);
         int coarse_unknowns = 0;
         int block = options.coarse_block;
         if (block == COARSE_BY_COUNTS) {
@@ -183,7 +183,7 @@ namespace bolt {
             fs.coarse_unknowns = coarse->unknowns();
             fs.coarse_build_count = coarse->build_count();
             fs.coarse_correction_count = coarse->correction_count();
-            fs.coarse_row_values = static_cast<Real>(coarse->row_values());
+            fs.coarse_row_values = static_cast<OpCount>(coarse->row_values());
             fs.apply_passes += coarse->apply_passes();
         }
 

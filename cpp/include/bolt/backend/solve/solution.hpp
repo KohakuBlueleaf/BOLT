@@ -67,14 +67,14 @@ namespace bolt {
         // The coarse level: its block size (0 a face part, -2 none), its unknowns, and
         // the counts of its set-up and one correction, in values touched.
         int coarse_block = -2, coarse_unknowns = 0;
-        Real coarse_build_count = 0, coarse_correction_count = 0;
+        OpCount coarse_build_count = 0, coarse_correction_count = 0;
         // The values of the coarse rows R T held.
-        Real coarse_row_values = 0;
+        OpCount coarse_row_values = 0;
         // The values one application of T touches (F's nonzeros, the transport's, the
         // unknowns).
-        Real t_count = 0;
+        OpCount t_count = 0;
         // Of those, the values of the relation G (zero without one).
-        Real relation_count = 0;
+        OpCount relation_count = 0;
         // The last plain round's change, relative to the solution's sum (the worst
         // channel): what the stop read.
         Real last_change = 0;
