@@ -134,6 +134,17 @@ namespace bolt {
                 hi = hi + Vec3{margin, margin, margin};
                 region(name, lo, hi);
             }
+            // A homogeneous medium filling the box lo..hi as a region of its own: its
+            // extinction is `thickness` (the optical thickness across the box) over the
+            // box's mean edge.
+            void fog(const std::string& name, Vec3 lo, Vec3 hi, Real thickness,
+                     Colour albedo, Real g) {
+                region(name, lo, hi);
+                const Vec3 e = hi - lo;
+                scene.media.push_back({static_cast<int>(scene.regions.size()) - 1,
+                                       Real(thickness / ((e.x + e.y + e.z) / 3.0)), albedo, g,
+                                       {}});
+            }
             std::size_t mark() const { return scene.triangles.size(); }
 
             // A wall of the box lo..hi cut by the openings (a, b along `along`, from y0
@@ -333,6 +344,19 @@ namespace bolt {
             return k.scene;
         }
 
+        // A box of fog standing on the floor (optical thickness 1 across it, albedo .9,
+        // isotropic), an orange block behind it, a white ball beside.
+        Scene cell_medium(int w, int h) {
+            Kit k("cell_medium");
+            stage(k, true, true);
+            k.fog("fog", {-0.9, 0.0, -0.9}, {0.3, 1.2, 0.3}, 1.0, {0.9, 0.9, 0.9}, 0.0);
+            block(k, "orange_block", {-0.6, 0.0, -1.4}, {0.0, 0.9, -1.0},
+                  {0.85, 0.4, 0.1});
+            ball(k, "ball", {0.95, 0.3, 0.0}, 0.3, k.diffuse({0.8, 0.8, 0.8}));
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
         // A box and a ball, the ball in one of the two poses of its move: `lift` above
         // the floor (0: standing on it), at slot 1 (pose a) or slot 2 moved 0.4 forward
         // (pose b).
@@ -447,7 +471,7 @@ namespace bolt {
     std::vector<std::string> kit_scene_names() {
         return {"mat_diffuse",    "contact_stage",     "cell_contact",
                 "cell_turned",    "cell_motion_a",     "cell_motion_b",
-                "cell_motion_free_a", "cell_motion_free_b", "env_constant",
+                "cell_motion_free_a", "cell_motion_free_b", "env_constant", "cell_medium",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
                 "blog_swap_room", "blog_readout_room"};
     }
@@ -463,6 +487,7 @@ namespace bolt {
             return cell_motion(name, 0.6, false, width, height);
         if (name == "cell_motion_free_b")
             return cell_motion(name, 0.6, true, width, height);
+        if (name == "cell_medium") return cell_medium(width, height);
         if (name == "env_constant") return env_constant(width, height);
         if (name == "blog_mirror") return blog_mirror(width, height);
         if (name == "blog_bleed") return blog_bleed(width, height);
