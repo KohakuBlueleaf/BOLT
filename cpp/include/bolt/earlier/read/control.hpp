@@ -31,6 +31,9 @@ namespace bolt {
         bool sharp(int i) const;
         // True if triangle i is a smooth dielectric (13.2).
         bool glass(int i) const;
+        // True if triangle i is a transmitting surface of the glTF law, smooth or
+        // frosted (13.2, 13.3): its body has a volume.
+        bool transmitting(int i) const;
         // What a line arriving along d at triangle i (from behind if back) does at a
         // smooth dielectric, the branch drawn by u in [0, 1): the new direction, the
         // weight it carries (radiance form with the factor of the index, else flux) and
@@ -62,8 +65,11 @@ namespace bolt {
         // drawn from wo (unit, toward where the line came from) with its weight and
         // density, and the response to a pair of directions (wo toward the viewer, wi
         // toward the light).
-        Scatter scatter(const PathEvent& at, Vec3 wo, ScatterKey key) const;
-        Response respond(const PathEvent& at, Vec3 wo, Vec3 wi) const;
+        // `radiance`: the form that carries radiance (the frosted dielectric's
+        // transmission takes the factor of the index in its weight, 13.3), else flux.
+        Scatter scatter(const PathEvent& at, Vec3 wo, ScatterKey key,
+                        bool radiance = true) const;
+        Response respond(const PathEvent& at, Vec3 wo, Vec3 wi, bool radiance = true) const;
         // The density with which next-event estimation from x draws a point of the
         // emitter the event `hit` lies on (P(emitter) / its solid angle at x), 0 if it
         // is on none.

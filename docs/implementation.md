@@ -2262,3 +2262,83 @@ region goes inward without leaving the region.
 
 **Scenes.** A glass ball under a ceiling lamp, the bright spot on the floor below it, in the room
 with a diffuse ball beside it; a slab of tinted glass standing before a red and a green box.
+
+### 13.3 The frosted dielectric (rough glass)
+
+**The material.** `gltf` set with `transmission` 1, `metallic` 0 and `roughness` above 0 (at
+0 it is the smooth dielectric of 13.2): base colour `c`, index `n`, volume `sigma`, the body a
+closed mesh as in 13.2 (the front the outside, index 1; the back the inside, index `n`).
+`alpha = max(r^2, alpha_min)` as in 13.1.
+
+**Its kind of event.** SMOOTHING (a lobe, however narrow): a line that meets it ends its passage
+there, and next-event estimation and the walk's own next line share the direct light by the
+power heuristic of 13.1, now over both sides of the surface. A line meets the surface from
+either side; from behind it is inside the body.
+
+**The law.** One microfacet normal `h` at a time, with the exact Fresnel term `F(wo.h)` of the
+two indices (`n_o` of the side `wo` is on, `n_t` of the other), the distribution `D`, Smith's
+masking and the visibility of 13.1; `wo` toward the viewer, `wi` toward the light.
+- Reflection (`wi` on the side of `wo`): `h = normalize(wo + wi)`, `f_r = F D G2 / (4 |n.wo|
+  |n.wi|)`, untinted; density `F G1(wo) D / (4 n.wo)`.
+- Transmission (`wi` on the other side): the generalised half vector `h = +- (n_o wo + n_t wi) /
+  |..|` taken to the side of the normal, which must have `wo.h > 0` and `wi.h < 0` and `F < 1`
+  (past the critical angle of that microfacet there is no transmission); with `v = n_o wo + n_t
+  wi` (Walter et al. 2007)
+
+      f_t = |wi.h| |wo.h| / (|n.wo| |n.wi|) (1 - F) D G2 k / |v|^2 x sqrt(c),
+      k = n_o^2 (radiance) or n_t^2 (flux),
+
+  density `(1 - F) G1(wo) (wo.h) D / (n.wo) x n_t^2 |wi.h| / |v|^2`. `k` is the form: a
+  line that carries radiance takes the factor of the refraction in `f`, a particle (flux) does
+  not; the two are one law, `f_radiance / n_o^2 = f_flux / n_t^2`, and `f` is reciprocal in the
+  form `f(wo, wi) / n_o^2 = f(wi, wo) / n_t^2` across the surface and symmetric for a
+  reflection.
+- The law is single scattering: its albedo (the flux form, `integral f |cos| dwi` over both
+  sides) is the mean over the visible normals of `(F + (1 - F) sqrt(c)) G2 / G1`, at most 1,
+  and what the microfacets shadow is lost, as the surface model's own quadrature of a white
+  body of index 1.5 has it (cosine means 0.972, 0.952, 0.887, 0.798 at roughness 0.5, 0.6, 0.8,
+  1). Nothing makes it up.
+
+**Drawing a direction.** The normals visible from `wo` (Heitz 2018), then the reflection with
+probability `F(wo.h)` or the refraction: the weight is `G2 / G1` (reflection) or `sqrt(c)
+(n_o / n_t)^2 G2 / G1` (transmission, radiance; without the factor of the index for flux), 0
+where the draw lies on the wrong side (a reflection below the surface or a transmission above it
+has no lobe in the density). The density is the one above, whichever lobe drew it.
+
+**Inside the body.** A line that meets the surface from behind has travelled inside the body
+since its last event: it takes the Beer-Lambert factor `exp(-sigma l)` of that segment (a smooth
+glass takes it the same way). The line's weight carries the factors of the index of each
+crossing; a body entered and left has taken 1.
+
+**The direct light.** At an event of this surface next-event estimation draws a point of an
+emitter on either side of the surface: the cosine is the one against the facing normal, `f`
+the law's, the density the law's, and the shadow line starts on the surface and goes into the
+body if the point lies below it, where the body's own other surface is the first event and blocks
+it (the light through a body is found at the events of its two faces and by the walk). A
+Lambert surface's rule and a metal's are unchanged.
+
+**Cases settled.** (1) A flat-faced ball is judged as in 13.2 (the furnace's pixels met at a
+cosine of 0.5 or more). (2) The surface model's cosine mean at roughness 0.3 (0.977) does not
+follow its own sequence (0.005 below that at 0.5, then 0.020 at 0.6): the quadrature and the
+draws of the law give 0.992 there; printed, not judged. (3) A line with a transmission that
+leaves the body at a grazing angle is lost to the microfacets' shadowing as the law has it.
+
+**Identities (checks `frosted_law`, `frosted_control`, `particles_ledger`).**
+- the law: reciprocity in the radiance form to rounding at 13,824 pairs (a reflection
+  symmetric); the flux albedo at most 1 in every case of roughness 0.3, 0.6, 1, viewer
+  outside and inside, cosines 0.3 to 1; the draws' albedo equal to the quadrature's within 4
+  standard errors; the histogram of the drawn directions over the whole sphere (nine polar by
+  eight azimuthal cells in each hemisphere) equal to the density's mass in each cell within 4.5
+  standard errors of a count; the density integrates to 1 less the draws of the wrong side;
+  the cosine mean outside against the surface model's quadrature (0.972, 0.952, 0.887, 0.798).
+- the furnace: a frosted ball in the room whose every surface emits 1 shows, as the roughness
+  falls (0.1, 0.05, 0.02), the smooth value `F + (1 - F) c` (mean over the pixels within 1e-3 of
+  it), and below it, by the loss of the law, as it rises (0.3, 0.6: 0.971 and 0.716 of it), no
+  pixel above 1.
+- the three forms of the direct light agree on a frosted slab before a red box and a green
+  ball (the light through the frosted glass is found by next-event estimation at its two
+  faces and by the walk).
+- the particles' ledger closes with frosted glass in the room.
+
+**Scenes.** Three frosted balls (roughness 0.1, 0.3, 0.6) before a red box and a green ball under
+a ceiling panel; a frosted slab before the same box and ball.

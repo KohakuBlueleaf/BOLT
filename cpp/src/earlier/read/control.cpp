@@ -91,10 +91,11 @@ namespace bolt {
         validate_media(scene);
         for (const Material& m : scene.materials) {
             cuts_by_weight_ = cuts_by_weight_ || m.gltf;
-            if (m.gltf && m.transmission > 0.0 && !is_smooth_dielectric(m)) {
+            if (m.gltf && m.transmission > 0.0 && !is_smooth_dielectric(m) &&
+                !is_rough_dielectric(m)) {
                 throw std::invalid_argument(
-                    "scene " + scene.name + ": a transmitting surface other than the smooth "
-                    "dielectric (transmission 1, roughness 0, metallic 0) is not built yet");
+                    "scene " + scene.name + ": a transmitting surface other than the smooth or "
+                    "the frosted dielectric (transmission 1, metallic 0) is not built yet");
             }
         }
         plane_ = plane_groups(scene);
@@ -224,7 +225,10 @@ namespace bolt {
     PathEvent ControlTracer::event(int i, Vec3 p, bool back) const {
         PathEvent e;
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(i)];
-        if (back && !t.two_sided) {
+        // A surface met from behind absorbs, but the inside of a frosted dielectric (13.3).
+        if (back && !t.two_sided &&
+            !(scene_.materials[static_cast<std::size_t>(t.material)].gltf &&
+              scene_.materials[static_cast<std::size_t>(t.material)].transmission > 0.0)) {
             e.kind = PathEvent::ABSORBED;
             return e;
         }
@@ -256,6 +260,13 @@ namespace bolt {
         guard::touch();
         return is_smooth_dielectric(scene_.materials[static_cast<std::size_t>(
             scene_.triangles[static_cast<std::size_t>(i)].material)]);
+    }
+
+    bool ControlTracer::transmitting(int i) const {
+        guard::touch();
+        const Material& m = scene_.materials[static_cast<std::size_t>(
+            scene_.triangles[static_cast<std::size_t>(i)].material)];
+        return m.gltf && m.transmission > 0.0;
     }
 
     ControlTracer::GlassBranch ControlTracer::glass_branch(int i, bool back, Vec3 d,
@@ -399,6 +410,15 @@ namespace bolt {
                 continue;
             }
             PathEvent e = event(i, o + t * d, back);
+            if (back && e.kind == PathEvent::SURFACE && !sharp(i)) {
+                // A frosted dielectric met from behind: the segment was inside its body
+                // (13.3), which takes its volume's factor.
+                const Material& bm = scene_.materials[static_cast<std::size_t>(
+                    scene_.triangles[static_cast<std::size_t>(i)].material)];
+                if (is_rough_dielectric(bm)) {
+                    pass.weight = pass.weight * volume_factor(bm, t);
+                }
+            }
             if (e.kind != PathEvent::SURFACE || !sharp(i)) {
                 e.passage = pass;
                 e.along = d;
@@ -451,23 +471,35 @@ namespace bolt {
                                  at.surface.back, u);
     }
 
-    Scatter ControlTracer::scatter(const PathEvent& at, Vec3 wo, ScatterKey key) const {
+    Scatter ControlTracer::scatter(const PathEvent& at, Vec3 wo, ScatterKey key,
+                                   bool radiance) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
         Material m = scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)];
         m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-        const LawSample s =
-            rough_sample(m, side_frame(frame_[i], at.surface.back), wo, key.lobe, key.u);
+        const Frame side = side_frame(frame_[i], at.surface.back);
+        if (is_rough_dielectric(m)) {
+            const LawSample s = rough_dielectric_sample(m, side, at.surface.back, wo,
+                                                        key.lobe, key.u, radiance);
+            return {s.direction, s.weight, s.pdf};
+        }
+        const LawSample s = rough_sample(m, side, wo, key.lobe, key.u);
         return {s.direction, s.weight, s.pdf};
     }
 
-    Response ControlTracer::respond(const PathEvent& at, Vec3 wo, Vec3 wi) const {
+    Response ControlTracer::respond(const PathEvent& at, Vec3 wo, Vec3 wi,
+                                    bool radiance) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
         Material m = scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)];
         m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-        const LawResponse r =
-            rough_response(m, side_frame(frame_[i], at.surface.back), wo, wi);
+        const Frame side = side_frame(frame_[i], at.surface.back);
+        if (is_rough_dielectric(m)) {
+            const LawResponse r =
+                rough_dielectric_response(m, side, at.surface.back, wo, wi, radiance);
+            return {r.f, r.pdf};
+        }
+        const LawResponse r = rough_response(m, side, wo, wi);
         return {r.f, r.pdf};
     }
 

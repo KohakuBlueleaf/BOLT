@@ -143,6 +143,18 @@ namespace bolt {
     Scene scene_glass_furnace(int width, int height);
     Scene scene_glass_slab_furnace(int width, int height);
 
+    // The frosted dielectric (docs/implementation.md 13.3).
+
+    // Three frosted glass balls (roughness 0.1, 0.3, 0.6) before a red box and a green
+    // ball, under a ceiling panel.
+    Scene scene_frosted_row(int width, int height);
+
+    // glass_slab's room with a frosted slab (roughness 0.25, tinted a little).
+    Scene scene_frosted_slab(int width, int height);
+
+    // The furnace room with a frosted ball of base colour 0.9.
+    Scene scene_frosted_furnace(int width, int height);
+
     // Scenes of many cells: the room of scene box and its lamp, and K x K boxes
     // standing on its floor in a regular lattice, gaps of half a box's side between
     // them; each box a closed mesh in its own tight region, its height (a half to twice
@@ -158,7 +170,8 @@ namespace bolt {
     // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure,
     // emitting_box, open_sky, sphere_tight, prism, ramp, mirror_wall, mirror_box,
     // mirror_tilt, mirror_tilt_wide, fog, rough_row, glossy_gold, rough_furnace,
-    // glass_ball, glass_caustic, glass_slab, glass_furnace, glass_slab_furnace, grid_K (K =
+    // glass_ball, glass_caustic, glass_slab, glass_furnace, glass_slab_furnace,
+    // frosted_row, frosted_slab, frosted_furnace, grid_K (K =
     // 1, 2, 4, 8, 16), furnace (le 1, rho
     // 0.5). An unknown name throws std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);

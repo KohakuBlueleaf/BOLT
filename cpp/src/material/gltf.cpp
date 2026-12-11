@@ -7,10 +7,13 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/material/ggx.hpp"
 
 namespace bolt {
 
     namespace {
+
+        using namespace ggx;
 
         // The tables' nodes: cos = (i / 47)^2 and roughness = (j / 47)^2, a midpoint
         // grid of 96 x 96 visible normals at each (13.1).
@@ -18,10 +21,6 @@ namespace bolt {
         constexpr int ALBEDO_COSINES = 16;
         // The dielectric layer's F0 (glTF's default index 1.5) and F90.
         constexpr Real F0_DIELECTRIC = 0.04;
-
-        Real alpha_of(Real roughness) {
-            return std::max(roughness * roughness, numerics().rough_alpha_min);
-        }
 
         Real mean(Colour c) {
             return (c.x + c.y + c.z) / 3.0;
@@ -31,55 +30,6 @@ namespace bolt {
             const Real x = std::max<Real>(0.0, 1.0 - c);
             const Real x5 = x * x * x * x * x;
             return f0 + x5 * (Colour{1.0, 1.0, 1.0} - f0);
-        }
-
-        // GGX's distribution of normals at n.h = c.
-        Real ggx_d(Real c, Real a2) {
-            const Real q = c * c * (a2 - 1.0) + 1.0;
-            return a2 / (PI * q * q);
-        }
-
-        // Smith's masking of one direction of cosine c.
-        Real smith_g1(Real c, Real a2) {
-            return 2.0 * c / (c + std::sqrt(a2 + (1.0 - a2) * c * c));
-        }
-
-        // Smith's Lambda of one direction of cosine c > 0.
-        Real smith_lambda(Real c, Real a2) {
-            return (std::sqrt(a2 + (1.0 - a2) * c * c) - c) / (2.0 * c);
-        }
-
-        // The height-correlated Smith visibility, 1 / (4 cos_o cos_i) included.
-        Real smith_v(Real co, Real ci, Real a2) {
-            const Real a = ci * std::sqrt(co * co * (1.0 - a2) + a2);
-            const Real b = co * std::sqrt(ci * ci * (1.0 - a2) + a2);
-            return 0.5 / (a + b);
-        }
-
-        Vec3 to_world(const Frame& f, Vec3 v) {
-            return v.x * f.t1 + v.y * f.t2 + v.z * f.m;
-        }
-
-        Vec3 to_local(const Frame& f, Vec3 v) {
-            return {dot(v, f.t1), dot(v, f.t2), dot(v, f.m)};
-        }
-
-        // A normal drawn from GGX's distribution of those visible from v (a unit
-        // vector of the local frame, v.z >= 0) at the square point u (Heitz 2018).
-        Vec3 visible_normal(Real alpha, Vec3 v, Vec2 u) {
-            const Vec3 vh = normalize(Vec3{alpha * v.x, alpha * v.y, v.z});
-            const Real len2 = vh.x * vh.x + vh.y * vh.y;
-            const Vec3 a = len2 > 0.0 ? (1.0 / std::sqrt(len2)) * Vec3{-vh.y, vh.x, 0.0}
-                                      : Vec3{1.0, 0.0, 0.0};
-            const Vec3 b = cross(vh, a);
-            const Real r = std::sqrt(u.x), phi = 2.0 * PI * u.y;
-            const Real t1 = r * std::cos(phi);
-            const Real s = 0.5 * (1.0 + vh.z);
-            const Real t2 = (1.0 - s) * std::sqrt(std::max<Real>(0.0, 1.0 - t1 * t1)) +
-                            s * r * std::sin(phi);
-            const Vec3 nh = t1 * a + t2 * b +
-                            std::sqrt(std::max<Real>(0.0, 1.0 - t1 * t1 - t2 * t2)) * vh;
-            return normalize(Vec3{alpha * nh.x, alpha * nh.y, std::max<Real>(0.0, nh.z)});
         }
 
         // The tables (13.1): A1 and A5 at every node, their means over cos by

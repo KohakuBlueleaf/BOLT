@@ -22,13 +22,16 @@ int main(int argc, char** argv) {
     for (const char* name : {"room", "box", "sphere", "two_rooms", "wall_box",
                              "sphere_tight", "prism", "ramp", "grid_2", "grid_4",
                              "grid_8", "mirror_wall", "mirror_box", "mirror_tilt", "rough_row",
-                             "glossy_gold", "glass_ball", "glass_slab"}) {
+                             "glossy_gold", "glass_ball", "glass_slab", "frosted_row",
+                             "frosted_slab"}) {
         const Scene s = scene_by_name(name, 16, 9);
         std::vector<std::vector<Sum>> seen(
             static_cast<std::size_t>(omp_get_max_threads()),
             std::vector<Sum>(s.regions.size()));
         const ParticleLedger led =
-            trace_particles(s, std::string(name) == "glass_ball" ? 4000 : 50000, 0,
+            trace_particles(s, (std::string(name) == "glass_ball" || std::string(name) == "frosted_row")
+                                ? 4000
+                                : 50000, 0,
                             [&](int thread, const Crossing& c) {
                 seen[static_cast<std::size_t>(thread)]
                     [static_cast<std::size_t>(c.region)]

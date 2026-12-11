@@ -464,12 +464,19 @@ namespace bolt {
                         // its weight; its keys are the next step's.
                         Colour kept = flux * ev.surface.rho;
                         if (!branch && !ev.lambert) {
+                            // The segment inside a frosted body takes its volume's
+                            // factor (13.3); the particle carries flux.
+                            Colour carried = flux;
+                            if (back && tr.transmitting(hit)) {
+                                carried = carried * tr.glass_volume(hit, t);
+                            }
                             const Scatter sc =
                                 tr.scatter(ev, -1.0 * d,
                                            {u(k + 1, PURPOSE_LOBE),
                                             {u(k + 1, PURPOSE_DIRECTION_U),
-                                             u(k + 1, PURPOSE_DIRECTION_V)}});
-                            kept = flux * sc.weight;
+                                             u(k + 1, PURPOSE_DIRECTION_V)}},
+                                           false);
+                            kept = carried * sc.weight;
                             drawn = true;
                             drawn_d = sc.direction;
                         } else if (!collide && tr.glass(hit)) {

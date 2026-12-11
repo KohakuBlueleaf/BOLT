@@ -822,6 +822,13 @@ namespace bolt {
             return static_cast<int>(s.materials.size()) - 1;
         }
 
+        // Frosted glass (13.3): the same with a roughness.
+        int add_frosted(Scene& s, Colour c, Real ior, Colour attenuation, Real roughness) {
+            const int m = add_glass(s, c, ior, attenuation);
+            s.materials[static_cast<std::size_t>(m)].roughness = roughness;
+            return m;
+        }
+
         // A slab of glass: the closed box (a mesh of its own, in its own region).
         void add_slab(Scene& s, const std::string& name, Vec3 centre, Vec3 half, int m) {
             add_box(s, name, centre, {X, Y, Z}, half, m,
@@ -902,6 +909,59 @@ namespace bolt {
         s.name = "glass_slab_furnace";
         add_slab(s, "slab", {2.0, 0.9, 2.0}, {0.9, 0.7, 0.15},
                  add_glass(s, {0.85, 0.85, 0.85}, 1.5, {0.5, 1.0, 2.0}));
+        s.camera = room_camera(width, height);
+        return s;
+    }
+
+    Scene scene_frosted_row(int width, int height) {
+        // Three frosted balls (roughness 0.1, 0.3, 0.6) before a red box and a green
+        // ball, under a ceiling panel.
+        Scene s;
+        s.name = "frosted_row";
+        RoomColours c;
+        const Colour base{0.7, 0.7, 0.7};
+        c.left = SLATE;
+        c.right = OCHRE;
+        c.back = c.front = c.floor = c.ceiling = base;
+        add_room(s, -2.0, 2.0, 2.4, -1.5, 2.5, c, {lamp_at(0.0, 0.2, 0.6, 0.4, 10.0)});
+        add_part(s, "red_box", {-1.4, 0.0, -1.1}, {-0.8, 0.8, -0.5}, {0.7, 0.1, 0.08}, "xzXYZ");
+        add_ball(s, "green", {0.9, 0.0, -1.0}, 0.45, {0.1, 0.55, 0.15});
+        const Real rough[3] = {0.1, 0.3, 0.6};
+        for (int k = 0; k < 3; ++k) {
+            add_ball_of(s, "frosted_" + std::to_string(k), {Real(-0.9 + 0.9 * k), 0.0, 0.2}, 0.4,
+                        add_frosted(s, {0.97, 0.99, 0.97}, 1.5, {}, rough[k]));
+        }
+        s.camera =
+            look_at_vertical({0.0, 1.0, 2.4}, {0.0, 0.4, -0.3}, 42.0, width, height);
+        return s;
+    }
+
+    Scene scene_frosted_slab(int width, int height) {
+        // glass_slab with a frosted slab (roughness 0.25, tinted a little).
+        Scene s;
+        s.name = "frosted_slab";
+        RoomColours c;
+        const Colour base{0.7, 0.7, 0.7};
+        c.left = SLATE;
+        c.right = OCHRE;
+        c.back = c.front = c.floor = c.ceiling = base;
+        add_room(s, -1.8, 1.8, 2.2, -1.4, 2.6, c, {lamp_at(0.0, 0.5, 0.5, 0.5, 8.0)});
+        add_part(s, "red_box", {-0.7, 0.0, -0.7}, {-0.1, 0.7, -0.1}, {0.7, 0.1, 0.08}, "xzXYZ");
+        add_ball(s, "green", {0.55, 0.0, -0.6}, 0.35, {0.1, 0.55, 0.15});
+        add_slab(s, "frosted", {0.0, 0.55, 0.45}, {0.9, 0.5, 0.15},
+                 add_frosted(s, {0.98, 0.98, 0.98}, 1.5, {0.6, 0.2, 0.6}, 0.25));
+        s.camera =
+            look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
+        return s;
+    }
+
+    Scene scene_frosted_furnace(int width, int height) {
+        // The furnace room (every surface emits 1, none reflects) and a frosted ball of
+        // base colour 0.9: no pixel is above what the smooth ball shows.
+        Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
+        s.name = "frosted_furnace";
+        add_ball_of(s, "frosted", {2.0, 0.0, 2.2}, 0.8,
+                    add_frosted(s, {0.9, 0.9, 0.9}, 1.5, {}, 0.3), 32, 64);
         s.camera = room_camera(width, height);
         return s;
     }
@@ -1070,7 +1130,10 @@ namespace bolt {
             {"glass_slab", scene_glass_slab},
             {"glass_caustic", scene_glass_caustic},
             {"glass_furnace", scene_glass_furnace},
-            {"glass_slab_furnace", scene_glass_slab_furnace}};
+            {"glass_slab_furnace", scene_glass_slab_furnace},
+            {"frosted_row", scene_frosted_row},
+            {"frosted_slab", scene_frosted_slab},
+            {"frosted_furnace", scene_frosted_furnace}};
         for (const auto& [n, build] : second) {
             if (name == n) {
                 return build(width, height);

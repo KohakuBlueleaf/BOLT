@@ -244,13 +244,17 @@ namespace bolt {
                     {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)}, at.point);
                 if (lp.weight > 0.0) {
                     const Vec3 wn = lp.direction;
-                    // pi times the event's density toward wn (a surface's cosine); at a
-                    // glTF surface the cosine itself, its law answering below.
+                    // Lambert: pi times the event's density toward wn (a surface's
+                    // cosine). A glTF surface: its law answers (13.1, 13.3), the cosine
+                    // being the one against the facing normal, of either side (a
+                    // transmission); the law's density is 0 where it has no lobe.
                     Real cos_p = 0.0;
+                    Response r;
                     if (lambert) {
                         cos_p = tr.response(ev, wn);
-                    } else {
-                        cos_p = dot(at.normal, wn);
+                    } else if constexpr (has_law<Tracer>) {
+                        r = tr.respond(ev, wo, wn);
+                        cos_p = r.pdf > 0.0 ? std::abs(dot(at.normal, wn)) : Real(0.0);
                     }
                     if (cos_p > 0.0) {
                         stats.shadow_rays += 1;
@@ -259,10 +263,9 @@ namespace bolt {
                             if (lambert) {
                                 L = L + (cos_p * lp.weight / PI * weight) *
                                             (at.rho * lp.emitted) * shadow.passage.weight;
-                            } else if constexpr (has_law<Tracer>) {
-                                // The law's own f; with the walk's line combined by
-                                // the power heuristic (13.1).
-                                const Response r = tr.respond(ev, wo, wn);
+                            } else {
+                                // With the walk's line combined by the power heuristic
+                                // (13.1).
                                 const Real pl = 1.0 / lp.weight;
                                 const Real w = direct == Direct::NEXT_EVENT
                                                    ? pl * pl / (pl * pl + r.pdf * r.pdf)

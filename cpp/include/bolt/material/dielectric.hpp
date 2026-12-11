@@ -3,7 +3,9 @@
 // weights. No cell, no scene, no tracer.
 #pragma once
 
+#include "bolt/core/frame.hpp"
 #include "bolt/core/vec.hpp"
+#include "bolt/material/gltf.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
@@ -25,6 +27,27 @@ namespace bolt {
     // True if the material is a smooth dielectric: transmission 1, roughness 0, metallic
     // 0 (13.2).
     bool is_smooth_dielectric(const Material& m);
+
+    // True if the material is a frosted dielectric: transmission 1, metallic 0, roughness
+    // above 0 (13.3).
+    bool is_rough_dielectric(const Material& m);
+
+    // The frosted dielectric's law (13.3): GGX reflection and transmission, one microfacet
+    // normal at a time, by the exact Fresnel term of its two indices. `side` is the frame
+    // of the side met (its m faces the line), `inside` whether the line is inside the body
+    // (index ior, else 1), wo toward the viewer on that side, wi toward the light on either
+    // side (above `side.m` a reflection, below it a transmission). `radiance`: the
+    // transmission in the form that carries radiance (the factor (n_o / n_t)^2 of the
+    // refraction in its weight), else flux. f and the density; both 0 where wi is of the
+    // wrong side for the microfacet normal it asks.
+    LawResponse rough_dielectric_response(const Material& m, const Frame& side, bool inside,
+                                          Vec3 wo, Vec3 wi, bool radiance);
+
+    // Draws wi from wo: a visible normal, then the reflection with the Fresnel term as its
+    // probability (u_branch) or the refraction; weight f |cos| / p, 0 where the draw lies on
+    // the wrong side.
+    LawSample rough_dielectric_sample(const Material& m, const Frame& side, bool inside,
+                                      Vec3 wo, Real u_branch, Vec2 u, bool radiance);
 
     // The factor of the body's volume over a segment of length l inside it (Beer-Lambert,
     // exp(-sigma l) a channel).
