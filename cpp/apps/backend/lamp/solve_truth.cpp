@@ -590,10 +590,10 @@ int main(int argc, char** argv) {
         first[e] = mean3(tally.first_exit.mean[e]);
         first_err[e] = mean3(tally.first_exit.error[e]);
         u[e] = mean3(sol.u[e]);
-        xu[e] = mean3(sol.xu[e]);
+        xu[e] = mean3(sol.in_field[e]);
         s_vec[e] = mean3(S[e]);
         u2[e] = mean3(sol2.u[e]);
-        xu2[e] = mean3(sol2.xu[e]);
+        xu2[e] = mean3(sol2.in_field[e]);
         s2_vec[e] = mean3(side2.S[e]);
     }
     std::vector<Real> b_after(blocks.size()), b_after_err(blocks.size()), b_first(blocks.size()),
@@ -641,6 +641,9 @@ int main(int argc, char** argv) {
         }
     }
     // (c) the transport alone: the hand-over and the table on the tally's out-flux.
+    // (the lamp's light laid on the in-entries of the cells with no ray part is added: the tally's
+    // in-flux holds it)
+    const std::vector<Colour>& laid_in = frame.products.get<std::vector<Colour>>(product::LAID_IN);
     std::vector<Real> transport(entries, 0.0), transport_h(entries, 0.0);
     {
         const Triplets& H = scene.handover;
@@ -657,12 +660,18 @@ int main(int argc, char** argv) {
         }
     }
 
+    for (std::size_t e = 0; e < entries; ++e) {
+        if (num.side_of[e] == SIDE_IN) {
+            transport[e] += mean3(laid_in[e]);
+        }
+    }
+
     Row ra, rb, rc, rd_out, rd_in;
     ra.name = "(a) lamp end: S, first exit";
     rb.name = "(b) cell operators alone";
     rc.name = "(c) transport alone";
     rd_out.name = "(d) solve: u, out-flux";
-    rd_in.name = "(d) solve: xu, in-flux";
+    rd_in.name = "(d) solve: in-field (xu + laid in), in-flux";
     accumulate(&ra, {&s_vec, &first, &first_err, &s_vec, &s2_vec, &b_first, &b_first_err, true}, scene,
                blocks, min_hits, hit_scale);
     accumulate(&rb, {&cell_pred, &after, &after_err, &u, any_chosen ? &cell_pred2 : nullptr, &b_after, &b_after_err, true}, scene,

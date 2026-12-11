@@ -369,6 +369,16 @@ namespace bolt {
                     // enters: the tally counts its flux, the channels name it, a cell with
                     // no ray part is landed in.
                     int in = -1;
+                    // A cell with no ray part of its own (or one that gives the field part
+                    // only: the framework's table is its ray part) holds the light that
+                    // enters it in its bins (5.1): the tally's particle is mixed and FIELD
+                    // from the in-entry on, and leaves the cell as FIELD.
+                    if (tally_ && p.at == Packet::At::ENTER &&
+                        (!c.rays.present() || c.declaration.gives == Gives::FIELD_ONLY)) {
+                        p.mixed = true;
+                        p.field = true;
+                        p.visit_mixed = true;
+                    }
                     if (p.at == Packet::At::ENTER) {
                         in = locators_[static_cast<std::size_t>(p.cell)]->find(
                             p.face, p.st, local_direction);
