@@ -1,7 +1,8 @@
 // The rays-only walk on a hand-written arrangement (handmade/arrangements.hpp): every
 // operator followed by lines alone, the truth the other stages are held to.
-// Usage: trace_handmade [--numerics=FILE] NAME WIDTH HEIGHT SAMPLES  (NAME: room,
-// mirror_wall, room_rays_only, room_field_only; writes out/NAME_handmade_SAMPLES.{npy,
+// Usage: trace_handmade [--numerics=FILE] NAME WIDTH HEIGHT SAMPLES [N K]  (NAME: room,
+// mirror_wall, room_rays_only, room_field_only, room_point, room_env, room_glass,
+// room_glossy, room_fog, slab_point, slab_env; writes out/NAME_handmade_SAMPLES.{npy,
 // ppm,numerics} and ..._error.npy, linear, height x width x 3).
 #include <chrono>
 #include <cmath>
@@ -19,8 +20,8 @@ using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (argc != 5) {
-        std::fprintf(stderr, "usage: %s NAME WIDTH HEIGHT SAMPLES\n", argv[0]);
+    if (argc != 5 && argc != 7) {
+        std::fprintf(stderr, "usage: %s NAME WIDTH HEIGHT SAMPLES [N K]\n", argv[0]);
         return 2;
     }
     const std::string name = argv[1];
@@ -29,16 +30,21 @@ int main(int argc, char** argv) {
     // The counts of this program: the cells' bins and the lines through a slab's empty
     // box (the field part is built from them), the walk's cuts and its run key.
     ArrangementCounts counts;
-    counts.n = 6;
-    counts.K = 4;
-    counts.passage = {2, 2, 4, 1};
+    // The cells' bins: n positions and K x K squares (6 and 4 unless given).
+    counts.n = argc == 7 ? std::atoi(argv[5]) : 6;
+    counts.K = argc == 7 ? std::atoi(argv[6]) : 4;
+    counts.passage = {2, 2, 16, 1};
+    counts.handover_m = 8;
+    counts.table_q = 4;
+    counts.table_s = 8;
     WalkOptions walk;
     walk.max_events = 128;
     walk.max_steps = 512;
     walk.stream = 7;
 
     const auto t0 = std::chrono::steady_clock::now();
-    const Arrangement arrangement = make_arrangement(name, width, height, counts);
+    const BoundArrangement arrangement =
+        bind(make_arrangement(name, width, height, counts), counts);
     const Carrier carrier(arrangement.pointers());
     const CarryPicture r = carry_render(carrier, arrangement.camera, samples, walk);
     const Real secs =
@@ -49,8 +55,11 @@ int main(int argc, char** argv) {
         var += r.error[k] * r.error[k];
     }
     const Real N = static_cast<Real>(r.mean.size());
-    const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_handmade_" +
-                             std::to_string(samples);
+    const std::string base =
+        std::string(BOLT_OUT_DIR) + "/" + name + "_handmade_" +
+        std::to_string(samples) +
+        (argc == 7 ? "_n" + std::to_string(counts.n) + "_K" + std::to_string(counts.K)
+                   : "");
     const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height),
                                          static_cast<std::size_t>(r.width), 3};
     write_picture(base, r.width, r.height, r.mean);

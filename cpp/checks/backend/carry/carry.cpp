@@ -39,6 +39,7 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/handmade/box.hpp"
 #include "bolt/io/npy.hpp"
+#include "bolt/earlier/read/control.hpp"
 #include "bolt/earlier/read/world.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -135,7 +136,10 @@ namespace {
         ArrangementCounts c;
         c.n = 6;
         c.K = 4;
-        c.passage = {2, 2, 4, 1};
+        c.passage = {2, 2, 16, 1};
+        c.handover_m = 8;
+        c.table_q = 4;
+        c.table_s = 8;
         return c;
     }
     WalkOptions walk_options() {
@@ -152,7 +156,8 @@ namespace {
     };
 
     Carried carry(const std::string& name, int w, int h, int samples) {
-        const Arrangement a = make_arrangement(name, w, h, counts());
+        const BoundArrangement a =
+            bind(make_arrangement(name, w, h, counts()), counts());
         const Carrier carrier(a.pointers());
         const CarryPicture r = carry_render(carrier, a.camera, samples, walk_options());
         return {{r.width, r.height, r.mean, r.error}, r.ledger};
@@ -162,6 +167,14 @@ namespace {
         const World world(scene, make_cells(scene, own_scene(scene)));
         guard::reset();
         const Rendering r = render(world, scene.camera, samples);
+        return {r.width, r.height, r.mean, r.error};
+    }
+
+    // The control (path tracing over one list of all surfaces and the media): the only
+    // tracer that has media on main.
+    Picture trace_control(const Scene& scene, int samples) {
+        const ControlTracer tracer(scene);
+        const Rendering r = render(tracer, scene.camera, samples);
         return {r.width, r.height, r.mean, r.error};
     }
 
@@ -417,6 +430,19 @@ int main(int argc, char** argv) {
                compare(env.picture, reference));
     }
 
+    {
+        // The fog of the scene fog is Henyey-Greenstein with g = 0.3; the hand-written
+        // scatterer is isotropic, so the scene's medium is made isotropic.
+        const Carried fog = carry("room_fog", w, h, samples);
+        Scene scene = scene_by_name("fog", w, h);
+        scene.media[0].g = 0.0;
+        if (big) {
+            save(fog, "room_fog", samples);
+        }
+        report("room_fog against the control on the scene fog with g = 0",
+               compare(fog.picture, trace_control(scene, samples)));
+        ledger_row("room_fog", fog.ledger);
+    }
     std::printf("the same room, the slabs with the rays only and with both parts\n");
     const Carried rays_only = carry("room_rays_only", w, h, samples);
     expect(rays_only.picture.mean.size() == room.picture.mean.size() &&
@@ -435,9 +461,19 @@ int main(int argc, char** argv) {
     check_slab("slab_point", w, h, samples);
     check_slab("slab_env", w, h, samples);
 
-    if (big) {
+    for (const char* name : {"room_glass", "room_glossy"}) {
+        // No reference on main yet: the ledger only.
+        const Carried c = carry(name, w, h, samples);
+        if (big) {
+            save(c, name, samples);
+        }
+        ledger_row(name, c.ledger);
+    }
+    {
         const Carried field = carry("room_field_only", w, h, samples);
-        save(field, "room_field_only", samples);
+        if (big) {
+            save(field, "room_field_only", samples);
+        }
         std::printf("the room with every slab FIELD_ONLY (no equality expected)\n");
         const Compared c = compare(field.picture, room.picture);
         std::printf("    room_field_only against room: mean deviation %+.3e (%+.2f "

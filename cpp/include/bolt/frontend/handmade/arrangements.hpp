@@ -16,6 +16,10 @@
 //                   point light just under it (an empty space with a point light).
 //   room_env        the room with no ceiling under a constant environment (an empty
 //                   space with an environment).
+//   room_glass      the room with a glass ball (index 1.5) in a box on the floor.
+//   room_glossy     the room with a glossy floor (a Lambert part and a narrow lobe).
+//   room_fog        the room with a box of isotropic fog (extinction 1.2, albedo 0.8)
+//                   on the floor under the lamp.
 //   slab_point,     one diffuse slab seen from above under a point light, and under a
 //   slab_env        constant environment: closed forms exist.
 #pragma once
@@ -23,16 +27,23 @@
 #include <string>
 #include <vector>
 
+#include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/camera.hpp"
+#include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
 
 namespace bolt {
 
     // The counts of the cells' bins: position grid n, K x K direction squares, and the
     // counts of the framework's builder for the lines through a slab's empty box.
+    //
+    // For bind() the assembly's counts as well: the lattice of the hand-over's
+    // direction part and the q and s of the empty space's table (counts of 1 or more;
+    // 0 where bind is not used).
     struct ArrangementCounts {
         int n = 0, K = 0;
         FieldBuildCounts passage;
+        int handover_m = 0, table_q = 0, table_s = 0;
     };
 
     struct Arrangement {
@@ -49,5 +60,27 @@ namespace bolt {
     // another.
     Arrangement make_arrangement(const std::string& name, int width, int height,
                                  const ArrangementCounts& counts);
+
+    // An arrangement through the back end's first stages: its cells bound to the
+    // assembly's entries (`scene.cell_entries`, cut where cells touch), their field
+    // parts expressed or built on them (`operators`), a cell that gives the field part
+    // only given the framework's table ray part on those entries.
+    struct BoundArrangement {
+        std::string name;
+        std::vector<UnifiedCell> cells;
+        CarryCamera camera;
+        AssembledScene scene;
+        Operators operators;
+
+        // The cells, for the carrier (valid while this object lives and is not
+        // modified).
+        std::vector<const UnifiedCell*> pointers() const;
+    };
+
+    // Binds an arrangement: assemble, prepare_operators (with counts.passage for the
+    // framework's builder), the table's ray parts. The arrangement's cells are moved
+    // out: a cell is bound to one set of entries at a time, so bind each arrangement
+    // from its own make_arrangement. std::invalid_argument for assembly counts below 1.
+    BoundArrangement bind(Arrangement arrangement, const ArrangementCounts& counts);
 
 }  // namespace bolt

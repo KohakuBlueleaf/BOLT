@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "bolt/backend/carry/transmittance.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 
@@ -118,74 +119,6 @@ namespace bolt {
                 return keyed_uniform(stream_, sample_, p.key, purpose);
             }
 
-            Colour transmit(int cell, const LineSegment& segment) const {
-                const RayPart& r = carrier_.cell(cell).rays;
-                return r.transmit ? r.transmit(segment) : Colour{};
-            }
-
-            // The transmittance of the straight segment from the event of cell `e` (its
-            // kernel's `leaving`, in e's frame) to the world point `target` of cell
-            // `target_cell`: e's own part, then every cell the segment crosses.
-            Colour transmittance(int e, const LineSegment& leaving, Vec3 target,
-                                 int target_cell, std::uint64_t key) const {
-                const UnifiedCell& E = carrier_.cell(e);
-                Colour T{1.0, 1.0, 1.0};
-                LineSegment seg = leaving;
-                if (leaving.face < 0) {
-                    return T * transmit(e, seg);
-                }
-                const Vec3 exit_local =
-                    E.geometry.faces[static_cast<std::size_t>(leaving.face)].point(
-                        leaving.st);
-                seg.length = length(exit_local - leaving.origin);
-                T = T * transmit(e, seg);
-                Vec3 pos = E.placement.to_world(exit_local);
-                const Vec3 start = E.placement.to_world(leaving.origin);
-                const Vec3 dir = normalize(target - start);
-                const Real full = length(target - start);
-                Across x = carrier_.across(e, leaving.face, pos, key);
-                int skip = e;
-                // Every cell the segment crosses is one entry and one exit, so the
-                // count of cells bounds the loop.
-                for (int guard = 0; guard <= 2 * carrier_.count(); ++guard) {
-                    if (x.cell < 0) {
-                        CarrierHit h;
-                        const Real remaining = length(target - pos);
-                        if (!carrier_.first_region(pos, dir, skip, key, &h) ||
-                            (h.cell != target_cell && h.distance >= remaining)) {
-                            return T;
-                        }
-                        x = {h.cell, h.face, h.st};
-                        pos = h.point;
-                    }
-                    if (x.cell == target_cell) {
-                        return T;
-                    }
-                    const UnifiedCell& C = carrier_.cell(x.cell);
-                    const Vec3 o = C.placement.to_local(pos);
-                    const Vec3 d = C.placement.to_local_direction(dir);
-                    RayExit ex;
-                    if (!ray_exit(C.geometry, o, d, ex)) {
-                        return {};
-                    }
-                    // The cell is given the whole segment, from the event to the
-                    // target, in its frame, with where it leaves this cell (as the
-                    // kernel's `leaving` is given): a surface in the face it enters by
-                    // is then crossed, not merely started on.
-                    const LineSegment sg{C.placement.to_local(start), d, full,
-                                         ex.face, ex.st};
-                    T = T * transmit(x.cell, sg);
-                    if (largest(T) <= 0.0) {
-                        return T;
-                    }
-                    pos = C.placement.to_world(ex.point);
-                    const int left = x.cell;
-                    x = carrier_.across(left, ex.face, pos, key);
-                    skip = left;
-                }
-                return {};
-            }
-
             // The direct light at the event `a` of cell `e` at the world point xw, for
             // a line of weight p.weight.
             Colour connect(int e, const Answer& a, Vec3 xw, const Packet& p,
@@ -230,7 +163,8 @@ namespace bolt {
                         continue;
                     }
                     ledger->connections += 1;
-                    const Colour T = transmittance(e, kv.leaving, pw, s, p.key);
+                    const Colour T =
+                        segment_transmittance(carrier_, e, kv.leaving, pw, s, p.key);
                     if (largest(T) <= 0.0) {
                         ledger->blocked += 1;
                         continue;
@@ -328,6 +262,7 @@ namespace bolt {
                         case Packet::At::LEAVE:
                             line.start = Line::Start::LEAVE;
                             line.handle = p.handle;
+                            line.origin = c.placement.to_local(p.point);
                             break;
                         case Packet::At::EMPTY:
                             break;
@@ -384,10 +319,9 @@ namespace bolt {
                             const LineDraw d = c.rays.line(a.handle, i, u);
                             Packet child = p;
                             child.at = Packet::At::LEAVE;
-                            // MARKED: the line starts at the draw's origin once
-                            // LineDraw has one (a glass ball's exit point, a
-                            // scatterer's point); until then at the event's point.
-                            child.point = xw;
+                            // The line starts at the draw's origin (a glass ball's
+                            // exit point, a scatterer's point, else the event's).
+                            child.point = c.placement.to_world(d.origin);
                             child.direction =
                                 c.placement.to_world_direction(d.direction);
                             child.handle = a.handle;
