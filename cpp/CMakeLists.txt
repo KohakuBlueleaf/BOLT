@@ -123,6 +123,7 @@ bolt_check(caustic bolt_read)
 bolt_check(sharp_contained)
 bolt_check(assembly_includes)
 bolt_check(assembly_scene bolt_assembly bolt_handmade)
+bolt_check(assembly_evidence bolt_assembly bolt_handmade bolt_scene bolt_cells)
 bolt_check(numerics)
 target_compile_definitions(check_numerics PRIVATE
                            BOLT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
