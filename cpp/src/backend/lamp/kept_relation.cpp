@@ -1,0 +1,233 @@
+#include "bolt/backend/lamp/kept_relation.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+#include "bolt/core/keyed.hpp"
+#include "bolt/core/squares.hpp"
+#include "bolt/unified/locate.hpp"
+#include "follow.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        constexpr std::uint64_t KEPT_STREAM = 5ULL << 60;
+        constexpr std::uint64_t PURPOSE_POSITION_U = 11, PURPOSE_POSITION_V = 12;
+        constexpr std::uint64_t PURPOSE_SQUARE_U = 13, PURPOSE_SQUARE_V = 14;
+
+        // The builder's own measure of an entry's lines (unified/build_field.cpp: its pieces
+        // are private there, this is the same rule): a piece's position is cut into strata
+        // (each convex polygon a fan of triangles, triangle t of k_t x k_t sub-cells, k_t =
+        // max(1, round(l_p sqrt(A_t / A_leaf)))), each a share of the piece's area; each
+        // stratum has l_d x l_d lines, one in each sub-square of the entry's square, each
+        // with its own position in its stratum and direction in its sub-square.
+        struct Stratum {
+            Vec2 a, b, c;
+            int x = 0, y = 0, k = 1;
+            Real weight = 0.0;
+        };
+
+        Vec2 triangle_map(Vec2 a, Vec2 b, Vec2 c, Real u, Real v) {
+            const Real su = std::sqrt(u);
+            return (1.0 - su) * a + (su * (1.0 - v)) * b + (su * v) * c;
+        }
+
+        Real leaf_area(const FaceGeometry& g, const EntryPiece& pc) {
+            Vec2 lo, hi;
+            bounds(g.polygon, lo, hi);
+            const Real cell =
+                (hi.x - lo.x) / g.grid.nu * ((hi.y - lo.y) / g.grid.nv) * g.scale();
+            return cell / std::pow(4.0, pc.leaf.level);
+        }
+
+        std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc, int l_p) {
+            const Real leaf = leaf_area(g, pc);
+            std::vector<Stratum> out;
+            for (const Polygon& poly : pc.polygons) {
+                for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+                    const Vec2 a = poly[0], b = poly[i], c = poly[i + 1];
+                    const Real area_t = 0.5 * std::abs(cross(b - a, c - a)) * g.scale();
+                    if (area_t == 0.0) {
+                        continue;
+                    }
+                    const int k = std::max(
+                        1, static_cast<int>(std::lround(l_p * std::sqrt(area_t / leaf))));
+                    const Real w = area_t / (static_cast<Real>(k) * k);
+                    for (int y = 0; y < k; ++y) {
+                        for (int x = 0; x < k; ++x) {
+                            out.push_back({a, b, c, x, y, k, w});
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+
+        Vec2 stratum_point(const Stratum& t, std::uint64_t stream, std::uint64_t ray) {
+            const Real u = (t.x + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_U)) / t.k;
+            const Real v = (t.y + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_V)) / t.k;
+            return triangle_map(t.a, t.b, t.c, u, v);
+        }
+
+    }  // namespace
+
+    EntryRelation kept_relation(const Carrier& carrier, const AssembledScene& scene,
+                                const std::vector<char>& by_lines, const KeptCounts& counts,
+                                KeptLedger* ledger) {
+        if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1 || counts.max_steps < 1) {
+            throw std::invalid_argument(
+                "kept relation: l_p, l_d, max_events and max_steps are counts of 1 or more");
+        }
+        if (static_cast<std::size_t>(carrier.count()) != scene.cell_entries.size() ||
+            by_lines.size() != scene.cell_entries.size()) {
+            throw std::invalid_argument(
+                "kept relation: the cells chosen and the scene are of another list of cells");
+        }
+        const EntryNumbering& num = scene.numbering;
+        const int entries = num.entry_count;
+        std::vector<std::unique_ptr<EntryLocator>> locators(
+            static_cast<std::size_t>(carrier.count()));
+        for (int c = 0; c < carrier.count(); ++c) {
+            const UnifiedCell& cell = carrier.cell(c);
+            if (cell.geometry.has_region()) {
+                locators[static_cast<std::size_t>(c)] = std::make_unique<EntryLocator>(
+                    cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
+            }
+            if (by_lines[static_cast<std::size_t>(c)] &&
+                (!cell.geometry.has_region() || !cell.rays.present())) {
+                throw std::invalid_argument(
+                    "kept relation: a cell chosen has no region or no ray part");
+            }
+        }
+        // The chosen in-entries, as (cell, local in-entry): the unit of parallel work.
+        struct Work {
+            int cell, local;
+        };
+        std::vector<Work> work;
+        for (int c = 0; c < carrier.count(); ++c) {
+            if (!by_lines[static_cast<std::size_t>(c)]) {
+                continue;
+            }
+            for (int e = 0; e < scene.cell_entries[static_cast<std::size_t>(c)].in_count(); ++e) {
+                work.push_back({c, e});
+            }
+        }
+
+        LampCounts lc;
+        lc.lines = 1;
+        lc.direction_side = 1;
+        lc.max_events = counts.max_events;
+        lc.max_steps = counts.max_steps;
+        lc.channel_length = 0;
+        lc.stream = counts.stream;
+
+        const std::size_t n_entries = static_cast<std::size_t>(entries);
+        std::vector<std::vector<std::pair<int, Colour>>> rows(n_entries);
+        std::vector<Colour> kept(n_entries), lost(n_entries);
+        KeptLedger local;
+        local.emitted.assign(n_entries, Colour{});
+        local.dropped = local.absorbed = local.cut = local.sink = local.lost = local.landed =
+            local.laid_in = local.kept = local.emitted;
+        long lines_total = 0, answers_total = 0;
+        std::string error;
+#pragma omp parallel reduction(+ : lines_total, answers_total)
+        {
+            lamp_detail::Follower follower(carrier, scene, locators, lc);
+            follower.enable_kept(counts.cut_at_exit);
+#pragma omp for schedule(dynamic, 1)
+            for (long w = 0; w < static_cast<long>(work.size()); ++w) {
+                try {
+                    const int c = work[static_cast<std::size_t>(w)].cell;
+                    const int local_in = work[static_cast<std::size_t>(w)].local;
+                    const UnifiedCell& cell = carrier.cell(c);
+                    const CellEntries& e = scene.cell_entries[static_cast<std::size_t>(c)];
+                    const int K = cell.geometry.K;
+                    const int ge = num.in_global[static_cast<std::size_t>(c)]
+                                                [static_cast<std::size_t>(local_in)];
+                    const EntryRef ref = e.in_ref[static_cast<std::size_t>(local_in)];
+                    const EntryPiece& pc = e.pieces[static_cast<std::size_t>(ref.piece)];
+                    const FaceGeometry& face =
+                        cell.geometry.faces[static_cast<std::size_t>(pc.face)];
+                    const Frame frame = face.frame();
+                    const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p);
+                    Real total = 0.0;
+                    for (const Stratum& s : strata) {
+                        total += s.weight;
+                    }
+                    const std::uint64_t stream = mix64(mix64(KEPT_STREAM ^ counts.stream) ^
+                                                       static_cast<std::uint64_t>(ge));
+                    const int k = ref.square;
+                    std::uint64_t ray = 0;
+                    for (const Stratum& s : strata) {
+                        const Real each = s.weight / (total * counts.l_d * counts.l_d);
+                        for (int b = 0; b < counts.l_d; ++b) {
+                            for (int a = 0; a < counts.l_d; ++a, ++ray) {
+                                const Vec2 sq{
+                                    (k % K + (a + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_U)) /
+                                                 counts.l_d) /
+                                        K,
+                                    (k / K + (b + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_V)) /
+                                                 counts.l_d) /
+                                        K};
+                                follower.follow_enter(c, pc.face, stratum_point(s, stream, ray),
+                                                      face_square_direction(frame, sq, false),
+                                                      {each, each, each}, mix64(stream ^ ray));
+                            }
+                        }
+                    }
+                    const std::size_t g = static_cast<std::size_t>(ge);
+                    follower.take_row(&rows[g]);
+                    const LampLedger l = follower.take_ledger();
+                    kept[g] = follower.take_kept_exit();
+                    local.emitted[g] = l.emitted;
+                    local.dropped[g] = follower.take_dropped();
+                    local.absorbed[g] = l.absorbed;
+                    local.cut[g] = l.cut;
+                    local.sink[g] = l.sink;
+                    local.lost[g] = l.lost;
+                    local.laid_in[g] = l.laid_in;
+                    local.landed[g] = l.s_exits + l.s_rows;
+                    local.kept[g] = kept[g];
+                    Colour landed{};
+                    for (const auto& [out, v] : rows[g]) {
+                        landed = landed + v;
+                    }
+                    lost[g] = kept[g] - landed;
+                    lines_total += l.lines;
+                    answers_total += l.steps;
+                } catch (const std::exception& ex) {
+#pragma omp critical(kept_relation_error)
+                    if (error.empty()) {
+                        error = ex.what();
+                    }
+                }
+            }
+        }
+        if (!error.empty()) {
+            throw std::invalid_argument(error);
+        }
+        std::vector<RelationValue> values;
+        for (std::size_t g = 0; g < n_entries; ++g) {
+            for (const auto& [out, v] : rows[g]) {
+                values.push_back({static_cast<int>(g), out, v});
+            }
+        }
+        RelationMaking made;
+        made.lines = lines_total;
+        made.segments = answers_total;
+        made.answers = answers_total;
+        local.lines = lines_total;
+        local.answers = answers_total;
+        if (ledger) {
+            *ledger = std::move(local);
+        }
+        return make_relation(entries, values, std::move(kept), std::move(lost), by_lines, made);
+    }
+
+}  // namespace bolt

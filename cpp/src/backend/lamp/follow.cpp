@@ -107,13 +107,15 @@ namespace bolt {
         class Follower::Rows : public Receiver {
         public:
             explicit Rows(Follower& f) : f_(f) {}
+            // A cell's first visit in KEPT mode: its rows are the MIXED block's: discarded.
+            bool discard = false;
             void begin(int cell) {
                 cell_ = cell;
                 sum = Colour{};
                 calls = 0;
             }
             void add(const Unknown& u, Colour weight) override {
-                if (f_.tally_) {
+                if (f_.tally_ || discard) {
                     return;
                 }
                 const std::size_t g = static_cast<std::size_t>(f_.global_unknown(cell_, u));
@@ -272,6 +274,9 @@ namespace bolt {
         }
 
         void Follower::land(const Packet& p, Colour power) {
+            if (kept_) {
+                return;
+            }
             landed_ = landed_ + power;
             if (p.turns.empty() && !p.longer) {
                 return;
@@ -285,6 +290,38 @@ namespace bolt {
             }
             Colour& slot = channels_[key][p.in_entry];
             slot = slot + power;
+        }
+
+        void Follower::follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight,
+                                    std::uint64_t key) {
+            const UnifiedCell& c = carrier_.cell(cell);
+            ledger_.lines += 1;
+            ledger_.emitted = ledger_.emitted + weight;
+            Packet p;
+            p.weight = weight;
+            p.key = key;
+            p.cut_at = numerics().walk_cut_weight * largest(weight);
+            p.cell = cell;
+            p.home = cell;
+            p.first_visit = true;
+            p.at = Packet::At::ENTER;
+            p.face = face;
+            p.st = st;
+            p.point = c.placement.to_world(c.geometry.faces[static_cast<std::size_t>(face)].point(st));
+            p.direction = c.placement.to_world_direction(direction);
+            run(p);
+        }
+
+        void Follower::take_row(std::vector<std::pair<int, Colour>>* row) {
+            std::sort(touched_.begin(), touched_.end());
+            for (const std::size_t t : touched_) {
+                if (t < unknowns_) {
+                    row->push_back({static_cast<int>(t), buffer_[t]});
+                }
+                buffer_[t] = Colour{};
+                marked_[t] = 0;
+            }
+            touched_.clear();
         }
 
         void Follower::run(Packet first) {
@@ -393,7 +430,9 @@ namespace bolt {
                         case Packet::At::EMPTY:
                             break;
                     }
+                    const bool home_visit = kept_ && p.first_visit && p.cell == p.home;
                     rows.begin(p.cell);
+                    rows.discard = home_visit;
                     const Answer a = c.rays.answer(line, rows);
                     switch (a.kind) {
                         case Answer::Kind::ENDED:
@@ -407,6 +446,27 @@ namespace bolt {
                             const bool turns = length(d - p.direction) >
                                                numerics().carry_pass_straight;
                             const bool exits_held = p.held || (!tally_ && p.mixed);
+                            if (home_visit) {
+                                // The line leaves the cell it entered unmixed.
+                                kept_exit_ = kept_exit_ + a.weight;
+                                if (cut_at_exit_) {
+                                    const int out =
+                                        locators_[static_cast<std::size_t>(p.cell)]->find(
+                                            a.face, a.st, a.direction);
+                                    if (out < 0) {
+                                        ledger_.lost = ledger_.lost + a.weight;
+                                        break;
+                                    }
+                                    const std::size_t g = static_cast<std::size_t>(
+                                        scene_.numbering
+                                            .out_global[static_cast<std::size_t>(p.cell)]
+                                                       [static_cast<std::size_t>(out)]);
+                                    touch(g);
+                                    buffer_[g] = buffer_[g] + a.weight;
+                                    ledger_.s_exits = ledger_.s_exits + a.weight;
+                                    break;
+                                }
+                            }
                             if (tally_) {
                                 // The rays-only walk: count the crossing; the first exit
                                 // from the cell of the first field-law line, once a line.
@@ -450,6 +510,7 @@ namespace bolt {
                             p.point = c.placement.to_world(a.point);
                             p.direction = d;
                             p.weight = a.weight;
+                            p.first_visit = false;
                             const Across x = carrier_.across(p.cell, a.face, p.point, p.key);
                             if (x.cell >= 0) {
                                 p.at = Packet::At::ENTER;
@@ -464,7 +525,7 @@ namespace bolt {
                         case Answer::Kind::EVENT: {
                             ledger_.events += 1;
                             const bool has_row = rows.calls > 0;
-                            if (!tally_) {
+                            if (!tally_ && !home_visit) {
                                 ledger_.s_rows = ledger_.s_rows + rows.sum;
                                 if (!p.mixed && has_row) {
                                     land(p, rows.sum);
@@ -475,7 +536,9 @@ namespace bolt {
                                 // The ray lines (i < n) always; the field-law line (i = n)
                                 // too when it is not stood for by a row (the tally follows
                                 // every line: the rows are not asked).
-                                const int last = tally_ || !has_row ? a.lines : a.lines - 1;
+                                const int last =
+                                    home_visit ? a.lines - 1
+                                               : (tally_ || !has_row ? a.lines : a.lines - 1);
                                 for (int i = 0; i <= last; ++i) {
                                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                                     const Vec2 u{
@@ -513,8 +576,14 @@ namespace bolt {
                                     stack.push_back(child);
                                 }
                             }
-                            ledger_.absorbed =
-                                ledger_.absorbed + (p.weight - (tally_ ? Colour{} : rows.sum) - carried);
+                            if (home_visit) {
+                                // What took a field-law line in the cell it entered (or was
+                                // absorbed there) is the MIXED block's, not carried.
+                                dropped_ = dropped_ + (p.weight - carried);
+                            } else {
+                                ledger_.absorbed = ledger_.absorbed +
+                                                   (p.weight - (tally_ ? Colour{} : rows.sum) - carried);
+                            }
                             break;
                         }
                     }

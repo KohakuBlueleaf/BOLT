@@ -74,6 +74,11 @@ namespace bolt {
             std::vector<int> turns;
             bool longer = false;
             int in_entry = -1;
+            // The relation's lines (KEPT mode): the cell the line entered the field-side
+            // in, and whether the line is still in its first visit of it (its events' field
+            // law lines are the MIXED block's, not carried).
+            int home = -1;
+            bool first_visit = false;
             int events = 0, steps = 0;
             std::uint64_t key = 0;
         };
@@ -105,6 +110,32 @@ namespace bolt {
             // Follows the line `emitted` (the source's own, in the cell's frame) of the
             // cell `cell`, with its key; every line of its events too (6.6).
             void follow(int cell, const Line& emitted, std::uint64_t key);
+
+            // KEPT mode (the entry relation, 6.6): the follower carries the lines of an in-entry
+            // of a chosen cell. `cut_at_exit`: the line stops at its first exit from that cell
+            // and is binned there (the cell's own KEPT block; for the identity check).
+            void enable_kept(bool cut_at_exit) {
+                kept_ = true;
+                cut_at_exit_ = cut_at_exit;
+            }
+            // Follows one line of an in-entry: it enters `cell` through `face` at `st` (the
+            // cell's frame), `direction` in the cell's frame, with weight and key.
+            void follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight,
+                              std::uint64_t key);
+            // What the lines since the last take left: the out-entries (global) they landed
+            // on, the weight that left the first cell unmixed, the weight not carried (field
+            // law lines and what the cell absorbed in its first visit).
+            void take_row(std::vector<std::pair<int, Colour>>* row);
+            Colour take_kept_exit() {
+                const Colour c = kept_exit_;
+                kept_exit_ = Colour{};
+                return c;
+            }
+            Colour take_dropped() {
+                const Colour c = dropped_;
+                dropped_ = Colour{};
+                return c;
+            }
 
             // Adds what this follower holds to `out` (its S, laid_in and ledger) and to
             // `channels` (and the power landed to `landed`) and empties it.
@@ -142,6 +173,8 @@ namespace bolt {
             std::vector<Colour> buffer_;
             std::vector<char> marked_;
             std::vector<std::size_t> touched_;
+            bool kept_ = false, cut_at_exit_ = false;
+            Colour kept_exit_{}, dropped_{};
             LampLedger ledger_;
             ChannelMap channels_;
             Colour landed_{};
