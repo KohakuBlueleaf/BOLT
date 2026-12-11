@@ -446,6 +446,9 @@ namespace bolt {
                         // A line that starts in the empty space has no bundle: the live search.
                         p.cell = -1;
                         leave(&p, -1, Vec2{});
+                        if (p.at == Packet::At::ENTER) {
+                            ledger_.entered = ledger_.entered + p.weight;
+                        }
                     }
                     if (p.at == Packet::At::SINK) {
                         ledger_.sink = ledger_.sink + p.weight;

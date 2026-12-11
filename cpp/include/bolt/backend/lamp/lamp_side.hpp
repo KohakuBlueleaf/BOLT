@@ -89,6 +89,9 @@ namespace bolt {
         Colour s_field{}, s_rows{}, s_exits{};
         // The power of laid_in.
         Colour laid_in{};
+        // The weight of lines of a source of the empty space whose first straight segment
+        // entered a cell (the rest of such lines is in sink): a count of the ledger only.
+        Colour entered{};
         long lines = 0, events = 0, steps = 0, passes = 0;
         long cut_by_weight = 0, cut_by_count = 0;
         // The events at which a line took one drawn line of several (6.5, the lines of an

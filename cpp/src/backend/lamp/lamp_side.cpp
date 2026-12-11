@@ -21,6 +21,7 @@ namespace bolt {
         s_rows = s_rows + o.s_rows;
         s_exits = s_exits + o.s_exits;
         laid_in = laid_in + o.laid_in;
+        entered = entered + o.entered;
         lines += o.lines;
         events += o.events;
         steps += o.steps;

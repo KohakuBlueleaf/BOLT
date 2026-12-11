@@ -600,6 +600,8 @@ int main(int argc, char** argv) {
                     sum3(l.emitted) / batches_total, sum3(l.sink) / batches_total,
                     sum3(l.absorbed) / batches_total, sum3(l.cut) / batches_total,
                     sum3(l.lost) / batches_total, sum3(l.laid_in) / batches_total);
+        std::printf("                                  cells' tally, of the empty space's lines: "
+                    "entered %.6g\n", sum3(l.entered) / batches_total);
         const Real B = cf_batches;
         std::printf("                                  cell-free: emitted %.6g + "
                     "entered %.5g = sink %.5g + absorbed %.5g + cut %.3g\n",

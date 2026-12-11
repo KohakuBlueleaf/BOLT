@@ -822,6 +822,47 @@ namespace bolt {
             return k.scene;
         }
 
+        // The exact-contact scenes: a closed room of 1 m with one ceiling lamp panel and one pair of
+        // contents that touch (gap 0) or stand `gap` apart: (kind 0) a glass block (index 1.5) on
+        // a diffuse pedestal, (kind 1) an emitting slab under a diffuse board, (kind 2) a card with
+        // an opacity mask (a lattice of round holes) in front of the back wall.
+        Scene touching(int kind, Real gap, int w, int h) {
+            static const char* const names[3] = {"glass", "emit", "mask"};
+            Kit k(std::string("touch_") + names[kind] + "_g" +
+                  (gap == 0.0 ? "0" : gap > 0.0005 ? "3" : "5"));
+            const Rgb grey{0.7, 0.7, 0.7};
+            room(k, 0.0, 1.0, 1.0, 0.0, 1.0, {grey, grey, grey, grey, grey, grey});
+            ceiling_lamp(k, "lamp", 0.5, 0.5, 1.0, 0.15, 0.15, 12.0);
+            if (kind == 0) {
+                k.slab("pedestal", vec(0.3, 0.0, 0.3), vec(0.7, 0.2, 0.7), k.diffuse({0.6, 0.6, 0.6}));
+                const Vec3 lo = vec(0.35, 0.2 + gap, 0.35), hi = vec(0.65, 0.45, 0.65);
+                k.solid(lo, hi, k.glass({1.0, 1.0, 1.0}, 1.5));
+                k.region("glass_block", lo, hi);
+            } else if (kind == 1) {
+                k.slab("board", vec(0.2, 0.6, 0.2), vec(0.8, 0.65, 0.8), k.diffuse({0.6, 0.6, 0.6}));
+                k.slab("emitter", vec(0.3, 0.55, 0.3), vec(0.7, 0.6 - gap, 0.7), k.emissive({1.0, 0.9, 0.7}, 4.0));
+            } else {
+                Texture t;
+                t.image.width = t.image.height = 64;
+                t.image.channels = 4;
+                for (int y = 0; y < 64; ++y) {
+                    for (int x = 0; x < 64; ++x) {
+                        const Real du = (x + 0.5) / 64 * 4.0, dv = (y + 0.5) / 64 * 4.0;
+                        const Real fu = du - std::floor(du) - 0.5, fv = dv - std::floor(dv) - 0.5;
+                        t.image.bytes.insert(t.image.bytes.end(), {255, 255, 255});
+                        t.image.bytes.push_back(fu * fu + fv * fv < 0.09 ? 0 : 255);
+                    }
+                }
+                const int tex = k.texture(t);
+                const int card = k.diffuse_textured({0.8, 0.5, 0.2}, tex);
+                k.scene.materials[static_cast<std::size_t>(card)].opacity.mode = AlphaMode::MASK;
+                k.scene.materials[static_cast<std::size_t>(card)].opacity.texture = tex;
+                k.slab("card", vec(0.25, 0.2, gap), vec(0.75, 0.8, gap + 0.01), card);
+            }
+            k.camera({0.5, 0.5, 0.95}, {0.5, 0.35, 0.2}, 75.0, w, h);
+            return k.scene;
+        }
+
         Scene contact_stage(int w, int h) {
             Kit k("contact_stage");
             stage(k, true, true);
@@ -991,6 +1032,7 @@ namespace bolt {
                 "blog_spheres", "blog_phen_spheres", "point_room", "spot_room", "sun_room", "sky_room", "opacity_leaf",
                 "opacity_pane", "coat_ball", "normal_plate", "reading_room", "arcade",
                 "workshop", "blog_contract_room",
+                "touch_glass_g0", "touch_glass_g3", "touch_glass_g5", "touch_emit_g0", "touch_emit_g3", "touch_emit_g5", "touch_mask_g0", "touch_mask_g3", "touch_mask_g5",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
                 "blog_swap_room", "blog_readout_room"};
     }
@@ -1033,6 +1075,15 @@ namespace bolt {
         if (name == "opacity_leaf") return opacity_leaf(width, height);
         if (name == "opacity_pane") return opacity_pane(width, height);
         if (name == "coat_ball") return coat_ball(width, height);
+        if (name == "touch_glass_g0") return touching(0, 0.0, width, height);
+        if (name == "touch_glass_g3") return touching(0, 0.001, width, height);
+        if (name == "touch_glass_g5") return touching(0, 1.0 / 100000.0, width, height);
+        if (name == "touch_emit_g0") return touching(1, 0.0, width, height);
+        if (name == "touch_emit_g3") return touching(1, 0.001, width, height);
+        if (name == "touch_emit_g5") return touching(1, 1.0 / 100000.0, width, height);
+        if (name == "touch_mask_g0") return touching(2, 0.0, width, height);
+        if (name == "touch_mask_g3") return touching(2, 0.001, width, height);
+        if (name == "touch_mask_g5") return touching(2, 1.0 / 100000.0, width, height);
         if (name == "blog_contract_room") return blog_contract_room(width, height);
         if (name == "reading_room") return kit_reading_room(width, height);
         if (name == "arcade") return kit_arcade(width, height);
