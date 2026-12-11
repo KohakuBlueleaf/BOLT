@@ -1,7 +1,6 @@
 // The smooth dielectric of a sphere (private to frontend/analytic): the formulas of the
 // unpolarised Fresnel reflectance, the refraction, and the chain of refractions inside
-// a
-// sphere (every chord meets the surface at the same incidence).
+// a sphere (every chord meets the surface at the same incidence).
 #pragma once
 
 #include "bolt/core/vec.hpp"
@@ -19,8 +18,7 @@ namespace bolt {
         int chain_length(Real F);
         // The point (relative to the centre) and the direction of the h-th exit (h = 1,
         // 2, ...) of the chain of a line that entered the sphere of radius R at the
-        // point
-        // q (relative to the centre) along d, the outward normal there n.
+        // point q (relative to the centre) along d, the outward normal there n.
         void chain_exit(Vec3 q, Vec3 d, Vec3 n, Real radius, Real nu, int h,
                         Vec3* point,
                         Vec3* direction);

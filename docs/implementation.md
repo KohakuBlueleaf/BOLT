@@ -702,13 +702,15 @@ dimensions) with isotropic directions, power `4 pi j V`; `toward` draws a point 
 that face the point (a face by the cumulative area, then the fan's point), radiance `j` times the
 chord from there, density `1 / (the area facing the point)`; both are the same light (`4 pi j V`
 leaves the surface as `j l cos`, Cauchy), and a connected line does not count the emission it meets
-(the connection took it). THE FIELD FORM of the emission (the source's right-hand side on the out-entries
-of the cell, which the type gives a kind no way to produce on the entries the assembly cut) is, by
-out-entry `o`: for the surface emitter `S[o] = L area(piece(o) inside the part) pi / K^2`, 0 off the
-part; for the volume emitter the integral over the piece and the square of `j l(y, w) cos(t) dw dA`,
-which sums to `4 pi j V`. It waits for the type's binding; nothing is filled on the cell's own
-entries, and with the ability SOURCE_FIELD set the lamp side would use it in place of the lines (the
-direct light would then be carried in bins).
+(the connection took it). THE FIELD FORM of the emission (the source's right-hand side on the out-entries of the cell) is given
+by `callbacks.express_source` on the entries the cell is bound to, with the ability SOURCE_FIELD
+(`source.field` stays empty on the cell as made): by out-entry `o`, for the surface emitter exactly
+`S[o] = L area(piece(o) inside the part) pi / K^2`, 0 off the part; for the volume emitter the
+integral over the piece and the square of `j l(y, w) cos(t) dw dA` (`l` the chord of the line from
+`y` against `w` inside the region), by a lattice of `m^2` points of the piece by `m^2` directions
+of the square (`m`, `form_side`, an argument of the kind), which sums to `4 pi j V` up to the lattice
+(error 0.0090, 0.0068, 0.0025 at m = 3, 6, 12 on a box). `legal()` holds it to the lines' tally
+(`source_forms`). Until the back end's wiring is on main the lamp side uses the lines.
 
 **The analytic kind** (`frontend/analytic`, class `AnalyticCell`). A plane or a sphere in a region,
 traced exactly; RAYS_ONLY (the framework builds the field part). A material of the scene gives the

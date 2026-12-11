@@ -1,6 +1,5 @@
 // The exact ray parts of the shapes (private to frontend/analytic). Everything is in
-// the
-// cell's frame; every part is const and shared by the cell's closures.
+// the cell's frame; every part is const and shared by the cell's closures.
 #pragma once
 
 #include <memory>

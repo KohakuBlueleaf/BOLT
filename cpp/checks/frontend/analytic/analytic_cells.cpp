@@ -1,8 +1,7 @@
 // Check: the analytic kind (frontend/analytic), the cells themselves. A plane or a
-// sphere
-// in a convex region (a box and a hexagonal prism): each cell is legal, its ray part
-// answers by the formula it is written from, identical cells are built once, and the
-// law of each material is the one the pure functions of material/ give.
+// sphere in a convex region (a box and a hexagonal prism): each cell is legal, its ray
+// part answers by the formula it is written from, identical cells are built once, and
+// the law of each material is the one the pure functions of material/ give.
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -159,8 +158,7 @@ namespace {
         Discard row;
         const Real tol = numerics().check_legal_round;
         // A Lambert plane in the top face: a line that enters it meets its front at 0;
-        // one
-        // inside that reaches it meets its back; one through another face leaves.
+        // one inside that reaches it meets its back; one through another face leaves.
         {
             PlaneSurface s;
             s.in_face = 3;
@@ -254,8 +252,7 @@ namespace {
                    "glass sphere: an event at the first hit of the quadratic, two ray "
                    "lines, normal outward");
             // The reflected line (weight F) and the exit chain: F + (1 - F)(1 - F^H) =
-            // 1 less
-            // the tail, and the incidence is the entry's at every exit.
+            // 1 less the tail, and the incidence is the entry's at every exit.
             const Real c0 = -dot(d, n);
             const Real s2 = (1.0 - c0 * c0) / (1.5 * 1.5);
             const Real ct = std::sqrt(1.0 - s2);
@@ -297,8 +294,7 @@ namespace {
             const Vec3 wo = -1.0 * d, wi = normalize(Vec3{-0.3, 0.7, 0.2});
             const KernelValue k = c.rays.kernel(a.handle, {false, wi});
             // The law is frame-independent for an isotropic surface: any tangents give
-            // the
-            // same value.
+            // the same value.
             const Frame any{{1.0, 0.0, 0.0}, {0.0, 0.0, -1.0}, {0.0, 1.0, 0.0}};
             const LawResponse r = rough_response(s.material, any, wo, wi);
             expect(near(k.value.x, r.f.x * wi.y, 1e-6)
@@ -327,8 +323,8 @@ namespace {
     }
 
     // The same operator as the hand-written cell: the framework's builder, with the
-    // same
-    // lines, gives the same table from the analytic cell and from the hand-written one.
+    // same lines, gives the same table from the analytic cell and from the hand-written
+    // one.
     void same_operators() {
         std::printf("(3) the analytic cells are the hand-written ones' operators\n");
         const FieldBuildCounts counts{4, 4, 64, 5};
@@ -362,24 +358,48 @@ namespace {
             s.law = Glass{1.5};
             const UnifiedCell c = AnalyticCell::sphere(cube, N, K, s).unified();
             const CellEntries e = entries_of(c);
-            const auto a = table_of(c, e, counts), b = table_of(h.cell, e, counts);
-            Real worst = 0.0;
-            for (const auto& [k, v] : a) {
-                const auto it = b.find(k);
-                worst = std::max(worst,
-                                 it == b.end() ? Real(1.0)
-                                         : std::abs(v.x - it->second.x));
+            // The framework's builder draws its own jittered lines for each cell (keyed by
+            // its content), so two cells of one operator give two samples of one table:
+            // the blocks (in-face, out-face) of nu T agree within their standard errors.
+            const BuiltFieldPart pa = build_field_part(c, e, counts);
+            const BuiltFieldPart pb = build_field_part(h.cell, e, counts);
+            const auto face_of = [&](int piece) {
+                return e.pieces[static_cast<std::size_t>(piece)].face;
+            };
+            std::map<std::pair<int, int>, Real> sum_a, sum_b, var;
+            for (int pass = 0; pass < 2; ++pass) {
+                const BuiltFieldPart& built = pass == 0 ? pa : pb;
+                const SparseBlock t = summed_table(built.part);
+                std::map<std::pair<int, int>, Real> p;
+                for (std::size_t k = 0; k < t.vals.size(); ++k) {
+                    p[{t.cols[k], face_of(e.out_ref[static_cast<std::size_t>(t.rows[k])]
+                                              .piece)}] += t.vals[k].x;
+                }
+                for (const auto& [ig, v] : p) {
+                    const int fi = face_of(e.in_ref[static_cast<std::size_t>(ig.first)].piece);
+                    const Real nu = e.in_measure[static_cast<std::size_t>(ig.first)];
+                    (pass == 0 ? sum_a : sum_b)[{fi, ig.second}] += nu * v;
+                    const Real pc = std::clamp<Real>(v, 0.0, 1.0);
+                    var[{fi, ig.second}] += nu * nu * pc * (1.0 - pc) /
+                                            built.rays[static_cast<std::size_t>(ig.first)];
+                }
             }
-            expect(a.size() == b.size() && worst <= numerics().check_same_values,
-                   "glass sphere = glass_ball: the same table ("
-                           + std::to_string(a.size()) +
-                       " values, worst difference " + std::to_string(worst) + ")");
+            Real worst_z = 0.0;
+            for (const auto& [k, v] : sum_a) {
+                const Real d = std::abs(v - sum_b[k]);
+                const Real sigma = std::sqrt(2.0 * var[k]);
+                worst_z = std::max(worst_z, d / std::max<Real>(sigma, 1e-12));
+            }
+            expect(worst_z < STANDARD_ERRORS,
+                   "glass sphere = glass_ball: the blocks of the two builds agree (" +
+                       std::to_string(sum_a.size()) + " blocks, worst " +
+                       std::to_string(worst_z) + " standard errors)");
         }
     }
 
     // Identical cells build once: two cells of one operator in their own frames
-    // (translated
-    // copies of a region and its surface) have one field key and share one built part.
+    // (translated copies of a region and its surface) have one field key and share one
+    // built part.
     void identical_cells() {
         std::printf("(4) identical cells build once\n");
         const Region a = box_region({-1.0, -1.0, -1.0}, {1.0, 1.0, 1.0});

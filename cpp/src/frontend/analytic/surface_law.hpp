@@ -1,8 +1,6 @@
 // A material's law on a smooth side (private to frontend/analytic): the draw of the
-// line
-// that stands for the whole of the response, and the response toward a direction, by
-// the
-// pure functions of material/.
+// line that stands for the whole of the response, and the response toward a direction,
+// by the pure functions of material/.
 #pragma once
 
 #include "bolt/frontend/common/region_cell.hpp"
@@ -19,11 +17,9 @@ namespace bolt {
         LawKind law_of(const Material& m);
 
         // The field-law line from the point `origin` of a side (its frame, normal
-        // facing
-        // the line) for a line that arrived with `wo` (toward the viewer): Lambert, the
-        // cosine draw with weight rho; rough, the law's mixture draw (the technique by
-        // a
-        // number keyed by the draw).
+        // facing the line) for a line that arrived with `wo` (toward the viewer):
+        // Lambert, the cosine draw with weight rho; rough, the law's mixture draw (the
+        // technique by a number keyed by the draw).
         LineDraw smooth_draw(const Material& m, LawKind kind, const Frame& side,
                              Vec3 wo,
                              Vec3 origin, Vec2 u);

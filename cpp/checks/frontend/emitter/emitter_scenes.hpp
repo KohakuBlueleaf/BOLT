@@ -1,7 +1,6 @@
 // The arrangements of the emitter kind's checks and program (not part of the kind): a
-// floor
-// of one hand-written diffuse slab with an emitter box above it, and a room of three
-// slabs about it.
+// floor of one hand-written diffuse slab with an emitter box above it, and a room of
+// three slabs about it.
 #pragma once
 
 #include <cmath>
@@ -47,8 +46,7 @@ namespace emitter_check {
     }
 
     // The emitting part of the bottom face (face -y; its coordinates s along z, t along
-    // x
-    // from the box's lowest corner): the half s in [0, 0.5], all of t.
+    // x from the box's lowest corner): the half s in [0, 0.5], all of t.
     inline Polygon half_part() {
         return {{0.0, 0.0}, {0.5, 0.0}, {0.5, 1.0}, {0.0, 1.0}};
     }
@@ -75,7 +73,8 @@ namespace emitter_check {
         const Region region = box_region(LO, HI);
         if (kind == "volume") {
             a.cells.push_back(wrap(
-                EmitterCell::volume(region, counts.n, counts.K, EMISSION).unified()));
+                EmitterCell::volume(region, counts.n, counts.K, EMISSION,
+                                    6).unified()));
         } else {
             a.cells.push_back(wrap(EmitterCell::face(region, counts.n, counts.K,
                                                      MINUS_Y,

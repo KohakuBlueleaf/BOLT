@@ -1,9 +1,7 @@
 // Check: the emitter kind's pictures (frontend/emitter). A floor under an emitter box
-// (the
-// whole face, half of it, the volume): the rays-only picture against the closed form,
-// by
-// blocks with the standard errors, the emitter seen directly and the floor it lights;
-// and the lamp side's ledger.
+// (the whole face, half of it, the volume): the rays-only picture against the closed
+// form, by blocks with the standard errors, the emitter seen directly and the floor it
+// lights; and the lamp side's ledger.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -130,8 +128,7 @@ namespace {
                     return (t1 - t0) * EMISSION;
                 }
                 // Entering by the bottom face (axis y, from its low side) at a point of
-                // the
-                // emitting part: L; every other way in, the body is black.
+                // the emitting part: L; every other way in, the body is black.
                 if (axis == 1 && low) {
                     const Vec3 q = o + t0 * d;
                     const Real s = (q.z - LO.z) / (HI.z - LO.z);
@@ -176,8 +173,7 @@ namespace {
                     mean[p + 1] = c.y;
                     mean[p + 2] = c.z;
                     // A pixel of the emitter seen directly (no floor bounce): radiance
-                    // L or
-                    // j x chord exactly.
+                    // L or j x chord exactly.
                     if (kind != "volume" && c.x == RADIANCE.x && c.y == RADIANCE.y) {
                         ++seen;
                         seen_worst = std::max(seen_worst,
@@ -225,7 +221,8 @@ namespace {
                 const Real closes = (L.out().x + L.out().y + L.out().z - sum_e) / sum_e;
                 const Real sum_p = power.x + power.y + power.z;
                 const Real rel = (sum_e - sum_p) / sum_p;
-                std::printf("    %-6s %-7s emitted %.5e (%+.1e of the power), closes to "
+                std::printf("    %-6s %-7s emitted %.5e (%+.1e of the power), closes "
+                            "to "
                             "%+.1e: sink %.3f "
                             "absorbed %.3f S %.3f\n",
                             layout.c_str(), kind.c_str(), sum_e, rel, closes,

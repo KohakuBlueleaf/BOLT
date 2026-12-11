@@ -89,10 +89,9 @@ namespace {
     }
 
     // The direction of the exit after k internal reflections of a line that entered a
-    // sphere
-    // at the outward normal n along d: d turned about the axis perpendicular to the
-    // plane of
-    // incidence, toward -n, by 2 (ti - tt) + k (pi - 2 tt) (the classical deviation).
+    // sphere at the outward normal n along d: d turned about the axis perpendicular to
+    // the plane of incidence, toward -n, by 2 (ti - tt) + k (pi - 2 tt) (the classical
+    // deviation).
     Vec3 exit_direction(Vec3 d, Vec3 n, Real nu, int k) {
         const Real ti = std::acos(-dot(d, n)), tt = std::asin(std::sin(ti) / nu);
         const Real angle = 2.0 * (ti - tt) + k * (PI - 2.0 * tt);
@@ -131,12 +130,13 @@ namespace {
         const ArrangementCounts counts = make_counts();
         const int width = 96, height = 72;
         const Region box = box_region({-1.5, -1.5, -1.5}, {1.5, 1.5, 1.5});
-        // A smooth map (positive, varying with both angles): the pictures' noise is small, so
-        // a bias of the glass would show.
+        // A smooth map (positive, varying with both angles): the pictures' noise is
+        // small, so a bias of the glass would show.
         std::vector<Real> rgb;
         for (int j = 0; j < 16; ++j) {
             for (int i = 0; i < 32; ++i) {
-                const Real theta = PI * (j + 0.5) / 16.0, phi = 2.0 * PI * (i + 0.5) / 32.0;
+                const Real theta = PI * (j + 0.5) / 16.0,
+                        phi = 2.0 * PI * (i + 0.5) / 32.0;
                 const Real v = 0.6 + 0.25 * std::cos(2.0 * phi) * std::sin(theta) +
                                0.2 * std::cos(theta);
                 rgb.insert(rgb.end(), {v, Real(0.8) * v, Real(0.6) * v + Real(0.05)});
@@ -282,8 +282,7 @@ namespace {
     }
 
     // The handmade room with one cell replaced by its analytic twin (the same box, bins
-    // and
-    // surface), against the handmade room's own rays-only picture.
+    // and surface), against the handmade room's own rays-only picture.
     void rooms() {
         std::printf("(2) a handmade room with a cell replaced by the analytic kind, "
                     "against the "

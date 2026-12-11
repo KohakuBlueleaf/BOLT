@@ -24,8 +24,7 @@ namespace bolt {
             };
 
             // The handle: the outward normal as (z, azimuth) and the arriving direction
-            // as
-            // the cosine against it and its azimuth about it.
+            // as the cosine against it and its azimuth about it.
             Handle pack_event(Vec3 n, Vec3 d) {
                 const Real c = -dot(d, n);
                 const Frame f = frame_about(n);
@@ -175,13 +174,11 @@ namespace bolt {
                 numerics().region_corner_distance * radius});
             RayPart r = common(s);
             // An event with two ray lines and no row: i = 0 the reflected line (weight
-            // F),
-            // i = 1 the line that leaves after the refractions (the exit h drawn by u
-            // with
-            // the probability of its weight, carrying the weight of all H exits), i = 2
-            // the field law: weight 0, the sphere has no smooth part. The weights are
-            // of
-            // the basic radiance (L / nu^2): entering and leaving cancel the index.
+            // F), i = 1 the line that leaves after the refractions (the exit h drawn by
+            // u with the probability of its weight, carrying the weight of all H
+            // exits), i = 2 the field law: weight 0, the sphere has no smooth part. The
+            // weights are of the basic radiance (L / nu^2): entering and leaving cancel
+            // the index.
             r.line = [s](const Handle& h, int i, Vec2 u) {
                 const Event e = unpack_event(h);
                 const Real F = fresnel(e.c, s->nu);

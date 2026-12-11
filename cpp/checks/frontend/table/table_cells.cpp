@@ -1,10 +1,8 @@
 // Check: the table kind (frontend/table). A cell given only by its field part: from
 // triplets (tabulated from the hand-written diffuse slab) and from a kernel; legal; its
 // own entries are the entries of the region alone; expressed on entries the assembly
-// cut
-// where another cell touches it, a column keeps its sum, the table stays reciprocal,
-// and
-// a kernel is evaluated on the entries it is bound to.
+// cut where another cell touches it, a column keeps its sum, the table stays
+// reciprocal, and a kernel is evaluated on the entries it is bound to.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -130,11 +128,9 @@ namespace {
                "noise)");
 
         // Cut entries: a second cell touches part of the +x face. A column keeps its
-        // sum, by
-        // area: every in-entry of a piece takes the column of its bin's in-entry of the
-        // same
-        // square, each value shared among the pieces of the out-entry's bin by their
-        // areas.
+        // sum, by area: every in-entry of a piece takes the column of its bin's
+        // in-entry of the same square, each value shared among the pieces of the
+        // out-entry's bin by their areas.
         Cut c = cut_scene(cell, HALF);
         const CellEntries& cut = c.scene.cell_entries[0];
         const FieldPart part = cell.callbacks.express(cut);
@@ -177,10 +173,8 @@ namespace {
         oc.field_rays = {};
         oc.standard_errors = STANDARD_ERRORS;
         // The table's reciprocity on the cut entries: the sums over the faces' blocks
-        // are the
-        // own table's, whose asymmetry is the slab's sampling noise: legal() with the
-        // lines
-        // of the slab's columns repeated by bin.
+        // are the own table's, whose asymmetry is the slab's sampling noise: legal()
+        // with the lines of the slab's columns repeated by bin.
         std::vector<int> rays(static_cast<std::size_t>(cut.in_count()), 0);
         for (int i = 0; i < cut.in_count(); ++i) {
             const EntryRef r = cut.in_ref[static_cast<std::size_t>(i)];
@@ -208,10 +202,9 @@ namespace {
                     "to\n");
         const Region region = box_region({-1.0, -1.0, -0.25}, {1.0, 1.0, 0.25});
         // A symmetric, closed-form kernel: reflection toward the half-space of the
-        // entry's
-        // face with a weight that depends on the cosines and the places: k = c (1 + cos
-        // of the angle between the two directions) / total, reciprocal under reversal.
-        // Constant part: every in-entry spreads c of its flux over the cell's
+        // entry's face with a weight that depends on the cosines and the places: k = c
+        // (1 + cos of the angle between the two directions) / total, reciprocal under
+        // reversal. Constant part: every in-entry spreads c of its flux over the cell's
         // out-measure.
         const Real c = 0.6;
         const TableCell constant = TableCell::from_kernel(

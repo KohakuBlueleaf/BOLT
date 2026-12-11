@@ -1,13 +1,13 @@
 // The whole chain on an arrangement under the empty space's sources: assemble and bind
-// the cells (bind), the lamp side, the solve, the differences, the read at e = 0, at the
-// default e and at e = infinity, each against the rays-only truth (the same cells
+// the cells (bind), the lamp side, the solve, the differences, the read at e = 0, at
+// the default e and at e = infinity, each against the rays-only truth (the same cells
 // followed by lines only), picture by picture and by blocks with standard errors.
 // Usage: render_sources LAYOUT SOURCES WIDTH HEIGHT [key=value ...]
 //   LAYOUT  floor | screen | corner;  SOURCES  point | spot | directional | constant |
 //   map | sky | all | mix (checks/frontend/empty/empty_scenes.hpp).
 // Keys: every count of common/chain_run.hpp (the values not given are printed in the
-// first line) and albedo (the screen's). Writes out/NAME_{truth,e0,edefault,einf}.{npy,
-// ppm,numerics} and their _error.npy, NAME = LAYOUT_SOURCES.
+// first line) and albedo (the screen's). Writes out/NAME_{truth,e0,edefault,einf}.
+// {npy,ppm,numerics} and their _error.npy, NAME = LAYOUT_SOURCES.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -31,12 +31,14 @@ int main(int argc, char** argv) {
     const int height = std::atoi(o.positional[3].c_str());
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
-    BoundArrangement b = bind(empty_check::make_layout(layout,
-                                                       empty_check::make_sources(sources),
-                                                       width, height, counts, 0.5),
-                              counts);
-    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n", b.cells.size(),
-                b.scene.numbering.entry_count, b.operators.builds, b.operators.expressed);
+    const EmptySpace space = empty_check::make_sources(sources);
+    BoundArrangement b =
+        bind(empty_check::make_layout(layout, space, width, height, counts, 0.5),
+             counts);
+    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n",
+                b.cells.size(),
+                b.scene.numbering.entry_count, b.operators.builds,
+                        b.operators.expressed);
     const Carrier carrier(b.pointers());
     const CarryPicture truth = chain_run::truth_of(b, o);
     const chain_run::Solved solved = chain_run::solve_chain(b, carrier, o);

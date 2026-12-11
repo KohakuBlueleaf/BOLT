@@ -33,12 +33,6 @@ namespace bolt {
             };
         }
 
-        // The hook of the source's field form on the entries the assembly gave: WAITING
-        // FOR THE TYPE (the binding of a cell to its entries will yield it). Its
-        // mathematics is in emitter_cell.hpp; nothing is filled on the cell's own
-        // entries.
-        // field_form: not yet.
-
         Answer ended(Real distance) {
             Answer a;
             a.kind = Answer::Kind::ENDED;
@@ -156,6 +150,34 @@ namespace bolt {
             t.measure = DensityMeasure::AREA;
             return t;
         };
+        // The field form on the entries it is bound to: the light that leaves through
+        // the face is, on each out-entry of a piece of the face, L x (the part of the
+        // piece the emitting part covers) x (the square's projected solid angle pi /
+        // K^2) of flux.
+        c.abilities.set(Ability::SOURCE_FIELD);
+        c.callbacks.express_source = [geometry, face, part, Le](const CellEntries& e) {
+            const FaceGeometry& f = geometry->faces[static_cast<std::size_t>(face)];
+            const Real mu = PI / static_cast<Real>(geometry->K * geometry->K);
+            SourceVector v;
+            v.set = {SetKind::OUT, 0};
+            v.arrival_class = 0;
+            v.values.assign(static_cast<std::size_t>(e.out_count()), Colour{});
+            for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                if (e.pieces[p].face != face) {
+                    continue;
+                }
+                Real covered = 0.0;
+                for (const Polygon& poly : e.pieces[p].polygons) {
+                    covered += area(intersect_convex(poly, part));
+                }
+                covered *= f.scale();
+                for (int k = 0; k < e.out_group[p].count; ++k) {
+                    v.values[static_cast<std::size_t>(e.out_group[p].first + k)] =
+                        (covered * mu) * Le;
+                }
+            }
+            return std::vector<SourceVector>{v};
+        };
         c.source.bounds.power = power;
         box_of(em.vertices, &c.source.bounds.box_lo, &c.source.bounds.box_hi);
         c.source.bounds.cone_axis = normal;
@@ -163,7 +185,12 @@ namespace bolt {
         return out;
     }
 
-    EmitterCell EmitterCell::volume(const Region& region, int n, int K, Colour j) {
+    EmitterCell EmitterCell::volume(const Region& region, int n, int K, Colour j,
+                                    int form_side) {
+        if (form_side < 1) {
+            throw std::invalid_argument("emitter: the field form's lattice is a count "
+                                        "of 1 or more");
+        }
         const RegionCell rc = region_cell(region, n, K);
         if (!nonnegative(j)) {
             throw std::invalid_argument("emitter: a negative emission");
@@ -224,8 +251,7 @@ namespace bolt {
                 o = geometry->faces[static_cast<std::size_t>(line.face)].point(line.st);
             }
             // Light of other sources that enters is absorbed; the lines of the cell's
-            // own
-            // emission (they start inside, carrying light) pass out untouched.
+            // own emission (they start inside, carrying light) pass out untouched.
             if (line.start == Line::Start::INSIDE
                 && line.carries == Line::Carries::LIGHT) {
                 return pass_to_exit(*geometry, o, line.direction, line.weight, 0.0);
@@ -332,6 +358,57 @@ namespace bolt {
             t.density = 1.0 / total;
             t.radiance = std::max<Real>(0.0, chord.distance) * j;
             return t;
+        };
+        // The field form on the entries it is bound to: the flux that leaves by each
+        // out-entry, the integral over its piece and its square of j l(y, w) cos(t) dw
+        // dA, l the chord of the line from y against w inside the region, by a lattice
+        // of form_side^2 points of the piece (by area) times form_side^2 directions of
+        // the square (equal in projected solid angle).
+        c.abilities.set(Ability::SOURCE_FIELD);
+        c.callbacks.express_source = [geometry, j, form_side](const CellEntries& e) {
+            const int K = geometry->K, m = form_side;
+            SourceVector v;
+            v.set = {SetKind::OUT, 0};
+            v.arrival_class = 0;
+            v.values.assign(static_cast<std::size_t>(e.out_count()), Colour{});
+            for (std::size_t p = 0; p < e.pieces.size(); ++p) {
+                const FaceGeometry& f =
+                    geometry->faces[static_cast<std::size_t>(e.pieces[p].face)];
+                const Frame frame = f.frame();
+                for (const Polygon& poly : e.pieces[p].polygons) {
+                    const Real weight = area(poly)
+                            * f.scale() / static_cast<Real>(m * m);
+                    for (int a = 0; a < m; ++a) {
+                        for (int b = 0; b < m; ++b) {
+                            const Vec2 st = sample_polygon(
+                                poly, {Real((a + 0.5) / m), Real((b + 0.5) / m)});
+                            const Vec3 y = f.point(st);
+                            for (int k = 0; k < e.out_group[p].count; ++k) {
+                                Real chords = 0.0;
+                                for (int c = 0; c < m; ++c) {
+                                    for (int d = 0; d < m; ++d) {
+                                        const Vec2 sq{
+                                            Real((k % K + (c + 0.5) / m) / K),
+                                            Real((k / K + (d + 0.5) / m) / K)};
+                                        const Vec3 w = face_square_direction(frame, sq,
+                                                true);
+                                        RayExit x;
+                                        if (ray_exit(*geometry, y, -1.0 * w, x)) {
+                                            chords += std::max<Real>(0.0, x.distance);
+                                        }
+                                    }
+                                }
+                                const Real mu = PI / static_cast<Real>(K * K);
+                                Colour& out = v.values[static_cast<std::size_t>(
+                                    e.out_group[p].first + k)];
+                                out = out + (weight * mu
+                                             * chords / static_cast<Real>(m * m)) * j;
+                            }
+                        }
+                    }
+                }
+            }
+            return std::vector<SourceVector>{v};
         };
         c.source.bounds.power = power;
         box_of(all, &c.source.bounds.box_lo, &c.source.bounds.box_hi);

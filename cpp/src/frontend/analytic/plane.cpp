@@ -92,10 +92,8 @@ namespace bolt {
                 Vec3 q = o;
                 if (p.in_face >= 0) {
                     // The plane IS the face: decided by the face, not by a distance. A
-                    // line
-                    // that enters it meets its front at 0; one that reaches it from
-                    // inside
-                    // meets its back.
+                    // line that enters it meets its front at 0; one that reaches it
+                    // from inside meets its back.
                     if (line.start == Line::Start::ENTER && line.face == p.in_face) {
                         hit = true;
                     } else if (x.face == p.in_face) {
@@ -154,8 +152,7 @@ namespace bolt {
                 const Real d1 =
                     std::isinf(s.length) ? (dn > 0.0 ? inf : -inf) : d0 + s.length * dn;
                 // A segment that starts on the plane (an event's connection) or ends on
-                // it
-                // does not cross it; "on" is a distance, relative to the region's
+                // it does not cross it; "on" is a distance, relative to the region's
                 // scale.
                 if (std::abs(d0) <= p.on_plane || std::abs(d1) <= p.on_plane ||
                     !(d0 * d1 < 0.0)) {

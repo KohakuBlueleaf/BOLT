@@ -1,9 +1,8 @@
 // The whole chain on a floor or a room under an emitter box (the surface emitter's
-// whole
-// face or half of it, or the volume emitter): assemble and bind the cells, the lamp
-// side, the solve, the differences, the read at e = 0, at the default e and at e =
-// infinity, each against the rays-only truth (the same cells followed by lines only),
-// picture by picture and by blocks with standard errors.
+// whole face or half of it, or the volume emitter): assemble and bind the cells, the
+// lamp side, the solve, the differences, the read at e = 0, at the default e and at
+// e = infinity, each against the rays-only truth (the same cells followed by lines
+// only), picture by picture and by blocks with standard errors.
 // Usage: render_emitter LAYOUT KIND WIDTH HEIGHT [key=value ...]
 //   LAYOUT  floor | room;  KIND  face | half | volume
 //   (checks/frontend/emitter/emitter_scenes.hpp).

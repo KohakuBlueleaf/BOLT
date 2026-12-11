@@ -1,15 +1,14 @@
 // The whole chain on a handmade room with cells replaced by the analytic kind (its
 // twin): assemble and bind the cells, the lamp side, the solve, the differences, the
-// read
-// at e = 0, at the default e and at e = infinity, each against the rays-only picture of
-// the HANDMADE room (the original cells followed by lines only: another route), picture
-// by picture and by blocks with standard errors.
+// read at e = 0, at the default e and at e = infinity, each against the rays-only
+// picture of the HANDMADE room (the original cells followed by lines only: another
+// route), picture by picture and by blocks with standard errors.
 // Usage: render_analytic ROOM WIDTH HEIGHT [key=value ...]
-//   ROOM  room | mirror_wall | room_glass | all (checks/frontend/analytic/
-//   analytic_scenes.hpp).
+//   ROOM  room | mirror_wall | room_glass | all
+//   (checks/frontend/analytic/analytic_scenes.hpp).
 // Keys: every count of common/chain_run.hpp (the values not given are printed in the
-// first line). Writes out/analytic_ROOM_{truth,e0,edefault,einf}.{npy,ppm,numerics} and
-// their _error.npy.
+// first line). Writes out/analytic_ROOM_{truth,e0,edefault,einf}.{npy,ppm,numerics}
+// and their _error.npy.
 #include <cstdio>
 #include <cstdlib>
 #include <string>

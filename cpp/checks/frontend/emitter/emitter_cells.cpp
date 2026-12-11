@@ -1,9 +1,7 @@
 // Check: the emitter kind (frontend/emitter), the cells themselves. A surface emitter
-// and a
-// volume emitter in a box and in a hexagonal prism: legal; the ray part answers by its
-// formula; the lines of the lamp side carry the power and have the source's own law;
-// the
-// connection draws the source's own radiance with its own density.
+// and a volume emitter in a box and in a hexagonal prism: legal; the ray part answers
+// by its formula; the lines of the lamp side carry the power and have the source's own
+// law; the connection draws the source's own radiance with its own density.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -82,7 +80,7 @@ namespace {
             const UnifiedCell cells[3] = {
                 EmitterCell::face(*r, N, K, 3, {}, RADIANCE).unified(),
                 EmitterCell::face(*r, N, K, 3, part, RADIANCE).unified(),
-                EmitterCell::volume(*r, N, K, EMISSION).unified()};
+                EmitterCell::volume(*r, N, K, EMISSION, 6).unified()};
             const char* names[3] = {"surface emitter (whole face)",
                                     "surface emitter (a part of the face)",
                                             "volume emitter"};
@@ -90,12 +88,22 @@ namespace {
                 LegalOptions o;
                 o.build = {3, 3, 64, 1};
                 o.standard_errors = STANDARD_ERRORS;
+                o.source_lines = 200000;
                 const CellEntries e = entries_of(cells[i]);
                 const LegalReport rep = legal(cells[i], e, o);
+                std::string rows;
+                for (const LegalRow& row : rep.rows) {
+                    if (row.name == "source_forms") {
+                        rows = " (source_forms worst " + std::to_string(row.worst)
+                                + ")";
+                    }
+                }
                 expect(rep.ok() && cells[i].abilities.has(Ability::SOURCE_ONLY) &&
+                           cells[i].abilities.has(Ability::SOURCE_FIELD) &&
                            cells[i].source.present(),
-                       where + ": " + names[i]
-                               + ": legal, ability SOURCE_ONLY, has a source");
+                       where + ": " + names[i] +
+                           ": legal (field form against 200000 lines), SOURCE_ONLY and "
+                           "SOURCE_FIELD" + rows);
             }
         }
     }
@@ -203,11 +211,10 @@ namespace {
         Discard row;
         const Real tol = numerics().check_legal_round;
         const Region box = box_region({-1.0, -0.5, -1.0}, {1.0, 0.5, 1.0});
-        const UnifiedCell c = EmitterCell::volume(box, N, K, EMISSION).unified();
+        const UnifiedCell c = EmitterCell::volume(box, N, K, EMISSION, 6).unified();
         const Real V = 2.0 * 1.0 * 2.0;
         // A radiance line through the body finds j times the chord; light entering is
-        // absorbed;
-        // the cell's own lines (start inside, light) pass out.
+        // absorbed; the cell's own lines (start inside, light) pass out.
         Line l;
         l.start = Line::Start::ENTER;
         l.carries = Line::Carries::RADIANCE;
@@ -218,8 +225,7 @@ namespace {
         l.weight = {1.0, 2.0, 4.0};
         const Answer a = c.rays.answer(l, row);
         // The chord: through z from 1 to -1 along the direction, unless it leaves the
-        // box by the side
-        // first: y in [-0.5, 0.5], x in [-1, 1], from (0, 0, 1).
+        // box by the side first: y in [-0.5, 0.5], x in [-1, 1], from (0, 0, 1).
         const Vec3 d = l.direction, o = l.origin;
         Real t_exit = 1e30;
         for (int axis = 0; axis < 3; ++axis) {
@@ -277,8 +283,7 @@ namespace {
                "x^2 1/3, y^2 1/12), isotropic "
                "directions");
         // toward: a point on a face that faces x, radiance j times the chord from
-        // there, density 1 /
-        // (the area facing x).
+        // there, density 1 / (the area facing x).
         const Vec3 x{3.0, 0.2, 2.0};  // sees the +x and +z faces
         const Real A_front = 1.0 * 2.0 + 2.0 * 1.0;  // +x: y 1 x z 2, +z: x 2 x y 1
         bool ok = true;
@@ -308,16 +313,39 @@ namespace {
         expect(ok, "toward: a point on a face that faces x (the +x and +z faces), "
                    "radiance j x the chord "
                    "from there, density 1 / (the area facing x)");
+        // The field form: every out-entry's flux, summed over the cell, is 4 pi j V up
+        // to the lattice of the integral, whose error falls as the lattice is refined.
+        {
+            Real error[3];
+            const int sides[3] = {3, 6, 12};
+            for (int i = 0; i < 3; ++i) {
+                const UnifiedCell lc = EmitterCell::volume(box, N, K, EMISSION,
+                                                           sides[i]).unified();
+                const CellEntries e = entries_of(lc);
+                Real total_form = 0.0;
+                for (const SourceVector& v : lc.callbacks.express_source(e)) {
+                    for (const Colour& x : v.values) {
+                        total_form += x.x;
+                    }
+                }
+                error[i] = std::abs(total_form / (4.0 * PI * V * EMISSION.x) - 1.0);
+            }
+            expect(error[2] < error[1] && error[1] < error[0]
+                   && error[2] < 0.5 * error[0],
+                   "the field form's sum is 4 pi j V up to its lattice: error " +
+                       std::to_string(error[0]) + ", " + std::to_string(error[1])
+                               + ", " +
+                       std::to_string(error[2]) + " at 3, 6, 12 points a side");
+        }
         // The connection's mean: the radiance integrated over the area, cos y / r^2 ...
-        // against the
-        // closed form is in the pictures check.
+        // against the closed form is in the pictures check.
         (void)mean_chord;
     }
 
     void prism_volume() {
         std::printf("(4) the volume emitter in a prism\n");
         const Region hex = hexagon();
-        const UnifiedCell c = EmitterCell::volume(hex, N, K, EMISSION).unified();
+        const UnifiedCell c = EmitterCell::volume(hex, N, K, EMISSION, 6).unified();
         const Real hex_area = 1.5 * std::sqrt(3.0) * 1.2 * 1.2, V = hex_area * 2.0;
         const int Pn = 24, dn = 16, of = Pn * Pn * dn * dn;
         Colour total{};

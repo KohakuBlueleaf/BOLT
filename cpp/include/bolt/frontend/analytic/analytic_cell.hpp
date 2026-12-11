@@ -1,14 +1,13 @@
 // The kind of cell whose surfaces are given by a formula and traced exactly, with no
 // triangle (docs/implementation.md 5.3): a plane or a sphere inside a convex region.
 // The ray part is exact (every answer is the formula's); the field part is the
-// framework's
-// builder's (the cell declares RAYS_ONLY). A surface's law is a material of the scene
-// (scene/types.hpp) read through the pure functions of material/: a Lambert reflector
-// (smoothing: an event with no row and no ray line, the field-law line the cosine
-// draw),
-// a mirror (sharp: the cell follows it itself, a PASS with the weight k), or the glTF
-// metallic-roughness surface (smoothing: the law's own draw and response). A sphere may
-// also be glass (an event with two ray lines, as the formulation's smooth dielectric).
+// framework's builder's (the cell declares RAYS_ONLY). A surface's law is a material of
+// the scene (scene/types.hpp) read through the pure functions of material/: a Lambert
+// reflector (smoothing: an event with no row and no ray line, the field-law line the
+// cosine draw), a mirror (sharp: the cell follows it itself, a PASS with the weight k),
+// or the glTF metallic-roughness surface (smoothing: the law's own draw and response).
+// A sphere may also be glass (an event with two ray lines, as the formulation's smooth
+// dielectric).
 #pragma once
 
 #include <variant>
@@ -23,8 +22,7 @@ namespace bolt {
     // in that face of the region (its normal the face's outward normal, `point` and
     // `normal` ignored): a line that enters the face meets the front at distance 0, one
     // inside that reaches it meets its back. Two-sided is for a plane inside the
-    // region.
-    // World coordinates (the cell's frame is the region's: the kind converts).
+    // region. World coordinates (the cell's frame is the region's: the kind converts).
     struct PlaneSurface {
         Vec3 point{}, normal{};
         int in_face = -1;
@@ -39,8 +37,7 @@ namespace bolt {
     };
 
     // A sphere inside the region (centre and radius in the world), opaque with the law
-    // of
-    // a material, or glass.
+    // of a material, or glass.
     struct SphereSurface {
         Vec3 centre{};
         Real radius = 0.0;
@@ -58,8 +55,8 @@ namespace bolt {
                                    const SphereSurface& surface);
 
         // The unified cell: the region (n positions, K x K squares), the exact ray
-        // part,
-        // the declaration RAYS_ONLY, no source; identical cells have one content id.
+        // part, the declaration RAYS_ONLY, no source; identical cells have one content
+        // id.
         UnifiedCell unified() const { return cell_; }
 
     private:

@@ -159,12 +159,9 @@ namespace bolt {
             }
         } else {
             // By area: the bin a piece lies in is its (face, grid cell); an in-entry
-            // takes
-            // the column of its bin's in-entry of the same square, and each value is
-            // shared
-            // among the pieces of the out-entry's bin by their areas, so a column's sum
-            // is
-            // the own table's and the cut changes where, not how much.
+            // takes the column of its bin's in-entry of the same square, and each value
+            // is shared among the pieces of the out-entry's bin by their areas, so a
+            // column's sum is the own table's and the cut changes where, not how much.
             const CellEntries& own = s.entries;
             std::map<std::tuple<int, int, int>, int> own_piece;
             for (std::size_t p = 0; p < own.pieces.size(); ++p) {

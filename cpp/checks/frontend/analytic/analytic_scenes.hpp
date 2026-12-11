@@ -74,13 +74,12 @@ namespace analytic_check {
     inline constexpr int PLUS_Y = 3, PLUS_Z = 5;
 
     // The handmade rooms (arrangements.hpp) and their analytic twins: the same boxes,
-    // bins
-    // and surfaces with a cell given by the analytic kind in its place.
+    // bins and surfaces with a cell given by the analytic kind in its place.
     //   room         the floor (Lambert, in the top face of its box)
     //   mirror_wall  the mirror in the back wall
     //   room_glass   the glass ball (index 1.5) in its box on the floor
-    // all mirror_wall with the glass ball on its floor; the twin has all three
-    // The numbers are the arrangements' own (the walls 0.2 thick, the room 4 x 3 x 5).
+    // all mirror_wall with the glass ball on its floor; the twin has all three The
+    // numbers are the arrangements' own (the walls 0.2 thick, the room 4 x 3 x 5).
     inline Arrangement original_room(const std::string& name, int width, int height,
                                      const ArrangementCounts& counts) {
         if (name != "all") {

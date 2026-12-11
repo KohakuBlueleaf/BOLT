@@ -1,8 +1,7 @@
 // The whole chain on a bound arrangement, for the programs that show a kind of cell in
 // a scene (apps/frontend/<kind>/render_*.cpp): the lamp side, the solve, the
-// differences
-// and the read at e = 0, at the default e and at e = infinity, each against a truth
-// picture, by blocks with standard errors; the pictures are written under out/.
+// differences and the read at e = 0, at the default e and at e = infinity, each against
+// a truth picture, by blocks with standard errors; the pictures are written under out/.
 #pragma once
 
 #include <chrono>
@@ -31,14 +30,12 @@ namespace chain_run {
     using namespace bolt;
 
     // Every count of the run is an argument; the values not given are these, and the
-    // first
-    // line of a program prints them all.
+    // first line of a program prints them all.
     struct Options {
         // The default e (the back end has none: the read's first run-through decides).
         Real e = 0.02;
         // The read's lattices of lines and of points of a source, the samples of a
-        // pixel,
-        // the samples of the truth.
+        // pixel, the samples of the truth.
         int g = 4, gd = 4, samples = 16, truth = 64;
         // The lamp side's lines and direction side; the cuts of every walk.
         int lines = 400000, d = 8, events = 128, steps = 1024;
