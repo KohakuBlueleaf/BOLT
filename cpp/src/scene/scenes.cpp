@@ -1019,6 +1019,24 @@ namespace bolt {
         return s;
     }
 
+    Scene scene_law_ball(int width, int height, const Material& ball, int n_lat, int n_lon) {
+        // A room of slabs with a panel lamp wide enough that a few rays find it, and a ball
+        // of the given material in the air (its region touches no surface).
+        Scene s;
+        s.name = "law_ball";
+        RoomColours c;
+        const Colour base{0.7, 0.7, 0.7};
+        c.left = SLATE;
+        c.right = OCHRE;
+        c.back = c.front = c.floor = c.ceiling = base;
+        add_room(s, -1.5, 1.5, 2.4, -1.5, 1.5, c, {lamp_at(0.0, 0.0, 0.9, 0.9, 6.0)});
+        s.materials.push_back(ball);
+        add_ball_of(s, "ball", {0.0, 0.6, 0.0}, 0.5, static_cast<int>(s.materials.size()) - 1,
+                    n_lat, n_lon);
+        s.camera = look_at_vertical({0.0, 1.2, 1.4}, {0.0, 0.9, 0.0}, 50.0, width, height);
+        return s;
+    }
+
     Scene scene_mirror_wall(int width, int height) {
         Scene s = room_content("mirror_wall");
         // The back wall (material 4 of the room) again, with a mirror lying in its

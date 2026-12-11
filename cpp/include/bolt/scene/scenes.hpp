@@ -155,6 +155,12 @@ namespace bolt {
     // The furnace room with a frosted ball of base colour 0.9.
     Scene scene_frosted_furnace(int width, int height);
 
+    // A lit room (a wide panel lamp) with a ball of the given material in the air (its region,
+    // "ball", touches no surface), n_lat x n_lon facets: the particles' laws are held one at
+    // a time on it.
+    Scene scene_law_ball(int width, int height, const Material& ball, int n_lat = 16,
+                         int n_lon = 32);
+
     // The fault page's second group (docs/implementation.md 10.1): glint_ball (a rough metal
     // ball lit by a small lamp over a diffuse floor), mirror_patch (a mirror throwing a
     // sharp patch of light onto a diffuse wall), colour_balls_wall (coloured diffuse balls
