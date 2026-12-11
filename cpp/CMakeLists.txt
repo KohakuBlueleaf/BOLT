@@ -31,10 +31,19 @@ include(cmake/bolt.cmake)
 # which names its module, its checks (checks/<area>/) and its programs (apps/<area>/):
 # whoever adds a file, a check or a program to an area edits that area's list only. A
 # list that does not exist yet is skipped.
+# The front end: a kind of cell is a folder under src/frontend with its own list; a new
+# kind is found here by its folder and adds no line to this file.
+file(GLOB BOLT_KIND_LISTS RELATIVE ${BOLT_ROOT}/src CONFIGURE_DEPENDS
+     ${BOLT_ROOT}/src/frontend/*/CMakeLists.txt)
+list(SORT BOLT_KIND_LISTS)
+set(BOLT_KINDS "")
+foreach(kind_list ${BOLT_KIND_LISTS})
+    get_filename_component(kind ${kind_list} DIRECTORY)
+    list(APPEND BOLT_KINDS ${kind})
+endforeach()
 foreach(area
         core geometry io material scene unified   # the shared base
-        frontend/handmade frontend/triangles      # the front end: a kind of cell each
-        frontend/empty
+        ${BOLT_KINDS}                             # the front end: a kind of cell each
         backend/interface backend/empty backend/assembly backend/carry
         backend/solve backend/lamp backend/read   # the back end
         backend                                   # the checks of the whole back end
