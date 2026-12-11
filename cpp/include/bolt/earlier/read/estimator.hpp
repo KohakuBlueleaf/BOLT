@@ -8,6 +8,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -346,10 +347,12 @@ namespace bolt {
         PathStats stats;
     };
 
+    // `pixels_done` (if given) counts the pixels whose samples are all taken, for a
+    // reader on another thread.
     template <class Tracer>
     Rendering render(const Tracer& tr, const Camera& cam, int samples,
                      Direct direct = Direct::NEXT_EVENT, int cut_events = 0,
-                     Count count = Count::ALL) {
+                     Count count = Count::ALL, std::atomic<long>* pixels_done = nullptr) {
         Rendering out;
         out.width = cam.width;
         out.height = cam.height;
@@ -379,6 +382,9 @@ namespace bolt {
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
                     out.error[static_cast<std::size_t>(3 * p + ch)] =
                         std::sqrt(var / samples);
+                }
+                if (pixels_done != nullptr) {
+                    pixels_done->fetch_add(1, std::memory_order_relaxed);
                 }
             }
             guard::flush();
