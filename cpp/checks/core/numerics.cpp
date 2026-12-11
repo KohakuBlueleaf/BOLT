@@ -38,6 +38,7 @@ namespace {
     // guards).
     const Documented DOCUMENTED[] = {
         {"walk_cut_weight", "1e-9"},
+        {"builder_cut_weight", "1e-4"},
         {"sharp_chain_cut_weight", "1e-9"},
         {"rough_alpha_min", "1e-4"},
         {"region_unit_length", "1e-12"},

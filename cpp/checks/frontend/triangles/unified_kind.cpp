@@ -349,6 +349,21 @@ int main(int argc, char** argv) {
             const Vec3 open = normalize(Vec3{0.99, -0.1, 0.0});
             expect(dot(open, shading) > 0.0 && cell.rays.kernel(on.handle, Toward{false, open}).value.x == 0.0,
                    "toward a direction the shading normal opens and the geometric surface closes: 0");
+            // The kernel is the standard rule's (13.4): the viewer along the geometric normal is above
+            // the shading horizon, so the law's normal is the mapped one and the kernel toward a
+            // direction above both surfaces is rho cos / pi with the cosine about it.
+            Colour rho{};
+            for (const Material& m : scene->materials) {
+                if (m.normal.present()) {
+                    rho = m.rho;
+                }
+            }
+            for (const Vec3 w : {normalize(Vec3{0.3, 0.9, 0.2}), normalize(Vec3{-0.4, 0.8, -0.3})}) {
+                const Real expected = rho.x * dot(shading, w) / PI;
+                const Real got = cell.rays.kernel(on.handle, Toward{false, w}).value.x;
+                expect(rho.x > 0.0 && dot(shading, w) > 0.0 && std::abs(got - expected) <= 1e-9 * expected,
+                       "the tilted texel's kernel is rho cos / pi about the mapped normal");
+            }
         }
     }
 

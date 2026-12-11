@@ -506,10 +506,123 @@ int main(int argc, char** argv) {
                 refused(write_scene(dir.string(), "bad", bad), "nothing"));
     }
 
-    // The control reads none of the opacity, the clear coat, the normal map and the lamps with
-    // no geometry and the sky map: it refuses the scene by the sentence of the rule, and a scene
-    // with none of them is built.
+    // The control reads opacity, the clear coat over a Lambert or a metallic-roughness surface, the
+    // normal map and the lamps with no geometry and the sky map (docs/implementation.md 1.3, 13.4 to
+    // 13.7): it builds each kit scene that carries one, and the reading shows in its answers (the
+    // lamps' power and radiance by 1.3's formulae from the scene's own numbers, the coverage of a
+    // point, an event answered by its law). What it still refuses by a sentence: a clear coat over a
+    // mirror or a dielectric.
     {
+        const auto near_to = [](Real a, Real b) { return std::abs(a - b) <= 1e-12 * std::abs(b); };
+        const auto centroid = [](const Triangle& t) { return (1.0 / 3.0) * (t.p[0] + t.p[1] + t.p[2]); };
+        {
+            const Scene s = scene_by_name("point_room", 32, 18);
+            const ControlTracer tracer(s);
+            const Colour i = s.points[0].intensity;
+            verdict("the control reads a point light: one lamp no line meets, its power 4 I in the source table",
+                    unread_by_control(s).empty() && tracer.lamps().count() == 1 && tracer.lamps().delta(0) &&
+                        near_to(tracer.total_source_power(), 4.0 * (i.x + i.y + i.z)));
+        }
+        {
+            const Scene s = scene_by_name("spot_room", 32, 18);
+            const ControlTracer tracer(s);
+            const SpotLamp& l = s.spots[0];
+            const Real ci = std::cos(l.inner_angle), co = std::cos(l.outer_angle);
+            verdict("the control reads a spot light: its power 2 ((1 - cos i) + (cos i - cos o) / 3) I",
+                    unread_by_control(s).empty() && tracer.lamps().count() == 1 && tracer.lamps().delta(0) &&
+                        near_to(tracer.total_source_power(), 2.0 * ((1.0 - ci) + (ci - co) / 3.0) * (l.intensity.x + l.intensity.y + l.intensity.z)));
+        }
+        {
+            const Scene s = scene_by_name("sun_room", 32, 18);
+            const ControlTracer tracer(s);
+            const DirectionalLamp& l = s.directionals[0];
+            const Real omega = 2.0 * PI * (1.0 - std::cos(l.half_angle));
+            const Colour seen = tracer.lamps().radiance(0, -1.0 * l.direction);
+            const Colour beside = tracer.lamps().radiance(0, l.direction);
+            verdict("the control reads a directional light: a disc of radiance E / Omega about -direction, nothing elsewhere",
+                    unread_by_control(s).empty() && tracer.lamps().count() == 1 && !tracer.lamps().delta(0) &&
+                        near_to(seen.x, l.irradiance.x / omega) && near_to(seen.z, l.irradiance.z / omega) &&
+                        beside.x == 0.0 && beside.y == 0.0 && beside.z == 0.0);
+        }
+        {
+            const Scene s = scene_by_name("sky_room", 32, 18);
+            const ControlTracer tracer(s);
+            // The centre of the pixel (row 5, column 9): its polar angle from +y, its azimuth of atan2(z, x).
+            const int row = 5, column = 9;
+            const Real th = PI * (row + 0.5) / s.sky.height, ph = 2.0 * PI * (column + 0.5) / s.sky.width;
+            const Colour seen = tracer.lamps().radiance(0, Vec3{std::sin(th) * std::cos(ph), std::cos(th), std::sin(th) * std::sin(ph)});
+            const std::size_t k = 3 * static_cast<std::size_t>(row * s.sky.width + column);
+            verdict("the control reads a sky map: a line leaving along a pixel's direction finds the pixel's radiance",
+                    unread_by_control(s).empty() && tracer.lamps().count() == 1 && !tracer.lamps().delta(0) &&
+                        seen.x == s.sky.rgb[k] && seen.y == s.sky.rgb[k + 1] && seen.z == s.sky.rgb[k + 2]);
+        }
+        {
+            // A BLEND pane with no texture is covered by its factor's alpha at every point.
+            const Scene s = scene_by_name("opacity_pane", 32, 18);
+            const ControlTracer tracer(s);
+            bool found = false, good = true;
+            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+                const OpacityLaw& law = s.materials[static_cast<std::size_t>(s.triangles[i].material)].opacity;
+                if (law.mode == AlphaMode::BLEND && law.texture < 0) {
+                    found = true;
+                    good = good && tracer.coverage(static_cast<int>(i), centroid(s.triangles[i])) == law.factor && law.factor > 0.0 && law.factor < 1.0;
+                }
+            }
+            verdict("the control reads BLEND: the coverage of a point is the alpha", unread_by_control(s).empty() && found && good);
+        }
+        {
+            // A MASK card: every point is there or not, and the texture cuts some of each.
+            const Scene s = scene_by_name("opacity_leaf", 32, 18);
+            const ControlTracer tracer(s);
+            long there = 0, cut = 0, other = 0;
+            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+                const Triangle& t = s.triangles[i];
+                if (s.materials[static_cast<std::size_t>(t.material)].opacity.mode != AlphaMode::MASK) {
+                    continue;
+                }
+                for (int a = 1; a < 16; ++a) {
+                    for (int b = 1; a + b < 16; ++b) {
+                        const Real wa = a / 16.0, wb = b / 16.0;
+                        const Real c = tracer.coverage(static_cast<int>(i), (1.0 - wa - wb) * t.p[0] + wa * t.p[1] + wb * t.p[2]);
+                        (c == 1.0 ? there : c == 0.0 ? cut : other) += 1;
+                    }
+                }
+            }
+            verdict("the control reads MASK: a point is covered or cut, and the card has both",
+                    unread_by_control(s).empty() && there > 0 && cut > 0 && other == 0);
+        }
+        {
+            // A coated ball's event is answered by its law, a bare wall's by its albedo.
+            const Scene s = scene_by_name("coat_ball", 32, 18);
+            const ControlTracer tracer(s);
+            long coated = 0, by_law = 0, bare = 0, by_albedo = 0;
+            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+                const Material& m = s.materials[static_cast<std::size_t>(s.triangles[i].material)];
+                const PathEvent e = tracer.event(static_cast<int>(i), centroid(s.triangles[i]), false);
+                if (m.coat.present()) {
+                    coated += 1;
+                    by_law += e.lambert ? 0 : 1;
+                } else if (!m.gltf && !m.mirror && !s.triangles[i].smooth() && !m.normal.present()) {
+                    bare += 1;
+                    by_albedo += e.lambert ? 1 : 0;
+                }
+            }
+            verdict("the control reads a clear coat: a coated point is answered by its law",
+                    unread_by_control(s).empty() && coated > 0 && by_law == coated && bare > 0 && by_albedo == bare);
+        }
+        {
+            const Scene s = scene_by_name("normal_plate", 32, 18);
+            const ControlTracer tracer(s);
+            long mapped = 0, shaded = 0;
+            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+                if (s.materials[static_cast<std::size_t>(s.triangles[i].material)].normal.present()) {
+                    mapped += 1;
+                    shaded += tracer.shaded(static_cast<int>(i)) && !tracer.event(static_cast<int>(i), centroid(s.triangles[i]), false).lambert ? 1 : 0;
+                }
+            }
+            verdict("the control reads a normal map: a mapped point has a shading normal and is answered by its law",
+                    unread_by_control(s).empty() && mapped > 0 && shaded == mapped);
+        }
         const auto control_refuses = [](const Scene& s, const char* part) {
             try {
                 const ControlTracer tracer(s);
@@ -518,21 +631,26 @@ int main(int argc, char** argv) {
             }
             return false;
         };
-        verdict("the control refuses an alpha mode MASK or BLEND",
-                control_refuses(scene_by_name("opacity_leaf", 32, 18), "alpha mode MASK or BLEND"));
-        verdict("the control refuses a clear coat",
-                control_refuses(scene_by_name("coat_ball", 32, 18), "a clear coat"));
-        Scene mapped = scene_by_name("room", 32, 18);
-        mapped.materials[0].normal.texture = 0;
-        verdict("the control refuses a normal map", control_refuses(mapped, "a normal texture"));
-        verdict("the control refuses a point light",
-                control_refuses(scene_by_name("point_room", 32, 18), "point light"));
-        verdict("the control refuses a spot light",
-                control_refuses(scene_by_name("spot_room", 32, 18), "spot light"));
-        verdict("the control refuses a directional light",
-                control_refuses(scene_by_name("sun_room", 32, 18), "directional light"));
-        verdict("the control refuses a sky map",
-                control_refuses(scene_by_name("sky_room", 32, 18), "a sky map"));
+        {
+            Scene over_mirror = scene_by_name("room", 32, 18);
+            const std::size_t used = static_cast<std::size_t>(over_mirror.triangles[0].material);
+            over_mirror.materials[used].emitted = {};
+            over_mirror.materials[used].mirror = true;
+            over_mirror.materials[used].coat.factor = 1.0;
+            verdict("the control refuses a clear coat over a mirror",
+                    control_refuses(over_mirror, "a clear coat over a mirror or a dielectric"));
+            Scene over_glass = scene_by_name("glass_slab", 32, 18);
+            bool set = false;
+            for (const Triangle& t : over_glass.triangles) {
+                Material& m = over_glass.materials[static_cast<std::size_t>(t.material)];
+                if (m.gltf && m.transmission > 0.0) {
+                    m.coat.factor = 1.0;
+                    set = true;
+                }
+            }
+            verdict("the control refuses a clear coat over a dielectric",
+                    set && control_refuses(over_glass, "a clear coat over a mirror or a dielectric"));
+        }
         verdict("a scene with none of them is built", [] {
             const Scene room = scene_by_name("room", 32, 18);
             const ControlTracer tracer(room);
