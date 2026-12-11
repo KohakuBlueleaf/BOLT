@@ -26,3 +26,5 @@ bolt_app(earlier/read render_reference_caustic bolt_earlier_read bolt_io bolt_sc
 bolt_check(earlier/read glass_control bolt_earlier_read)
 bolt_check(earlier/read frosted_control bolt_earlier_read)
 bolt_check(earlier/read particles_laws bolt_earlier_read bolt_scene)
+bolt_check(earlier/read particles_ledger_rough bolt_earlier_read bolt_scene)
+bolt_check(earlier/read particles_ledger_glass bolt_earlier_read bolt_scene)
