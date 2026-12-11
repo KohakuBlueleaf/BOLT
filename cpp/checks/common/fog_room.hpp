@@ -37,13 +37,15 @@ namespace fog_room {
     // The arrangement `room` (the hand-written room, its lamp, its camera) and the fog
     // cell as the last cell.
     inline Arrangement arrangement(const Fog& fog, int width, int height,
-                                   const ArrangementCounts& counts, bool with_fog = true) {
+                                   const ArrangementCounts& counts, bool with_fog = true,
+                                   int fog_n = 0, int fog_K = 0) {
         Arrangement a = make_arrangement("room", width, height, counts);
         if (!with_fog) {
             return a;
         }
         HandmadeCell h;
-        h.cell = MediumCell(region(), medium(fog)).unified(counts.n, counts.K);
+        h.cell = MediumCell(region(), medium(fog))
+                     .unified(fog_n > 0 ? fog_n : counts.n, fog_K > 0 ? fog_K : counts.K);
         h.entries = box_entries(h.cell.geometry);
         a.cells.push_back(std::move(h));
         return a;
@@ -53,12 +55,13 @@ namespace fog_room {
     // the fog last), for the programs that take cells: the cells' bins n and K and the
     // builder's lp and ld (the counts of the slabs' own field parts).
     inline std::vector<UnifiedCell> cells(const Fog& fog, int n, int K, int lp, int ld,
-                                          unsigned long long stream) {
+                                          unsigned long long stream, int fog_n = 0,
+                                          int fog_K = 0) {
         ArrangementCounts counts;
         counts.n = n;
         counts.K = K;
         counts.passage = {lp, ld, 4, stream};
-        Arrangement a = arrangement(fog, 8, 8, counts);
+        Arrangement a = arrangement(fog, 8, 8, counts, true, fog_n, fog_K);
         std::vector<UnifiedCell> out;
         for (HandmadeCell& h : a.cells) {
             out.push_back(std::move(h.cell));

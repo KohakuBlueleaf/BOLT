@@ -52,6 +52,17 @@ namespace solve_truth {
         };
     }
 
+    // The fog room with the room's bins and the fog's bins different (0: the run's).
+    inline SceneMaker fog_room_scene_k(bolt::Real sigma, bolt::Real g, int room_K, int fog_K) {
+        return [sigma, g, room_K, fog_K](const SceneCounts& c) {
+            MadeScene m;
+            m.cells = fog_room::cells({sigma, {0.8, 0.8, 0.8}, g}, c.n, room_K > 0 ? room_K : c.K, c.lp,
+                                      c.ld, c.stream, 0, fog_K > 0 ? fog_K : c.K);
+            m.note = "the fog room, room K " + std::to_string(room_K) + ", fog K " + std::to_string(fog_K);
+            return m;
+        };
+    }
+
     inline std::vector<std::pair<std::string, SceneMaker>> extra_scenes() {
         std::vector<std::pair<std::string, SceneMaker>> list;
         // The front end's kinds (checks/frontend/kinds_solve_scenes.hpp): the empty space with
@@ -75,7 +86,11 @@ namespace solve_truth {
                 {"fog_fwd08", fog_room_scene(1.2, 0.8)},
                 {"fog_back08", fog_room_scene(1.2, -0.8)},
                 {"fog_thin", fog_room_scene(0.2 / 1.5, 0.3)},
-                {"fog_thick", fog_room_scene(5.0 / 1.5, 0.3)}}) {
+                {"fog_thick", fog_room_scene(5.0 / 1.5, 0.3)},
+                {"fogk_back05_f16", fog_room_scene_k(1.2, -0.5, 0, 16)},
+                {"fogk_back05_r16", fog_room_scene_k(1.2, -0.5, 16, 0)},
+                {"fogk_thin_f16", fog_room_scene_k(0.2 / 1.5, 0.3, 0, 16)},
+                {"fogk_thin_r16", fog_room_scene_k(0.2 / 1.5, 0.3, 16, 0)}}) {
             list.push_back(std::move(e));
         }
         return list;
