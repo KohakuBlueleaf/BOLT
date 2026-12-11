@@ -31,7 +31,7 @@ namespace bolt {
     // The block size by the counts (6.1): the smallest power of two b for which the
     // factorisation's count n_c^3 / 3 (a channel) is not above eight applications of T
     // (`apply_values`, the values one application touches); COARSE_FACE if none.
-    int coarse_block_size(const AssembledScene& scene, Real apply_values, int* unknowns);
+    int coarse_block_size(const AssembledScene& scene, Count apply_values, int* unknowns);
 
     class CoarseLevel {
     public:
@@ -52,8 +52,8 @@ namespace bolt {
         // Counts of values touched, a channel: the set-up's products (without the
         // factorisation and the APPLY passes) and one correction (without the APPLY
         // pass); and the APPLY passes of the set-up.
-        Real build_count() const { return build_count_; }
-        Real correction_count() const { return correction_count_; }
+        Count build_count() const { return build_count_; }
+        Count correction_count() const { return correction_count_; }
         // The values of the coarse rows R T it holds (the factors of A_c are n_c^2 a channel).
         long row_values() const { return static_cast<long>(rt_.size()); }
         long apply_passes() const { return apply_passes_; }
@@ -66,7 +66,7 @@ namespace bolt {
         const Transport& transport_;
         int nc_ = 0;
         bool has_apply_ = false;
-        Real build_count_ = 0.0, correction_count_ = 0.0;
+        Count build_count_ = 0.0, correction_count_ = 0.0;
         long apply_passes_ = 0;
         // By global entry: its coarse block (-1 for an in-entry); by block: its
         // out-entries and the share of the block's measure each holds.

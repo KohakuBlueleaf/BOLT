@@ -14,7 +14,7 @@ namespace bolt {
         row.draws = s.lattice_lines + s.reader_events;
         row.matrices.push_back(
             {"reads of the field (in-entries, out-fields, rows)", 0.0, 0,
-             static_cast<Real>(s.reads + s.table_reads + s.row_reads)});
+             static_cast<Count>(s.reads + s.table_reads + s.row_reads)});
         row.seconds = read.seconds;
         row.note = "primary lines " + std::to_string(read.primary_lines) + ", lattice lines " +
                    std::to_string(s.lattice_lines) + ", connections " +
@@ -28,7 +28,7 @@ namespace bolt {
         const ChannelCounts& n = c.channel;
         if (n.faces_tested + n.live_faces_tested > 0) {
             c.geometric.push_back({"faces tested by the lines' steps (channels)",
-                                   static_cast<Real>(n.faces_tested + n.live_faces_tested)});
+                                   static_cast<Count>(n.faces_tested + n.live_faces_tested)});
         }
         if (!c.matrices.empty()) {
             c.multiply_adds = 0.0;
@@ -49,7 +49,8 @@ namespace bolt {
         // The sums of rows, by class; the geometric operations by unit in the order met.
         struct Totals {
             long lines = 0, segments = 0, events = 0, draws = 0;
-            Real geometric = 0.0, multiply_adds = 0.0, stored = 0.0, seconds = 0.0;
+            Count geometric = 0.0, multiply_adds = 0.0, stored = 0.0;
+            Real seconds = 0.0;
             std::vector<NamedCount> by_unit;
 
             void add(const StageCost& c) {
