@@ -1,0 +1,55 @@
+#include "bolt/material/shading.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace bolt {
+
+    namespace {
+
+        // The cosine above its horizon a bent normal puts the viewer at (13.4).
+        constexpr Real BEND_COSINE = 0.01;
+
+    }  // namespace
+
+    Vec3 raised_normal(Vec3 n_g, Vec3 n, Vec3 wo) {
+        const Real iz = dot(wo, n_g);
+        const Real t = std::min<Real>(0.9 * iz, 0.01);
+        const Vec3 r = (2.0 * dot(n, wo)) * n - wo;
+        if (dot(r, n_g) >= t) {
+            return n;
+        }
+        // The unit part of n across n_g, and the angle that puts the reflection at t.
+        const Vec3 across = n - dot(n, n_g) * n_g;
+        const Real len = length(across);
+        if (!(len > 0.0)) {
+            return n;
+        }
+        const Vec3 x = (1.0 / len) * across;
+        const Real ix = dot(wo, x);
+        const Real a = ix * ix + iz * iz, b = 2.0 * (a + iz * t),
+                   c = (iz + t) * (iz + t);
+        const Real root = std::sqrt(std::max<Real>(0.0, b * b - 4.0 * a * c));
+        const Real nz2 = ix >= 0.0 ? (b - root) / (4.0 * a) : (b + root) / (4.0 * a);
+        const Real nz = std::sqrt(std::max<Real>(0.0, nz2));
+        const Real nx = std::sqrt(std::max<Real>(0.0, 1.0 - nz2));
+        return normalize(nx * x + nz * n_g);
+    }
+
+    ShadingNormals shading_normals(Vec3 n_g, Vec3 n_s, Vec3 wo) {
+        // Turned to the geometric normal's side.
+        Vec3 n = dot(n_s, n_g) < 0.0 ? -1.0 * n_s : n_s;
+        // A viewer below the shading normal's horizon: the normal bent toward it, in the
+        // plane of the two, until the viewer lies BEND_COSINE above.
+        const Real cos_o = dot(wo, n);
+        if (cos_o < 0.0) {
+            const Vec3 q = normalize(n - cos_o * wo);
+            n = normalize(BEND_COSINE * wo + std::sqrt(1.0 - BEND_COSINE * BEND_COSINE) * q);
+        }
+        ShadingNormals out;
+        out.diffuse = n;
+        out.glossy = raised_normal(n_g, n, wo);
+        return out;
+    }
+
+}  // namespace bolt

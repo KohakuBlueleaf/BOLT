@@ -83,6 +83,7 @@ namespace {
         {"check_rough_reciprocity", "1e-12"},
         {"check_rough_tables", "2e-3"},
         {"check_glass_law", "1e-12"},
+        {"check_shading_law", "1e-9"},
         {"polygon_vertex_merge", "1e-14"},
         {"convex_touch_overlap", "1e-12"},
         {"canonical_vertex_merge", "1e-12"},

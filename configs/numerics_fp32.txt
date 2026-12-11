@@ -45,6 +45,7 @@ check_medium_law = 1e-05
 check_rough_reciprocity = 0.000345266983
 check_rough_tables = 0.002
 check_glass_law = 0.000345266983
+check_shading_law = 0.000345266983
 polygon_vertex_merge = 5.36870912e-06
 convex_touch_overlap = 0.000345266983
 canonical_vertex_merge = 0.000345266983

@@ -59,6 +59,11 @@ namespace bolt {
         // The texture coordinates of the three corners (glTF's: (0, 0) the image's upper
         // left); read where the material has a texture.
         std::array<Vec2, 3> uv{};
+        // The unit normals at the three corners (docs/implementation.md 13.4), interpolated
+        // by the barycentric weights at a hit for the lobes' normal; none (all 0) for a
+        // flat triangle, whose geometric normal the lobes take.
+        std::array<Vec3, 3> normal{};
+        bool smooth() const { return dot(normal[0], normal[0]) > 0.0; }
     };
 
     // A pinhole camera: pixel (i, j) of width x height looks along

@@ -2564,6 +2564,75 @@ leaves the body at a grazing angle is lost to the microfacets' shadowing as the 
 **Scenes.** Three frosted balls (roughness 0.1, 0.3, 0.6) before a red box and a green ball under
 a ceiling panel; a frosted slab before the same box and ball.
 
+### 13.4 Shading normals (smooth-shaded balls and cylinders)
+
+**The data.** A triangle may carry a unit normal at each corner (`Triangle::normal`; none, all
+0, for a flat triangle, whose behaviour is unchanged to the bit). At a hit the interpolated
+normal `n_s = normalize(w_0 n_0 + w_1 n_1 + w_2 n_2)`, `w` the barycentric weights, is the
+shading normal. A mesh gets its vertex normals from `smooth_shade` (the average of the area-
+weighted face normals of the triangles that share a vertex and lie within a crease angle of the
+face: a ball's all, a cylinder's side but not its caps).
+
+**What the geometry decides and what the lobes take.** The geometric normal decides the side
+(front or back, inside or outside), the hits and every offset-free rule of the earlier
+sections; the lobes (their cosines, their sampling, the Fresnel angles) take the normals below.
+All of them are turned to the geometric normal's side, `n_g` the one facing the line, `wo` the
+direction toward the viewer.
+- The diffuse normal `n_d`: `n_s` turned to `n_g`'s side; where the viewer lies below its
+  horizon (`wo . n_s < 0` with `wo . n_g > 0`: the silhouette of a smooth mesh) bent toward the
+  viewer in their plane until the viewer is 0.01 above the horizon, `n_d = 0.01 wo + sqrt(1 -
+  0.01^2) q`, `q` the unit vector orthogonal to `wo` in the plane of `wo` and `n_s`, on `n_s`'s
+  side. A Lambert surface takes `n_d`.
+- The glossy normal `n_l`: `n_d` raised where the mirror reflection `R = 2 (n.wo) n - wo` of the
+  viewer would leave below the geometric surface by less than `t = min(0.9 wo.n_g, 0.01)`
+  (`R . n_g < t`): rotated toward `n_g`, in their plane, just far enough that `R' . n_g = t`.
+  With `X` the unit part of `n_d` across `n_g`, `I_x = wo . X`, `I_z = wo . n_g`, `a = I_x^2 + I_z^2`,
+  `b = 2 (a + I_z t)`, `c = (I_z + t)^2`: `n' = N_x X + N_z n_g`, `N_z^2 = (b - sqrt(b^2 - 4 a c)) /
+  (4 a)` for `I_x >= 0` (plus for `I_x < 0`), `N_x = sqrt(1 - N_z^2)`. A mirror, a smooth
+  dielectric, a metal, the glossy part of the metallic-roughness law and both lobes of a frosted
+  dielectric take `n_l`; the metallic-roughness law takes it for its diffuse base as well (one
+  normal for the law: the two differ only where the raising acts).
+
+**The rule for a direction.** A direction `w` that the lobe puts on one side of the surface
+(`w . n_lobe` of one sign) while it lies on the other side of the geometric surface (`w . n_g` of
+the other) is dropped, wherever it comes from: a drawn continuation or a branch (a mirror's, a
+glass's reflection or refraction) ends the path (the line is absorbed; a particle's flux is
+booked absorbed), a point of an emitter that next-event estimation draws gives nothing. This
+keeps light from leaking through a surface the geometry does not open and from lighting a front
+from an emitter behind it. What it costs is darkening, and the darkening is bounded by what the
+rule says: nothing is made. For a Lambert surface the lobe's cosine-weighted share that falls
+below the geometric surface when the two normals make the angle `tau` is `(1 - cos tau) / 2` (the
+part of the unit disc outside the ellipse `x^2 / cos^2 tau + y^2 = 1`), so a smooth-shaded
+Lambert ball in a room that emits 1 and reflects nothing shows `rho (1 + cos tau) / 2` at a pixel
+whose viewer lies above the shading horizon, and `rho` as the mesh is refined (`tau` falls with
+the facet's angle); a mirror ball shows `k` at every pixel, silhouette included, because the
+raised normal keeps the reflection above the surface; and a smooth-shaded ball of glass has no
+total reflection trapped between facets.
+
+**The same in the cell.** The cell side of a material comes later (behind the unified cell);
+when it does it takes this rule as stated here: it is a statement about a surface point, its
+normals and two directions, made once in `material/shading`.
+
+**Identities (checks `shading_law`, `shading_control`, `particles_ledger`).**
+- the law: `raised_normal` unit, `R' . n_g = t` where it acts and the identity where it does
+  not, never farther from `n_g` than the normal it raises; the bend puts the viewer at 0.01.
+- the furnace: the smooth-shaded Lambert ball shows `rho (1 + cos tau) / 2` per pixel (the
+  angle from the interpolated normal at the hit), its mean falling toward `rho` as the facets
+  shrink (8 x 16, 16 x 32, 32 x 64 facets) and no pixel above `rho`; the mirror ball `k` at every
+  pixel; the smooth-shaded glass ball the smooth value `F + (1 - F) c` at the pixels met at a
+  cosine of 0.5 or more, where the flat-faced ball traps and misses it.
+- the three forms of the direct light agree on a scene of a smooth-shaded Lambert ball and
+  cylinder and a smooth-shaded rough ball (the rule of the dropped direction is the same in
+  sampling and in next-event estimation).
+- the particles' ledger closes with the dropped flux booked absorbed.
+- a flat-faced scene's picture is bit-identical to the one before.
+
+**Scenes.** `shading_normals`: a coarse smooth-shaded ball (12 x 24 facets), a smooth-shaded
+cylinder (24 sides) and a smooth-shaded rough ball in the room, and `shading_normals_flat`, the
+same meshes with their flat normals (the picture beside it); the balls of the scenes of 13.1 to
+13.3 are smooth-shaded; `shaded_furnace` is the furnace room with a ball of chosen facets and
+material.
+
 ### 13.5 Opacity (alpha masked and blended surfaces)
 
 **The material.** Any surface of a material with `alphaMode` MASK or BLEND (glTF 2.0): the alpha of

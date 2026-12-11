@@ -38,12 +38,21 @@ namespace bolt {
         // smooth dielectric, the branch drawn by u in [0, 1): the new direction, the
         // weight it carries (radiance form with the factor of the index, else flux) and
         // whether it is inside the body after.
+        // `dropped`: the branch leaves on the wrong side of the geometric surface (13.4).
         struct GlassBranch {
             Vec3 direction;
             Colour weight;
             bool inside = false;
+            bool dropped = false;
         };
-        GlassBranch glass_branch(int i, bool back, Vec3 d, Real u, bool radiance) const;
+        GlassBranch glass_branch(int i, bool back, Vec3 d, Real u, bool radiance,
+                                 Vec3 point) const;
+        // True if triangle i has vertex normals (13.4).
+        bool shaded(int i) const;
+        // The mirror's branch of a line arriving along d at triangle i (met from the front
+        // at `point`, geometric normal `facing`): the reflected direction about the glossy
+        // normal, `*dropped` set where it leaves below the geometric surface (13.4).
+        Vec3 mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, bool* dropped) const;
         // The body's volume factor over a segment of length l inside triangle i's glass.
         Colour glass_volume(int i, Real length) const;
         PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE,

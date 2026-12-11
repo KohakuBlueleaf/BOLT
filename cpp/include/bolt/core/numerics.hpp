@@ -153,6 +153,8 @@ namespace bolt {
         // Check glass_law: the Fresnel term, Snell's law and the directions of the smooth
         // dielectric (relative to 1).
         Real check_glass_law;
+        // Check shading_law: the lobes' normals at a hit with vertex normals (relative to 1).
+        Real check_shading_law;
         // After a clip, vertices closer than this (relative to the polygon's
         // extent) are one.
         Real polygon_vertex_merge;

@@ -349,7 +349,7 @@ namespace bolt {
                     bool branch = false;
                     // A glTF surface's drawn direction (13.1, 13.2), taken at the next
                     // step, and whether the particle is inside a body.
-                    bool drawn = false, inside = false;
+                    bool drawn = false, inside = false, ended = false;
                     Vec3 drawn_d;
                     for (int k = 0;; ++k) {
                         if (k > 0) {
@@ -483,6 +483,7 @@ namespace bolt {
                             kept = carried * sc.weight;
                             drawn = true;
                             drawn_d = sc.direction;
+                            ended = !(sc.pdf > 0.0);
                         } else if (!collide && tr.glass(hit)) {
                             // A smooth dielectric (13.2): the segment inside a body
                             // takes its volume's factor, then one branch is drawn with
@@ -492,11 +493,35 @@ namespace bolt {
                                 carried = carried * tr.glass_volume(hit, t);
                             }
                             const ControlTracer::GlassBranch b = tr.glass_branch(
-                                hit, back, d, u(k + 1, PURPOSE_BRANCH), false);
+                                hit, back, d, u(k + 1, PURPOSE_BRANCH), false, p);
                             kept = carried * b.weight;
                             inside = b.inside;
                             drawn = true;
                             drawn_d = b.direction;
+                            ended = b.dropped;
+                        } else if (!collide && branch && tr.shaded(hit)) {
+                            // A mirror with vertex normals: the branch about the glossy
+                            // normal, dropped where it leaves below the geometric surface
+                            // (13.4).
+                            bool dropped = false;
+                            const Vec3 dm =
+                                tr.mirror_branch(hit, p, ev.surface.normal, d, &dropped);
+                            drawn = true;
+                            drawn_d = dm;
+                            ended = dropped;
+                        } else if (!collide && !branch && tr.shaded(hit)) {
+                            // A Lambert surface with vertex normals: the direction is drawn
+                            // here (the next step's keys) and dropped where it leaves below
+                            // the geometric surface (13.4).
+                            const Vec3 dl = tr.sample(
+                                ev, {u(k + 1, PURPOSE_DIRECTION_U),
+                                     u(k + 1, PURPOSE_DIRECTION_V)});
+                            drawn = true;
+                            drawn_d = dl;
+                            ended = !(dot(dl, ev.surface.normal) > 0.0);
+                        }
+                        if (ended) {
+                            kept = Colour{};
                         }
                         const Colour lost = flux - kept;
                         if (next.region >= 0) {
@@ -506,6 +531,9 @@ namespace bolt {
                         flux = kept;
                         scattered = scattered || !branch;
                         own = next;
+                        if (ended) {
+                            break;  // dropped (13.4): its flux is booked as absorbed
+                        }
                         if (k + 1 == tr.cut()) {
                             led.cut.add(flux);
                             if (next.region >= 0) {

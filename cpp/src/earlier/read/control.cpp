@@ -16,6 +16,7 @@
 #include "bolt/material/medium.hpp"
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
+#include "bolt/material/shading.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/scenes.hpp"
 
@@ -81,6 +82,22 @@ namespace bolt {
             const Real v = (d11 * d20 - d01 * d21) / den;
             const Real w = (d00 * d21 - d01 * d20) / den;
             return {Real(1.0 - v - w), v, w};
+        }
+
+        // The lobes' normals at the point p of triangle i hit along the viewer's wo (13.4):
+        // on the facing geometric normal's side, from the interpolated vertex normals.
+        ShadingNormals normals_at(const Triangle& t, Vec3 facing, Vec3 p, Vec3 wo) {
+            const Vec3 w = barycentric(t.p, p);
+            const Vec3 ns =
+                normalize(w.x * t.normal[0] + w.y * t.normal[1] + w.z * t.normal[2]);
+            return shading_normals(facing, ns, wo);
+        }
+
+        // A frame about the unit vector n.
+        Frame frame_about(Vec3 n) {
+            const Vec3 a = std::abs(n.x) < 0.9 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
+            const Vec3 t1 = normalize(cross(a, n));
+            return {t1, cross(n, t1), n};
         }
 
     }  // namespace
@@ -272,12 +289,16 @@ namespace bolt {
     }
 
     ControlTracer::GlassBranch ControlTracer::glass_branch(int i, bool back, Vec3 d,
-                                                           Real u, bool radiance) const {
+                                                           Real u, bool radiance,
+                                                           Vec3 point) const {
         guard::touch();
-        const Material& m = scene_.materials[static_cast<std::size_t>(
-            scene_.triangles[static_cast<std::size_t>(i)].material)];
+        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
+        const Material& m = scene_.materials[static_cast<std::size_t>(tri.material)];
         const Frame& f = frame_[static_cast<std::size_t>(i)];
-        const Vec3 n = back ? -1.0 * f.m : f.m;
+        const Vec3 facing = back ? -1.0 * f.m : f.m;
+        // The lobe's normal: the facing one, or with vertex normals the glossy one (13.4).
+        const Vec3 n =
+            tri.smooth() ? normals_at(tri, facing, point, -1.0 * d).glossy : facing;
         // The front is the outside (index 1), the back the inside.
         const Real n_i = back ? m.ior : Real(1.0), n_t = back ? Real(1.0) : m.ior;
         const DielectricInterface x = dielectric_interface(d, n, n_i, n_t);
@@ -291,6 +312,24 @@ namespace bolt {
             out.weight = refraction_weight(m, n_i, n_t, radiance);
             out.inside = !back;
         }
+        out.dropped = tri.smooth() && !same_side(facing, n, out.direction);
+        return out;
+    }
+
+    bool ControlTracer::shaded(int i) const {
+        return scene_.triangles[static_cast<std::size_t>(i)].smooth();
+    }
+
+    Vec3 ControlTracer::mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d,
+                                      bool* dropped) const {
+        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
+        *dropped = false;
+        if (!tri.smooth()) {
+            return sharp_branch(facing, d);
+        }
+        const Vec3 n = normals_at(tri, facing, point, -1.0 * d).glossy;
+        const Vec3 out = sharp_branch(n, d);
+        *dropped = !same_side(facing, n, out);
         return out;
     }
 
@@ -402,7 +441,15 @@ namespace bolt {
                                         static_cast<std::uint64_t>(drawn), 0,
                                         PURPOSE_BRANCH);
                 ++drawn;
-                const GlassBranch b = glass_branch(i, back, d, u, true);
+                const GlassBranch b = glass_branch(i, back, d, u, true, o + t * d);
+                if (b.dropped) {
+                    // The branch leaves on the wrong side of the geometric surface:
+                    // dropped, the line is absorbed (13.4).
+                    PathEvent lost;
+                    lost.kind = PathEvent::ABSORBED;
+                    lost.passage = pass;
+                    return lost;
+                }
                 pass.weight = pass.weight * b.weight;
                 pass.sharp += 1;
                 inside = b.inside;
@@ -437,7 +484,14 @@ namespace bolt {
             pass.weight = pass.weight * e.surface.rho;
             pass.sharp += 1;
             o = e.surface.point;
-            d = sharp_branch(e.surface.normal, d);
+            bool dropped = false;
+            d = mirror_branch(i, o, e.surface.normal, d, &dropped);
+            if (dropped) {
+                PathEvent lost;
+                lost.kind = PathEvent::ABSORBED;
+                lost.passage = pass;
+                return lost;
+            }
             skip = plane_[static_cast<std::size_t>(i)];
         }
     }
@@ -460,6 +514,14 @@ namespace bolt {
             return PI * phase(dot(at.along, toward),
                               scene_.media[static_cast<std::size_t>(at.medium)].g);
         }
+        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(at.surface.piece)];
+        if (tri.smooth()) {
+            // The cosine against the bent shading normal, for a direction above the
+            // geometric surface as well (13.4).
+            const Vec3 n = normals_at(tri, at.surface.normal, at.surface.point,
+                                      -1.0 * at.along).diffuse;
+            return same_side(at.surface.normal, n, toward) ? dot(n, toward) : Real(0.0);
+        }
         return dot(at.surface.normal, toward);
     }
 
@@ -469,6 +531,12 @@ namespace bolt {
             return phase_direction(
                 at.along, scene_.media[static_cast<std::size_t>(at.medium)].g, u);
         }
+        const Triangle& tri = scene_.triangles[static_cast<std::size_t>(at.surface.piece)];
+        if (tri.smooth()) {
+            const Vec3 n = normals_at(tri, at.surface.normal, at.surface.point,
+                                      -1.0 * at.along).diffuse;
+            return lambert_direction(frame_about(n), false, u);
+        }
         return lambert_direction(frame_[static_cast<std::size_t>(at.surface.piece)],
                                  at.surface.back, u);
     }
@@ -477,15 +545,24 @@ namespace bolt {
                                    bool radiance) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
-        Material m = scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)];
+        const Triangle& tri = scene_.triangles[i];
+        Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
         m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-        const Frame side = side_frame(frame_[i], at.surface.back);
+        // The lobes' normal: the facing geometric one, or the glossy one (13.4).
+        const Frame side = tri.smooth()
+                               ? frame_about(normals_at(tri, at.surface.normal,
+                                                        at.surface.point, wo).glossy)
+                               : side_frame(frame_[i], at.surface.back);
+        LawSample s;
         if (is_rough_dielectric(m)) {
-            const LawSample s = rough_dielectric_sample(m, side, at.surface.back, wo,
-                                                        key.lobe, key.u, radiance);
-            return {s.direction, s.weight, s.pdf};
+            s = rough_dielectric_sample(m, side, at.surface.back, wo, key.lobe, key.u,
+                                        radiance);
+        } else {
+            s = rough_sample(m, side, wo, key.lobe, key.u);
         }
-        const LawSample s = rough_sample(m, side, wo, key.lobe, key.u);
+        if (tri.smooth() && s.pdf > 0.0 && !same_side(at.surface.normal, side.m, s.direction)) {
+            return {};
+        }
         return {s.direction, s.weight, s.pdf};
     }
 
@@ -493,16 +570,27 @@ namespace bolt {
                                     bool radiance) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
-        Material m = scene_.materials[static_cast<std::size_t>(scene_.triangles[i].material)];
+        const Triangle& tri = scene_.triangles[i];
+        Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
         m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-        const Frame side = side_frame(frame_[i], at.surface.back);
+        const Frame side = tri.smooth()
+                               ? frame_about(normals_at(tri, at.surface.normal,
+                                                        at.surface.point, wo).glossy)
+                               : side_frame(frame_[i], at.surface.back);
+        if (tri.smooth() && !same_side(at.surface.normal, side.m, wi)) {
+            return {};
+        }
+        Response out;
         if (is_rough_dielectric(m)) {
             const LawResponse r =
                 rough_dielectric_response(m, side, at.surface.back, wo, wi, radiance);
-            return {r.f, r.pdf};
+            out = {r.f, r.pdf};
+        } else {
+            const LawResponse r = rough_response(m, side, wo, wi);
+            out = {r.f, r.pdf};
         }
-        const LawResponse r = rough_response(m, side, wo, wi);
-        return {r.f, r.pdf};
+        out.cosine = std::abs(dot(side.m, wi));
+        return out;
     }
 
     Real ControlTracer::light_pdf(const PathEvent& hit, Vec3 x) const {

@@ -60,6 +60,9 @@ namespace bolt {
     struct Response {
         Colour f;
         Real pdf = 0.0;
+        // |wi . n| against the normal the lobe took (the facing normal, or with vertex
+        // normals the glossy one, 13.4).
+        Real cosine = 0.0;
     };
 
     // True for a tracer that holds surfaces of the glTF model: it answers scatter,
@@ -254,7 +257,7 @@ namespace bolt {
                         cos_p = tr.response(ev, wn);
                     } else if constexpr (has_law<Tracer>) {
                         r = tr.respond(ev, wo, wn);
-                        cos_p = r.pdf > 0.0 ? std::abs(dot(at.normal, wn)) : Real(0.0);
+                        cos_p = r.pdf > 0.0 ? r.cosine : Real(0.0);
                     }
                     if (cos_p > 0.0) {
                         stats.shadow_rays += 1;
@@ -288,6 +291,13 @@ namespace bolt {
                 }
                 const Vec3 d =
                     tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
+                if constexpr (has_law<Tracer>) {
+                    // A direction on the other side of the geometric surface than the
+                    // shading normal puts it is dropped (13.4).
+                    if (ev.medium < 0 && !(dot(d, at.normal) > 0.0)) {
+                        return L;
+                    }
+                }
                 combined = false;
                 ev = follow(ev, d, k + 1);
                 continue;

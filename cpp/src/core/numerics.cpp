@@ -67,6 +67,7 @@ namespace bolt {
             {"check_rough_reciprocity", &Numerics::check_rough_reciprocity, 1e-12},
             {"check_rough_tables", &Numerics::check_rough_tables, 2e-3},
             {"check_glass_law", &Numerics::check_glass_law, 1e-12},
+            {"check_shading_law", &Numerics::check_shading_law, 1e-9},
             {"polygon_vertex_merge", &Numerics::polygon_vertex_merge, 1e-14},
             {"convex_touch_overlap", &Numerics::convex_touch_overlap, 1e-12},
             {"canonical_vertex_merge", &Numerics::canonical_vertex_merge, 1e-12},
