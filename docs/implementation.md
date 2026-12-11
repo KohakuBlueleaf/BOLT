@@ -1006,6 +1006,44 @@ two solves (`S` and `dS`), the differences of both, the rule, the splits. The pr
 the last round are those of the interface with all the splits so far. With no leaf split
 they are those of the unrefined assembly.
 
+**The loop against uniform refinement** (the room and the room under a point light, K 4,
+`e` 0.3 only because at the read's present rule `D_dir` of the in-entries (about 0.15 `L`)
+lets nothing read below about 0.2; 1 M lamp lines; particles 32 batches of 32768; 192 x 108
+pixels, 32 samples, the rays-only truth at 128). Field against the particles by 4 x 4 tiles
+a face (blocks of entries; error: the tally's and the lamp side's scatter): mean |field -
+tally| / tally and the rms of z (1 is noise); picture against the truth by 8 x 8 blocks:
+mean deviation in % of the mean, and blocks beyond 3 standard errors of 336. The loop starts
+at n 4; `r` is the rounds that split (cut: the 8 given); work is the values touched by all
+the solves of all rounds.
+
+    room             entries  tiles  z     picture %   blocks  work
+    uniform n 4       12.4k   0.0218 3.59  -0.215      148     4.8e6
+    uniform n 8       40.0k   0.0132 1.54  -0.105       89     2.3e7
+    uniform n 12      80.6k   0.0098 1.16  -0.074       34     6.6e7
+    uniform n 16     137.9k   0.0091 1.11  -0.036       12     1.5e8
+    uniform n 20     209.5k   0.0087 1.08  -0.042        8     2.8e8
+    loop T 0.7        38.5k   0.0073 1.03  -0.071       75     2.2e8   (ended, 7 rounds)
+    loop T 0.5       176.2k   0.0083 1.08  -0.016       10     2.0e9   (cut)
+
+    room_point       entries  tiles  z     picture %   blocks  work
+    uniform n 4       12.4k   0.0109 1.92  +0.144        7     4.6e6
+    uniform n 8       40.0k   0.0107 1.37  +0.054        4     2.3e7
+    uniform n 12      80.6k   0.0100 1.36  +0.057        3     6.6e7
+    uniform n 16     137.9k   0.0102 1.32  +0.075        4     1.5e8
+    loop T 0.7       311.6k   0.0091 1.30   0.000        3     1.7e9   (cut)
+    loop T 0.5      1365k     0.0094 1.31  +0.014        3     1.2e10  (cut)
+
+On the room the loop reaches the field's noise floor with about half the entries of the
+uniform grid (38.5k against 80k to 138k), and its picture ties the uniform one of twice the
+entries in the mean deviation but not in blocks beyond 3 standard errors (75 against 34); it
+does not win in work, because every round assembles from nothing (95 % of the loop's time;
+the assembly's cost grows about as the pieces' 1.6 power) and the builder's cache lives one
+call; an incremental assembly and a cache kept between rounds are what it needs. On the room
+under a point light the uniform grid is already at the floor (z 1.3 to 1.4 from n 6), the
+picture's deviation is within 0.15 % at every count, and the loop splits on (3k to 14k leaves,
+mostly found at an edge) without lowering either: there it only costs. Arrangements with a
+sharp cell (a mirror, glass) wait for the lamp side's change of 6.6.
+
 ### 6.4 The solve on unified cells
 
 The solve of section 6 and 6.1 on the unified cell (module `fieldsolve`, after the assembly
