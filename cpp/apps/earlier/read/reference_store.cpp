@@ -8,8 +8,8 @@
 //   keys    particles (a batch's, 125000), batches (8), first (the number of the first
 //           batch, 0: another value is an independent run), max_bytes (the bound of the
 //           file's size) and budget (seconds of the run): with either, a probe of some
-//           thousand particles (at most 20 s) measures the crossings and the seconds a
-//           particle, and the particles are the fewest of `particles` x batches, what fits
+//           thousand particles (runs of 500, 1 and 2000) measures the crossings and the
+//           seconds a particle and a batch's set-up, and the particles are the fewest of `particles` x batches, what fits
 //           max_bytes (40 bytes a crossing) and what fits budget, each at 0.8 of what the
 //           probe says, in `batches` batches; the probe and the count chosen are printed
 //           and the count is in the file's block headers.
@@ -84,47 +84,63 @@ int main(int argc, char** argv) {
                 batches, per_batch, first, omp_get_max_threads());
     std::fflush(stdout);
     if (budget > 0.0 || max_bytes > 0.0) {
-        // The probe: some thousand particles of each source that is made, not stored (their
-        // numbers are far above any batch's, so that the stream is no batch's), stopped
-        // after PROBE_SECONDS; it gives the seconds and the crossings a particle.
-        const long chunk = 500, wanted = 4000;
-        const Real probe_seconds = 20.0;
-        Real seconds_each = 0.0, crossings_each = 0.0;
+        // The probe: runs of the particles of each source that is made (500, then 1, then
+        // 2000), not stored (their numbers are far above any batch's, so that the stream is
+        // no batch's); each run builds the tracer, so the run of one particle is the set-up
+        // a batch pays and the difference of the last two the seconds of the rest. It gives
+        // the seconds a particle, the set-up and the crossings a particle.
+        Real seconds_each = 0.0, setup_each = 0.0, crossings_each = 0.0;
         for (const std::uint32_t source : {REFERENCE_LAMPS, REFERENCE_ENVIRONMENT}) {
             if (!(source == REFERENCE_LAMPS ? lamps : environment)) {
                 continue;
             }
             std::vector<long> seen(static_cast<std::size_t>(omp_get_max_threads()), 0);
             const auto count = [&](int t, const Crossing&) { seen[static_cast<std::size_t>(t)] += 1; };
-            long n = 0;
-            const auto p0 = std::chrono::steady_clock::now();
-            Real elapsed = 0.0;
-            while (n < wanted && elapsed < probe_seconds) {
-                const long at = (1L << 40) + n;
+            const auto run = [&](long n, long at) {
+                const auto p0 = std::chrono::steady_clock::now();
                 if (source == REFERENCE_LAMPS) {
-                    trace_particles(scene, chunk, at, count);
+                    trace_particles(scene, n, at, count);
                 } else {
-                    trace_environment_particles(scene, chunk, at, count);
+                    trace_environment_particles(scene, n, at, count);
                 }
-                n += chunk;
-                elapsed = std::chrono::duration<Real>(std::chrono::steady_clock::now() - p0).count();
+                return std::chrono::duration<Real>(std::chrono::steady_clock::now() - p0).count();
+            };
+            // The first run (500) warms what a first run builds once and counts the
+            // crossings; then one particle (the set-up a batch pays) and 2000 (the
+            // seconds of the rest); the last two are left out if the first took over 20 s.
+            const long warm_n = 500, long_n = 2000;
+            const Real t_warm = run(warm_n, 1L << 40);
+            Real c = t_warm / static_cast<Real>(warm_n), a = 0.0;
+            long n = warm_n;
+            if (t_warm < 20.0) {
+                const Real t_one = run(1, (1L << 40) + 1000000);
+                const Real t_long = run(long_n, (1L << 40) + 2000000);
+                n += 1 + long_n;
+                if (t_long > t_one) {
+                    c = (t_long - t_one) / static_cast<Real>(long_n - 1);
+                    a = t_one;
+                }
             }
             long crossings = 0;
             for (const long v : seen) {
                 crossings += v;
             }
-            seconds_each += elapsed / static_cast<Real>(n);
+            seconds_each += c;
+            setup_each += a;
             crossings_each += static_cast<Real>(crossings) / static_cast<Real>(n);
         }
-        // What fits: the bytes (40 a crossing) and the budget of seconds, each taken at
-        // PROBE_MARGIN of what the probe says.
+        // What fits: the bytes (40 a crossing) and the budget of seconds (the batches' set-ups
+        // taken out), each at `margin` of what the probe says.
         const Real margin = 0.8;
         Real fits = static_cast<Real>(per_batch) * batches;
         const Real by_bytes = max_bytes > 0.0 ? margin * max_bytes / (40.0 * crossings_each) : fits;
-        const Real by_time = budget > 0.0 ? margin * budget / seconds_each : fits;
-        std::printf("  probe: %.1f crossings a particle, %.4g particles/s; asked %.0f particles; "
-                    "fit to %.4g bytes: %.0f; fit to %.0f s: %.0f\n",
-                    crossings_each, 1.0 / seconds_each, fits, max_bytes, by_bytes, budget, by_time);
+        const Real by_time =
+            budget > 0.0 ? std::max<Real>(0.0, margin * budget - batches * setup_each) / seconds_each
+                         : fits;
+        std::printf("  probe: %.1f crossings a particle, %.4g particles/s, a batch's set-up %.1f s; "
+                    "asked %.0f particles; fit to %.4g bytes: %.0f; fit to %.0f s: %.0f\n",
+                    crossings_each, 1.0 / seconds_each, setup_each, fits, max_bytes, by_bytes,
+                    budget, by_time);
         fits = std::min(fits, std::min(by_bytes, by_time));
         per_batch = std::max<long>(static_cast<long>(fits / batches), 500);
         std::printf("  taken: %d batches of %ld particles = %ld\n", batches, per_batch,
