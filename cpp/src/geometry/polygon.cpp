@@ -276,6 +276,18 @@ namespace bolt {
         return p.x + G * p.y;
     }
 
+    Real centroid_key(const ConvexSet& s) {
+        Real total = 0.0, kx = 0.0;
+        for (const Polygon& p : s) {
+            for (std::size_t i = 1; i + 1 < p.size(); ++i) {
+                const Real a = 0.5 * cross(p[i] - p[0], p[i + 1] - p[0]);
+                total += a;
+                kx += a * canonical_key(Real(1.0 / 3.0) * (p[0] + p[i] + p[i + 1]));
+            }
+        }
+        return total != 0.0 ? kx / total : (s.empty() || s[0].empty() ? 0.0 : canonical_key(s[0][0]));
+    }
+
     ConvexSet canonical(const ConvexSet& s, Real drop_below) {
         ConvexSet out;
         for (const Polygon& raw : s) {
@@ -305,10 +317,13 @@ namespace bolt {
                 for (size_t i = 0; i < p.size() && p.size() >= 3; ++i) {
                     const Vec2 a = p[(i + p.size() - 1) % p.size()], v = p[i];
                     const Vec2 b = p[(i + 1) % p.size()];
-                    const Vec2 e1 = v - a, e2 = b - v;
-                    const Real c = std::fabs(cross(e1, e2));
-                    if (c <= numerics().canonical_collinear * std::sqrt(dot(e1, e1)) *
-                                 std::sqrt(dot(e2, e2))) {
+                    // The distance of v from the line through its neighbours (zero when the
+                    // neighbours are one point: v is then a spur).
+                    const Vec2 ab = b - a;
+                    const Real base = std::sqrt(dot(ab, ab));
+                    const Real distance = base > 0.0 ? std::fabs(cross(ab, v - a)) / base
+                                                     : std::sqrt(dot(v - a, v - a));
+                    if (distance <= numerics().canonical_collinear * extent(p)) {
                         p.erase(p.begin() + static_cast<long>(i));
                         changed = true;
                         break;
@@ -327,8 +342,10 @@ namespace bolt {
             std::rotate(p.begin(), p.begin() + static_cast<long>(first), p.end());
             out.push_back(std::move(p));
         }
-        std::sort(out.begin(), out.end(), [](const Polygon& a, const Polygon& b) {
-            return canonical_key(a[0]) < canonical_key(b[0]);
+        // The polygons ordered by their centroids: two polygons that share their first vertex
+        // (a cell cut by a line through a corner) are told apart by what is not rounding.
+        std::stable_sort(out.begin(), out.end(), [](const Polygon& a, const Polygon& b) {
+            return centroid_key({a}) < centroid_key({b});
         });
         return out;
     }

@@ -318,6 +318,15 @@ meets in a share under `1e-12` of the smaller leaf's area gives no piece, on eit
   everywhere.
 - The rule is the interface's: a shared part always has one set of pieces; the hand-over across a
   common piece is the identity in position, exactly (the value 1, and the direction proportion `Q`).
+- **The same set of polygons however it is made.** The pieces of a shared part are the same
+  polygons whichever cell is taken first and however the scene and each cell are placed (a rigid
+  motion moves nothing). A piece is held in a canonical form that no rounding can change: a vertex
+  within `canonical_collinear` of the line through its neighbours (a distance, a fraction of the
+  polygon's extent: an angle at a short edge is rounding) is left out, a vertex within
+  `canonical_vertex_merge` of another is that one, and the polygons of a piece and the pieces of
+  a leaf are ordered by their centroids (two pieces cut from one cell by a line through a corner
+  share their first vertex, which no order can rest on). The two sides of a piece are matched by
+  their overlap, not by their order, and have one area.
 
 **What the rule leaves** (`solve_truth` against the particles, K 4, 4 M lamp lines, the tally 32
 batches of 262144 particles: a face's error near 0.002; w is the flux-weighted systematic

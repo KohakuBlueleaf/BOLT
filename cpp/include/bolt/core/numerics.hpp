@@ -164,8 +164,9 @@ namespace bolt {
         // In a piece's canonical form, vertices closer than this (relative to
         // the polygon's extent) are one.
         Real canonical_vertex_merge;
-        // A vertex whose two edges make a sine at most this lies on a line
-        // and is left out.
+        // A vertex whose distance from the line through its two neighbours is at
+        // most this (a fraction of the polygon's extent) lies on that line and is
+        // left out (the distance, not the angle: a short edge's angle is rounding).
         Real canonical_collinear;
         // Two polygons share an edge (on one line and overlapping by more
         // than this, relative to the set's extent).

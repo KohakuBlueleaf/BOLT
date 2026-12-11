@@ -67,10 +67,13 @@ namespace bolt {
     // of area left out; a vertex whose two edges make a sine
     // under 1e-12 (on a line with its neighbours) left out; each polygon counter-clockwise
     // and started at its vertex of least s + g t (g the golden ratio's conjugate, an
-    // irrational slope); the polygons ordered by that key of their first vertex.
+    // irrational slope); the polygons ordered by that key of their centroids.
     ConvexSet canonical(const ConvexSet& s, Real drop_below);
     // The key of the canonical first vertex: s + g t.
     Real canonical_key(Vec2 p);
+    // The same key of a set's centroid (the polygons' areas as weights): the order of polygons
+    // and of pieces that no vertex's rounding can change.
+    Real centroid_key(const ConvexSet& s);
 
     // The connected components of a convex set: two polygons are in one component when they
     // share an edge of positive length (two edges on one line, to 1e-12 of the set's extent,

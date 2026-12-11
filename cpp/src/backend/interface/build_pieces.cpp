@@ -277,8 +277,8 @@ namespace bolt::interface_build {
                             }
                             std::sort(found.begin(), found.end(),
                                       [](const PositionPiece& x, const PositionPiece& y) {
-                                          return canonical_key(x.polygons[0][0]) <
-                                                 canonical_key(y.polygons[0][0]);
+                                          return centroid_key(x.polygons) <
+                                                 centroid_key(y.polygons);
                                       });
                             for (PositionPiece& piece : found) {
                                 itf.grid[fi][iu + nu * iv].push_back(
