@@ -59,9 +59,10 @@ namespace bolt {
         // emitted (by the lamps) + entered (the environment's particles that enter a
         // region) = absorbed + sink + cut.
         Colour emitted, entered, absorbed, sink, cut;
-        // Per region: flux emitted by and absorbed in its cell, flux crossing into and
-        // out of its faces.
-        std::vector<Colour> region_emitted, region_absorbed, region_in, region_out;
+        // Per region: flux emitted by, absorbed in and cut in its cell, flux crossing into
+        // and out of its faces.
+        std::vector<Colour> region_emitted, region_absorbed, region_cut, region_in,
+            region_out;
         // Events whose point lies on a region's edge or in no cell (a null set): booked
         // nowhere.
         long unowned_events = 0;

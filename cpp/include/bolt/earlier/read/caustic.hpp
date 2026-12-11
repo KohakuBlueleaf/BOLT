@@ -51,5 +51,10 @@ namespace bolt {
     // outline this one is the antialiased mean).
     CausticPicture trace_caustic(const Scene& scene, const ControlTracer& control,
                                  const World& world, long particles, int batches = 16);
+    // The same with the pinhole's lines followed by the control itself (a scene whose
+    // cells are not built: a smooth dielectric, 13.2).
+    CausticPicture trace_caustic(const Scene& scene, const ControlTracer& control,
+                                 const ControlTracer& seen, long particles,
+                                 int batches = 16);
 
 }  // namespace bolt

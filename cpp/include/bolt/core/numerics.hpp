@@ -150,6 +150,9 @@ namespace bolt {
         // Check rough_law: the layer tables' quadrature and interpolation (the law's
         // albedo above 1, the closed form against the quadrature, in absolute albedo).
         Real check_rough_tables;
+        // Check glass_law: the Fresnel term, Snell's law and the directions of the smooth
+        // dielectric (relative to 1).
+        Real check_glass_law;
         // After a clip, vertices closer than this (relative to the polygon's
         // extent) are one.
         Real polygon_vertex_merge;

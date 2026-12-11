@@ -22,13 +22,31 @@ namespace bolt {
         // branch (11): the passage says what it met; cut at the (N + 1)-th sharp event.
         // A line with an optical depth may scatter in a medium on the way; one with
         // TRANSMITTANCE passes the media with their transmittance (13).
-        PathEvent trace_ray(Vec3 o, Vec3 d, int skip,
-                            Real depth = TRANSMITTANCE) const;
-        // True if triangle i is a sharp surface (cells/surface_law).
+        // `branch` is the keyed number in [0, 1) that draws the branch at a smooth
+        // dielectric on the way (13.2; the next ones of the passage derive from it).
+        PathEvent trace_ray(Vec3 o, Vec3 d, int skip, Real depth = TRANSMITTANCE,
+                            Real branch = 0.0) const;
+        // True if triangle i is a sharp surface: a mirror (cells/surface_law) or a smooth
+        // dielectric.
         bool sharp(int i) const;
-        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE) const;
-        PathEvent trace_from(const PathEvent& from, Vec3 d,
-                             Real depth = TRANSMITTANCE) const;
+        // True if triangle i is a smooth dielectric (13.2).
+        bool glass(int i) const;
+        // What a line arriving along d at triangle i (from behind if back) does at a
+        // smooth dielectric, the branch drawn by u in [0, 1): the new direction, the
+        // weight it carries (radiance form with the factor of the index, else flux) and
+        // whether it is inside the body after.
+        struct GlassBranch {
+            Vec3 direction;
+            Colour weight;
+            bool inside = false;
+        };
+        GlassBranch glass_branch(int i, bool back, Vec3 d, Real u, bool radiance) const;
+        // The body's volume factor over a segment of length l inside triangle i's glass.
+        Colour glass_volume(int i, Real length) const;
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE,
+                               Real branch = 0.0) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE,
+                             Real branch = 0.0) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
         // pi times the density of sample toward a direction (cells/cell.hpp).
         Real response(const PathEvent& at, Vec3 toward) const;

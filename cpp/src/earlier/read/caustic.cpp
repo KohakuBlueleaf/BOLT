@@ -46,8 +46,11 @@ namespace bolt {
 
     }  // namespace
 
-    CausticPicture trace_caustic(const Scene& scene, const ControlTracer& control,
-                                 const World& world, long particles, int batches) {
+    namespace {
+
+    template <class Seen>
+    CausticPicture trace_caustic_seen(const Scene& scene, const ControlTracer& control,
+                                      const Seen& world, long particles, int batches) {
         const Camera& cam = scene.camera;
         CausticPicture out;
         out.width = cam.width;
@@ -91,9 +94,12 @@ namespace bolt {
                     const PathEvent at = control.event(lp.piece, lp.point, false);
                     const Vec3 d = control.sample(
                         at, {u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)});
+                    // The branches a smooth dielectric on the way takes (13.2) are drawn
+                    // by this particle's own number.
                     const PathEvent e = control.trace_ray(
                         lp.point, d,
-                        control.planes()[static_cast<std::size_t>(lp.piece)]);
+                        control.planes()[static_cast<std::size_t>(lp.piece)],
+                        TRANSMITTANCE, u(PURPOSE_BRANCH));
                     if (e.kind != PathEvent::SURFACE || e.passage.sharp == 0) {
                         continue;  // its first smoothing event met no sharp surface
                     }
@@ -180,6 +186,18 @@ namespace bolt {
             }
         }
         return out;
+    }
+
+    }  // namespace
+
+    CausticPicture trace_caustic(const Scene& scene, const ControlTracer& control,
+                                 const World& world, long particles, int batches) {
+        return trace_caustic_seen(scene, control, world, particles, batches);
+    }
+
+    CausticPicture trace_caustic(const Scene& scene, const ControlTracer& control,
+                                 const ControlTracer& seen, long particles, int batches) {
+        return trace_caustic_seen(scene, control, seen, particles, batches);
     }
 
 }  // namespace bolt

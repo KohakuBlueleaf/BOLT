@@ -72,6 +72,12 @@ namespace bolt {
         t.light_pdf(e, v);
     };
 
+    // True for a tracer whose lines take the branch of a smooth dielectric by a keyed
+    // number (13.2): trace_from(event, d, depth, branch). The control does.
+    template <class Tracer>
+    constexpr bool has_branch = requires(const Tracer& t, const PathEvent& e, Vec3 v,
+                                         Real r) { t.trace_from(e, v, r, r); };
+
     // A point on an emitter, with the handle of the surface it lies on.
     // For next-event estimation, `weight` is the point's inverse density in solid angle
     // over the emitter's chance to be chosen: solid angle / P(emitter); 0 for no light.
@@ -181,7 +187,23 @@ namespace bolt {
         auto flight = [&](int event) {
             return flight_depth(u(event, PURPOSE_FLIGHT));
         };
-        PathEvent ev = tr.trace_camera(cam.eye, camera_direction(cam, i, j), flight(0));
+        // The line leaving `from` along d for event number `event`: its keyed numbers
+        // are the flight's and, for a tracer that has them, the branch's.
+        auto follow = [&](const PathEvent& from, Vec3 d, int event) {
+            if constexpr (has_branch<Tracer>) {
+                return tr.trace_from(from, d, flight(event), u(event, PURPOSE_BRANCH));
+            } else {
+                return tr.trace_from(from, d, flight(event));
+            }
+        };
+        PathEvent ev = [&] {
+            const Vec3 d0 = camera_direction(cam, i, j);
+            if constexpr (has_branch<Tracer>) {
+                return tr.trace_camera(cam.eye, d0, flight(0), u(0, PURPOSE_BRANCH));
+            } else {
+                return tr.trace_camera(cam.eye, d0, flight(0));
+            }
+        }();
         stats.paths += 1;
         // Sharp surfaces on the camera's side of D, the first smoothing vertex.
         const int camera_sharp = ev.passage.sharp;
@@ -264,7 +286,7 @@ namespace bolt {
                 const Vec3 d =
                     tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
                 combined = false;
-                ev = tr.trace_from(ev, d, flight(k + 1));
+                ev = follow(ev, d, k + 1);
                 continue;
             }
             if constexpr (has_law<Tracer>) {
@@ -289,8 +311,7 @@ namespace bolt {
                     // holds.
                     stats.cut += std::max({weight.x, weight.y, weight.z});
                     if (combined) {
-                        const PathEvent last =
-                            tr.trace_from(ev, sc.direction, flight(k + 1));
+                        const PathEvent last = follow(ev, sc.direction, k + 1);
                         if (last.kind == PathEvent::SURFACE && last.passage.sharp == 0) {
                             L = L + (combined_weight(last) * weight) *
                                         last.surface.emitted;
@@ -298,7 +319,7 @@ namespace bolt {
                     }
                     return L;
                 }
-                ev = tr.trace_from(ev, sc.direction, flight(k + 1));
+                ev = follow(ev, sc.direction, k + 1);
             }
         }
         return L;

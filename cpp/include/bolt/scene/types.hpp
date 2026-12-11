@@ -35,6 +35,11 @@ namespace bolt {
         bool gltf = false;
         // The metallic-roughness surface (13.1): metallic and roughness in [0, 1].
         Real metallic = 0.0, roughness = 1.0;
+        // The transmitting surface (13.2): transmission in [0, 1], the index of the
+        // inside of a closed mesh (the outside is 1), the volume's attenuation sigma
+        // (per unit length, a channel).
+        Real transmission = 0.0, ior = 1.5;
+        Colour attenuation{};
     };
 
     // A triangle; its front side is the side its counter-clockwise normal looks out of.

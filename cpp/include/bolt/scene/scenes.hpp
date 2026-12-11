@@ -126,6 +126,23 @@ namespace bolt {
     // floor: a point of the ball shows the law's directional albedo.
     Scene scene_rough_furnace(int width, int height);
 
+    // The smooth dielectric (docs/implementation.md 13.2).
+
+    // A glass ball under a small ceiling lamp (the bright spot on the floor below it,
+    // seen with the lamp's light bent through it), a red ball and a blue one beside it.
+    Scene scene_glass_ball(int width, int height);
+
+    // glass_ball with a lamp wide enough that the estimator resolves the bright spot.
+    Scene scene_glass_caustic(int width, int height);
+
+    // A slab of tinted glass (Beer-Lambert) standing before a red box and a green ball.
+    Scene scene_glass_slab(int width, int height);
+
+    // The furnace room with a clear glass ball, and the same with a slab of attenuating
+    // glass: every pixel of either shows the value 13.2 gives.
+    Scene scene_glass_furnace(int width, int height);
+    Scene scene_glass_slab_furnace(int width, int height);
+
     // Scenes of many cells: the room of scene box and its lamp, and K x K boxes
     // standing on its floor in a regular lattice, gaps of half a box's side between
     // them; each box a closed mesh in its own tight region, its height (a half to twice
@@ -140,7 +157,8 @@ namespace bolt {
     // The scene by its name: room, box, sphere, two_rooms, wall_box, big_lamp,
     // small_lamp, two_lamps, steps, slit, three_rooms, two_boxes, enclosure,
     // emitting_box, open_sky, sphere_tight, prism, ramp, mirror_wall, mirror_box,
-    // mirror_tilt, mirror_tilt_wide, fog, rough_row, glossy_gold, rough_furnace, grid_K (K =
+    // mirror_tilt, mirror_tilt_wide, fog, rough_row, glossy_gold, rough_furnace,
+    // glass_ball, glass_caustic, glass_slab, glass_furnace, glass_slab_furnace, grid_K (K =
     // 1, 2, 4, 8, 16), furnace (le 1, rho
     // 0.5). An unknown name throws std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);

@@ -94,7 +94,12 @@ namespace bolt {
                     out.push_back(crossing(s, inside, face, true, at));
                 }
             };
-            if (own.region >= 0 && own.face >= 0) {
+            // A line that leaves a surface lying in a face of its owner leaves the region
+            // through that face, unless it goes inward (a refraction into a body, 13.2:
+            // a smooth dielectric's surface lies in the faces of its tight region).
+            if (own.region >= 0 && own.face >= 0 &&
+                dot(d, regions[static_cast<std::size_t>(own.region)].face(own.face).normal) >
+                    0.0) {
                 step_across(own.region, own.face, o);
             }
             for (int guard_steps = 0; guard_steps < 100000; ++guard_steps) {
@@ -146,11 +151,12 @@ namespace bolt {
         struct Tally {
             long particles = 0, unowned_events = 0;
             ColourSum emitted, entered, absorbed, sink, cut;
-            std::vector<ColourSum> region_emitted, region_absorbed, region_in,
+            std::vector<ColourSum> region_emitted, region_absorbed, region_cut, region_in,
                 region_out;
             explicit Tally(std::size_t nr)
                 : region_emitted(nr),
                   region_absorbed(nr),
+                  region_cut(nr),
                   region_in(nr),
                   region_out(nr) {}
             void merge(const Tally& o) {
@@ -164,6 +170,7 @@ namespace bolt {
                 for (std::size_t r = 0; r < region_in.size(); ++r) {
                     region_emitted[r].add(o.region_emitted[r].value());
                     region_absorbed[r].add(o.region_absorbed[r].value());
+                    region_cut[r].add(o.region_cut[r].value());
                     region_in[r].add(o.region_in[r].value());
                     region_out[r].add(o.region_out[r].value());
                 }
@@ -240,6 +247,7 @@ namespace bolt {
             ParticleLedger out;
             out.region_emitted.assign(nr, {});
             out.region_absorbed.assign(nr, {});
+            out.region_cut.assign(nr, {});
             out.region_in.assign(nr, {});
             out.region_out.assign(nr, {});
             const Real area = tr.total_source_area();
@@ -337,16 +345,17 @@ namespace bolt {
                     // drawn direction.
                     int sharp_since = 0;
                     bool branch = false;
-                    // A glTF surface's drawn direction (13.1), taken at the next step.
-                    bool drawn = false;
+                    // A glTF surface's drawn direction (13.1, 13.2), taken at the next
+                    // step, and whether the particle is inside a body.
+                    bool drawn = false, inside = false;
                     Vec3 drawn_d;
                     for (int k = 0;; ++k) {
                         if (k > 0) {
                             o = ev.surface.point;
-                            d = branch  ? sharp_branch(ev.surface.normal, d)
-                                : drawn ? drawn_d
-                                        : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
-                                                         u(k, PURPOSE_DIRECTION_V)});
+                            d = drawn    ? drawn_d
+                                : branch ? sharp_branch(ev.surface.normal, d)
+                                         : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
+                                                          u(k, PURPOSE_DIRECTION_V)});
                             drawn = false;
                             skip = ev.surface.piece < 0
                                        ? -1
@@ -421,6 +430,16 @@ namespace bolt {
                             // A scattering: a smoothing event inside the medium's
                             // region, its weight the albedo.
                             ev = tr.scattering(medium, p, d);
+                        } else if (tr.glass(hit)) {
+                            // A smooth dielectric (13.2), met from either side: an
+                            // event of its own point and facing normal.
+                            ev = PathEvent{};
+                            ev.kind = PathEvent::SURFACE;
+                            ev.surface.point = p;
+                            ev.surface.piece = hit;
+                            ev.surface.back = back;
+                            const Vec3 m = tr.frames()[static_cast<std::size_t>(hit)].m;
+                            ev.surface.normal = back ? -1.0 * m : m;
                         } else {
                             ev = tr.event(hit, p, back);
                             if (ev.kind != PathEvent::SURFACE) {
@@ -453,6 +472,20 @@ namespace bolt {
                             kept = flux * sc.weight;
                             drawn = true;
                             drawn_d = sc.direction;
+                        } else if (!collide && tr.glass(hit)) {
+                            // A smooth dielectric (13.2): the segment inside a body
+                            // takes its volume's factor, then one branch is drawn with
+                            // the flux form of its weight.
+                            Colour carried = flux;
+                            if (inside) {
+                                carried = carried * tr.glass_volume(hit, t);
+                            }
+                            const ControlTracer::GlassBranch b = tr.glass_branch(
+                                hit, back, d, u(k + 1, PURPOSE_BRANCH), false);
+                            kept = carried * b.weight;
+                            inside = b.inside;
+                            drawn = true;
+                            drawn_d = b.direction;
                         }
                         const Colour lost = flux - kept;
                         if (next.region >= 0) {
@@ -464,6 +497,9 @@ namespace bolt {
                         own = next;
                         if (k + 1 == tr.cut()) {
                             led.cut.add(flux);
+                            if (next.region >= 0) {
+                                add(led.region_cut, next.region, flux);
+                            }
                             break;
                         }
                     }
@@ -482,6 +518,7 @@ namespace bolt {
             for (std::size_t r = 0; r < nr; ++r) {
                 out.region_emitted[r] = total.region_emitted[r].value();
                 out.region_absorbed[r] = total.region_absorbed[r].value();
+                out.region_cut[r] = total.region_cut[r].value();
                 out.region_in[r] = total.region_in[r].value();
                 out.region_out[r] = total.region_out[r].value();
             }

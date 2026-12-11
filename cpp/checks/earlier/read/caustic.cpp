@@ -11,7 +11,10 @@
 //     midpoint rule) is set against the coarse pixel.
 // (2) mirror_tilt (the small lamp): the totals within 4 standard errors (pixels shown,
 //     not judged: the estimator hardly ever meets the small lamp through the mirror).
-// (3) room (no sharp surface): F is empty: the light tracer finds no particle of F and
+// (3) glass_caustic (13.2): the same with a glass ball under a wide lamp, the lines
+//     followed by the control (the cells of a smooth dielectric are not built), the
+//     estimator's picture 12 times finer.
+// (4) room (no sharp surface): F is empty: the light tracer finds no particle of F and
 //     adds 0, and the estimator without F equals it with F to the bit.
 // Arguments: [WIDTH HEIGHT SAMPLES PARTICLES] (16 9 128 4000000; the estimator's
 // picture is 6 times finer, so a coarse pixel has 36 x SAMPLES lines).
@@ -38,7 +41,8 @@ namespace {
     };
 
     // F by the estimator alone: per pixel, the samples of (all - without F direct).
-    Family by_estimator(const World& world, const Camera& cam, int samples) {
+    template <class Tracer>
+    Family by_estimator(const Tracer& world, const Camera& cam, int samples) {
         const int n = cam.width * cam.height;
         Family f;
         f.mean.assign(static_cast<std::size_t>(n), 0.0);
@@ -72,13 +76,27 @@ namespace {
         return f;
     }
 
-    constexpr int BLOCK = 6;
+    // The estimator's picture is BLOCK times finer (the faceted glass ball's caustic has
+    // structure the 6 x 6 lines of a pixel miss: 12 x 12 for it).
+    constexpr int MIRROR_BLOCK = 6, GLASS_BLOCK = 12;
+
+    int block_of(bool glass) {
+        return glass ? GLASS_BLOCK : MIRROR_BLOCK;
+    }
 
     // F by the estimator on the picture BLOCK times finer, as block means of its lines.
-    Family by_blocks(const char* name, int w, int h, int samples) {
+    // `glass`: the scene has a smooth dielectric (13.2), whose cells are not built: the
+    // control follows the lines.
+    Family by_blocks(const char* name, int w, int h, int samples, bool glass) {
+        const int BLOCK = block_of(glass);
         const Scene fine = scene_by_name(name, BLOCK * w, BLOCK * h);
-        const World world(fine, make_cells(fine, own_scene(fine)));
-        const Family f = by_estimator(world, fine.camera, samples);
+        Family f;
+        if (glass) {
+            f = by_estimator(ControlTracer(fine), fine.camera, samples);
+        } else {
+            const World world(fine, make_cells(fine, own_scene(fine)));
+            f = by_estimator(world, fine.camera, samples);
+        }
         Family b;
         b.m1 = f.m1;
         b.m2 = f.m2;
@@ -101,12 +119,14 @@ namespace {
     }
 
     bool compare(const char* name, int w, int h, int samples, long particles,
-                 bool per_pixel) {
+                 bool per_pixel, bool glass = false) {
         const Scene s = scene_by_name(name, w, h);
-        const World world(s, make_cells(s, own_scene(s)));
         const ControlTracer control(s);
-        const Family e = by_blocks(name, w, h, samples);
-        const CausticPicture c = trace_caustic(s, control, world, particles);
+        const Family e = by_blocks(name, w, h, samples, glass);
+        const CausticPicture c =
+            glass ? trace_caustic(s, control, control, particles)
+                  : trace_caustic(s, control, World(s, make_cells(s, own_scene(s))),
+                                  particles);
         long beyond = 0, lit = 0;
         Real te = 0.0, tp = 0.0, ve = 0.0, vp = 0.0;
         for (std::size_t q = 0; q < e.mean.size(); ++q) {
@@ -143,7 +163,7 @@ namespace {
             "%-16s %dx%d: F's total by the estimator (%d x %d spp) %.6f +- %.6f, by "
             "%ld particles %.6f +- %.6f (%ld of F, %ld connected): %+.2f standard "
             "errors; pixels with F %ld, beyond 4 standard errors %ld%s  %s\n",
-            name, w, h, BLOCK * BLOCK, samples, te, std::sqrt(ve), particles, tp,
+            name, w, h, block_of(glass) * block_of(glass), samples, te, std::sqrt(ve), particles, tp,
             std::sqrt(vp), c.family, c.connected, z, lit, beyond,
             per_pixel ? "" : " (not judged)", ok ? "ok" : "FAIL");
         return ok;
@@ -184,6 +204,7 @@ int main(int argc, char** argv) {
     const long particles = argc > 4 ? std::atol(argv[4]) : 4000000;
     bool ok = compare("mirror_tilt_wide", w, h, samples, particles, true);
     ok = compare("mirror_tilt", w, h, samples, particles, false) && ok;
+    ok = compare("glass_caustic", w, h, samples, particles / 4, true, true) && ok;
     ok = empty(w, h, 4, particles / 10) && ok;
     return ok ? 0 : 1;
 }

@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <tuple>
 
 #include "bolt/frontend/triangles/guard.hpp"
@@ -12,6 +14,7 @@
 #include "bolt/frontend/triangles/surface_law.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/material/medium.hpp"
+#include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -88,6 +91,11 @@ namespace bolt {
         validate_media(scene);
         for (const Material& m : scene.materials) {
             cuts_by_weight_ = cuts_by_weight_ || m.gltf;
+            if (m.gltf && m.transmission > 0.0 && !is_smooth_dielectric(m)) {
+                throw std::invalid_argument(
+                    "scene " + scene.name + ": a transmitting surface other than the smooth "
+                    "dielectric (transmission 1, roughness 0, metallic 0) is not built yet");
+            }
         }
         plane_ = plane_groups(scene);
         // A mesh is culled by runs of CHUNK triangles in index order, each in its box.
@@ -239,8 +247,45 @@ namespace bolt {
 
     bool ControlTracer::sharp(int i) const {
         guard::touch();
-        return is_sharp(scene_.materials[static_cast<std::size_t>(
+        const Material& m = scene_.materials[static_cast<std::size_t>(
+            scene_.triangles[static_cast<std::size_t>(i)].material)];
+        return is_sharp(m) || is_smooth_dielectric(m);
+    }
+
+    bool ControlTracer::glass(int i) const {
+        guard::touch();
+        return is_smooth_dielectric(scene_.materials[static_cast<std::size_t>(
             scene_.triangles[static_cast<std::size_t>(i)].material)]);
+    }
+
+    ControlTracer::GlassBranch ControlTracer::glass_branch(int i, bool back, Vec3 d,
+                                                           Real u, bool radiance) const {
+        guard::touch();
+        const Material& m = scene_.materials[static_cast<std::size_t>(
+            scene_.triangles[static_cast<std::size_t>(i)].material)];
+        const Frame& f = frame_[static_cast<std::size_t>(i)];
+        const Vec3 n = back ? -1.0 * f.m : f.m;
+        // The front is the outside (index 1), the back the inside.
+        const Real n_i = back ? m.ior : Real(1.0), n_t = back ? Real(1.0) : m.ior;
+        const DielectricInterface x = dielectric_interface(d, n, n_i, n_t);
+        GlassBranch out;
+        if (u < x.fresnel) {
+            out.direction = x.reflected;
+            out.weight = Colour{1.0, 1.0, 1.0};
+            out.inside = back;
+        } else {
+            out.direction = x.refracted;
+            out.weight = refraction_weight(m, n_i, n_t, radiance);
+            out.inside = !back;
+        }
+        return out;
+    }
+
+    Colour ControlTracer::glass_volume(int i, Real length) const {
+        guard::touch();
+        return volume_factor(scene_.materials[static_cast<std::size_t>(
+                                 scene_.triangles[static_cast<std::size_t>(i)].material)],
+                             length);
     }
 
     int ControlTracer::flight(Vec3 o, Vec3 d, Real t_max, Real* depth, Real* t) const {
@@ -291,8 +336,12 @@ namespace bolt {
         return e;
     }
 
-    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth) const {
+    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth,
+                                       Real branch) const {
         Passage pass;
+        // Inside a body (13.2), and the number of branches drawn on this passage.
+        bool inside = false;
+        int drawn = 0;
         while (true) {
             Real t;
             bool back = false;
@@ -320,6 +369,35 @@ namespace bolt {
                 e.passage = pass;
                 return e;
             }
+            if (glass(i)) {
+                // A smooth dielectric (13.2): inside a body the segment takes the
+                // volume's factor; one branch is drawn by a keyed number (the first
+                // of the passage is `branch`, the next derive from it).
+                if (pass.sharp >= sharp_cut_) {
+                    PathEvent cut;
+                    cut.kind = PathEvent::ABSORBED;
+                    cut.passage = pass;
+                    return cut;
+                }
+                if (inside) {
+                    pass.weight = pass.weight * glass_volume(i, t);
+                }
+                const Real u =
+                    drawn == 0
+                        ? branch
+                        : keyed_uniform(static_cast<std::uint64_t>(branch * Real(16777216.0)),
+                                        static_cast<std::uint64_t>(drawn), 0,
+                                        PURPOSE_BRANCH);
+                ++drawn;
+                const GlassBranch b = glass_branch(i, back, d, u, true);
+                pass.weight = pass.weight * b.weight;
+                pass.sharp += 1;
+                inside = b.inside;
+                o = o + t * d;
+                d = b.direction;
+                skip = plane_[static_cast<std::size_t>(i)];
+                continue;
+            }
             PathEvent e = event(i, o + t * d, back);
             if (e.kind != PathEvent::SURFACE || !sharp(i)) {
                 e.passage = pass;
@@ -342,14 +420,16 @@ namespace bolt {
         }
     }
 
-    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth) const {
-        return trace_ray(o, d, -1, depth);
+    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth, Real branch) const {
+        return trace_ray(o, d, -1, depth, branch);
     }
 
-    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth) const {
+    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth,
+                                        Real branch) const {
         const int piece = from.surface.piece;
         return trace_ray(from.surface.point, d,
-                         piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1, depth);
+                         piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1, depth,
+                         branch);
     }
 
     Real ControlTracer::response(const PathEvent& at, Vec3 toward) const {

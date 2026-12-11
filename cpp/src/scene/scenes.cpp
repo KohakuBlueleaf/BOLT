@@ -1,5 +1,6 @@
 #include "bolt/scene/scenes.hpp"
 
+#include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/core/numerics.hpp"
 
@@ -806,6 +807,105 @@ namespace bolt {
         return s;
     }
 
+    // The smooth dielectric (docs/implementation.md 13.2).
+    namespace {
+
+        int add_glass(Scene& s, Colour c, Real ior, Colour attenuation) {
+            Material m;
+            m.rho = c;
+            m.gltf = true;
+            m.transmission = 1.0;
+            m.roughness = 0.0;
+            m.ior = ior;
+            m.attenuation = attenuation;
+            s.materials.push_back(m);
+            return static_cast<int>(s.materials.size()) - 1;
+        }
+
+        // A slab of glass: the closed box (a mesh of its own, in its own region).
+        void add_slab(Scene& s, const std::string& name, Vec3 centre, Vec3 half, int m) {
+            add_box(s, name, centre, {X, Y, Z}, half, m,
+                    static_cast<int>(s.regions.size()));
+        }
+
+    }  // namespace
+
+    Scene scene_glass_ball(int width, int height) {
+        Scene s;
+        s.name = "glass_ball";
+        RoomColours c;
+        const Colour base{0.7, 0.7, 0.7};
+        c.left = SLATE;
+        c.right = OCHRE;
+        c.back = c.front = c.floor = c.ceiling = base;
+        add_room(s, -1.7, 1.7, 2.2, -1.3, 2.6, c, {lamp_at(0.0, -0.1, 0.2, 0.2, 30.0)});
+        add_ball_of(s, "glass", {0.0, 0.0, -0.1}, 0.5, add_glass(s, {0.97, 0.99, 0.97}, 1.5, {}));
+        add_ball(s, "red", {-1.0, 0.0, 0.5}, 0.28, {0.7, 0.1, 0.08});
+        add_ball(s, "blue", {1.05, 0.0, 0.35}, 0.25, {0.1, 0.2, 0.7});
+        s.camera =
+            look_at_vertical({0.0, 1.0, 2.5}, {0.0, 0.3, -0.2}, 42.0, width, height);
+        return s;
+    }
+
+    Scene scene_glass_caustic(int width, int height) {
+        // glass_ball with a lamp wide enough that the estimator resolves the bright spot.
+        Scene s;
+        s.name = "glass_caustic";
+        RoomColours c;
+        const Colour base{0.7, 0.7, 0.7};
+        c.left = SLATE;
+        c.right = OCHRE;
+        c.back = c.front = c.floor = c.ceiling = base;
+        add_room(s, -1.7, 1.7, 2.2, -1.3, 2.6, c, {lamp_at(0.0, -0.1, 0.5, 0.5, 6.0)});
+        // 32 x 64 facets: the light tracer follows millions of particles through it.
+        add_ball_of(s, "glass", {0.0, 0.0, -0.1}, 0.5,
+                    add_glass(s, {0.97, 0.99, 0.97}, 1.5, {}), 32, 64);
+        s.camera =
+            look_at_vertical({0.0, 1.6, 1.9}, {0.0, 0.0, -0.1}, 42.0, width, height);
+        return s;
+    }
+
+    Scene scene_glass_slab(int width, int height) {
+        Scene s;
+        s.name = "glass_slab";
+        RoomColours c;
+        const Colour base{0.7, 0.7, 0.7};
+        c.left = SLATE;
+        c.right = OCHRE;
+        c.back = c.front = c.floor = c.ceiling = base;
+        add_room(s, -1.8, 1.8, 2.2, -1.4, 2.6, c, {lamp_at(0.0, 0.5, 0.5, 0.5, 8.0)});
+        add_part(s, "red_box", {-0.7, 0.0, -0.7}, {-0.1, 0.7, -0.1}, {0.7, 0.1, 0.08}, "xzXYZ");
+        add_ball(s, "green", {0.55, 0.0, -0.6}, 0.35, {0.1, 0.55, 0.15});
+        // A slab 0.3 thick that takes red and blue by Beer-Lambert (sigma 1.5, 0.1, 1.5).
+        add_slab(s, "glass", {0.0, 0.55, 0.45}, {0.9, 0.5, 0.15},
+                 add_glass(s, {0.98, 0.98, 0.98}, 1.5, {1.5, 0.1, 1.5}));
+        s.camera =
+            look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
+        return s;
+    }
+
+    Scene scene_glass_furnace(int width, int height) {
+        // The furnace room (every surface emits 1, none reflects) and a clear glass ball
+        // on the floor: a point of it shows what 13.2 says.
+        Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
+        s.name = "glass_furnace";
+        // 32 x 64 facets: the control tests every triangle of a ball a ray may meet.
+        add_ball_of(s, "glass", {2.0, 0.0, 2.2}, 0.8,
+                    add_glass(s, {0.9, 0.9, 0.9}, 1.5, {}), 32, 64);
+        s.camera = room_camera(width, height);
+        return s;
+    }
+
+    Scene scene_glass_slab_furnace(int width, int height) {
+        // The same room and a slab of attenuating glass standing before the camera.
+        Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
+        s.name = "glass_slab_furnace";
+        add_slab(s, "slab", {2.0, 0.9, 2.0}, {0.9, 0.7, 0.15},
+                 add_glass(s, {0.85, 0.85, 0.85}, 1.5, {0.5, 1.0, 2.0}));
+        s.camera = room_camera(width, height);
+        return s;
+    }
+
     Scene scene_mirror_wall(int width, int height) {
         Scene s = room_content("mirror_wall");
         // The back wall (material 4 of the room) again, with a mirror lying in its
@@ -965,7 +1065,12 @@ namespace bolt {
             {"fog", scene_fog},
             {"rough_row", scene_rough_row},
             {"glossy_gold", scene_glossy_gold},
-            {"rough_furnace", scene_rough_furnace}};
+            {"rough_furnace", scene_rough_furnace},
+            {"glass_ball", scene_glass_ball},
+            {"glass_slab", scene_glass_slab},
+            {"glass_caustic", scene_glass_caustic},
+            {"glass_furnace", scene_glass_furnace},
+            {"glass_slab_furnace", scene_glass_slab_furnace}};
         for (const auto& [n, build] : second) {
             if (name == n) {
                 return build(width, height);

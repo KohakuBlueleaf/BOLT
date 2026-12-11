@@ -1832,3 +1832,87 @@ for (toward the eye, toward where the particle came from).
 **Scenes.** A row of balls by roughness, metal and plastic, in a room (a wide ceiling lamp and a
 small bright one); the glossy case of the fault page: a gold ball (metal, roughness 0.2) under a
 ceiling lamp, its highlight, beside a mirror ball and a diffuse ball.
+
+### 13.2 The smooth dielectric (glass)
+
+**The material.** `gltf` set with `transmission` 1, `roughness` 0 and `metallic` 0: base colour
+`c` in [0, 1), `ior` `n` (glTF's default 1.5), and a volume `attenuation` `sigma` (per unit
+length a channel, `-ln(c_att) / d` of the volume extension, 0 for none). It does not emit. Its
+surface is a closed mesh with outward normals: the front side is the outside (index 1), the
+back side the inside (index `n`); a transmitting surface of any other kind (transmission below
+1, a rough one, an open sheet) is refused by the control in words until it is built
+(13.3 for the rough one).
+
+**Its kind of event.** SHARP in the rule of section 11: a finite set of branches. A line that
+meets it follows ONE branch, drawn (below), counts one sharp event, and goes on to the next
+event of its line; the chain is cut at its `(N + 1)`-th sharp event as section 11 says, `N`
+for the largest weight a branch carries (the crossing colour `sqrt(c)`, for the glass: a chain
+of reflections carries 1 and ends by the probability of the reflection, which falls with every
+internal reflection except beyond the critical angle, where it is 1 and the chain is the cut's).
+
+**The law.** For a line arriving along `d` at a side of normal `n` (facing the line) with the
+indices `n_i` (the side it comes from) and `n_t`: `eta = n_t / n_i`, `cos_i = -d.n`,
+`sin_t^2 = (1 - cos_i^2) / eta^2`. Beyond the critical angle (`sin_t^2 > 1`) the whole is
+reflected, `F = 1`. Else `cos_t = sqrt(1 - sin_t^2)` and the exact unpolarised Fresnel term is
+`F = (r_s^2 + r_p^2) / 2`, `r_s = (n_i cos_i - n_t cos_t) / (n_i cos_i + n_t cos_t)`, `r_p =
+(n_t cos_i - n_i cos_t) / (n_t cos_i + n_i cos_t)`. The reflected direction is `d - 2 (d.n) n`,
+the refracted `d / eta + (cos_i / eta - cos_t) n` (Snell's law). `F` is reciprocal in the sense
+that the term of the refracted line seen from the other side is the same: `F(cos_t, 1 / eta) =
+F(cos_i, eta)`, and `F + T = 1` with `T` the transmitted share by the flux of the amplitude
+coefficients (`T_s = n_t cos_t t_s^2 / (n_i cos_i)`, likewise `T_p`).
+
+**The branches.** A reflection is drawn with probability `F` and carries 1 (a reflection is
+untinted); a refraction with probability `1 - F` and carries `sqrt(c)` (the base colour's
+square root at each crossing of a body: a body takes `c` once, in and out) times the factor
+of radiance across a refraction, `(n_i / n_t)^2` for a line that carries radiance toward the
+camera (the radiance divided by the square of the index is the invariant: a line that enters
+and leaves a body has taken 1). One keyed number draws the branch (purpose `BRANCH`); a passage
+that meets several glass surfaces draws the next numbers from the first by the same hash.
+A light particle follows the same branches with the flux form, which has no factor of the
+index.
+
+**Inside.** A line that has entered a body is inside it until it leaves by a refraction;
+over each of its segments inside it takes the Beer-Lambert factor `exp(-sigma l)` of the
+body's volume (a glass reflected from inside stays inside).
+
+**The direct light.** A shadow ray does not pass a sharp surface (section 11): the light that a
+glass body carries to a smoothing event is found by the line that leaves that event and passes
+the glass to the emitter, and counts whole (an emitter met after a sharp surface counts
+whole): the bright spot below a glass ball under a lamp is such a caustic, noisy by its
+nature. The truth of the family `L S+ D` (the light tracer of the caustic) follows the same
+branches.
+
+**Cases settled.** (1) A body whose faces are flat traps the line that enters it near the
+silhouette (it meets the faces inside past the critical angle, again and again): a smooth ball
+never does; such a ball's judged pixels are those met at a cosine of 0.5 or more, and shading
+normals (13.4) remove the trapping. (2) A smooth dielectric does not rest on a surface in the
+plane of one of its faces: a line leaving the face skips that plane (section 2), so the light
+that leaves a slab's bottom face never meets the floor beneath it; a scene keeps the two apart
+(a ball touches its floor in a point only). (3) The cell side of the glass is not built: a
+scene that holds it is refused by the cells, and the caustic's light tracer follows the pinhole's
+lines by the control. (4) The particles' ledger books the flux cut at the walk's cut in the
+region where it stands (a line trapped in a flat-faced body), so that a region's flux out less
+in equals its emitted less absorbed less cut; a line that leaves a surface lying in a face of its
+region goes inward without leaving the region.
+
+**Identities (checks `glass_law`, `glass_control`, `caustic`, `particles_ledger`).**
+- the law: `F` against an independent computation by the amplitude coefficients, `F + T = 1`,
+  `F(cos_t, 1 / eta) = F(cos_i, eta)` and `F = 1` beyond the critical angle; the refracted
+  direction obeys Snell's law and is a unit vector; the branch frequencies of the drawn
+  branches equal `F`.
+- the glass furnace: a clear glass ball in a room whose every surface emits 1 and reflects
+  nothing shows at each of its pixels `F + (1 - F) c` (every line that enters leaves, however
+  many internal reflections lie between, and the factors of the index cancel), with `F` the
+  term at the pixel's facet; a slab of attenuating glass facing the camera shows at each
+  pixel it covers `F + (1 - F)^2 c T / (1 - F T)`, `T = exp(-sigma d / cos_t)` (`d` the
+  thickness): the series of its internal reflections, `F` the same at both faces. A pixel's
+  own standard error holds on the whole (rms z below 1.25, no channel beyond 5).
+- the three forms of the direct light agree on a scene with glass in it (the light that
+  passes the glass is the walk's whichever form).
+- the caustic's truth: the family `L S+ D E` through the glass ball by the estimator, on a
+  picture 12 times finer (the faceted ball's caustic has structure that 6 x 6 lines of a
+  pixel miss), against the light tracer: the totals and the pixels within their errors.
+- the particles' ledger closes with glass in the room (a ball, a slab).
+
+**Scenes.** A glass ball under a ceiling lamp, the bright spot on the floor below it, in the room
+with a diffuse ball beside it; a slab of tinted glass standing before a red and a green box.

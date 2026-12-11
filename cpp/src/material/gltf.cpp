@@ -331,6 +331,10 @@ namespace bolt {
         if (!m.gltf) {
             return std::max({m.rho.x, m.rho.y, m.rho.z});
         }
+        if (m.transmission > 0.0) {
+            // A refraction carries the base colour's square root (13.2).
+            return std::sqrt(std::max({m.rho.x, m.rho.y, m.rho.z}));
+        }
         Real a = 0.0;
         for (int k = 0; k < ALBEDO_COSINES; ++k) {
             const Colour e = rough_albedo(m, (k + 0.5) / ALBEDO_COSINES);

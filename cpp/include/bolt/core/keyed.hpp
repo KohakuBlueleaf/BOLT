@@ -44,6 +44,8 @@ namespace bolt {
         // Which technique a surface of the glTF model draws its direction by
         // (docs/implementation.md 13).
         PURPOSE_LOBE = 7,
+        // Which branch a smooth dielectric takes (docs/implementation.md 13.2).
+        PURPOSE_BRANCH = 8,
     };
 
 }  // namespace bolt
