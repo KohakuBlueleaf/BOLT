@@ -344,6 +344,10 @@ namespace bolt {
         // closed room of diffuse slabs with a constant in-field) against rho L0, and a
         // block with no noise (a channel, relative to the quantity compared).
         Real check_read_exact;
+        // Rounding: pencil: two distances of one line met by two realisations of the
+        // visibility map, and the point that lies on the surface the map met, are equal
+        // (relative to the distance).
+        Real pencil_distance_round;
     };
 
     // The defaults for Real.

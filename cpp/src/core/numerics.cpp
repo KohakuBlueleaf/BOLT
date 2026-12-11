@@ -129,6 +129,7 @@ namespace bolt {
             {"kept_overfill", &Numerics::kept_overfill, 1e-12},
             {"check_lamp_ledger", &Numerics::check_lamp_ledger, 1e-9},
             {"check_read_exact", &Numerics::check_read_exact, 1e-9},
+            {"pencil_distance_round", &Numerics::pencil_distance_round, 1e-9},
         };
 
         Numerics& in_force() {

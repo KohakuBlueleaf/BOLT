@@ -46,6 +46,7 @@ foreach(area
         ${BOLT_KINDS}                             # the front end: a kind of cell each
         backend/interface backend/empty backend/assembly backend/carry
         backend/solve backend/lamp backend/read backend/frame backend/refine   # the back end
+        backend/pencil                            # a pencil of lines and its map
         backend                                   # the checks of the whole back end
         earlier/field earlier/read earlier/solve) # the earlier chain, removed later
     if(EXISTS ${BOLT_ROOT}/src/${area}/CMakeLists.txt)

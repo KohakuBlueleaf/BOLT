@@ -36,6 +36,7 @@ the new back end and is removed when the new back end's first run-through passes
 | `backend/assembly` | the assembled scene: cells' entries, global numbering, hand-over, table |
 | `backend/carry` | the carrier, the rays-only walk, the table-only ray part |
 | `backend/solve`, `backend/lamp`, `backend/read` | the solve of the field, the lamp's side, the read-out of the solved field |
+| `backend/pencil` | a pencil of regular lines (the camera's, a light's) and its visibility map, by lines and by raster of the lent triangles, and the look-up in it |
 | `earlier/field`, `earlier/solve`, `earlier/read` | the earlier chain: a cell's field form, the two linear systems and the ledger, the camera (control, traced, field read) |
 
 A module is `include/bolt/<path>/` and `src/<path>/`; the two trees mirror each other.

@@ -145,6 +145,7 @@ namespace {
         {"kept_overfill", "1e-12"},
         {"check_lamp_ledger", "1e-9"},
         {"check_read_exact", "1e-9"},
+        {"pencil_distance_round", "1e-9"},
     };
 
     // The folders and files of this line's modules, programs and checks.

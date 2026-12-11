@@ -1,0 +1,111 @@
+// The visibility map of a pencil (docs/implementation.md 7.2): for every lattice point
+// the first thing its line meets: the cell, the cell's key of what was met, the
+// distance along the line, the side. One map, two realisations of it with one
+// interface:
+//   BY LINES   the carrier's walk of each lattice line (carry/carrier.hpp): the general
+//              path, every cell;
+//   BY RASTER  the triangles that cells with the ability LENDS_TRIANGLES lend, placed
+//              by the cell's pose and rasterised into the lattice (edge functions, one
+//              tie rule, the distance exact along the line, the nearest kept); the
+//              cells that hold content and do not lend are answered by lines for the
+//              lattice points whose lines cross their regions and merged by distance.
+#pragma once
+
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+#include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/pencil/pencil.hpp"
+
+namespace bolt {
+
+    enum class PencilMode { LINES, RASTER };
+
+    // What a lattice line met first.
+    struct PencilHit {
+        // NONE: nothing (the line leaves every region). SURFACE: an event of a cell
+        // (its key and normal known). ABSORBED: the cell took the line (the back of a
+        // one-sided surface, a cell with no ray part): by raster the key and normal are
+        // known, by lines not (an ENDED answer carries no record). TURNED: a cell's
+        // pass that turns the line (the pencil ends there). EMITTER: an emit answer.
+        enum class Kind : std::uint8_t { NONE, SURFACE, ABSORBED, TURNED, EMITTER };
+        Kind kind = Kind::NONE;
+        // The cell (its number in the carrier) and the cell's key of what was met
+        // (Visibility::key); `key_known` says whether the key and the normal are given.
+        int cell = -1;
+        bool key_known = false;
+        std::uint64_t key = 0;
+        // The distance along the (unit) line from its start: infinity for NONE.
+        Real distance = std::numeric_limits<Real>::infinity();
+        // +1 the front side met, -1 the back side; 0 when unknown.
+        int side = 0;
+        // The unit normal of the side met, in the world (zero when unknown).
+        Vec3 normal{};
+    };
+
+    // What a map cost, by realisation (docs/implementation.md 7.2 gives the table).
+    struct PencilCounts {
+        // Lattice points (lines) asked.
+        long lattice_points = 0;
+        // BY LINES: the answers of cells asked (a segment of a line inside a cell), the
+        // stretches through the empty space (a search for the next region), and the
+        // entries into cells.
+        long answers = 0, empty_stretches = 0, cells_crossed = 0;
+        // BY RASTER: the triangles lent and submitted, those set aside (behind the
+        // origin, outside the lattice, edge-on), the lattice points tested (inside the
+        // bounding boxes of the triangles' projections) and covered (inside a triangle:
+        // the sum over triangles).
+        long triangles_submitted = 0, triangles_set_aside = 0, points_tested = 0,
+             points_covered = 0;
+        // BY RASTER, the cells that do not lend: lattice lines that crossed such a
+        // region, and the answers asked of those cells.
+        long merged_lines = 0, merged_answers = 0;
+
+        void add(const PencilCounts& other);
+    };
+
+    struct PencilMap {
+        Pencil pencil;
+        PencilMode mode = PencilMode::LINES;
+        // By view, the hit of lattice point (i, j) at j * width + i.
+        std::vector<std::vector<PencilHit>> hits;
+        // By view (PERSPECTIVE): the cell that holds the origin strictly, or -1.
+        std::vector<int> origin_cell;
+        // The cells that hold content and do not lend (a segment through one of them is
+        // answered by the general path).
+        std::vector<int> unlent_cells;
+
+        const PencilHit& at(std::size_t view, int i, int j) const {
+            const PencilView& v = pencil.views[view];
+            return hits[view][static_cast<std::size_t>(j) *
+                                  static_cast<std::size_t>(v.width) +
+                              static_cast<std::size_t>(i)];
+        }
+    };
+
+    // The map of a pencil through the cells of `carrier`, by the mode asked; the counts
+    // are added to *counts (may be null).
+    PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
+                       PencilCounts* counts);
+
+    // The first meeting of one world line (start o, unit direction d) by lines: the
+    // carrier's walk through the cells, from the cell `start_cell` that holds o (-1:
+    // the empty space) to the first event, end, turn or emitter. `key` keys the choice
+    // at a point shared by cells.
+    PencilHit meet_by_lines(const Carrier& carrier, Vec3 o, Vec3 d, int start_cell,
+                            std::uint64_t key, PencilCounts* counts);
+
+    // The meeting of the line with ONE cell alone: the cell's answer to the line from
+    // where the line enters its region (or from o when o lies in it), the distance
+    // measured from o; NONE when the line does not meet the cell's region or passes
+    // through it. `inside` says that o lies in the cell's region.
+    PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d,
+                           bool inside, PencilCounts* counts);
+
+    // Whether a cell lends its triangles (the raster takes them) and whether it holds
+    // content that has to be answered by lines (a region and no loan).
+    bool lends_triangles(const UnifiedCell& cell);
+    bool holds_unlent_content(const UnifiedCell& cell);
+
+}  // namespace bolt
