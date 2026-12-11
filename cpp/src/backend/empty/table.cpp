@@ -602,14 +602,17 @@ namespace bolt {
                                     itf.pieces[itf.entry_piece(e)];
                                 const RegionFace rf =
                                     itf.regions[rp.cell].face(rp.face);
-                                // A direction within strata_plane_reach of the
+                                // An edge direction within strata_plane_reach of the
                                 // receiving plane does not reach it (the rim's outer
                                 // edge lies in the sending plane: parallel to a plane
-                                // facing it).
+                                // facing it): the landing of the sub-square has no
+                                // bound, its move is infinite and it is divided to the
+                                // cap (section 4).
                                 const Real g1 = dot(e1, rf.normal);
                                 const Real g2 = dot(e2, rf.normal);
                                 const Real reach = numerics().strata_plane_reach;
                                 if (!(g1 < -reach) || !(g2 < -reach)) {
+                                    move = INFINITY;
                                     continue;
                                 }
                                 const Real h = dot(rf.origin - centroid, rf.normal);

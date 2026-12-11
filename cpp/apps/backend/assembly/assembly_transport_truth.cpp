@@ -733,6 +733,30 @@ int main(int argc, char** argv) {
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         return std::fabs(a.z) > std::fabs(b.z);
     });
+    {
+        Real sq = 0.0, sq_hand = 0.0;
+        long n_pairs = 0, n_hand = 0, beyond3 = 0;
+        for (const Row& r : rows) {
+            if (r.f.var > 0.0) {
+                (r.f.model_table > 0.0 ? sq : sq_hand) += r.z * r.z;
+                (r.f.model_table > 0.0 ? n_pairs : n_hand) += 1;
+                beyond3 += std::fabs(r.z) > 3.0 && r.f.model_table > 0.0 ? 1 : 0;
+            }
+        }
+        std::printf("  pairs with a table part: %ld, rms z %.2f, beyond 3 errors %ld\n", n_pairs,
+                    n_pairs > 0 ? std::sqrt(sq / static_cast<Real>(n_pairs)) : 0.0, beyond3);
+        const EmptyTable::Counts& c = table.counts;
+        std::printf("  table: q %d s %d c %.3f, values %ld, directions %ld, strata samples %ld, strata %ld, at "
+                    "cap %ld\n", table.q, table.s, table.c, c.values, c.directions, c.strata_samples, c.strata,
+                    c.at_cap);
+        if (key("tabletime", 0) != 0) {
+            const auto t1 = std::chrono::steady_clock::now();
+            const EmptyTable again = empty_table(itf, q, s, table.c, table.rings);
+            std::printf("  table again: %.2f s (%ld values)\n",
+                        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t1).count(),
+                        again.counts.values);
+        }
+    }
     std::printf("\n  FLUX(A -> B) by pairs of faces, the largest |z| first (model = "
                 "hand-over + table; lines +- "
                 "error; share of the receiving face's in-measure):\n");

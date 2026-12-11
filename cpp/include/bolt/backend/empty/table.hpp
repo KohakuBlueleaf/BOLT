@@ -51,7 +51,8 @@ namespace bolt {
     // the rim whose centroid landing moves by m (over the square root of the receiving
     // piece's area) between the sub-square's inner and outer edges is divided
     // across
-    // the rim into t = ceil(m / c) strata equal in d_n (at most 16), each with its
+    // the rim into t = ceil(m / c) strata equal in d_n (at most 16; m infinite, so 16, where
+    // an edge direction does not reach a receiver's plane), each with its
     // exact share and its node at its mean d_n at the centre's azimuth, each landed
     // and attributed by the s x s rule over its own part of the sub-square. c = 0: no
     // strata.

@@ -317,9 +317,17 @@ It is computed by geometry, without a line:
   mean `d_n` (the centre's azimuth), and each is landed. `t` is the sample's own:
   `t = ceil(m / c)`, at most 16, where `m` is how far the landing of the piece's centroid
   moves between the sub-square's inner and outer edges, over the square root of the area of
-  the receiving piece (the largest over the pieces the centre's landing finds; a direction
-  that does not reach the receiving plane is left out), and `c = 1/4`: across one stratum
-  the landing moves by at most a quarter of a piece. A sample with `m <= c` is not divided:
+  the receiving piece (the largest over the pieces the centre's landing finds), and
+  `c = 1/4`: across one stratum the landing moves by at most a quarter of a piece. Where an
+  edge direction of the sub-square does not reach the plane of a receiver of the centre's
+  landing, the landing has no bound: `m` is infinite and the sample is divided to the cap
+  (16). This is the outermost ring's usual case: its outer edge lies IN the sending plane,
+  so a receiver parallel to the sender is never reached by it, the lines of the sub-square
+  run out along the plane as `d_n` goes to 0, and beside the receiver's edge they land on
+  other faces (on a face of a room across from a small box, 19 to 33 % of the lines of
+  such a sub-square land on faces the centre does not reach; leaving the sample undivided
+  over-fed the parallel face by 3 to 4 % and starved the faces beside it, falling with `q`
+  alone). A sample with `m <= c` is not divided:
   it stays the centre sample, so the undivided samples, and the whole table with the rule
   switched off, are the earlier table to the bit. With `s = 1` a stratum is attributed at
   its rectangle's centre. A sender close to the receiving face,
