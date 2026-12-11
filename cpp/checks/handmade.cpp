@@ -64,6 +64,13 @@ namespace {
         void add(const Unknown& u, Colour w) override { rows.emplace_back(u, w); }
     };
 
+    LegalOptions options_of_build(const FieldBuildCounts& build) {
+        LegalOptions o;
+        o.build = build;
+        o.standard_errors = STANDARD_ERRORS;
+        return o;
+    }
+
     LegalReport check_legal(const char* name, const HandmadeCell& h,
                             const FieldBuildCounts& build) {
         LegalOptions o;
@@ -693,6 +700,96 @@ int main(int argc, char** argv) {
                    dr.origin.x == ev.point.x,
                "a line that starts inside meets an EVENT at a point, empty row, n = 0, "
                "isotropic draw weight a");
+    }
+
+    // --- a private product ---
+    std::printf("the slab with a private product\n");
+    {
+        HandmadeCell plain =
+            diffuse_slab(HALF, N, K, SURFACE, RHO, SlabParts::BOTH, fine);
+        HandmadeCell prod = diffuse_slab_with_product(HALF, N, K, SURFACE, RHO, fine);
+        check_legal("slab with a private product", prod, build);
+        std::vector<Colour> in_field(
+            static_cast<std::size_t>(plain.entries.in_count()));
+        for (std::size_t i = 0; i < in_field.size(); ++i) {
+            in_field[i] = {keyed_uniform(21, i, 0, 1), keyed_uniform(21, i, 0, 2),
+                           keyed_uniform(21, i, 0, 3)};
+        }
+        std::map<std::string, std::vector<Colour>> products;
+        CellVectors view;
+        view.in_field = in_field;
+        view.products = &products;
+        const Callback& cb = prod.cell.callbacks.items.at("irradiance");
+        cb.run(view);
+        Line l = entering(plain, SURFACE, {0.4, 0.6}, normalize(Vec3{0.3, -0.2, -1.0}));
+        l.carries = Line::Carries::RADIANCE;
+        l.weight = {1.0, 1.0, 1.0};
+        Collect plain_row, prod_row;
+        plain.cell.rays.answer(l, plain_row);
+        prod.cell.rays.answer(l, prod_row);
+        Colour read_plain{}, read_prod{};
+        for (const auto& r : plain_row.rows) {
+            read_plain = read_plain +
+                         r.second * in_field[static_cast<std::size_t>(r.first.index)];
+        }
+        const std::vector<std::string> names = prod.cell.callbacks.product_names();
+        bool pointing =
+            prod_row.rows.size() == 1 &&
+            prod_row.rows[0].first.set.kind == SetKind::PRODUCT &&
+            names[static_cast<std::size_t>(prod_row.rows[0].first.set.index)] ==
+                "irradiance";
+        for (const auto& r : prod_row.rows) {
+            read_prod =
+                read_prod +
+                r.second *
+                    products.at("irradiance")[static_cast<std::size_t>(r.first.index)];
+        }
+        std::printf("  read of a random in-field: plain (%.6f, %.6f, %.6f), by the "
+                    "product (%.6f, %.6f, %.6f)\n",
+                    read_plain.x, read_plain.y, read_plain.z, read_prod.x, read_prod.y,
+                    read_prod.z);
+        expect(pointing && near(read_plain, read_prod, numerics().check_legal_round),
+               "the row reads one unknown of the named product and gives the plain "
+               "slab's value");
+    }
+
+    // --- the premise of a cell that gives one part ---
+    std::printf("the premise\n");
+    {
+        HandmadeCell zero = zero_field_slab(HALF, N, K, SURFACE, RHO);
+        LegalOptions o;
+        o.build = build;
+        o.standard_errors = STANDARD_ERRORS;
+        const LegalReport r = legal(zero.cell, zero.entries, o);
+        bool premise_refused = false;
+        for (const LegalRow& row : r.rows) {
+            if (row.name == "premise") {
+                premise_refused = !row.ok;
+                std::printf(
+                    "    premise: %s, measured %.4f against the bound %.4f: %s\n",
+                    row.ok ? "ok" : "REFUSED", row.worst, row.bound, row.note.c_str());
+            }
+        }
+        expect(premise_refused,
+               "a field part declared zero with a false premise is refused by legal()");
+        std::printf("  declaration: %s\n", zero.cell.declaration.premise.c_str());
+        // A field-only cell with no test: the bound is recorded and the row says it was
+        // not evaluated (and passes).
+        HandmadeCell untested = field;
+        untested.cell.declaration.premise_measure = nullptr;
+        const LegalReport u =
+            legal(untested.cell, untested.entries, options_of_build(build));
+        bool recorded = false;
+        for (const LegalRow& row : u.rows) {
+            recorded =
+                recorded || (row.name == "premise" && row.ok &&
+                             row.note.find("not evaluated") != std::string::npos);
+        }
+        expect(recorded,
+               "field only with no test: the bound is recorded, 'not evaluated'");
+        check_legal("field only, premise holds (the diffuse slab without rays)", field,
+                    build);
+        check_legal("rays only (the mirror slab): nothing to bound", mirror, build);
     }
 
     std::printf("%s\n", bad == 0 ? "handmade: ok" : "handmade: FAILED");

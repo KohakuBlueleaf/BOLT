@@ -48,4 +48,19 @@ namespace bolt {
     // ends). A source only: emit, toward and the answer's EMIT.
     HandmadeCell lamp(Vec3 half, int n, int K, int face, Vec2 lo, Vec2 hi, Colour Le);
 
+    // (10) The diffuse slab whose RADIANCE row points to a named product: the callback
+    // "irradiance" (AFTER_SOLVE, takes the in-field) makes, by piece, E = (the in-flux
+    // of the piece's squares) / area; the row of a line carrying radiance is one weight
+    // rho / pi on that piece's unknown of the product (SetKind::PRODUCT, index 0 in
+    // Callbacks::product_names()). The light row, the field part and the rest are the
+    // plain slab's, which gives BOTH.
+    HandmadeCell diffuse_slab_with_product(Vec3 half, int n, int K, int face,
+                                           Colour rho, const FieldBuildCounts& passage);
+
+    // (11) A slab that gives the field only, its field part declared ZERO and its
+    // premise
+    // ("the rays left out add nothing") false: the surface reflects. The premise's test
+    // builds the operator of the dropped ray part and returns its largest column sum.
+    HandmadeCell zero_field_slab(Vec3 half, int n, int K, int face, Colour rho);
+
 }  // namespace bolt
