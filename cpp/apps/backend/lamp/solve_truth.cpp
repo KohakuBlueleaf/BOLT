@@ -27,7 +27,9 @@
 // q, s (the assembly's lattices), lp, ld (the builder's), events, steps (the walks' cuts; 0
 // the scene's), lamp, lampd (the lamp end's lines and direction side), batches, particles
 // (the tally: batches and particles a batch), rounds (the solve's most), stream, minhits,
-// top (faces listed), cells=1 (the table by cell for rows b and c).
+// top (faces listed), cells=1 (the table by cell for rows b and c), field_sources=1 (the
+// lamp end carries the sources that have both forms by their field form: no line is made
+// for them, the tally still draws their particles from the ray form; default 0: rays).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -429,6 +431,7 @@ int main(int argc, char** argv) {
     lamp.max_events = events;
     lamp.max_steps = steps;
     lamp.channel_length = 4;
+    lamp.field_sources = key("field_sources", 0) != 0;
     lamp.stream = stream;
     FrameCounts fc;
     fc.handover_m = hm;

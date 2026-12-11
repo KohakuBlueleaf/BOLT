@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "bolt/unified/unified_cell.hpp"
+#include "frontend/kinds_solve_scenes.hpp"
 
 namespace solve_truth {
 
@@ -40,7 +41,21 @@ namespace solve_truth {
     // hand-written arrangements. Example (one line):
     //   {"my_room", [](const SceneCounts& c) { MadeScene m; m.cells = my_cells(c.n, c.K); return m; }},
     inline std::vector<std::pair<std::string, SceneMaker>> extra_scenes() {
-        return {};
+        std::vector<std::pair<std::string, SceneMaker>> list;
+        // The front end's kinds (checks/frontend/kinds_solve_scenes.hpp): the empty space with
+        // each source, the table, the emitter, the analytic plane and spheres.
+        for (const std::string& name : kinds_solve::names()) {
+            list.push_back({name, [name](const SceneCounts& c) {
+                                kinds_solve::Counts k;
+                                k.n = c.n, k.K = c.K, k.lp = c.lp, k.ld = c.ld, k.hm = c.hm;
+                                k.q = c.q, k.s = c.s, k.stream = c.stream;
+                                MadeScene m;
+                                m.cells = kinds_solve::scene(name, k);
+                                m.regions = m.cells.size() - 1;
+                                return m;
+                            }});
+        }
+        return list;
     }
 
 }  // namespace solve_truth
