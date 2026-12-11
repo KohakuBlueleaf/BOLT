@@ -7,6 +7,7 @@
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
+#include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/solve/relation.hpp"
 
 namespace bolt {
@@ -105,16 +106,42 @@ namespace bolt {
             StageCost row;
             row.name = "assembly";
             row.entries = scene.numbering.entry_count;
-            row.stored_values = static_cast<Real>(scene.handover.vals.size() +
-                                                  scene.table.G.vals.size());
+            const Interface& itf = scene.faces;
+            // The hand-over's direction part: an m x m lattice in every square of both sides
+            // of a shared part, each direction looked up in the other side's squares.
+            const Real mm = static_cast<Real>(scene.handover_m) * scene.handover_m;
+            Real handover_directions = 0.0;
+            for (const Part& p : itf.parts) {
+                if (p.shared) {
+                    handover_directions +=
+                        mm * static_cast<Real>(itf.squares_of(p.cell_a) + itf.squares_of(p.cell_b));
+                }
+            }
+            const auto& f = itf.counts;
+            const auto& t = scene.table.counts;
+            const auto real = [](long v) { return static_cast<Real>(v); };
+            row.geometric = {{"interface face pairs tested", real(f.face_pairs)},
+                             {"shared parts scanned", real(f.shared_scanned)},
+                             {"polygon subtractions", real(f.subtractions)},
+                             {"grid cells intersected", real(f.grid_cells)},
+                             {"cut lines", real(f.cut_lines)},
+                             {"hand-over directions looked up", handover_directions},
+                             {"table directions landed", real(t.directions)},
+                             {"receiving faces examined", real(t.faces_tested)},
+                             {"receivers clipped", real(t.receivers)},
+                             {"fragment splits", real(t.splits)},
+                             {"receiving pieces intersected", real(t.piece_tests)},
+                             {"sub-directions looked up", real(t.sub_directions)}};
+            row.stored = {{"hand-over", static_cast<Real>(scene.handover.vals.size())},
+                          {"table", static_cast<Real>(scene.table.G.vals.size())},
+                          {"table's sink by entry", static_cast<Real>(scene.table.sink.size())}};
             row.seconds = seconds;
-            row.note = "pieces " + std::to_string(scene.faces.pieces.size()) +
-                       ", hand-over values " + std::to_string(scene.handover.vals.size()) +
-                       ", table values " + std::to_string(scene.table.G.vals.size()) +
-                       ", table directions " + std::to_string(scene.table.counts.directions) +
-                       " (strata " + std::to_string(scene.table.counts.strata) +
-                       "), receivers " + std::to_string(scene.table.counts.receivers) +
-                       ", splits " + std::to_string(scene.table.counts.splits);
+            row.note = "pieces " + std::to_string(itf.pieces.size()) + ", shared parts " +
+                       std::to_string(f.shared) + "; of the table's directions strata " +
+                       std::to_string(t.strata) + ", receivers idle " +
+                       std::to_string(t.receivers_idle) + ", splits idle " +
+                       std::to_string(t.splits_idle);
+            settle_cost(row);
             return row;
         }
 
@@ -123,13 +150,16 @@ namespace bolt {
             row.name = "builder";
             row.lines = ops.lines;
             row.segments = ops.answers;
-            row.stored_values = static_cast<Real>(stored_count(ops));
+            row.events = ops.events;
+            row.draws = ops.line_draws;
+            row.stored = {{"cells' blocks", static_cast<Real>(stored_count(ops))}};
             row.seconds = seconds;
             row.note = std::string(ops.mode.format == BlockFormat::SPARSE ? "sparse"
                                    : ops.mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
                        ", built " + std::to_string(ops.builds) + " cells, cache hits " +
                        std::to_string(ops.cache_hits) + ", expressed " +
                        std::to_string(ops.expressed);
+            settle_cost(row);
             return row;
         }
 
@@ -144,6 +174,7 @@ namespace bolt {
             cost.seconds = seconds_since(t0);
             cost.name = stage.name;
             cost.when = stage.when;
+            settle_cost(cost);
             for (const std::string& made : stage.makes) {
                 if (!ctx.products.has(made)) {
                     throw std::runtime_error("frame: stage '" + stage.name +
@@ -172,17 +203,16 @@ namespace bolt {
             StageCost made;
             made.name = "channels";
             made.entries = static_cast<long>(channels.bundles());
-            made.stored_values = static_cast<Real>(channels.listed_faces());
             made.seconds = seconds_since(t_channels);
             const Channels::BuildCounts& b = channels.built();
-            made.note = "bundles " + std::to_string(channels.bundles()) + ", listed faces " +
-                        std::to_string(channels.listed_faces()) + "; pieces " +
-                        std::to_string(b.pieces) + ", piece-face pairs " +
-                        std::to_string(b.pairs) + ", candidates " +
-                        std::to_string(b.candidates) + ", cone tests " +
-                        std::to_string(b.cone_tests) + ", blocker tests " +
-                        std::to_string(b.blocker_tests) + ", bundles with a list " +
-                        std::to_string(b.listed);
+            made.geometric = {{"piece-face pairs", static_cast<Real>(b.pairs)},
+                              {"cone tests", static_cast<Real>(b.cone_tests)},
+                              {"blocker tests", static_cast<Real>(b.blocker_tests)}};
+            made.stored = {{"listed faces", static_cast<Real>(channels.listed_faces())}};
+            made.note = "bundles " + std::to_string(channels.bundles()) + ", of them with a list " +
+                        std::to_string(b.listed) + "; pieces " + std::to_string(b.pieces) +
+                        ", candidates " + std::to_string(b.candidates);
+            settle_cost(made);
             r.costs.push_back(made);
             // The cells whose unmixed light goes by lines (the empty space never).
             std::vector<char> chosen(cells.size(), 0);
@@ -214,26 +244,42 @@ namespace bolt {
             loop.seconds = seconds_since(t0);
             loop.rounds = solution.rounds;
             loop.multiply_adds_per_round = solution.t_count;
-            loop.multiply_adds = static_cast<Real>(solution.rounds) * solution.t_count +
-                                 static_cast<Real>(solution.corrections) *
-                                     solution.coarse_correction_count +
-                                 solution.coarse_build_count;
-            loop.stored_values = static_cast<Real>(stored_count(r.operators(), relation)) +
-                                 static_cast<Real>(r.scene().handover.vals.size() +
-                                                   r.scene().table.G.vals.size()) +
-                                 static_cast<Real>(solution.coarse_unknowns) *
-                                     static_cast<Real>(solution.coarse_unknowns);
-            loop.note = "applications of T " + std::to_string(solution.t_applications) +
-                        ", corrections " + std::to_string(solution.corrections) +
+            {
+                // One application of T by matrix: the cells' blocks (the chosen cells' KEPT
+                // blocks left out), G, the transport (the hand-over and the table), and the
+                // unknowns (u + H u, + b). Once beside the rounds: b = S + F laid_in (one
+                // application of F), the in-field H u after the loop, the ledger's
+                // application of the blocks; the coarse level's set-up (R T and the
+                // factorisation of A_c, n_c^3 / 3 a channel) and its corrections.
+                const Real with_relation = static_cast<Real>(apply_count(r.operators(), relation));
+                const Real g = solution.relation_count;
+                const Real blocks = with_relation - g;
+                const Real unknowns = static_cast<Real>(r.scene().numbering.unknown_count);
+                const Real transport = solution.t_count - with_relation - unknowns;
+                const long applications = solution.t_applications;
+                const Real nc = static_cast<Real>(solution.coarse_unknowns);
+                loop.matrices = {{"the cells' blocks", blocks, applications, 2.0 * blocks},
+                                 {"G", g, applications, g},
+                                 {"the transport (hand-over and table)", transport, applications, transport},
+                                 {"the unknowns", unknowns, applications, 0.0},
+                                 {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0.0},
+                                 {"the coarse rows R T", 0.0, 0, solution.coarse_build_count},
+                                 {"the factorisation of A_c", 0.0, 0, nc * nc * nc / 3.0}};
+                loop.stored = {{"coarse rows R T", solution.coarse_row_values},
+                               {"factors of A_c", nc * nc},
+                               {"u, xu and the in-field", 3.0 * unknowns}};
+            }
+            loop.note = "corrections " + std::to_string(solution.corrections) +
                         ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
             if (relation) {
-                loop.note += ", G " + std::to_string(relation->multiply_adds()) + " values (" +
+                loop.note += ", " +
                              std::to_string(relation->by_lines.size() -
                                             static_cast<std::size_t>(std::count(
                                                 relation->by_lines.begin(),
                                                 relation->by_lines.end(), char(0)))) +
-                             " cells by lines)";
+                             " cells by lines";
             }
+            settle_cost(loop);
             r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");
             r.costs.push_back(loop);
             for (const std::size_t i : order.after) {

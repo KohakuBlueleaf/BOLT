@@ -32,6 +32,9 @@ namespace bolt {
             // Samples divided into strata, the strata landed, and samples whose t
             // reached the cap of 16 with m / c above it.
             long strata_samples = 0, strata = 0, at_cap = 0;
+            // The sub-directions (s x s a landed direction) looked up in a receiving face's
+            // squares.
+            long sub_directions = 0;
         } counts;
     };
 

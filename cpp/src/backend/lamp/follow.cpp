@@ -679,6 +679,7 @@ namespace bolt {
                                         keyed_uniform(counts_.stream, 0, answer_key,
                                                       purpose + 1)};
                                     const LineDraw d = c.rays.line(a.handle, i, u);
+                                    ledger_.line_draws += 1;
                                     if (!(largest(p.weight * d.weight) > 0.0)) {
                                         continue;
                                     }

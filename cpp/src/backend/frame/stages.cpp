@@ -40,20 +40,30 @@ namespace bolt {
             cost.lines = side.ledger.lines;
             cost.segments = side.ledger.steps + side.map_counts.answers +
                             side.map_counts.empty_stretches;
-            cost.note = text("events %ld, passes %ld", side.ledger.events, side.ledger.passes);
+            cost.events = side.ledger.events;
+            cost.draws = side.ledger.line_draws;
+            const Real unknowns = static_cast<Real>(ctx.scene.numbering.unknown_count);
+            cost.stored = {{"S", unknowns}, {"laid_in", unknowns}};
+            cost.note = text("of the segments passes %ld", side.ledger.passes);
             if (maps) {
                 const PencilCounts& m = side.map_counts;
                 cost.note += text("; pencil %ld points", side.ledger.pencil_points,
                                   side.ledger.pencil_fallbacks) +
                              text(", %ld walked from the origin", side.ledger.pencil_fallbacks);
-                cost.note += counts.pencil_first == PencilFirst::RASTER
-                                 ? text("; map by raster: triangles %ld, points tested %ld, "
-                                        "covered %ld",
-                                        m.triangles_submitted, m.points_tested, m.points_covered) +
-                                       text(", lines merged %ld", m.merged_lines)
-                                 : text("; map by lines: answers %ld, empty stretches %ld, cells "
-                                        "crossed %ld",
-                                        m.answers, m.empty_stretches, m.cells_crossed);
+                if (counts.pencil_first == PencilFirst::RASTER) {
+                    // The map by raster: geometric operations, no line.
+                    cost.geometric = {
+                        {"map triangles submitted", static_cast<Real>(m.triangles_submitted)},
+                        {"map lattice points tested", static_cast<Real>(m.points_tested)},
+                        {"map lattice points covered", static_cast<Real>(m.points_covered)},
+                        {"map edges looked up", static_cast<Real>(m.edges_looked_up)}};
+                    cost.note += text("; map by raster, lines merged %ld (answers %ld)",
+                                      m.merged_lines, m.merged_answers);
+                } else {
+                    cost.note += text("; map by lines: answers %ld, empty stretches %ld, cells "
+                                      "crossed %ld",
+                                      m.answers, m.empty_stretches, m.cells_crossed);
+                }
             }
             ctx.products.make(product::LAMP_LEDGER, side.ledger, name);
             ctx.products.make(product::LAMP_SEQUENCES, side.sequences, name);
@@ -102,17 +112,20 @@ namespace bolt {
             };
             char buffer[320];
             std::snprintf(buffer, sizeof buffer,
-                          "values %ld, answers %ld; of a uniform field's flux: mixed in the "
+                          "of the segments passes %ld; of a uniform field's flux: mixed in the "
                           "cell it enters %.2f%%, absorbed (inside or on the way) %.2f%%, sink "
                           "%.2f%%, cut %.2f%%, laid on a cell with no ray part %.2f%%, landed "
                           "%.2f%% (what left its cell unmixed: %.2f%%)",
-                          relation.multiply_adds(), relation.made.answers, share(dropped),
-                          share(absorbed), share(sink), share(cut), share(laid), share(landed),
-                          share(kept));
+                          ledger.passes, share(dropped), share(absorbed), share(sink), share(cut),
+                          share(laid), share(landed), share(kept));
             cost.note = buffer;
             cost.lines = relation.made.lines;
             cost.segments = relation.made.segments;
-            cost.stored_values = static_cast<Real>(relation.stored());
+            cost.events = ledger.events;
+            cost.draws = ledger.line_draws;
+            cost.entries = ledger.in_entries;
+            cost.channel = ledger.channel;
+            cost.stored = {{"G (rows, kept and lost by entry)", static_cast<Real>(relation.stored())}};
             ctx.products.make(product::KEPT_RELATION, std::move(relation), name);
         };
         return stage;
@@ -133,7 +146,10 @@ namespace bolt {
                     : nullptr;
             make_differences(ctx.scene, ctx.ops, solution, &report, relation);
             cost.entries = ctx.scene.numbering.entry_count;
-            cost.stored_values = 2.0 * static_cast<Real>(ctx.scene.numbering.entry_count);
+            cost.matrices = {{"the KEPT blocks' values", 0.0, 0, static_cast<Real>(report.kept_values)},
+                             {"the transport (two passes)", 0.0, 0, static_cast<Real>(report.transport_values)},
+                             {"the first differences", 0.0, 0, static_cast<Real>(report.first_differences)}};
+            cost.stored = {{"d_pos and d_dir", 2.0 * static_cast<Real>(ctx.scene.numbering.entry_count)}};
             cost.note = text("overfilled %ld, unreadable %ld, laid light unplaced %ld",
                              report.overfilled, report.unreadable, report.laid_unplaced);
             ctx.products.make(product::DIFFERENCES, report, name);
@@ -155,6 +171,8 @@ namespace bolt {
             cost.channel = tally.ledger.channel;
             cost.lines = tally.ledger.lines;
             cost.segments = tally.ledger.steps;
+            cost.events = tally.ledger.events;
+            cost.draws = tally.ledger.line_draws;
             cost.note = text("%ld batches", tally.batches);
             ctx.products.make(product::PARTICLE_TALLY, std::move(tally), name);
         };

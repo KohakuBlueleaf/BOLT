@@ -33,6 +33,10 @@ namespace bolt {
         // Out-entries held as not readable (the cell has a KEPT APPLY block and no
         // product DIFFERENCES_PRODUCT): D_dir is their mean radiance.
         long unreadable = 0;
+        // The work (the cost table's): the first differences taken (an out-entry against a
+        // neighbour's, a direction square each), the KEPT values read, and the values of the
+        // hand-over and the table read for the in-entries (two passes).
+        long first_differences = 0, kept_values = 0, transport_values = 0;
     };
 
     // Fills `d_pos` and `d_dir` of `solution` (by global entry, a channel each) from its

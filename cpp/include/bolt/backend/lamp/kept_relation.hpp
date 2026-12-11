@@ -47,8 +47,11 @@ namespace bolt {
     // of emitted that is not dropped or absorbed or cut inside it).
     struct KeptLedger {
         std::vector<Colour> emitted, dropped, absorbed, cut, sink, lost, landed, laid_in, kept;
-        // Lines drawn, answers asked.
-        long lines = 0, answers = 0;
+        // Lines drawn, answers asked, of them the events and the passes, the lines drawn at
+        // the events, the in-entries whose lines were walked, and the cell-to-cell steps of
+        // the lines (the channels).
+        long lines = 0, answers = 0, events = 0, passes = 0, line_draws = 0, in_entries = 0;
+        ChannelCounts channel;
     };
 
     // The relation of the cells `by_lines` (a vector by cell; a cell with no region or no

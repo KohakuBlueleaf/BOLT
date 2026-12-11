@@ -137,10 +137,13 @@ namespace bolt {
         local.emitted.assign(n_entries, Colour{});
         local.dropped = local.absorbed = local.cut = local.sink = local.lost = local.landed =
             local.laid_in = local.kept = local.emitted;
-        long lines_total = 0, answers_total = 0;
+        long lines_total = 0, answers_total = 0, events_total = 0, passes_total = 0,
+             draws_total = 0;
+        ChannelCounts channel_total;
         std::string error;
-#pragma omp parallel reduction(+ : lines_total, answers_total)
+#pragma omp parallel reduction(+ : lines_total, answers_total, events_total, passes_total, draws_total)
         {
+            ChannelCounts channel_here;
             lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
             follower.enable_kept(counts.cut_at_exit);
 #pragma omp for schedule(dynamic, 1)
@@ -204,6 +207,10 @@ namespace bolt {
                     lost[g] = kept[g] - landed;
                     lines_total += l.lines;
                     answers_total += l.steps;
+                    events_total += l.events;
+                    passes_total += l.passes;
+                    draws_total += l.line_draws;
+                    channel_here.add(l.channel);
                 } catch (const std::exception& ex) {
 #pragma omp critical(kept_relation_error)
                     if (error.empty()) {
@@ -211,6 +218,8 @@ namespace bolt {
                     }
                 }
             }
+#pragma omp critical(kept_relation_channels)
+            channel_total.add(channel_here);
         }
         if (!error.empty()) {
             throw std::invalid_argument(error);
@@ -227,6 +236,11 @@ namespace bolt {
         made.answers = answers_total;
         local.lines = lines_total;
         local.answers = answers_total;
+        local.events = events_total;
+        local.passes = passes_total;
+        local.line_draws = draws_total;
+        local.in_entries = static_cast<long>(work.size());
+        local.channel = channel_total;
         if (ledger) {
             *ledger = std::move(local);
         }

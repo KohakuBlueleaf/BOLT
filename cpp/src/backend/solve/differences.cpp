@@ -61,6 +61,7 @@ namespace bolt {
                     if (pn.face == pe.face && pn.iu == pe.iu && pn.iv == pe.iv) {
                         continue;
                     }
+                    rep.first_differences += K2;
                     for (int k = 0; k < K2; ++k) {
                         const std::size_t ge = static_cast<std::size_t>(
                             num.out_global[c][static_cast<std::size_t>(e.out_group[p].first + k)]);
@@ -113,6 +114,7 @@ namespace bolt {
                     continue;
                 }
                 const SparseBlock s = triplets_of(blk);
+                rep.kept_values += static_cast<long>(s.vals.size());
                 for (std::size_t k = 0; k < s.vals.size(); ++k) {
                     const std::size_t j = static_cast<std::size_t>(s.cols[k]);
                     const std::size_t gj = static_cast<std::size_t>(in_global[j]);
@@ -164,6 +166,7 @@ namespace bolt {
                 placed += t.H.vals[static_cast<std::size_t>(k)] *
                           scene.measure(static_cast<int>(o)) / m;
             }
+            rep.transport_values += 2L * (t.H.start[i + 1] - t.H.start[i]);
             const Real rest = std::max(Real(0), Real(1) - placed);
             const Colour laid = f.in_field[i] - f.xu[i];
             Colour rest_light{};

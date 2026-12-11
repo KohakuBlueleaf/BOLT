@@ -183,6 +183,7 @@ namespace bolt {
             fs.coarse_unknowns = coarse->unknowns();
             fs.coarse_build_count = coarse->build_count();
             fs.coarse_correction_count = coarse->correction_count();
+            fs.coarse_row_values = static_cast<Real>(coarse->row_values());
             fs.apply_passes += coarse->apply_passes();
         }
 

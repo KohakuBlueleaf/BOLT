@@ -175,6 +175,8 @@ namespace bolt {
                 if (cache.misses > misses) {
                     ops.lines += built->total_rays;
                     ops.answers += built->total_answers;
+                    ops.events += built->total_events;
+                    ops.line_draws += built->total_line_draws;
                 }
             } else {
                 throw std::invalid_argument(

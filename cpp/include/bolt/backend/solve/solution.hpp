@@ -68,6 +68,8 @@ namespace bolt {
         // the counts of its set-up and one correction, in values touched.
         int coarse_block = -2, coarse_unknowns = 0;
         Real coarse_build_count = 0, coarse_correction_count = 0;
+        // The values of the coarse rows R T held.
+        Real coarse_row_values = 0;
         // The values one application of T touches (F's nonzeros, the transport's, the
         // unknowns).
         Real t_count = 0;

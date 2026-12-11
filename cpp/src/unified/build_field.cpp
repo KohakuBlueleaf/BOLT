@@ -70,8 +70,8 @@ namespace bolt {
             // The weight that reached an out-entry (kept and mixed together).
             Colour landed{};
             // The calls the column's lines made of the ray part: answers (the segments:
-            // a line's way from one answer to the next) and line draws.
-            long answers = 0, draws = 0;
+            // a line's way from one answer to the next), of them the events, and line draws.
+            long answers = 0, events = 0, draws = 0;
         };
 
         // One line of a walk and the events it has had.
@@ -124,6 +124,7 @@ namespace bolt {
                     fate.absorbed = fate.absorbed + cur.line.weight;
                     break;
                 case Answer::Kind::EVENT: {
+                    ++fate.events;
                     children.clear();
                     const std::uint64_t e = static_cast<std::uint64_t>(cur.events);
                     for (int i = 0; i <= a.lines; ++i) {
@@ -309,8 +310,8 @@ namespace bolt {
             mixed_rows(static_cast<std::size_t>(n_in));
         std::vector<std::vector<Colour>> kept_vals(static_cast<std::size_t>(n_in)),
             mixed_vals(static_cast<std::size_t>(n_in));
-        long total_rays = 0, total_answers = 0, total_draws = 0;
-#pragma omp parallel reduction(+ : total_rays, total_answers, total_draws)
+        long total_rays = 0, total_answers = 0, total_events = 0, total_draws = 0;
+#pragma omp parallel reduction(+ : total_rays, total_answers, total_events, total_draws)
         {
             Column kept(n_out), mixed(n_out);
 #pragma omp for schedule(dynamic, 1)
@@ -405,12 +406,14 @@ namespace bolt {
                     built.answers[ce] = fate.answers;
                     total_rays += static_cast<long>(ray);
                     total_answers += fate.answers;
+                    total_events += fate.events;
                     total_draws += fate.draws;
                 }
             }
         }
         built.total_rays = total_rays;
         built.total_answers = total_answers;
+        built.total_events = total_events;
         built.total_line_draws = total_draws;
         std::vector<int> group_of_column(static_cast<std::size_t>(n_in));
         for (int e = 0; e < n_in; ++e) {
@@ -567,6 +570,7 @@ namespace bolt {
         bucket.emplace_back(std::move(key), made);
         lines += made->total_rays;
         answers += made->total_answers;
+        events += made->total_events;
         line_draws += made->total_line_draws;
         return made;
     }

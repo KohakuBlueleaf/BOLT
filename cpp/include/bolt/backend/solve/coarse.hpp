@@ -54,6 +54,8 @@ namespace bolt {
         // pass); and the APPLY passes of the set-up.
         Real build_count() const { return build_count_; }
         Real correction_count() const { return correction_count_; }
+        // The values of the coarse rows R T it holds (the factors of A_c are n_c^2 a channel).
+        long row_values() const { return static_cast<long>(rt_.size()); }
         long apply_passes() const { return apply_passes_; }
         bool has_apply() const { return has_apply_; }
 

@@ -60,10 +60,10 @@ namespace bolt {
         long total_rays = 0;
         // The calls the lines made of the ray part: by in-entry the answers its
         // column's lines asked for (every answer is one segment of a line's way: the
-        // lines' segments of the cost table), and the sums of the build: answers, and
-        // line draws (`line(h, i, u)`).
+        // lines' segments of the cost table), and the sums of the build: answers, of
+        // them the events (answers of kind EVENT), and line draws (`line(h, i, u)`).
         std::vector<long> answers;
-        long total_answers = 0, total_line_draws = 0;
+        long total_answers = 0, total_events = 0, total_line_draws = 0;
     };
 
     // The field part of a cell with a ray part, by lines. Throws std::invalid_argument
@@ -102,8 +102,8 @@ namespace bolt {
                                                   const CellEntries& entries,
                                                   const FieldBuildCounts& counts);
         long hits = 0, misses = 0;
-        // The lines, answers and line draws of the builds the cache made (its misses).
-        long lines = 0, answers = 0, line_draws = 0;
+        // The lines, answers, events and line draws of the builds the cache made (its misses).
+        long lines = 0, answers = 0, events = 0, line_draws = 0;
 
     private:
         // By the key's exact words; the keys that share them are compared within the

@@ -25,23 +25,59 @@ namespace bolt {
     // When a stage runs. There is no stage in the loop.
     enum class When { BEFORE_LOOP, AFTER_LOOP };
 
-    // What a stage did, by class, as counts (the time beside): lines and segments (answers
-    // of the ray parts), multiply-adds of matrices, stored values, entries made.
+    // A count of one kind inside a class, named by its unit.
+    struct NamedCount {
+        std::string name;
+        Real count = 0.0;
+    };
+
+    // The multiply-adds of one matrix (a channel): `per_round` times the `applications`
+    // the loop made of it, and what it cost `once` (a set-up, an application outside the
+    // rounds).
+    struct MatrixCount {
+        std::string matrix;
+        Real per_round = 0.0;
+        long applications = 0;
+        Real once = 0.0;
+
+        Real total() const { return per_round * static_cast<Real>(applications) + once; }
+    };
+
+    // What a stage did, by class, as counts (the time beside; docs/implementation.md 6,
+    // the frame): LINES walked through cells and their SEGMENTS (a cell's answer to a
+    // line), of the segments the EVENTS (an answer at the cell's content, which gives
+    // lines) and the lines DRAWN at events; GEOMETRIC operations that are not lines, by
+    // unit; MULTIPLY-ADDS of matrices, by matrix; STORED values, by what holds them;
+    // entries made. A stage fills the lists; the frame sums them into `multiply_adds`
+    // and `stored_values` (a stage that gives no list keeps the sums it set).
     struct StageCost {
         std::string name;
         When when = When::BEFORE_LOOP;
-        long lines = 0, segments = 0;
+        long lines = 0, segments = 0, events = 0, draws = 0;
+        std::vector<NamedCount> geometric;
+        std::vector<MatrixCount> matrices;
+        std::vector<NamedCount> stored;
         Real multiply_adds = 0.0, stored_values = 0.0;
         // The multiply-adds of one round (the loop only), the rounds, the entries a stage
         // made a value for.
         Real multiply_adds_per_round = 0.0;
         long rounds = 0, entries = 0;
         Real seconds = 0.0;
-        // What else the stage counted, in words.
+        // What else the stage counted that is not a cost (shares, faults counted), in words.
         std::string note;
         // The cell-to-cell steps of the lines a stage carried and what finding them cost
-        // (the channels): the table prints the faces tested a line.
+        // (the channels): the table prints the faces tested a line, and the frame books the
+        // faces tested as a geometric operation.
         ChannelCounts channel;
+
+        // The sum of the geometric operations (all units).
+        Real geometric_total() const {
+            Real s = 0.0;
+            for (const NamedCount& g : geometric) {
+                s += g.count;
+            }
+            return s;
+        }
     };
 
     // The names of the products the frame itself makes.

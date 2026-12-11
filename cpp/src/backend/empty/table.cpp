@@ -747,12 +747,15 @@ namespace bolt {
         // The weights by receiving face (cell, face), made when a landing first needs them.
         struct FaceWeights {
             std::map<std::pair<int, int>, SquareWeights> by_face;
+            // The sub-directions looked up in a receiving face's squares (the cost table's).
+            long lookups = 0;
 
             const SquareWeights& of(const Interface& itf, const PositionPiece& r,
                                     const std::vector<std::pair<Vec3, Real>>& dirs) {
                 const auto key = std::make_pair(r.cell, r.face);
                 auto it = by_face.find(key);
                 if (it == by_face.end()) {
+                    lookups += static_cast<long>(dirs.size());
                     it = by_face
                              .emplace(key, square_weights(itf.regions[r.cell].frame(r.face),
                                                           itf.K_of(r.cell), dirs))
@@ -939,6 +942,7 @@ namespace bolt {
                                                    w * st.weight * sw * ls.shares[i]);
                                     }
                                 }
+                                n.sub_directions += weights.lookups;
                                 sink += w * st.weight * ls.sink;
                                 lost += w * st.weight * ls.lost;
                             }
@@ -971,6 +975,7 @@ namespace bolt {
                                     column.add(itf.entry(rp, SIDE_IN, sq), ws * sw * l.shares[i]);
                                 }
                             }
+                            n.sub_directions += weights.lookups;
                         }
                         sink += w * l.sink;
                         lost += w * l.lost;
@@ -997,6 +1002,7 @@ namespace bolt {
             t.counts.strata += n.strata;
             t.counts.at_cap += n.at_cap;
             t.counts.piece_tests += n.piece_tests;
+            t.counts.sub_directions += n.sub_directions;
         }
         for (const Triplets& b : by_piece) {
             t.G.rows.insert(t.G.rows.end(), b.rows.begin(), b.rows.end());

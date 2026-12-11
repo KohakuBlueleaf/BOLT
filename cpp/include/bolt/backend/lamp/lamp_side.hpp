@@ -97,6 +97,8 @@ namespace bolt {
         // The events at which a line took one drawn line of several (6.5, the lines of an
         // event).
         long drawn = 0;
+        // The lines drawn at events (`line(h, i, u)`: the cost table's draws).
+        long line_draws = 0;
         // The lattice points of a pencil whose first segment a map gave (counted in
         // `lines` too), and those whose cell the line was not found to enter (walked from
         // the origin instead).
