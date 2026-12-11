@@ -10,9 +10,20 @@
 // positions and directions), events (the builder's cut; 0 takes the scene's walk cut), se
 // (the standard errors a sampled quantity may stand from its truth), only (a cell number:
 // only that cell), recheck (1: a failing cell is run again with the builder's lines
-// quadrupled, to say whether a row falls with them), finer (1: also the part against a build
-// at 4x the lines, the noise measured, and the sampled column sums at both), width, height
-// (the scene's picture).
+// multiplied by 16 (l_p and l_d doubled), to say whether a row falls with them), finer (1: also
+// the part against a build at 16 times the lines, the noise measured, and the sampled column
+// sums at both), width, height (the scene's picture).
+// The row column_sums_sampled states what legal()'s row column_sums states of the columns the
+// builder's lines made, at the cell's own lines and at 16 times them: a sampled column is above 1
+// only when (sum - 1) exceeds se x the error of its own lines (the standard errors of the
+// run, `se`) plus the rounding allowance (numerics' check_legal_round) times the lines it sums,
+// and the row passes when no column is above 1 in that sense at either count. It asks no
+// maximum to fall and does not count columns above 1.0 exactly: a column of free passage sums
+// to 1 plus rounding, a rough event's two lines may total above 1 in ONE draw while their mean
+// is below 1, so a lone outlier line stands above 1 by about one error. It prints, at each
+// count, the columns beyond the rule, the largest (sum - 1) in units of its column's error and
+// the largest rounding excess (sum - 1 of the columns made of closed forms or of lines that
+// carry no variance).
 // Prints, by cell: its pieces and entries, the builder's lines and the answers asked of the
 // ray part, each row's worst value against its bound, pass or fail, the time; the cells of
 // equal content and entries are built and run once and say which cell they equal.
@@ -22,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <unordered_map>
 #include <memory>
@@ -87,18 +99,18 @@ namespace {
         return sum;
     }
 
-    // The columns of a built part: the largest column sum (of any channel) and how many
-    // columns exceed 1 in some channel.
-    // `over` counts the columns above 1; `beyond` those above 1 plus the metallic-roughness
-    // law's own table allowance (numerics' check_rough_tables: the law's albedo may stand that
-    // far above 1, so a column of the true operator may), which is the excess that must fall
-    // with the lines.
+    // The columns of a built part against legal()'s rule for a sampled column: a column is
+    // BEYOND when (sum - 1) in some channel exceeds standard_errors x the error of its own
+    // lines (BuiltFieldPart::column_se) plus numerics().check_legal_round x the lines it sums.
+    // `worst_z` is the largest (sum - 1) / error over the columns that have an error;
+    // `rounding` the largest (sum - 1) over the columns that have none (a closed form, or
+    // lines of no variance: a free passage sums to 1 plus rounding).
     struct Columns {
-        Real largest = 0.0;
-        long over = 0, beyond = 0, count = 0;
+        long beyond = 0, count = 0, lines = 0;
+        Real worst_z = -std::numeric_limits<Real>::infinity(), rounding = 0.0;
     };
 
-    Columns columns_of(const BuiltFieldPart& built, int in_count) {
+    Columns columns_of(const BuiltFieldPart& built, int in_count, Real standard_errors) {
         std::vector<Colour> sum(static_cast<std::size_t>(in_count));
         const SparseBlock s = summed_table(built.part);
         for (std::size_t k = 0; k < s.vals.size(); ++k) {
@@ -107,11 +119,24 @@ namespace {
         }
         Columns out;
         out.count = in_count;
-        for (const Colour& c : sum) {
-            const Real m = std::max({c.x, c.y, c.z});
-            out.largest = std::max(out.largest, m);
-            out.over += m > 1.0 ? 1 : 0;
-            out.beyond += m > 1.0 + numerics().check_rough_tables ? 1 : 0;
+        out.lines = built.total_rays;
+        for (int i = 0; i < in_count; ++i) {
+            const Colour& c = sum[static_cast<std::size_t>(i)];
+            const Colour& se = built.column_se[static_cast<std::size_t>(i)];
+            const Real rounding = numerics().check_legal_round *
+                                  static_cast<Real>(built.rays[static_cast<std::size_t>(i)]);
+            bool beyond = false;
+            for (int ch = 0; ch < 3; ++ch) {
+                const Real excess = (ch == 0 ? c.x : ch == 1 ? c.y : c.z) - 1.0;
+                const Real error = ch == 0 ? se.x : ch == 1 ? se.y : se.z;
+                beyond = beyond || excess > standard_errors * error + rounding;
+                if (error > 0.0) {
+                    out.worst_z = std::max(out.worst_z, excess / error);
+                } else {
+                    out.rounding = std::max(out.rounding, excess);
+                }
+            }
+            out.beyond += beyond ? 1 : 0;
         }
         return out;
     }
@@ -130,9 +155,8 @@ namespace {
         bool ok = false;
     };
 
-    bool falling(const Convergence& v) {
-        return v.fine.beyond <= v.base.beyond &&
-               v.fine.largest <= v.base.largest + numerics().check_legal_round;
+    bool columns_hold(const Convergence& v) {
+        return v.base.beyond == 0 && v.fine.beyond == 0;
     }
 
     struct Run {
@@ -164,7 +188,7 @@ namespace {
         if (finer) {
             FieldBuildCounts more = build, other = build, third = build;
             more.l_p = 2 * build.l_p;
-            more.l_d = 2 * build.l_d;
+            more.l_d = 2 * build.l_d;  // 16 times the lines
             more.stream = build.stream + 1000;
             other.stream = build.stream + 2000;
             third.stream = build.stream + 3000;
@@ -179,8 +203,8 @@ namespace {
                            (static_cast<Real>(build.l_p) * build.l_p * build.l_d * build.l_d);
             v.expected = 0.5 * (1.0 + 1.0 / k);
             v.excess = v.ratio / v.expected;
-            v.base = columns_of(part, entries.in_count());
-            v.fine = columns_of(fine, entries.in_count());
+            v.base = columns_of(part, entries.in_count(), standard_errors);
+            v.fine = columns_of(fine, entries.in_count(), standard_errors);
             v.ok = v.excess <= MOST_EXCESS;
             r.has_convergence = true;
         }
@@ -198,23 +222,27 @@ namespace {
         if (r.has_convergence) {
             const Convergence& v = r.convergence;
             std::printf("%s%-20s %-5s ratio %-8.4g noise-only %-8.4g excess %-8.4g (the part "
-                        "against a build at 4x the lines, over two builds at its counts, "
+                        "against a build at 16 times the lines, over two builds at its counts, "
                         "measured)\n",
                         indent, "converged", v.ok ? "ok" : "FAILS", v.ratio, v.expected,
                         v.excess);
-            const bool falls = falling(v);
-            std::printf("%s%-20s %-5s largest %.4f, %ld of %ld above 1, %ld above 1 + the law's "
-                        "table allowance; at 4x the lines largest %.4f, %ld above 1, %ld beyond%s\n",
-                        indent, "column_sums_sampled", falls ? "ok" : "NOT FALLING",
-                        v.base.largest, v.base.over, v.base.count, v.base.beyond,
-                        v.fine.largest, v.fine.over, v.fine.beyond,
-                        falls ? "" : " (a sampled column above 1 must fall)");
+            const bool holds = columns_hold(v);
+            std::printf("%s%-20s %-5s at the cell's %ld lines: %ld of %ld columns beyond the rule, "
+                        "largest (sum - 1)/error %.3f, largest rounding excess %.3g; at %ld lines "
+                        "(%.0f times): %ld beyond, %.3f, %.3g  (beyond: sum - 1 > se x error of "
+                        "its own lines + rounding x its lines)\n",
+                        indent, "column_sums_sampled", holds ? "ok" : "ABOVE 1", v.base.lines,
+                        v.base.beyond, v.base.count, static_cast<double>(v.base.worst_z),
+                        static_cast<double>(v.base.rounding), v.fine.lines, 
+                        static_cast<double>(v.fine.lines) / static_cast<double>(v.base.lines),
+                        v.fine.beyond, static_cast<double>(v.fine.worst_z),
+                        static_cast<double>(v.fine.rounding));
         }
     }
     bool legal_all(const Run& r) {
         return r.report.ok() &&
                (!r.has_convergence ||
-                (r.convergence.ok && falling(r.convergence)));
+                (r.convergence.ok && columns_hold(r.convergence)));
     }
 
 }  // namespace
@@ -316,7 +344,7 @@ int main(int argc, char** argv) {
                 more.l_p = 2 * lp;
                 more.l_d = 2 * ld;
                 const Run again = run_legal(cell, e, more, standard_errors, finer != 0);
-                std::printf("        again with the builder's lines quadrupled (%ld lines):\n",
+                std::printf("        again with the builder's lines multiplied by 16 (%ld lines):\n",
                             again.lines);
                 print_rows("          ", again);
             }

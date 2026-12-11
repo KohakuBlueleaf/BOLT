@@ -511,6 +511,18 @@ that rest on the probes in the other way (non-negative, linearity, emission in t
 a presence (a violation seen), never an absence, so a probe that misses can only let a violation
 through, not fail a legal cell; the rows both parts, premise and source forms do not rest on the
 centre probes (the builder's lines, the cell's own measure, `source_lines` lines of the source).
+
+**The sampled columns of a scene's cell** (the program `legal_scene`, the row `column_sums_sampled`)
+state, of the columns the builder's lines made, what `legal()`'s row `column_sums` states, at the
+cell's own lines and at 16 times them: a column stands above 1 only when `sum - 1` exceeds
+`standard_errors` times the error of its own lines (`column_se`) plus the rounding allowance
+(`check_legal_round`) times the lines it sums, and the row passes when there is no such column at
+either count. It does not ask a maximum of noisy sums to fall and does not count columns above 1.0
+exactly: a free-passage column sums to 1 plus rounding that grows with the lines summed, and an
+event whose two lines (a ray line and the field-law line) total above 1 in one draw while their
+mean is below 1 (the metallic-roughness law) leaves a lone outlier line a standard error above 1,
+which is sampling and not energy. The row prints, at both counts, the columns beyond the rule, the
+largest `(sum - 1)` in units of its column's error and the largest rounding excess.
 `express(entries)` also binds the cell: the rows its ray part writes name those entries from
 then on. The back end's first stage after the assembly calls it once a cell, before any line
 asks that cell for a row; one cell object is bound to one set of entries. The field part of
