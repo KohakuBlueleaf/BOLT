@@ -165,29 +165,65 @@ namespace bolt {
             class Directional final : public Item {
             public:
                 Directional(const DirectionalSource& s, const Sphere& scene)
-                    : s_(s), scene_(scene) {}
+                    : s_(s), scene_(scene), frame_(frame_about(-1.0 * s.direction)),
+                      cos_half_(std::cos(s.half_angle)),
+                      solid_(2.0 * PI * (1.0 - std::cos(s.half_angle))) {}
                 Colour power() const override {
                     return (PI * scene_.radius * scene_.radius) * s_.irradiance;
                 }
-                Line emit(Vec2 u, Vec2) const override {
-                    Line l = boundary_line(scene_, -1.0 * s_.direction, u);
+                // A direction of the sky the light comes from: the sun's own (a delta), or
+                // uniform in the cap about it from the number pair v (density 1 / Omega).
+                Vec3 look(Vec2 v) const {
+                    if (!disc()) {
+                        return -1.0 * s_.direction;
+                    }
+                    const Real c = 1.0 - v.x * (1.0 - cos_half_);
+                    const Real sin_t = std::sqrt(std::max<Real>(0.0, 1.0 - c * c));
+                    const Real phi = 2.0 * PI * v.y;
+                    return c * frame_.m + (sin_t * std::cos(phi)) * frame_.t1 +
+                           (sin_t * std::sin(phi)) * frame_.t2;
+                }
+                Line emit(Vec2 u, Vec2 v) const override {
+                    Line l = boundary_line(scene_, look(v), u);
                     l.weight = share_of(power());
                     return l;
                 }
-                SourceToward toward(Vec3 x, Vec2) const override {
+                SourceToward toward(Vec3 x, Vec2 u) const override {
+                    const Vec3 d = look(u);
                     SourceToward t;
-                    t.reachable = false;
-                    t.point = beyond(scene_, x, -1.0 * s_.direction);
-                    t.normal = s_.direction;
-                    t.radiance = s_.irradiance;
+                    t.point = beyond(scene_, x, d);
+                    t.normal = -1.0 * d;
                     t.density = 1.0;
+                    if (disc()) {
+                        t.reachable = true;
+                        t.radiance = (1.0 / solid_) * s_.irradiance;
+                        t.density = 1.0 / solid_;
+                    } else {
+                        t.reachable = false;
+                        t.radiance = s_.irradiance;
+                    }
                     t.measure = DensityMeasure::SOLID_ANGLE;
                     return t;
                 }
+                // A line that leaves the scene along d finds the disc when d lies in its
+                // cap.
+                Colour seen(Vec3 d) const override {
+                    return in_cap(d) ? (1.0 / solid_) * s_.irradiance : Colour{};
+                }
+                Real density(Vec3 d) const override {
+                    return in_cap(d) ? 1.0 / solid_ : 0.0;
+                }
+                bool at_sink() const override { return disc(); }
 
             private:
+                bool disc() const { return s_.half_angle > 0.0; }
+                bool in_cap(Vec3 d) const {
+                    return disc() && dot(d, frame_.m) >= cos_half_;
+                }
                 DirectionalSource s_;
                 Sphere scene_;
+                Frame frame_;
+                Real cos_half_, solid_;
             };
 
             class Constant final : public Item {

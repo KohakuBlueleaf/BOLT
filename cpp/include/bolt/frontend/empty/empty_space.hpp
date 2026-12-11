@@ -41,10 +41,15 @@ namespace bolt {
     };
 
     // The irradiance on a surface perpendicular to the light, light travelling along
-    // `direction` (a unit vector).
+    // `direction` (a unit vector). `half_angle` 0 (radians) is a delta in direction; above
+    // 0, below pi / 2, it is a disc: the uniform radiance E / Omega over the cap of that
+    // half angle about -direction, Omega = 2 pi (1 - cos half_angle), so that the
+    // irradiance on a perpendicular surface is still E. A disc is a source that a line
+    // that leaves the scene can find (its cap), a delta is not.
     struct DirectionalSource {
         Vec3 direction;
         Colour irradiance;
+        Real half_angle = 0.0;
     };
 
     // Radiance L reaching the scene from every direction.

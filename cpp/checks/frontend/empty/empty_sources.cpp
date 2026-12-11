@@ -57,7 +57,7 @@ namespace {
     }
 
     const std::vector<std::string> SINGLE = {"point", "spot", "directional", "constant",
-                                             "map", "sky", "all", "mix"};
+                                             "map", "sky", "all", "mix", "disc"};
 
     // The lamp side's lattice of one source (lamp_side's own rule: P x P place cells by
     // d x d direction cells, jittered by numbers keyed by the stream and the line).
@@ -307,6 +307,35 @@ namespace {
                            "radius R at distance "
                    "R across it, uniform in area (mean r^2 = R^2 / 2)");
         }
+        // The directional light as a disc: lines from the directions of the cap, uniform in
+        // solid angle (the mean cosine to the axis is (1 + cos h) / 2, none beyond h), each from
+        // the disc across its own direction, the power the same as the delta's.
+        {
+            const DirectionalSource dir = make_disc();
+            const UnifiedCell cell = make_sources("disc").unified();
+            const Vec3 axis = -1.0 * dir.direction;
+            const Real ch = std::cos(dir.half_angle);
+            bool in_cap = true, on_disc = true;
+            Real mean_cos = 0.0, mean_cos2 = 0.0;
+            for (int k = 0; k < of; ++k) {
+                const Line l = lattice_line(cell, k, P, d, 15);
+                const Vec3 look = -1.0 * l.direction;
+                const Real c = dot(look, axis);
+                in_cap = in_cap && c >= ch - 1e-12;
+                mean_cos += c / of;
+                mean_cos2 += c * c / of;
+                const Vec3 rel = l.origin - CENTRE;
+                on_disc = on_disc && near(dot(rel, look), RADIUS, 1e-9) &&
+                          length(rel - dot(rel, look) * look) <= RADIUS * (1 + 1e-9);
+            }
+            // c uniform on [cos h, 1]: the mean (1 + ch) / 2, the mean square (1 + ch + ch^2) / 3.
+            expect(in_cap && on_disc && near(mean_cos, 0.5 * (1.0 + ch), 1e-6) &&
+                       near(mean_cos2, (1.0 + ch + ch * ch) / 3.0, 1e-5) &&
+                       near(cell.source.bounds.power, make_sources("directional").unified().source.bounds.power, 1e-12),
+                   "disc: lines from the directions of the cap, uniform in solid angle (mean cosine and mean square "
+                   "cosine of c uniform on [cos h, 1]), each from the disc of radius R across its own direction; "
+                   "the power E pi R^2 as the delta's");
+        }
         // The constant environment: lines from every direction, uniform; each a disc.
         {
             const UnifiedCell cell = make_sources("constant").unified();
@@ -443,6 +472,31 @@ namespace {
                    "SOLID_ANGLE density 1");
         }
         {
+            // The disc: reachable by a line, density 1 / Omega over the cap, radiance E / Omega;
+            // the connection's mean cosine-weighted radiance is the cap's integral, E (n.c) (1 + cos h) / 2
+            // for a surface whose normal n has the whole cap above its horizon.
+            const DirectionalSource dir = make_disc();
+            const UnifiedCell cell = make_sources("disc").unified();
+            const Real ch = std::cos(dir.half_angle), omega = 2.0 * PI * (1.0 - ch);
+            const Vec3 c = -1.0 * dir.direction;
+            Real mean = 0.0;
+            bool in_cap = true;
+            const int n = 200000;
+            for (int k = 0; k < n; ++k) {
+                const SourceToward t = cell.source.toward(
+                    x, {keyed_uniform(8, 0, k, 1), keyed_uniform(8, 0, k, 2)});
+                const Vec3 w = normalize(t.point - x);
+                in_cap = in_cap && dot(w, c) >= ch - 1e-12;
+                mean += std::max<Real>(0.0, w.y) * t.radiance.x / t.density / n;
+            }
+            const SourceToward t = cell.source.toward(x, {0.3, 0.6});
+            expect(in_cap && t.reachable && t.measure == DensityMeasure::SOLID_ANGLE &&
+                       near(t.density, 1.0 / omega, tol) && near(t.radiance, (1.0 / omega) * dir.irradiance, tol) &&
+                       near(mean, dir.irradiance.x * c.y * 0.5 * (1.0 + ch), 1e-3),
+                   "disc: reachable, density 1 / Omega over the cap, radiance E / Omega; the connection's mean "
+                   "cosine-weighted radiance is E (n.c) (1 + cos h) / 2 (0.1 %)");
+        }
+        {
             const UnifiedCell cell = make_sources("constant").unified();
             Real mean = 0.0;
             const int n = 200000;
@@ -529,6 +583,21 @@ namespace {
                            "radiance along it (constant "
                    "+ map) times the weight, the density the connection would draw it "
                            "with");
+            // The disc: a line leaving along a direction of the cap finds E / Omega, one outside the
+            // cap finds nothing (an EMIT of zero radiance), and a delta is never found.
+            const DirectionalSource dir = make_disc();
+            const UnifiedCell disc = make_sources("disc").unified();
+            const Real omega = 2.0 * PI * (1.0 - std::cos(dir.half_angle));
+            Line in = l, out = l;
+            in.direction = -1.0 * dir.direction;
+            out.direction = normalize(Vec3{0.3, 0.8, -0.5});
+            const Answer ai = disc.rays.answer(in, row), ao = disc.rays.answer(out, row);
+            const UnifiedCell delta = make_sources("directional").unified();
+            expect(ai.kind == Answer::Kind::EMIT && near(ai.radiance, (1.0 / omega) * (l.weight * dir.irradiance), tol) &&
+                       near(ai.density, 1.0 / omega, tol) && sum3(ao.radiance) == 0.0 && ao.density == 0.0 &&
+                       delta.rays.answer(in, row).kind == Answer::Kind::ENDED,
+                   "the sink: a line along the disc's axis finds E / Omega with density 1 / Omega, one outside the "
+                   "cap finds nothing, and the delta is never found by a line");
         }
     }
 
@@ -604,6 +673,28 @@ namespace {
                     return {};
                 }
                 return (to_light.y / PI) * (rho * dir.irradiance);
+            }
+            if (which == "disc") {
+                // The cap by a fine rule over its solid angle, the screen's shade by direction.
+                const DirectionalSource dir = make_disc();
+                const Vec3 c = -1.0 * dir.direction;
+                const Vec3 h = std::abs(c.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
+                const Vec3 t1 = normalize(cross(h, c)), t2 = cross(c, t1);
+                const Real ch = std::cos(dir.half_angle);
+                const int s = 64;
+                Real e = 0.0;
+                for (int a = 0; a < s; ++a) {
+                    const Real cz = 1.0 - (a + 0.5) / s * (1.0 - ch);
+                    const Real sn = std::sqrt(1.0 - cz * cz);
+                    for (int b = 0; b < s; ++b) {
+                        const Real phi = 2.0 * PI * (b + 0.5) / s;
+                        const Vec3 w = cz * c + (sn * std::cos(phi)) * t1 + (sn * std::sin(phi)) * t2;
+                        if (w.y > 0.0 && !blocked(x, w, std::numeric_limits<Real>::infinity())) {
+                            e += w.y / (s * s);
+                        }
+                    }
+                }
+                return (e / PI) * (rho * dir.irradiance);
             }
             if (which == "constant") {
                 return rho * CONSTANT.radiance;
@@ -682,11 +773,11 @@ namespace {
             const char* which;
         };
         const Case cases[] = {{"floor", "point"},       {"floor", "spot"},   {"floor",
-                "directional"},
+                "directional"}, {"floor", "disc"},
                               {"floor", "constant"},    {"floor", "map"},    {"floor",
                                       "mix"},
                               {"screen", "point"},
-                              {"screen", "spot"},       {"screen", "directional"},
+                              {"screen", "spot"},       {"screen", "directional"}, {"screen", "disc"},
                                       {"screen", "map"}};
         for (const Case& cs : cases) {
             BoundArrangement b = bind(make_layout(cs.layout, make_sources(cs.which),
@@ -766,7 +857,7 @@ namespace {
                 "sources' power\n");
         const ArrangementCounts counts = make_counts();
         for (const std::string layout : {"floor", "screen", "corner"}) {
-            for (const std::string which : {"point", "spot", "directional", "constant",
+            for (const std::string which : {"point", "spot", "directional", "disc", "constant",
                     "map", "sky", "all", "mix"}) {
                 BoundArrangement b = bind(make_layout(layout, make_sources(which), 8, 8,
                         counts, 0.5), counts);

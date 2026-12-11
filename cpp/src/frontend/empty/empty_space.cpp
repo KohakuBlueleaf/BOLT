@@ -75,6 +75,10 @@ namespace bolt {
             throw std::invalid_argument("directional source: a negative irradiance");
         }
         require_unit(s.direction, "directional source: the direction");
+        if (!(s.half_angle >= 0.0 && s.half_angle < 0.5 * PI)) {
+            throw std::invalid_argument(
+                "directional source: the angular size must lie in [0, pi / 2)");
+        }
         state_->items.push_back(empty_detail::make_item(s, state_->scene));
         return *this;
     }

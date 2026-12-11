@@ -50,7 +50,7 @@ namespace empty_check {
     }
 
     // The sources of the checks, by name.
-    //   point, spot, directional, constant, map: one source each (the map holds one
+    //   point, spot, directional, disc, constant, map: one source each (the map holds one
     //   bright pixel and nothing else);
     //   sky: a map of one bright pixel over a dim sky gradient;
     //   all: a point, a spot, a directional light, a constant environment and the sky;
@@ -69,6 +69,13 @@ namespace empty_check {
     }
     inline DirectionalSource make_directional() {
         return {normalize(Vec3{-0.5, -1.0, -0.3}), {2.0, 1.8, 1.6}};
+    }
+    // The same light as a disc of half angle 0.15 rad.
+    inline constexpr Real DISC_HALF_ANGLE = 0.15;
+    inline DirectionalSource make_disc() {
+        DirectionalSource d = make_directional();
+        d.half_angle = DISC_HALF_ANGLE;
+        return d;
     }
     inline const ConstantEnvironment CONSTANT{{0.9, 0.8, 0.7}};
     inline EnvironmentMap make_map(bool sky) {
@@ -104,6 +111,9 @@ namespace empty_check {
         }
         if (which == "directional" || all) {
             space.add(make_directional());
+        }
+        if (which == "disc") {
+            space.add(make_disc());
         }
         if (which == "constant" || all) {
             space.add(CONSTANT);

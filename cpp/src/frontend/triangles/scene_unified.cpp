@@ -3,12 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <optional>
 #include <stdexcept>
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
-#include "bolt/frontend/handmade/empty_space.hpp"
+#include "bolt/frontend/empty/scene_sources.hpp"
 #include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/frontend/triangles/triangle_region.hpp"
@@ -82,12 +81,9 @@ namespace bolt {
         Vec3 centre{};
         Real radius = 0.0;
         bounding_sphere(*scene, &centre, &radius);
-        std::optional<Colour> environment;
-        if (scene->environment.x > 0.0 || scene->environment.y > 0.0 ||
-            scene->environment.z > 0.0) {
-            environment = scene->environment;
-        }
-        out.cells.push_back(empty_space(centre, radius, std::nullopt, environment).cell);
+        // The empty space: the scene's lamps without geometry and its sky, every one read
+        // (frontend/empty).
+        out.cells.push_back(scene_empty_space(*scene, centre, radius));
         out.camera = carry_camera(scene->camera);
         return out;
     }
