@@ -6,3 +6,5 @@ bolt_check(backend/solve fieldsolve_solve bolt_backend_solve bolt_backend_lamp
            bolt_backend_carry bolt_frontend_handmade)
 bolt_check(backend/solve fieldsolve_differences bolt_backend_solve bolt_backend_lamp
            bolt_backend_carry bolt_frontend_handmade)
+bolt_check(backend/solve fieldsolve_source bolt_backend_solve bolt_backend_lamp
+           bolt_backend_carry bolt_frontend_handmade)

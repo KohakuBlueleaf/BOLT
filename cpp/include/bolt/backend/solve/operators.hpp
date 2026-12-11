@@ -43,8 +43,11 @@ namespace bolt {
     // CellEntries at a time, and cells that are copies of one another (they share that
     // state) cannot both stay bound in one scene. A cell with `express` never goes
     // through the cache; only the builder does.
-    // The part is also stored as the cell's `field`, and the private unknowns are then
-    // numbered (number_private_unknowns). Throws std::invalid_argument for a cell with a
+    // The part is also stored as the cell's `field`; a cell with `express_source` then has
+    // its source's field form on the same entries stored as `source.field` (a vector on
+    // IN or OUT of the wrong length, or on a private set the part does not declare,
+    // throws std::invalid_argument); a cell without keeps its lines. The private unknowns
+    // are then numbered (number_private_unknowns). Throws std::invalid_argument for a cell with a
     // region and neither `express` nor a ray part, and for a block that does not go from
     // IN or PRIVATE to OUT or PRIVATE (a block with a PRODUCT set is a read's row: kept,
     // never applied here).

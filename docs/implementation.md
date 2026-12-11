@@ -854,7 +854,10 @@ and nothing of what a cell is made of.
   block by block, parallel over cells (a cell writes only its own out-entries and private
   unknowns); a block with a PRODUCT set is a read's row and is never applied here; LOW_RANK
   and DENSE throw "format not built yet" by name. A block that goes from an out-entry or to
-  an in-entry is refused at prepare.
+  an in-entry is refused at prepare. In the same step a cell's `express_source` gives its
+  source's field form on the same entries, stored as `source.field` (a vector of the wrong length or on an undeclared private
+  set is refused), so that the lamp side lays the source's light by it; a cell without keeps
+  its lines.
 - **The iteration.** The plain round `u' = T u + b`, the stop on the plain round's own
   change (the worst channel's `sum |u' - u| / sum |u'|` at most `solve_stop`), then the
   correction. A solve that has not stopped after `max_rounds` (an argument, no default)

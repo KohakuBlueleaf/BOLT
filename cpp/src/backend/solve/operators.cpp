@@ -40,6 +40,42 @@ namespace bolt {
             }
         }
 
+        // The vectors of a source's field form: each on one set of the cell, with one
+        // colour an unknown of the set.
+        void validate_source(const std::vector<SourceVector>& vectors, const FieldPart& part,
+                             const CellEntries& entries, std::size_t cell) {
+            for (const SourceVector& v : vectors) {
+                std::size_t want = 0;
+                switch (v.set.kind) {
+                case SetKind::IN:
+                    want = static_cast<std::size_t>(entries.in_count());
+                    break;
+                case SetKind::OUT:
+                    want = static_cast<std::size_t>(entries.out_count());
+                    break;
+                case SetKind::PRIVATE:
+                    if (v.set.index < 0 ||
+                        static_cast<std::size_t>(v.set.index) >= part.sets.size()) {
+                        throw std::invalid_argument(
+                            "prepare_operators: " + where(cell) + ": a source vector names a "
+                            "private set the cell does not declare");
+                    }
+                    want = static_cast<std::size_t>(
+                        part.sets[static_cast<std::size_t>(v.set.index)].count);
+                    break;
+                default:
+                    throw std::invalid_argument("prepare_operators: " + where(cell) +
+                                                ": a source vector is on IN, OUT or PRIVATE");
+                }
+                if (v.values.size() != want) {
+                    throw std::invalid_argument(
+                        "prepare_operators: " + where(cell) + ": a source vector has " +
+                        std::to_string(v.values.size()) + " values, its set " +
+                        std::to_string(want));
+                }
+            }
+        }
+
         bool taken(const Block& b, unsigned formats) {
             return !is_row_of_a_read(b) &&
                    ((formats >> static_cast<unsigned>(b.format())) & 1u) != 0;
@@ -141,6 +177,11 @@ namespace bolt {
             }
             validate(*ops.parts[u], u);
             cell.field = *ops.parts[u];
+            // The source's field form on the same entries, in the same step.
+            if (cell.callbacks.express_source) {
+                cell.source.field = cell.callbacks.express_source(entries);
+                validate_source(cell.source.field, *ops.parts[u], entries, u);
+            }
         }
         ops.builds = cache.misses;
         ops.cache_hits = cache.hits;
