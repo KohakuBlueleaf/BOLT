@@ -134,6 +134,11 @@ namespace bolt {
         int lines = 0;
         std::optional<Colour> value;
         Visibility visibility;
+        // The number of the FIRST items of the row the answer wrote that stand for the segment the line
+        // crossed before the event (a medium's in-scatter along it: formulation 9.5, "the read"), the rest
+        // being the event's own. The read takes them at every event, also at one the weight is pushed
+        // through; the answers of the other kinds (PASS, EMIT, ENDED) have only such items. 0: none.
+        int segment_row_items = 0;
 
         // EMIT (met an emitter): the radiance toward the line (already times the line's
         // weight), the point on the emitter (in `point`), the cosine of the emitter's

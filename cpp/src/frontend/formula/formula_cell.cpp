@@ -29,6 +29,20 @@ namespace bolt {
 
     namespace {
 
+    // A receiver that passes every item on and counts them (the items of the segment's in-scatter, Answer::segment_row_items).
+    struct CountingRow : Receiver {
+        explicit CountingRow(Receiver& inner) : inner_(inner) {}
+        void add(const Unknown& unknown, Colour weight) override {
+            ++count;
+            inner_.add(unknown, weight);
+        }
+        int count = 0;
+
+    private:
+        Receiver& inner_;
+    };
+
+
         std::mutex ledger_mutex;
         FormulaLedger the_ledger;
 
@@ -488,6 +502,7 @@ namespace bolt {
                 patches.segment_boxes(start, line.direction, length, &boxes);
                 const Colour albedo = patches.medium_albedo();
                 std::vector<std::pair<int, Real>> support;
+                CountingRow counting(row);
                 for (const detail::PatchSet::BoxPiece& piece : boxes) {
                     if (piece.box < 0) {
                         continue;
@@ -497,12 +512,12 @@ namespace bolt {
                     const bool isotropic = patches.patch(piece.box).uniform;
                     if (light) {
                         if (isotropic) {
-                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(piece.box)}, weight);
+                            counting.add({{SetKind::PRIVATE, 0}, patches.leaving_first(piece.box)}, weight);
                         } else {
                             const std::vector<Real> share =
                                 st.sphere->leaving_shares(line.direction, patches.medium_g());
                             for (std::size_t k = 0; k < share.size(); ++k) {
-                                row.add({{SetKind::PRIVATE, 0},
+                                counting.add({{SetKind::PRIVATE, 0},
                                          patches.leaving_first(piece.box) + static_cast<int>(k)},
                                         share[k] * weight);
                             }
@@ -517,11 +532,11 @@ namespace bolt {
                         }
                         for (const auto& [r, w] : support) {
                             if (isotropic) {
-                                row.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(r)},
+                                counting.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(r)},
                                         w * weight);
                             } else {
                                 for (std::size_t k = 0; k < phase_toward.size(); ++k) {
-                                    row.add({{SetKind::PRODUCT, st.product_field},
+                                    counting.add({{SetKind::PRODUCT, st.product_field},
                                              patches.arriving_first(r) + static_cast<int>(k)},
                                             (w * 4.0 * PI * phase_toward[k]) * weight);
                                 }
@@ -529,6 +544,7 @@ namespace bolt {
                         }
                     }
                 }
+                a.segment_row_items = counting.count;
             }
             // A walk that uses the rows: the line goes on with the weight e^(-sigma_t L) of the
             // passage, no draw (its collided part is the row); a walk by lines alone is given the
