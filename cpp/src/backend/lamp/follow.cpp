@@ -614,7 +614,7 @@ namespace bolt {
             r.p.direction = c.placement.to_world_direction(a.direction);
             r.p.weight = a.weight;
             r.p.key = key;
-            r.p.cut_at = numerics().builder_cut_weight * largest(draw.weight);
+            r.p.cut_at = numerics().walk_cut_weight * largest(draw.weight);
             r.p.mixed = false;
             r.face = a.face;
             r.st = a.st;
@@ -876,8 +876,8 @@ namespace bolt {
             // Not folded: the two triangles of the quad (corners in order) are turned the same way
             // about the piece's normal (a degenerate one, a line or a point, is not folded).
             const Vec3 n = A.normal;
-            const Real o1 = dot(n, cross(land[1].point - A.point, land[2].point - A.point));
-            const Real o2 = dot(n, cross(land[2].point - A.point, land[3].point - A.point));
+            const Real o1 = dot(n, bolt::cross(land[1].point - A.point, land[2].point - A.point));
+            const Real o2 = dot(n, bolt::cross(land[2].point - A.point, land[3].point - A.point));
             if (o1 * o2 < 0.0) {
                 return false;
             }
@@ -899,12 +899,16 @@ namespace bolt {
             // k from the quad's extent against the landing piece's side.
             const UnifiedCell& cell = carrier_.cell(A.cell);
             Real side = extent;
-            if (A.piece < cell.abilities.triangles.size()) {
-                const LentTriangle& lt = cell.abilities.triangles[static_cast<std::size_t>(A.piece)];
-                const Real area = 0.5 * length(cross(lt.p[1] - lt.p[0], lt.p[2] - lt.p[0]));
+            // The lent triangle whose key is the landing's (a key is not a place in the list).
+            for (const LentTriangle& lt : cell.abilities.triangles) {
+                if (lt.key != static_cast<std::uint64_t>(A.piece)) {
+                    continue;
+                }
+                const Real area = 0.5 * length(bolt::cross(lt.p[1] - lt.p[0], lt.p[2] - lt.p[0]));
                 if (area > 0.0) {
                     side = std::sqrt(area);
                 }
+                break;
             }
             int k = 1;
             if (extent > 0.0 && side > 0.0) {
@@ -1305,7 +1309,7 @@ namespace bolt {
                             // The event is field and rays at once: the row keeps (1 - r), the
                             // field-law line goes on with r as a never-mixed line.
                             const Real event_r =
-                                !tally_ && !home_visit && has_row && c.rays.line &&
+                                !tally_ && !home_visit && !p.mixed && has_row && c.rays.line &&
                                         p.shared_events < counts_.event_depth
                                     ? counts_.event_share
                                     : 0.0;
