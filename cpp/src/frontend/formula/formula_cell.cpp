@@ -549,7 +549,7 @@ namespace bolt {
         arrival.when = CallbackWhen::AFTER_SOLVE;
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
                          CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED,
-                         CallbackTakes::LAID_INCIDENT, CallbackTakes::RELATION_INCIDENT};
+                         CallbackTakes::INCIDENT, CallbackTakes::RELATION_INCIDENT};
         arrival.products = {"arrival_field", "neighbours", "leaving_landed", "correction_private",
                             "correction_out", "slopes"};
         arrival.run = [state](CellVectors& v) {
@@ -575,7 +575,7 @@ namespace bolt {
             }
             // The arrival the read looks up at a patch is the WHOLE arrival, each light once: the field's
             // (S_x in + S_z z, with the correction, once) and the light that ARRIVED by lines, which is
-            // RECORDED where it is laid, not recovered from a deposit by a division: `laid_incident`,
+            // RECORDED where it is laid, not recovered from a deposit by a division: `incident`,
             // what the lamp side's receiver accumulated from `Receiver::add_incident` (the lamp end's
             // lines at their first events and at the later events of continued lines; the lamp is the
             // solve's initial value), and `relation_incident`, its twin for the relation's landing
@@ -587,7 +587,7 @@ namespace bolt {
             // arrival like any other: nothing is divided.
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
             const std::span<const Colour>& landed = v.relation_landed.at(0);
-            const std::span<const Colour>& incident = v.laid_incident.at(0);
+            const std::span<const Colour>& incident = v.incident.at(0);
             const std::span<const Colour>& landed_incident = v.relation_incident.at(0);
             for (int a = 0; a < t.arriving; ++a) {
                 // (a patch with no measure has no irradiance: 0, not infinity)
