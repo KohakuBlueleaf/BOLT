@@ -31,6 +31,12 @@ namespace bolt {
         int lines = -1;
         bool collision = false;
         Real carried = 1.0;
+        // The split of the response BY SCALE (5.5): `narrow` the bits (by the law's line index) of
+        // the density lines whose lobe is narrower than what the field holds, which the answer
+        // gives as the lines of their regular lattice, and `shift` the shift of that lattice
+        // (two numbers of [0, 1), from the line's own key). 0 where the cell sets none.
+        std::uint32_t narrow = 0;
+        Vec2 shift{};
     };
 
     // A line that the cell is asked about.
