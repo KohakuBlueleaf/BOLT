@@ -16,11 +16,11 @@ namespace bolt {
 
     namespace {
 
-        // A triangle's area that no region owns (a surface in the empty space, or lying in a
-        // region's face and looking into it with no region across: section 2, A3) is more than
-        // this of its area: the scene is refused. Below it the area is a strip of the cut's own
-        // rounding (a region file made in single precision) and is reported. To be moved to
-        // core/numerics.hpp as the member `unowned_share` (a front-end round may not edit core).
+        // The share of a triangle's area that no region may own: a surface in the empty space, or
+        // lying in a region's face and looking into it with no region across (section 2, A3), is
+        // more than this of the triangle and the scene is refused. Below it the area is a strip
+        // of the cut's own rounding (a regions file made in single precision) and is reported.
+        // A share of the triangle, not a length: the kind's own threshold.
         constexpr Real UNOWNED_SHARE = 1e-3;
 
         // The signed distance of the local point l beyond face f's plane (outward
