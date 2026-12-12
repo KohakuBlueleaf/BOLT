@@ -73,6 +73,8 @@ namespace bolt {
             std::vector<Real> reach;
             // The sub-cell of each field-law exit in its out-entry (SubCells::of; 0 for the others).
             std::vector<unsigned char> sub_cell;
+            // Fine content met by the column's lines (Answer::Fine): holes crossed, boards met.
+            long fine_passes = 0, fine_blocks = 0;
             Colour absorbed{}, cut{}, lost{};
             // The weight that reached an out-entry (kept and mixed together).
             Colour landed{};
@@ -116,6 +118,8 @@ namespace bolt {
                 stack.pop_back();
                 const Answer a = rays.answer(cur.line, row);
                 ++fate.answers;
+                fate.fine_passes += a.fine.passes;
+                fate.fine_blocks += a.fine.blocked ? 1 : 0;
                 switch (a.kind) {
                 case Answer::Kind::PASS: {
                     const int out = locator.find(a.face, a.st, a.direction);
@@ -378,6 +382,9 @@ namespace bolt {
         built.in_spread.assign(static_cast<std::size_t>(n_in), 0.0);
         built.in_spread_noise.assign(static_cast<std::size_t>(n_in), 0.0);
         built.in_side.assign(static_cast<std::size_t>(n_in), 0);
+        built.in_fine.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_fine_noise.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_holes.assign(static_cast<std::size_t>(n_in), 0.0);
         // By in-entry: the exits of its lines, and what it hands on (out-entry, value).
         std::vector<std::vector<BuiltExit>> exits_of(static_cast<std::size_t>(n_in));
         std::vector<std::vector<std::pair<int, Real>>> hand_of(static_cast<std::size_t>(n_in));
@@ -406,6 +413,8 @@ namespace bolt {
                 const PieceGrid& start_grid = sub.grid(p, grid_cells);
                 const int table_rows = 4 * grid_cells * grid_cells;
                 std::vector<Real> table(static_cast<std::size_t>(table_rows) * classes, 0.0);
+                // The piece's lines that crossed a hole or met a board of an alpha-tested surface.
+                long pool_lines = 0, pool_fine = 0, pool_crossed = 0, pool_met = 0;
                 for (int k = 0; k < K * K; ++k) {
                     const int e = group.first + k;
                     const std::uint64_t stream =
@@ -454,6 +463,7 @@ namespace bolt {
                                 line.key = mix64(stream ^ ray);
                                 const Colour before = fate.landed;
                                 const std::size_t first_exit = fate.exits.size();
+                                const long passes_before = fate.fine_passes, blocks_before = fate.fine_blocks;
                                 walk(cell.rays, locator, line, counts.max_events, fate);
                                 {
                                     // The line's outcome: its heaviest exit.
@@ -477,18 +487,28 @@ namespace bolt {
                                     fate.sub_cell.resize(fate.exits.size(), 0);
                                     for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
                                         const BuiltExit& ex = fate.exits[x];
-                                        if (!ex.field_law) {
-                                            continue;
-                                        }
-                                        fate.sub_cell[x] = static_cast<unsigned char>(
-                                            sub.of(true, ex.out, ex.st, ex.direction));
                                         const Real area = entries.pieces[static_cast<std::size_t>(
                                                               entries.out_ref[static_cast<std::size_t>(ex.out)].piece)]
                                                               .area;
                                         const Real t2 = fate.reach[x] * fate.reach[x] / area;
                                         const Real q = t2 / (t2 + 0.5);
                                         const Real b = 1.0 - q * std::sqrt(q);
-                                        hand[ex.out] += (ex.weight.x + ex.weight.y + ex.weight.z) / 3.0 * b * b;
+                                        const Real carried = (ex.weight.x + ex.weight.y + ex.weight.z) / 3.0 * b * b;
+                                        if (!ex.field_law) {
+                                            continue;
+                                        }
+                                        fate.sub_cell[x] = static_cast<unsigned char>(
+                                            sub.of(true, ex.out, ex.st, ex.direction));
+                                        hand[ex.out] += carried;
+                                    }
+                                    // Fine content the line met (alpha-tested surfaces).
+                                    {
+                                        const bool crossed = fate.fine_passes > passes_before;
+                                        const bool met = fate.fine_blocks > blocks_before;
+                                        pool_lines += 1;
+                                        pool_crossed += crossed ? 1 : 0;
+                                        pool_met += met ? 1 : 0;
+                                        pool_fine += crossed || met ? 1 : 0;
                                     }
                                 }
                                 const Colour x = fate.landed - before;
@@ -528,6 +548,18 @@ namespace bolt {
                     total_answers += fate.answers;
                     total_events += fate.events;
                     total_draws += fate.draws;
+                }
+                // Fine content: the share of the piece's lines that met it, where both outcomes occur.
+                const Real fine_share = pool_crossed > 0 && pool_met > 0 && pool_lines > 0
+                                            ? static_cast<Real>(pool_fine) / static_cast<Real>(pool_lines)
+                                            : 0.0;
+                const Real fine_noise =
+                    pool_lines > 0 ? std::sqrt(fine_share * (1.0 - fine_share) / static_cast<Real>(pool_lines)) : 0.0;
+                for (int k = 0; k < K * K; ++k) {
+                    built.in_fine[static_cast<std::size_t>(group.first + k)] = fine_share;
+                    built.in_fine_noise[static_cast<std::size_t>(group.first + k)] = fine_noise;
+                    built.in_holes[static_cast<std::size_t>(group.first + k)] =
+                        pool_lines > 0 ? static_cast<Real>(pool_crossed) / static_cast<Real>(pool_lines) : 0.0;
                 }
                 Real noise = 0.0;
                 const Real spread = table_effect(table, table_rows, classes, true, &noise);
@@ -650,7 +682,7 @@ namespace bolt {
     }
 
     FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,
-                              const std::vector<Real>& share) {
+                              const std::vector<Real>& share, const std::vector<Real>& exit_fine) {
         const int n_in = entries.in_count(), n_out = entries.out_count();
         const int n_pieces = static_cast<int>(entries.pieces.size());
         std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
@@ -666,9 +698,12 @@ namespace bolt {
                 const int face = entries.pieces[static_cast<std::size_t>(entries.in_ref[ce].piece)].face;
                 for (int k = built.exit_start[ce]; k < built.exit_start[ce + 1]; ++k) {
                     const BuiltExit& x = built.exits[static_cast<std::size_t>(k)];
-                    const Real r = x.field_law
-                                       ? share[static_cast<std::size_t>(x.out) * built.slots + face]
-                                       : 1.0;
+                    Real r = x.field_law ? share[static_cast<std::size_t>(x.out) * built.slots + face]
+                                         : 1.0;
+                    if (x.field_law && !exit_fine.empty()) {
+                        const Real f = exit_fine[static_cast<std::size_t>(k)];
+                        r = f + (1.0 - f) * r;
+                    }
                     if (r > 0.0) {
                         kept.add(x.out, r * x.weight);
                     }

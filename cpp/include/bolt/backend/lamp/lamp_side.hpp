@@ -241,11 +241,14 @@ namespace bolt {
     //
     // `receiver`: by global entry, the spread of what receives the light that leaves by an
     // out-entry (Operators::spread; null: 0, so that NEEDED shares nothing: the field takes
-    // every exit).
+    // every exit); `fine`: by global in-entry the fine content (Operators::fine; null or all 0: none):
+    // under NEEDED an exit line is continued one step and goes on whole by the fine content of the
+    // in-entry it lands on (the landing rule, 5.2).
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
                        const LampCounts& counts,
                        const std::vector<LampPencil>& pencils = {},
                        const Channels* channels = nullptr,
-                       const std::vector<Real>* receiver = nullptr);
+                       const std::vector<Real>* receiver = nullptr,
+                       const std::vector<Real>* fine = nullptr);
 
 }  // namespace bolt

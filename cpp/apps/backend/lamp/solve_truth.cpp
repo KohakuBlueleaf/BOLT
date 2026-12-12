@@ -629,7 +629,7 @@ int main(int argc, char** argv) {
     // The lamp end and the solve again with another stream: the scatter of the model itself.
     LampCounts lamp2 = lamp;
     lamp2.stream = stream + 77;
-    const LampSide side2 = lamp_side(carrier, scene, lamp2, {}, nullptr, &ops.spread);
+    const LampSide side2 = lamp_side(carrier, scene, lamp2, {}, nullptr, &ops.spread, &ops.fine);
 
     // The cells whose unmixed light goes by lines, as the frame took them (the tally's classes
     // and row (b) use the same).
@@ -664,6 +664,7 @@ int main(int argc, char** argv) {
     tc.by_lines = chosen;
     tc.share = share;
     tc.cell_share = ops.shares;
+    tc.fine = &ops.fine;
     tc.lamp_share = frame.products.get<LampShares>(product::LAMP_SHARES);
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
     std::printf("tally: %d batches x %ld particles, %.1f s\n", batches, particles,
@@ -770,6 +771,7 @@ int main(int argc, char** argv) {
     // crossings applied to the in-field).
     std::vector<Real> total(entries, 0.0), total2(entries, 0.0), t_total(entries), t_total_err(entries);
     std::vector<Real> b_total(blocks.size()), b_total_err(blocks.size());
+    std::vector<Real> lamp_cross_m(entries, 0.0), rel_cross_m(entries, 0.0);
     {
         const std::vector<Colour>& lamp_cross = frame.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS);
         std::vector<Colour> rel_cross(static_cast<std::size_t>(num.unknown_count), Colour{}),
@@ -778,6 +780,8 @@ int main(int argc, char** argv) {
         apply_crossings(*frame_relation, sol2.in_field, rel_cross2);
         for (std::size_t e = 0; e < entries; ++e) {
             const bool out = num.side_of[e] == SIDE_OUT;
+            lamp_cross_m[e] = mean3(lamp_cross[e]);
+            rel_cross_m[e] = mean3(rel_cross[e]);
             total[e] = (out ? u[e] : xu[e]) + mean3(lamp_cross[e]) + mean3(rel_cross[e]);
             total2[e] = (out ? u2[e] : xu2[e]) + mean3(side2.crossings[e]) + mean3(rel_cross2[e]);
             t_total[e] = mean3(tally.total.mean[e]);
@@ -1212,6 +1216,119 @@ int main(int argc, char** argv) {
                 }
                 std::printf("\n");
             }
+        }
+    }
+    // FINE CONTENT and the landing rule (5.2): the scene's in-entries with fine content, the exits whose
+    // lines land on some, and with fine=C:F;C:F per face the share of its lines that crossed a hole, its
+    // in_fine, the solved field that arrives on its in-entries (xu and the in-field: 0 where in_fine is 1),
+    // and the exits of its out-entries that go on whole.
+    {
+        long fine_in = 0, all_in = 0, exits = 0, exits_land = 0, exits_whole = 0, cells_with = 0;
+        for (std::size_t c = 0; c < ops.built.size(); ++c) {
+            for (const int g : num.in_global[c]) {
+                all_in += 1;
+                fine_in += ops.fine[static_cast<std::size_t>(g)] > 0.0 ? 1 : 0;
+            }
+            if (ops.built[c]) {
+                exits += static_cast<long>(ops.built[c]->exits.size());
+            }
+            if (c < ops.exit_fine.size() && !ops.exit_fine[c].empty()) {
+                cells_with += 1;
+                for (const Real f : ops.exit_fine[c]) {
+                    exits_land += f > 0.0 ? 1 : 0;
+                    exits_whole += f >= 1.0 ? 1 : 0;
+                }
+            }
+        }
+        std::printf("FINE CONTENT: in-entries with in_fine > 0: %ld of %ld; builder exits %ld, of cells that can reach some (%ld cells) "
+                    "the exits that land on fine content: %ld, of them whole (in_fine 1): %ld\n",
+                    fine_in, all_in, exits, cells_with, exits_land, exits_whole);
+    }
+    if (keys.count("fine")) {
+        for (const auto& [tc, tf] : faces_of("fine")) {
+            if (tc < 0 || static_cast<std::size_t>(tc) >= ops.built.size()) {
+                continue;
+            }
+            const std::size_t c = static_cast<std::size_t>(tc);
+            const CellEntries& ce = scene.cell_entries[c];
+            Real holes = 0.0, own = 0.0, noise = 0.0, xu_sum = 0.0, xu_max = 0.0, in_sum = 0.0;
+            Real lamp_sum = 0.0, rel_sum = 0.0, tally_total = 0.0, tally_ray = 0.0, tally_field = 0.0;
+            int n_in = 0;
+            for (int e = 0; e < ce.in_count(); ++e) {
+                if (ce.pieces[static_cast<std::size_t>(ce.in_ref[static_cast<std::size_t>(e)].piece)].face != tf) {
+                    continue;
+                }
+                ++n_in;
+                if (ops.built[c]) {
+                    holes += ops.built[c]->in_holes[static_cast<std::size_t>(e)];
+                    own += ops.built[c]->in_fine[static_cast<std::size_t>(e)];
+                    noise += ops.built[c]->in_fine_noise[static_cast<std::size_t>(e)];
+                }
+                const std::size_t g = static_cast<std::size_t>(num.in_global[c][static_cast<std::size_t>(e)]);
+                xu_sum += mean3(sol.xu[g]);
+                xu_max = std::max(xu_max, std::abs(mean3(sol.xu[g])));
+                in_sum += mean3(sol.in_field[g]);
+                lamp_sum += lamp_cross_m[g];
+                rel_sum += rel_cross_m[g];
+                tally_total += t_total[g];
+                tally_ray += mean3(tally.ray.mean[g]);
+                tally_field += mean3(tally.field.mean[g]);
+            }
+            // The in-entries of this face with an exit whose line lands on fine content (the pieces
+            // that straddle the outline of the fine content's cell): the model's in-flux and the
+            // tally's there.
+            Real straddle_model = 0.0, straddle_xu = 0.0, straddle_tally = 0.0, straddle_field = 0.0;
+            int straddle_n = 0;
+            if (c < ops.exit_fine.size() && !ops.exit_fine[c].empty() && ops.built[c]) {
+                const BuiltFieldPart& b = *ops.built[c];
+                for (std::size_t j = 0; j + 1 < b.exit_start.size(); ++j) {
+                    if (ce.pieces[static_cast<std::size_t>(ce.in_ref[j].piece)].face != tf) {
+                        continue;
+                    }
+                    bool lands = false;
+                    for (int k = b.exit_start[j]; k < b.exit_start[j + 1] && !lands; ++k) {
+                        lands = ops.exit_fine[c][static_cast<std::size_t>(k)] > 0.0;
+                    }
+                    if (!lands) {
+                        continue;
+                    }
+                    const std::size_t g = static_cast<std::size_t>(num.in_global[c][j]);
+                    ++straddle_n;
+                    straddle_xu += mean3(sol.xu[g]);
+                    straddle_model += mean3(sol.xu[g]) + lamp_cross_m[g] + rel_cross_m[g];
+                    straddle_tally += t_total[g];
+                    straddle_field += mean3(tally.field.mean[g]);
+                }
+            }
+            if (straddle_n > 0) {
+                std::printf("FINE (%d,%d) in-entries whose lines land on fine content: %d; the model's in-flux %.4e (field xu %.4e), "
+                            "the tally's %.4e (field %.4e)\n",
+                            tc, tf, straddle_n, straddle_model, straddle_xu, straddle_tally, straddle_field);
+            }
+            long exits = 0, land = 0, whole = 0;
+            if (c < ops.exit_fine.size() && ops.built[c]) {
+                const BuiltFieldPart& b = *ops.built[c];
+                for (std::size_t j = 0; j + 1 < b.exit_start.size(); ++j) {
+                    for (int k = b.exit_start[j]; k < b.exit_start[j + 1]; ++k) {
+                        const BuiltExit& x = b.exits[static_cast<std::size_t>(k)];
+                        if (!x.field_law ||
+                            ce.pieces[static_cast<std::size_t>(ce.out_ref[static_cast<std::size_t>(x.out)].piece)].face != tf) {
+                            continue;
+                        }
+                        ++exits;
+                        if (!ops.exit_fine[c].empty()) {
+                            const Real f = ops.exit_fine[c][static_cast<std::size_t>(k)];
+                            land += f > 0.0 ? 1 : 0;
+                            whole += f >= 1.0 ? 1 : 0;
+                        }
+                    }
+                }
+            }
+            std::printf("FINE (%d,%d): %d in-entries: pooled holes crossed %.4f, in_fine %.4f (se %.4f); solved field on them: xu sum %.3e, "
+                        "largest |xu| %.3e, in-field sum %.3e; the model's in-flux: lamp end's crossings %.4e + relation's %.4e; the tally's: total %.4e = "
+                        "rays %.4e + field %.4e; field-law exits of its out-entries %ld, landing on fine content %ld, whole %ld\n",
+                        tc, tf, n_in, n_in > 0 ? holes / n_in : 0.0, n_in > 0 ? own / n_in : 0.0, n_in > 0 ? noise / n_in : 0.0,
+                        xu_sum, xu_max, in_sum, lamp_sum, rel_sum, tally_total, tally_ray, tally_field, exits, land, whole);
         }
     }
     if (keys.count("sources")) {

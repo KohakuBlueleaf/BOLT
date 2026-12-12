@@ -738,6 +738,11 @@ first event:
 - `surface`: an owned surface point (position, shading normal equal to the geometric normal,
   albedo, emitted radiance toward the ray);
 - `absorbed` (section 2).
+With each answer a cell MAY say that the line's path was decided by FINE CONTENT: content finer than any
+entry of the cell, a surface whose two outcomes (the line goes through; the line meets it) both occur
+inside one entry's piece (an alpha-tested surface): `Answer::fine` (`passes`: such surfaces the line
+crossed by the outcome that does not stop it; `blocked`: this answer is the other outcome). Every cell
+that does not say it has none. The triangle kind says it for its alpha-tested (MASK) surfaces.
 It also gives its emitters: for each, its description as a flat polygon of uniform radiance
 (and the face it lies in, if any, with the polygon in that face's coordinates), and points on
 it with a density, for next-event estimation and for the source. This is everything the rest of the program may ask (rule 0.7).
@@ -858,13 +863,34 @@ them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
   that states none (`express`), `s2` is 0 and the field takes the exit.
 
 Limits of NEEDED, as measured on the kit's scenes (mean r 0.001 to 0.007, rays on 0.1 to 3.6 % of the
-out-entries): it gives rays where an uneven beam meets a receiver with a pattern (a handful of the small
-faces next to larger ones); it does not reach the pieces that straddle the outline of a surface lying in
-the shared face (the bottoms of the box and the drum in sky_room, the pegboard's back in the workshop),
-because the builder's beam there is the cell's reply to even in-light (96 % of it from the same face) and an
-exposed receiver's table hands nothing on, so their total stays near ALL_FIELD's; it stands above ALL_FIELD
-on a few faces (the workshop's in-flux up to 25 points, touch_mask_g0's in-flux by 2 points) where rays
-taken elsewhere carry light the field would have kept.
+out-entries): its estimates give rays where an uneven beam meets a receiver with a pattern (a handful of the small
+faces next to larger ones); a pattern finer than the lines resolve is out of their reach, and is taken by the
+cell's own answer instead (fine content, below); it stands above ALL_FIELD on a few faces (the workshop's
+in-flux up to 25 points on the shelf's jars and bottles, touch_mask_g0's lamp faces) where rays taken elsewhere
+carry light the field would have kept.
+
+FINE CONTENT and the LANDING RULE. A histogram of `n` lines resolves no pattern finer than the piece's area over
+`n`: for content finer than that, both unevennesses of the rule stay at their noise and the bias is unmeasurable by
+the lines, not zero. What the cell says (`Answer::fine`, 5.2's contract) is counted over the lines of a piece (all
+the direction squares of its in-entries): `in_fine`, the share of them that crossed a hole or met a board of a fine
+surface, where both outcomes occur among them (else 0; a mean of lines, its noise the binomial standard error).
+Light that will meet such content must arrive as a line, and which carrier a LINE's light takes may depend on the
+line itself: so it is asked of each exit line where it lands. After the rule's own `r` (untouched), a line that
+leaves by an out-entry after a field-law event is followed ONE cell-to-cell step by the channels' own step
+(`Lander`), and the `in_fine` of the in-entry it lands on, `f`, says how much of it goes on whole as a ray:
+`r_line = f + (1 - f) r` (the line's weight is split `f : (1 - f)`: the expectation of the draw "with probability
+`f` the whole line goes on", the same in mean, nothing sampled; for `f = 1` the two are one). The same function in
+the builder's exits (`Operators::exit_fine`, the blocks made with `r_line`), the lamp end's and the relation's
+stages, the relation's stage 0 and the tally's label. The field of the out-entry then stands for the lines that were
+not continued, so its column of the transport is the landing of those: `T'[in <- E] = T (1 - f(in)) / (1 - S)`,
+`S = sum T f`, the sink and the lost scaled by the same denominator (a column with `S = 1` carries nothing and
+sums to 1 through its sink): made in the hand-over and the table themselves. An in-entry with `in_fine` 1 receives
+no field. Each line's whole weight goes to the field of the out-entry or on as a ray, never both, never neither: the
+ledgers close as before. ALL_FIELD and ALL_RAYS, and every scene with no `in_fine` anywhere, are unchanged. NOT in
+this rule: what a cell does to the pattern of light that left fine content (the board's own reflection, handed back
+by the wall in place), and a wall piece that straddles the fine content's outline (its in-field is the average over
+the piece, the part behind the card being dark but for the holes' light): the relation's term for the card's in-flux
+stays above the tally's by that (5.2's limits).
 
 THE BEAM is the population whose biases add and whose noises average: for the builder, all
 in-entries' lines of the cell together, an out-entry (its `n_eff` and `u2` are a property of the cell

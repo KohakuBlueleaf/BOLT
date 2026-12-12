@@ -96,6 +96,13 @@ namespace bolt {
         // piece). The operator's column weight times the mean of that square.
         std::vector<int> hand_start, hand_out;
         std::vector<Real> hand_value;
+        // FINE CONTENT (ray_part.hpp, Answer::Fine): by in-entry the share of its even light whose
+        // path is decided by content finer than the entry, pooled over the direction squares of its
+        // piece: the share of the piece's lines that crossed a hole or met a board of an
+        // alpha-tested surface, where both outcomes occur among them (else 0; a mean of lines,
+        // `in_fine_noise` its standard error sqrt(p (1 - p) / lines)); `in_holes` the share that
+        // crossed a hole (reported by the ruler).
+        std::vector<Real> in_fine, in_fine_noise, in_holes;
         // By in-entry: what the cell does with the light that lands in it, as an effect size
         // (table_effect of the table sub-cell of the entry x outcome class of the line: the
         // face it leaves by after a field-law event, a pass or ray line, or no exit), pooled
@@ -130,9 +137,13 @@ namespace bolt {
 
     // The two blocks of a built cell with the ray shares `share` (by out-entry and in-face) of its
     // field-law exits: KEPT, the ray part of every exit binned at its out-entry (all of an
-    // exit with no field-law event, r of one after it), and MIXED, the field part.
+    // exit with no field-law event, r of one after it), and MIXED, the field part. `exit_fine`
+    // (empty: none), by exit (BuiltFieldPart::exits), the fine content of the in-entry the exit's
+    // line lands on one step after it: the line goes on whole by that share, so that the share of
+    // the exit is f + (1 - f) r (the landing rule, 5.2).
     FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,
-                              const std::vector<Real>& share);
+                              const std::vector<Real>& share,
+                              const std::vector<Real>& exit_fine = {});
 
     // The field part of a cell with a ray part, by lines. Throws std::invalid_argument
     // for a cell with no ray part or a count below 1. The cell's ray part is called

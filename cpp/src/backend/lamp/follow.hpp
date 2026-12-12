@@ -12,6 +12,7 @@
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/channels/channels.hpp"
+#include "bolt/backend/channels/landing.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/unified/build_field.hpp"
 #include "bolt/unified/locate.hpp"
@@ -205,6 +206,16 @@ namespace bolt {
             // The tally's label (ray_share): the setting, the ray share of each global
             // out-entry for the cells' own lines (the builder's beams; null: none) and the lamp
             // end's (null: none).
+            // The landing rule (5.2) for the label: the in-entry a line lands on one step after its
+            // exit and the fine content (by global in-entry) there (null: none).
+            void set_landing(const Lander* landing, const std::vector<Real>* fine) {
+                landing_ = landing;
+                fine_ = fine;
+            }
+            // The fine content of the in-entry a line lands on after leaving `cell` by the face
+            // `face` at `st`; 0 where it lands on none or no cell has any.
+            Real landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
+                              std::uint64_t key) const;
             void set_labels(ShareSetting setting, const ShareTable* cell_share,
                             const LampShares* lamp_share) {
                 setting_ = setting;
@@ -268,6 +279,8 @@ namespace bolt {
             std::vector<ExitRecord>* records_ = nullptr;
             ShareSetting setting_ = ShareSetting::ALL_FIELD;
             const ShareTable* cell_share_ = nullptr;
+            const Lander* landing_ = nullptr;
+            const std::vector<Real>* fine_ = nullptr;
             const LampShares* lamp_share_ = nullptr;
             Colour kept_exit_{}, dropped_{};
             LampLedger ledger_;

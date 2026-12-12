@@ -420,6 +420,17 @@ namespace bolt {
         // buffers are three colours an unknown), the cells are taken one after another by all
         // threads, each cell's origins shared among them stage by stage, and the stage's shares are
         // made by one thread between two barriers.
+        // The landing rule (5.2): where a stopped line lands one step on, and the fine content there.
+        std::unique_ptr<Lander> landing;
+        if (counts.share == ShareSetting::NEEDED) {
+            bool any = false;
+            for (const Real f : ops.fine) {
+                any = any || f > 0.0;
+            }
+            if (any) {
+                landing = std::make_unique<Lander>(carrier, scene, channels);
+            }
+        }
         std::vector<lamp_detail::ExitRecord> all;
         std::vector<std::size_t> first;
         std::vector<Real> r;
@@ -452,9 +463,16 @@ namespace bolt {
                             for (int k = built->exit_start[static_cast<std::size_t>(o.local)];
                                  k < built->exit_start[static_cast<std::size_t>(o.local) + 1]; ++k) {
                                 const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
-                                const Real share = x.field_law
-                                                       ? ops.shares.at(o.cell, x.out, in_face)
-                                                       : ray_share(counts.share, false, nullptr, 0.0);
+                                Real share = x.field_law
+                                                 ? ops.shares.at(o.cell, x.out, in_face)
+                                                 : ray_share(counts.share, false, nullptr, 0.0);
+                                if (x.field_law && static_cast<std::size_t>(o.cell) < ops.exit_fine.size() &&
+                                    !ops.exit_fine[static_cast<std::size_t>(o.cell)].empty()) {
+                                    // The landing rule: the line goes on whole by the fine content of
+                                    // the in-entry it lands on.
+                                    const Real f = ops.exit_fine[static_cast<std::size_t>(o.cell)][static_cast<std::size_t>(k)];
+                                    share = f + (1.0 - f) * share;
+                                }
                                 const Colour ray = share * x.weight;
                                 if (!(share > 0.0)) {
                                     continue;
@@ -570,7 +588,15 @@ namespace bolt {
                             const Real constant = ray_share(counts.share, true, nullptr, 0.0);
                             for (std::size_t i = from; i < to; ++i) {
                                 const lamp_detail::ExitRecord& rec = shared_beams ? all[i] : own[i];
-                                const Real share = shared_beams ? r[i] : constant;
+                                Real share = shared_beams ? r[i] : constant;
+                                if (landing) {
+                                    const int in = landing->in_entry(rec.p.cell, rec.face, rec.st, rec.p.point,
+                                                                     rec.p.direction, rec.p.key);
+                                    if (in >= 0) {
+                                        const Real f = ops.fine[static_cast<std::size_t>(in)];
+                                        share = f + (1.0 - f) * share;
+                                    }
+                                }
                                 const Colour weight = rec.p.weight;
                                 if (share < 1.0) {
                                     rows[w].push_back({rec.out, (1.0 - share) * weight});

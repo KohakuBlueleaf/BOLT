@@ -49,6 +49,9 @@ namespace bolt {
         // kind of event.
         ShareSetting share = ShareSetting::ALL_FIELD;
         ShareTable cell_share;
+        // The landing rule's fine content by global in-entry (Operators::fine; null or all 0: none):
+        // the label of an exit follows its line one step to the in-entry it lands on.
+        const std::vector<Real>* fine = nullptr;
         LampShares lamp_share;
     };
 

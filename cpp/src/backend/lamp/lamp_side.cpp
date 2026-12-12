@@ -93,7 +93,8 @@ namespace bolt {
 
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
                        const LampCounts& counts, const std::vector<LampPencil>& pencils,
-                       const Channels* given_channels, const std::vector<Real>* receiver) {
+                       const Channels* given_channels, const std::vector<Real>* receiver,
+                       const std::vector<Real>* fine) {
         if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 ||
             counts.max_steps < 1 || counts.sequence_length < 0) {
             throw std::invalid_argument(
@@ -291,13 +292,38 @@ namespace bolt {
         const std::vector<std::unique_ptr<SubCells>> sub =
             counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
                                                    : std::vector<std::unique_ptr<SubCells>>{};
+        // The landing rule (5.2): where an exit line lands one step on, and the fine content there.
+        std::unique_ptr<Lander> landing;
+        if (counts.share == ShareSetting::NEEDED && fine) {
+            bool any = false;
+            for (const Real f : *fine) {
+                any = any || f > 0.0;
+            }
+            if (any) {
+                landing = std::make_unique<Lander>(carrier, scene, channels);
+            }
+        }
         for (int stage = 0; !records.empty(); ++stage) {
             std::vector<int> key(records.size());
             for (std::size_t i = 0; i < records.size(); ++i) {
                 key[i] = records[i].p.source;
             }
-            const std::vector<Real> r =
+            std::vector<Real> r =
                 lamp_detail::stage_shares(records, key, counts.share, sub, receiver, &out.shares.r, stage);
+            if (landing) {
+                // The line goes on whole by the fine content of the in-entry it lands on:
+                // r_line = f + (1 - f) r.
+                const long records_n = static_cast<long>(records.size());
+#pragma omp parallel for schedule(static)
+                for (long i = 0; i < records_n; ++i) {
+                    const lamp_detail::ExitRecord& x = records[static_cast<std::size_t>(i)];
+                    const int in = landing->in_entry(x.p.cell, x.face, x.st, x.p.point, x.p.direction, x.p.key);
+                    if (in >= 0) {
+                        const Real f = (*fine)[static_cast<std::size_t>(in)];
+                        r[static_cast<std::size_t>(i)] = f + (1.0 - f) * r[static_cast<std::size_t>(i)];
+                    }
+                }
+            }
             for (std::size_t i = 0; i < records.size(); ++i) {
                 const Colour field = (1.0 - r[i]) * records[i].p.weight;
                 const std::size_t g = static_cast<std::size_t>(records[i].out);

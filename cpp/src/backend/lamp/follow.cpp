@@ -529,6 +529,15 @@ namespace bolt {
             run(p);
         }
 
+        Real Follower::landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
+                                    std::uint64_t key) const {
+            if (!landing_ || !fine_) {
+                return 0.0;
+            }
+            const int in = landing_->in_entry(cell, face, st, point, direction, key);
+            return in < 0 ? Real(0.0) : (*fine_)[static_cast<std::size_t>(in)];
+        }
+
         int Follower::in_face_of(const Packet& p) const {
             const std::size_t cell = static_cast<std::size_t>(p.cell);
             if (p.in_entry < 0) {
@@ -702,8 +711,9 @@ namespace bolt {
                         ledger_.laid_in = ledger_.laid_in + p.weight;
                         break;
                     }
-                    // A ray enters a cell that carries it: the crossing.
-                    if (!tally_ && p.at == Packet::At::ENTER && in >= 0) {
+                    // A ray enters a cell that carries it: the crossing (not the entry a relation's
+                    // line STARTS in: that light is the field's, not a ray's).
+                    if (!tally_ && p.at == Packet::At::ENTER && in >= 0 && !p.first_visit) {
                         cross(p.in_entry, p.weight);
                     }
                     Line line;
@@ -795,8 +805,15 @@ namespace bolt {
                                                                    : ray_share(setting_, true, nullptr, 0.0);
                                         p.stage += 1;
                                     }
+                                    // The landing rule: the line goes on whole by the fine content of the
+                                    // in-entry it lands on, f_land + (1 - f_land) r.
+                                    const Real land = landing_ ? landing_fine(p.cell, a.face, a.st,
+                                                                              c.placement.to_world(a.point), d, p.key)
+                                                               : Real(0.0);
+                                    rl = land + (1.0 - land) * rl;
+                                    const Real rc_eff = land + (1.0 - land) * rc;
                                     first = (1.0 - rl) * p.lamp_part;
-                                    f = first + (1.0 - rc) * (1.0 - p.lamp_part);
+                                    f = first + (1.0 - rc_eff) * (1.0 - p.lamp_part);
                                     p.lamp_part *= rl;
                                 } else if (chosen_ && static_cast<std::size_t>(p.cell) < chosen_->size() &&
                                            (*chosen_)[static_cast<std::size_t>(p.cell)]) {

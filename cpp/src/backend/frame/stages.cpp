@@ -36,7 +36,7 @@ namespace bolt {
                         StageContext& ctx, StageCost& cost) {
             LampSide side = lamp_side(ctx.carrier, ctx.scene, counts, pencils,
                                       &ctx.products.get<Channels>(product::CHANNELS),
-                                      &ctx.ops.spread);
+                                      &ctx.ops.spread, &ctx.ops.fine);
             cost.channel = side.ledger.channel;
             cost.lines = side.ledger.lines;
             cost.segments = side.ledger.steps + side.map_counts.answers +

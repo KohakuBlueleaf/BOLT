@@ -111,6 +111,18 @@ namespace bolt {
         Colour radiance{};
         Real cosine = 0.0;
         Real density = 0.0;
+
+        // FINE CONTENT (any kind of answer; 0 and false for every cell with none): the line's path
+        // up to this answer was decided by content finer than any entry of the cell, a surface
+        // that has both outcomes inside one entry's piece (an alpha-tested surface: the line went
+        // through a hole, or met the board). `passes`: the surfaces of that kind the line crossed
+        // by the outcome that does not stop it, since the last answer; `blocked`: this answer is
+        // the other outcome, the event of such a surface. The framework counts them over a piece's
+        // lines (build_field.hpp, in_fine): a bias the lines of a histogram cannot resolve.
+        struct Fine {
+            int passes = 0;
+            bool blocked = false;
+        } fine;
     };
 
     // The i-th line from an event: its direction, its weight and the density with which

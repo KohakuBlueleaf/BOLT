@@ -33,13 +33,11 @@ namespace bolt {
     // is trusted above this many of itself.
     constexpr Real CHI_SQUARE_MIN_EXPECTED = 5.0;
     constexpr Real SIGNIFICANT_SDS = 2.0;
-    // The finest grid side (the cost of a piece's grid; 16 x 16 cells of a piece).
-    constexpr int MAX_GRID_SIDE = 16;
 
     // The side q of the grid of a piece for `lines` pooled lines: the largest q for which a cell
     // expects at least CHI_SQUARE_MIN_EXPECTED of them (`rows_per_cell`: the rows each cell is
     // cut into, 1 for a beam's position, 4 for a receiver's table with the direction quarters),
-    // never below 2 and never above MAX_GRID_SIDE.
+    // never below 2 (the lines' count bounds it above: a cell holds at least that many).
     int grid_side(Real lines, int rows_per_cell);
 
     // The lines of a beam that land in one entry: their weights by sub-cell, the sum and the

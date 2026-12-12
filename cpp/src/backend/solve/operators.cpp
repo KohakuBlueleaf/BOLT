@@ -1,5 +1,8 @@
 #include "bolt/backend/solve/operators.hpp"
 
+#include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/channels/channels.hpp"
+#include "bolt/backend/channels/landing.hpp"
 #include "bolt/backend/solve/relation.hpp"
 
 #include <algorithm>
@@ -7,6 +10,7 @@
 #include <exception>
 #include <limits>
 #include <map>
+#include <tuple>
 #include <stdexcept>
 #include <string>
 
@@ -141,6 +145,105 @@ namespace bolt {
                 const std::size_t first = static_cast<std::size_t>(num.private_first[u][k]);
                 for (std::size_t i = 0; i < y_set[k].size(); ++i) {
                     y[first + i] = y_set[k][i];
+                }
+            }
+        }
+
+
+        // The landing rule's exits and columns (see prepare_operators).
+        void landing_rule(std::vector<UnifiedCell>& cells, AssembledScene& scene, Operators& ops) {
+            const EntryNumbering& num = scene.numbering;
+            const std::size_t n = static_cast<std::size_t>(num.entry_count);
+            bool any = false;
+            for (const Real f : ops.fine) {
+                any = any || f > 0.0;
+            }
+            if (!any) {
+                return;
+            }
+            // reach(E) = sum over the in-entries E's light lands on of T f: the share of the column
+            // that lands on fine content.
+            std::vector<Real> reach(n, 0.0);
+            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
+                reach[static_cast<std::size_t>(scene.handover.cols[k])] +=
+                    scene.handover.vals[k] * ops.fine[static_cast<std::size_t>(scene.handover.rows[k])];
+            }
+            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
+                reach[static_cast<std::size_t>(scene.table.G.cols[k])] +=
+                    scene.table.G.vals[k] * ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
+            }
+            // The exits: where each line of a column that can reach fine content lands.
+            std::vector<const UnifiedCell*> pointers;
+            for (const UnifiedCell& c : cells) {
+                pointers.push_back(&c);
+            }
+            const Carrier carrier(pointers);
+            const Channels channels(carrier, scene);
+            const Lander landing(carrier, scene, channels);
+            ops.exit_fine.assign(cells.size(), {});
+            for (std::size_t u = 0; u < cells.size(); ++u) {
+                const BuiltFieldPart* built = ops.built[u].get();
+                if (!built) {
+                    continue;
+                }
+                const UnifiedCell& cell = cells[u];
+                std::vector<Real> fine(built->exits.size(), 0.0);
+                bool some = false;
+                const long exits = static_cast<long>(built->exits.size());
+#pragma omp parallel for schedule(static) reduction(|| : some)
+                for (long k = 0; k < exits; ++k) {
+                    const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
+                    if (!x.field_law ||
+                        !(reach[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(x.out)])] > 0.0)) {
+                        continue;
+                    }
+                    const int land = landing.in_entry(
+                        static_cast<int>(u), x.face, x.st,
+                        cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st)),
+                        cell.placement.to_world_direction(x.direction), x.key);
+                    if (land >= 0) {
+                        fine[static_cast<std::size_t>(k)] = ops.fine[static_cast<std::size_t>(land)];
+                        some = some || fine[static_cast<std::size_t>(k)] > 0.0;
+                    }
+                }
+                if (some) {
+                    ops.exit_fine[u] = std::move(fine);
+                }
+            }
+            // The columns.
+            std::vector<Real> denominator(n, 1.0);
+            for (std::size_t g = 0; g < n; ++g) {
+                denominator[g] = 1.0 - reach[g];
+            }
+            const auto scale = [&](Triplets& t) {
+                for (std::size_t k = 0; k < t.vals.size(); ++k) {
+                    const std::size_t col = static_cast<std::size_t>(t.cols[k]);
+                    if (!(reach[col] > 0.0)) {
+                        continue;
+                    }
+                    t.vals[k] = denominator[col] > 0.0
+                                    ? t.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(t.rows[k])]) / denominator[col]
+                                    : 0.0;
+                }
+            };
+            scale(scene.handover);
+            scale(scene.table.G);
+            for (std::size_t g = 0; g < n; ++g) {
+                if (!(reach[g] > 0.0) || g >= scene.table.sink.size()) {
+                    continue;
+                }
+                if (denominator[g] > 0.0) {
+                    scene.table.sink[g] /= denominator[g];
+                    if (g < scene.table.lost.size()) {
+                        scene.table.lost[g] /= denominator[g];
+                    }
+                } else {
+                    // No field stands on the entry: its column carries nothing; the identity of a
+                    // column (it sums to 1) puts it on the sink.
+                    scene.table.sink[g] = 1.0;
+                    if (g < scene.table.lost.size()) {
+                        scene.table.lost[g] = 0.0;
+                    }
                 }
             }
         }
@@ -296,6 +399,16 @@ namespace bolt {
             for (std::size_t g = 0; g < n; ++g) {
                 ops.spread[g] = eff[g];
             }
+            // FINE CONTENT (build_field.hpp, in_fine) by global in-entry.
+            ops.fine.assign(n, 0.0);
+            for (std::size_t u = 0; u < ops.built.size(); ++u) {
+                if (!ops.built[u]) {
+                    continue;
+                }
+                for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
+                    ops.fine[static_cast<std::size_t>(num.in_global[u][e])] = ops.built[u]->in_fine[e];
+                }
+            }
             ops.shares.none = ray_share(setting, true, nullptr, 0.0);
             ops.shares.slots.assign(num.out_global.size(), 1);
             ops.shares.r.assign(num.out_global.size(), {});
@@ -360,8 +473,17 @@ namespace bolt {
             }
         }
         shares_and_spreads(ops, scene, counts.share);
+        // THE LANDING RULE (5.2). Light that will meet content finer than the entries must arrive as
+        // a line: an exit line is continued one cell-to-cell step, and the in-entry it lands on says
+        // (in_fine) how much of it goes on whole as a ray (r_line = f + (1 - f) r); and the field of
+        // the out-entry then stands for the lines that were not continued, so its column of the
+        // transport is the landing of THOSE: T'[in <- E] = T (1 - f(in)) / (1 - sum T f), the sink and
+        // the lost scaled by the same denominator; an in-entry with in_fine 1 receives no field.
+        if (counts.share == ShareSetting::NEEDED) {
+            landing_rule(cells, scene, ops);
+        }
         // The second pass: the builder's cells, with the ray shares of their out-entries.
-        std::map<std::pair<const BuiltFieldPart*, std::vector<Real>>,
+        std::map<std::tuple<const BuiltFieldPart*, std::vector<Real>, std::vector<Real>>,
                  std::shared_ptr<const FieldPart>>
             shared_parts;
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -372,9 +494,12 @@ namespace bolt {
             const CellEntries& entries = scene.cell_entries[u];
             const std::shared_ptr<const BuiltFieldPart>& built = ops.built[u];
             const std::vector<Real>& share = ops.shares.r[u];
-            auto& made = shared_parts[{built.get(), share}];
+            const std::vector<Real> no_fine;
+            const std::vector<Real>& exit_fine = ops.exit_fine.size() > u ? ops.exit_fine[u] : no_fine;
+            auto& made = shared_parts[std::make_tuple(built.get(), share, exit_fine)];
             if (!made) {
-                made = std::make_shared<const FieldPart>(make_field_part(*built, entries, share));
+                made = std::make_shared<const FieldPart>(
+                    make_field_part(*built, entries, share, exit_fine));
             }
             ops.parts[u] = made;
             finish_cell(cell, u, entries, ops, converted, mode);

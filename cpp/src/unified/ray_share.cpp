@@ -12,7 +12,7 @@ namespace bolt {
         const Real per_side = std::sqrt(std::max<Real>(0.0, lines) /
                                         (CHI_SQUARE_MIN_EXPECTED * static_cast<Real>(rows_per_cell)));
         const int side = static_cast<int>(std::floor(per_side));
-        return std::min(MAX_GRID_SIDE, std::max(2, side));
+        return std::max(2, side);
     }
 
     int PieceGrid::cell(Vec2 st) const {

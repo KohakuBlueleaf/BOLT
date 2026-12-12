@@ -44,6 +44,13 @@ namespace bolt {
         // By global in-entry: the direct s2 (the cell's own lines); 0 on out-entries.
         std::vector<Real> spread_direct;
         int spread_sweeps = 0;
+        // FINE CONTENT (build_field.hpp, in_fine): by global in-entry the share of its even light
+        // whose path is decided by content finer than the entries; 0 everywhere where no cell has
+        // any. Under NEEDED, by cell and by exit (BuiltFieldPart::exits) the fine content of the
+        // in-entry the exit's line lands on one step after it (the landing rule, 5.2), empty for a
+        // cell none of whose exits can reach any.
+        std::vector<Real> fine;
+        std::vector<std::vector<Real>> exit_fine;
         // The ray share r of a line that leaves a cell by an out-entry after a field-law event, by
         // cell, out-entry and the in-face of the line (ray_share, from the cell's beam of the lines of
         // that face and `spread` of what receives the light; for a cell the builder did not make,

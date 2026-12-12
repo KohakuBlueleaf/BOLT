@@ -857,7 +857,8 @@ namespace bolt {
                 const int card = k.diffuse_textured({0.8, 0.5, 0.2}, tex);
                 k.scene.materials[static_cast<std::size_t>(card)].opacity.mode = AlphaMode::MASK;
                 k.scene.materials[static_cast<std::size_t>(card)].opacity.texture = tex;
-                k.slab("card", vec(0.25, 0.2, gap), vec(0.75, 0.8, gap + 0.01), card);
+                // The texture spans the card's 0.5 m width once (4 holes a row): 2 texture coordinates a metre.
+                k.slab("card", vec(0.25, 0.2, gap), vec(0.75, 0.8, gap + 0.01), card, 2.0);
             }
             k.camera({0.5, 0.5, 0.95}, {0.5, 0.35, 0.2}, 75.0, w, h);
             return k.scene;
