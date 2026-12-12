@@ -37,9 +37,10 @@
 // the scene's), lamp, lampd (the lamp end's lines and direction side), batches, particles
 // (the tally: batches and particles a batch), rounds (the solve's most), stream, minhits,
 // top (faces listed), cells=1 (the table by cell for rows b and c), names=1 (the regions' names by
-// cell number), field_sources=1 (the lamp end
-// carries the sources that have both forms by their field form: no line is made for them, the
-// tally still draws their particles from the ray form; default 0: rays), targets=C:F;C:F (the
+// cell number), field_sources=0|1|2 (the lamp end's
+// carrier of the sources that have both forms: 0 the cell's own declared one, the default; 1 their
+// field form for all, no line made for them; 2 their lines for all; the tally still draws the
+// particles from the ray form), targets=C:F;C:F (the
 // out-faces the decomposition is printed for; default the five farthest from the tally),
 // decomp=0 (no decomposition), sources=C:F;C:F (row (c) on those in-faces by the out-pieces their
 // light comes from), operator=C:F;C:F (row (b) on those out-faces by the in-faces the operator
@@ -583,7 +584,7 @@ int main(int argc, char** argv) {
     lamp.max_events = events;
     lamp.max_steps = steps;
     lamp.sequence_length = 4;
-    lamp.field_sources = key("field_sources", 0) != 0;
+    lamp.field_sources = key("field_sources", 0);
     lamp.stream = stream;
     lamp.share = share;
     FrameCounts fc;

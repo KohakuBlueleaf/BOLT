@@ -72,7 +72,7 @@ namespace bolt {
         return columns > 0.0 ? std::max(1, static_cast<int>(std::lround(lines / columns))) : 1;
     }
 
-    std::vector<SourceCarrier> source_carriers(const Carrier& carrier, bool field_for_both) {
+    std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode) {
         std::vector<SourceCarrier> out(static_cast<std::size_t>(carrier.count()),
                                        SourceCarrier::NONE);
         for (int c = 0; c < carrier.count(); ++c) {
@@ -81,7 +81,12 @@ namespace bolt {
             const bool rays = static_cast<bool>(cell.source.emit) ||
                               static_cast<bool>(cell.source.toward);
             SourceCarrier& k = out[static_cast<std::size_t>(c)];
-            if (field && (!rays || field_for_both)) {
+            const bool asks_field = cell.declaration.source == SourceAsks::FIELD;
+            const bool take_field =
+                mode == SOURCES_FIELD ? field
+                : mode == SOURCES_RAYS ? field && !rays
+                                       : field && (!rays || asks_field);
+            if (take_field) {
                 k = SourceCarrier::FIELD;
             } else if (rays) {
                 k = SourceCarrier::RAYS;

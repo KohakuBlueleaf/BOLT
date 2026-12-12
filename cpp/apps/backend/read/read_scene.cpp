@@ -26,8 +26,9 @@
 //   pred=1|0         the predicted bias of the field ((CURV), (PRED)): a second solve once after the
 //                    loop (default 1; not made when nothing is solved)
 //   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
-//   field_sources=1  a source that has both forms is laid in its field form (no lamp line is
-//                    drawn for it), as solve_truth's key of the same name (default 0)
+//   field_sources=0|1|2  the carrier of a source that has both forms, as solve_truth's key of the
+//                    same name: 0 the cell's own (default), 1 its field form for all (no lamp
+//                    line is drawn for them), 2 its lines for all
 //   n, K, hm, s, lp, ld, lamp, lampd, rounds, events, steps, stream: as render_scene
 #include <algorithm>
 #include <chrono>
@@ -224,7 +225,7 @@ int main(int argc, char** argv) {
         lamp.max_events = events;
         lamp.max_steps = steps;
         lamp.sequence_length = 4;
-        lamp.field_sources = key("field_sources", 0) != 0;
+        lamp.field_sources = key("field_sources", 0);
         lamp.stream = stream;
         lamp.share = share;
         FrameCounts fc;

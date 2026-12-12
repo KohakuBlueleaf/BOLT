@@ -61,6 +61,9 @@ namespace bolt {
     // (a source's own declared `pencils`: point, spot and directional lights) are the map's by
     // default (RASTER), their lattice the count's: about `lines` x the pencil's share of the
     // power lattice points; the cell draws lines only for the rest of its source.
+    // The values of LampCounts::field_sources.
+    constexpr int SOURCES_AS_DECLARED = 0, SOURCES_FIELD = 1, SOURCES_RAYS = 2;
+
     struct LampCounts {
         long lines = 0;
         int lines_a_entry = 0;
@@ -71,11 +74,12 @@ namespace bolt {
         // The longest sequence of cells kept apart in the sequences (below); the rest are
         // one sequence, `longer`.
         int sequence_length = 0;
-        // Ask the FIELD carrier for the sources that have both forms (a field form and
-        // `emit`): their light is then laid as S from the field form and no line is
-        // drawn. The default (false) is the RAYS carrier for every source that has a ray
-        // form (see source_carriers).
-        bool field_sources = false;
+        // The carrier of the sources that have both forms (a field form and `emit`; see
+        // source_carriers): SOURCES_AS_DECLARED (0, the default) the cell's own
+        // (`Declaration::source`; a cell that states none gets the RAYS carrier), SOURCES_FIELD
+        // (1) the FIELD carrier for all of them (their light laid as S from the field form, no
+        // line drawn), SOURCES_RAYS (2) the RAYS carrier for all of them (the comparison).
+        int field_sources = SOURCES_AS_DECLARED;
         // The first segment of the lines of a source whose lines are a pencil (given to the
         // lamp side as LampPencil: see lamp_pencil.hpp): from the cell's own lines (OFF), or
         // from the pencil's visibility map made by lines or by raster. The pencil's lattice
@@ -189,8 +193,11 @@ namespace bolt {
     //           no ray form, or when `field_for_both` asks for it of a source that has both.
     enum class SourceCarrier { NONE, RAYS, FIELD };
 
-    // The carrier of every cell of `carrier`, by cell.
-    std::vector<SourceCarrier> source_carriers(const Carrier& carrier, bool field_for_both);
+    // The carrier of every cell of `carrier`, by cell. `mode` is LampCounts::field_sources: a
+    // source that has no ray form is carried by its field form and one that has no field form
+    // by its lines; one that has both by the cell's declared carrier (SOURCES_AS_DECLARED), or
+    // by the one `mode` forces.
+    std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode);
 
     // The lines an entry of the cells' field parts was made with, as the cells declare it: over
     // the in-entries of the cells with a region, the lines of a cell the framework's builder built
