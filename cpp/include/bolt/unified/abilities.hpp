@@ -51,6 +51,14 @@ namespace bolt {
         bool two_sided = false;
         // The cell's key of it (the key of a Visibility record).
         std::uint64_t key = 0;
+        // A PARTLY COVERED surface (docs/implementation.md 13.5): a line that crosses it goes on
+        // straight with the share 1 - cover, so the visibility along a segment is the product of
+        // (1 - cover) over the surfaces it crosses. `cover` is the constant coverage (1: opaque); a
+        // surface whose coverage is not one constant over the triangle (an alpha-tested one, a
+        // textured alpha, one that does not pass straight) has `cover_varies`: a map cannot decide
+        // it and the one line of the general path does.
+        Real cover = 1.0;
+        bool cover_varies = false;
     };
 
     // A perfect flat mirror piece (the cell's frame): the triangle, the weight (a channel

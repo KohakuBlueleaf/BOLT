@@ -293,9 +293,17 @@ namespace bolt {
             for (std::size_t w = 0; w < pencil.views.size(); ++w) {
                 std::vector<int> first{0};
                 std::vector<PencilCrossing> list;
+                std::size_t all = 0;
                 for (const std::vector<PencilCrossing>& point : walked[w]) {
+                    all += point.size();
+                }
+                list.reserve(all);
+                // A lattice point's list is moved into the one list and released at once, so the
+                // crossings are never held twice.
+                for (std::vector<PencilCrossing>& point : walked[w]) {
                     list.insert(list.end(), point.begin(), point.end());
                     first.push_back(static_cast<int>(list.size()));
+                    std::vector<PencilCrossing>().swap(point);
                 }
                 map.crossing_first.push_back(std::move(first));
                 map.crossing_list.push_back(std::move(list));
@@ -308,7 +316,7 @@ namespace bolt {
     }
 
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool lamp_end, const PencilClip* clip) {
+                       PencilCounts* counts, bool lamp_end, const PencilClip* clip, PencilWork* work) {
         if (mode == PencilMode::LINES && clip != nullptr) {
             // A clip leaves out the geometry on one side of a plane; the walk of the lines goes
             // through all of it. It is the raster's alone.
@@ -316,7 +324,7 @@ namespace bolt {
         }
         PencilMap map = mode == PencilMode::LINES
                             ? map_by_lines(carrier, pencil, counts, lamp_end)
-                            : map_by_raster(carrier, pencil, counts, lamp_end, clip);
+                            : map_by_raster(carrier, pencil, counts, lamp_end, clip, work);
         for (int c = 0; c < carrier.count(); ++c) {
             if (lamp_end ? meets_at_face(carrier.cell(c)) : holds_unlent_content(carrier.cell(c))) {
                 map.unlent_cells.push_back(c);

@@ -11,7 +11,9 @@
 //              lattice points whose lines cross their regions and merged by distance.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <functional>
 #include <limits>
 #include <unordered_map>
@@ -113,7 +115,14 @@ namespace bolt {
             Vec3 normal{};
             Real offset = 0.0;
             bool covered = false;
+            // The plane's triangles are partly covered: by the constant coverage `cover`, or by a
+            // coverage that varies (a map cannot say; a line does).
+            Real cover = 1.0;
+            bool varies = false;
         };
+        // Some plane of the cell is partly covered: the surfaces' rule (which takes every lent
+        // triangle for an opaque blocker) is not applied.
+        bool partial = false;
         std::uint8_t count = 0;
         // More planes overlap the cell than it keeps.
         bool overflow = false;
@@ -144,6 +153,40 @@ namespace bolt {
         Group group[PENCIL_CELL_GROUPS];
     };
 
+    // The cell records of one view, in BANDS of PENCIL_BAND_ROWS lattice rows each made when a
+    // triangle reaches it (the band's own thread makes it, so the records are first touched in
+    // parallel); a band no triangle reaches has none and its cells are the empty record. A map
+    // by lines has none (`PencilMap::cells` is empty).
+    constexpr int PENCIL_BAND_ROWS = 16;
+    struct PencilCells {
+        int width = 0, height = 0;
+        std::vector<std::shared_ptr<PencilCell[]>> band;
+
+        void init(int w, int h) {
+            width = w;
+            height = h;
+            band.assign(static_cast<std::size_t>((h + PENCIL_BAND_ROWS - 1) / PENCIL_BAND_ROWS), nullptr);
+        }
+        // Makes the records of band `b` (empty records: the cell's own initial values).
+        void allocate(int b) {
+            const int rows = std::min(PENCIL_BAND_ROWS, height - b * PENCIL_BAND_ROWS);
+            band[static_cast<std::size_t>(b)] = std::shared_ptr<PencilCell[]>(
+                new PencilCell[static_cast<std::size_t>(rows) * static_cast<std::size_t>(width)]);
+        }
+        PencilCell& make(int i, int j) {
+            return band[static_cast<std::size_t>(j / PENCIL_BAND_ROWS)]
+                       [static_cast<std::size_t>(j % PENCIL_BAND_ROWS) * static_cast<std::size_t>(width) +
+                        static_cast<std::size_t>(i)];
+        }
+        const PencilCell& at(int i, int j) const {
+            static const PencilCell none;
+            const std::shared_ptr<PencilCell[]>& b = band[static_cast<std::size_t>(j / PENCIL_BAND_ROWS)];
+            return b ? b[static_cast<std::size_t>(j % PENCIL_BAND_ROWS) * static_cast<std::size_t>(width) +
+                         static_cast<std::size_t>(i)]
+                     : none;
+        }
+    };
+
     // A face of a region that a lattice line crosses before it meets what it meets: the cell,
     // the face, whether the line enters the cell by it, the face coordinates of the crossing
     // and its distance along the line from the line's start.
@@ -162,16 +205,20 @@ namespace bolt {
         // By view, the cell of lattice point (i, j) at j * width + i: made by the
         // raster only (empty for a map by lines, which knows only the lines of the
         // lattice points).
-        std::vector<std::vector<PencilCell>> cells;
+        std::vector<PencilCells> cells;
         // By view, by lent triangle (in the order of the carrier's cells and their
         // lent triangles), the number of its component: the same-facing surface it is
         // part of (see PencilCell::Group); -1 for a triangle edge-on to the origin.
         std::vector<std::vector<int>> component;
         // The number of a lent triangle in that order.
-        std::unordered_map<PencilTriangleId, int, PencilTriangleIdHash> triangle_index;
+        // Shared by the maps made with one PencilWork (it is the carrier's, not the pencil's).
+        std::shared_ptr<const std::unordered_map<PencilTriangleId, int, PencilTriangleIdHash>> triangle_index;
         int triangle_of(int cell, std::uint64_t key) const {
-            const auto it = triangle_index.find({cell, key});
-            return it == triangle_index.end() ? -1 : it->second;
+            if (!triangle_index) {
+                return -1;
+            }
+            const auto it = triangle_index->find({cell, key});
+            return it == triangle_index->end() ? -1 : it->second;
         }
         // By view, when the map was made with `crossings`: the faces of the cells that carry
         // light (a ray part that is not the field's table) that the lattice lines cross, by
@@ -210,8 +257,24 @@ namespace bolt {
     struct PencilClip {
         Vec3 point{}, normal{};
     };
+    //
+    // `work`: what a map by raster makes of the carrier alone and not of the pencil (the lent
+    // triangles in the world, their adjacency, the index of the triangles, the cells answered by
+    // lines) is made once for a PencilWork and given to every map made with it that asks the same
+    // way (the lamp end's or not, no clip); null: made for the map alone. A work belongs to one
+    // carrier that does not change while it is used.
+    class PencilWork {
+    public:
+        PencilWork();
+        ~PencilWork();
+        PencilWork(const PencilWork&) = delete;
+        PencilWork& operator=(const PencilWork&) = delete;
+        struct Impl;
+        std::unique_ptr<Impl> impl;
+    };
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool lamp_end = false, const PencilClip* clip = nullptr);
+                       PencilCounts* counts, bool lamp_end = false, const PencilClip* clip = nullptr,
+                       PencilWork* work = nullptr);
 
     // Whether the first meetings of two lattice cells of one view are NOT one continuous
     // surface: one meets nothing and the other something; or both meet a surface and the meeting

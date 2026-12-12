@@ -294,6 +294,18 @@ namespace bolt {
                                   Real a0, Real a1, Real b0, Real b1, int centre_hit,
                                   Vec3 centre_origin, Vec3 centre_direction, Real* limit);
 
+            // A pencil's line that meets a flat mirror piece with an image pencil is not followed
+            // (the image's lines carry what the piece reflects): the part the mirror absorbs,
+            // (1 - reflectance) of `power`, is its emission and its absorption; the reflected part
+            // is the image pencil's.
+            void book_mirror_skip(Colour power, Colour reflectance) {
+                const Colour absorbed{(1.0 - reflectance.x) * power.x, (1.0 - reflectance.y) * power.y,
+                                      (1.0 - reflectance.z) * power.z};
+                ledger_.lines += 1;
+                ledger_.emitted = ledger_.emitted + absorbed;
+                ledger_.absorbed = ledger_.absorbed + absorbed;
+            }
+
             // The crossings of the first segment of a line a map gave: of the faces
             // [from, to) the lattice line crosses (the map's list) those of the cells that carry
             // light, other than `hit_cell`, up to `limit` (the distance follow_hit returned),
@@ -323,7 +335,11 @@ namespace bolt {
                               std::uint64_t key, Real* entry);
             void lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
                             Real a0, Real a1, Real b0, Real b1, int depth);
-            bool lay_quad(Colour power, const Landing land[4]);
+            bool lay_quad(int source, Vec3 origin, Vec3 direction, Colour power, const Landing land[4]);
+            // The emission of a pencil source that lies on a face of its own cell is the crossing of
+            // that face's out-entry at distance 0, as the cell's own lines count it (start()): `weight`
+            // of the line leaving from `origin` (world) along `direction`.
+            void emission_crossing(int source, Vec3 origin, Vec3 direction, Colour weight);
             // The cell a lattice line first meets (the lamp end's rule: a cell met at its face is
             // met where the line enters its region), -1 for none.
             int first_cell(Vec3 origin, Vec3 direction, int start_cell, std::uint64_t key) const;

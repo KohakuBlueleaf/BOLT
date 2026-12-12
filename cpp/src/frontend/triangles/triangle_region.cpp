@@ -353,6 +353,19 @@ namespace bolt {
             const Piece& pc = p->content.pieces()[i];
             c.abilities.triangles.push_back(
                 {pc.p, pc.two_sided, static_cast<std::uint64_t>(i)});
+            // A partly covered surface (13.5) is lent with its coverage: one constant for a BLEND
+            // surface with no texture that passes straight (a line goes on with the share 1 - a),
+            // else it varies over the triangle and the map cannot decide it.
+            const Material& covered_by = p->scene->materials[static_cast<std::size_t>(pc.material)];
+            if (covered_by.opacity.partial()) {
+                LentTriangle& lent = c.abilities.triangles.back();
+                if (covered_by.opacity.mode == AlphaMode::BLEND && covered_by.opacity.texture < 0 &&
+                    line_layout(covered_by).straight) {
+                    lent.cover = coverage(covered_by.opacity, surface_alpha(covered_by.opacity, 1.0));
+                } else {
+                    lent.cover_varies = true;
+                }
+            }
             // A perfect mirror on a flat triangle is a flat mirror piece: one reflected line, no
             // spread, the weight of its constant reflectance. It is listed only where the
             // event's law IS that constant mirror: a flat triangle (no shading normal), a base

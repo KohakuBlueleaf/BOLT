@@ -28,7 +28,7 @@ namespace bolt {
     namespace {
 
         // Rows of the lattice that one thread takes with the triangles that reach them.
-        constexpr int BAND_ROWS = 16;
+        constexpr int BAND_ROWS = PENCIL_BAND_ROWS;
 
         struct Setup {
             // The edge functions E_k(a, b) = e0 + a ex + b ey (not made positive by the
@@ -49,6 +49,8 @@ namespace bolt {
             int cell = -1;
             std::uint64_t key = 0;
             bool two_sided = false;
+            Real cover = 1.0;
+            bool varies = false;
             // The side of its plane the origin (or the direction) is on, +1 or -1, or 0
             // for a triangle edge-on to it; the surface (connected same-facing
             // component) it belongs to; and which of its edges are a boundary or a
@@ -65,6 +67,9 @@ namespace bolt {
             int cell = -1;
             std::uint64_t key = 0;
             bool two_sided = false;
+            // The partial coverage of the lent triangle (LentTriangle::cover, cover_varies).
+            Real cover = 1.0;
+            bool varies = false;
             std::array<Vec3, 3> w;
         };
 
@@ -91,6 +96,8 @@ namespace bolt {
             s.cell = t.cell;
             s.key = t.key;
             s.two_sided = t.two_sided;
+            s.cover = t.cover;
+            s.varies = t.varies;
             const std::array<Vec3, 3>& p = t.w;
             s.normal = cross(p[1] - p[0], p[2] - p[0]);
             if (length(s.normal) > 0.0) {
@@ -224,8 +231,13 @@ namespace bolt {
 
         // Puts the triangle, which overlaps the cell, among the cell's planes.
         void put_in_cell(PencilCell* cell, const Setup& s, bool covers, Real round) {
+            const bool partial = s.cover < 1.0 || s.varies;
+            cell->partial = cell->partial || partial;
             for (int k = 0; k < cell->count; ++k) {
-                if (coplanar(cell->plane[k], s, round)) {
+                // Triangles of one plane share an entry only when they are covered alike: an opaque
+                // one is not hidden behind a partly covered one, nor the reverse.
+                if (coplanar(cell->plane[k], s, round) && cell->plane[k].cover == s.cover &&
+                    cell->plane[k].varies == s.varies) {
                     cell->plane[k].covered = cell->plane[k].covered || covers;
                     return;
                 }
@@ -238,6 +250,8 @@ namespace bolt {
             p.normal = s.unit;
             p.offset = s.off;
             p.covered = covers;
+            p.cover = s.cover;
+            p.varies = s.varies;
         }
 
         // Bounds on the distance along the lines through the cell (a +- half_a, b +-
@@ -370,7 +384,7 @@ namespace bolt {
         void rasterise_view(const PencilView& v, const std::vector<Flat>& flat,
                             const std::vector<char>& active,
                             const Adjacency& adjacency, std::vector<PencilHit>* hits,
-                            std::vector<PencilCell>* cells, std::vector<int>* component,
+                            PencilCells* cells, std::vector<int>* component,
                             PencilCounts* counts) {
             const bool perspective = v.kind == PencilKind::PERSPECTIVE;
             std::vector<Setup> setups(flat.size());
@@ -436,6 +450,11 @@ namespace bolt {
             for (int band = 0; band < bands; ++band) {
                 const int row_lo = band * BAND_ROWS,
                           row_hi = std::min(v.height, row_lo + BAND_ROWS) - 1;
+                // The band's records are made by the thread that fills them, and only when a
+                // triangle reaches the band.
+                if (!binned[static_cast<std::size_t>(band)].empty()) {
+                    cells->allocate(band);
+                }
                 for (const int index : binned[static_cast<std::size_t>(band)]) {
                     const Setup& s = setups[static_cast<std::size_t>(index)];
                     const int j_lo = std::max(s.j0, row_lo),
@@ -463,10 +482,7 @@ namespace bolt {
                             }
                             PencilCell::Group* group = nullptr;
                             if (overlaps) {
-                                PencilCell& cell =
-                                    (*cells)[static_cast<std::size_t>(j) *
-                                                 static_cast<std::size_t>(v.width) +
-                                             static_cast<std::size_t>(i)];
+                                PencilCell& cell = cells->make(i, j);
                                 put_in_cell(&cell, s, covers, round);
                                 group = group_for(&cell, s.comp);
                                 if (group != nullptr) {
@@ -694,60 +710,100 @@ namespace bolt {
 
     }  // namespace
 
+    namespace {
+
+        // What a map by raster makes of the carrier alone (see PencilWork).
+        struct Shared {
+            std::vector<Flat> flat;
+            std::vector<int> unlent;
+            Adjacency adjacency;
+            std::shared_ptr<const std::unordered_map<PencilTriangleId, int, PencilTriangleIdHash>> index;
+        };
+
+    }  // namespace
+
+    struct PencilWork::Impl {
+        // By whether the map is the lamp end's (0: not, 1: yes).
+        std::shared_ptr<const Shared> shared[2];
+    };
+
+    PencilWork::PencilWork() : impl(std::make_unique<Impl>()) {}
+    PencilWork::~PencilWork() = default;
+
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts, bool lamp_end, const PencilClip* clip) {
+                            PencilCounts* counts, bool lamp_end, const PencilClip* clip, PencilWork* work) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::RASTER;
         PencilCounts total;
 
-        // The lent triangles of every cell that lends, in the world by the cell's pose.
-        std::vector<Flat> flat;
-        std::vector<int> unlent;
-        for (int c = 0; c < carrier.count(); ++c) {
-            const UnifiedCell& cell = carrier.cell(c);
-            // For the lamp end a cell that is a meeting at its face is met at its region's entry
-            // (below), whatever it lends; else the cells that hold content and do not lend are
-            // answered by lines.
-            if (lamp_end ? meets_at_face(cell) : holds_unlent_content(cell)) {
-                unlent.push_back(c);
-            }
-            if (!lends_triangles(cell) || !cell.geometry.has_region() ||
-                (lamp_end && meets_at_face(cell))) {
-                continue;
-            }
-            for (const LentTriangle& lt : cell.abilities.triangles) {
-                Flat f;
-                f.cell = c;
-                f.key = lt.key;
-                f.two_sided = lt.two_sided;
-                for (std::size_t k = 0; k < 3; ++k) {
-                    f.w[k] = cell.placement.to_world(lt.p[k]);
+        // What the carrier alone makes (the lent triangles of every cell that lends, in the world by
+        // the cell's pose; their adjacency, once; the index of the triangles; the cells answered
+        // by lines) is made once for a PencilWork, and for the map alone without one or with a clip.
+        const bool cacheable = work != nullptr && clip == nullptr;
+        const int slot = lamp_end ? 1 : 0;
+        std::shared_ptr<const Shared> shared;
+        if (cacheable && work->impl->shared[slot]) {
+            shared = work->impl->shared[slot];
+        } else {
+            auto made = std::make_shared<Shared>();
+            std::vector<Flat>& flat = made->flat;
+            std::vector<int>& unlent = made->unlent;
+            for (int c = 0; c < carrier.count(); ++c) {
+                const UnifiedCell& cell = carrier.cell(c);
+                // For the lamp end a cell that is a meeting at its face is met at its region's entry
+                // (below), whatever it lends; else the cells that hold content and do not lend are
+                // answered by lines.
+                if (lamp_end ? meets_at_face(cell) : holds_unlent_content(cell)) {
+                    unlent.push_back(c);
                 }
-                if (clip != nullptr) {
-                    bool beyond = false;
+                if (!lends_triangles(cell) || !cell.geometry.has_region() ||
+                    (lamp_end && meets_at_face(cell))) {
+                    continue;
+                }
+                for (const LentTriangle& lt : cell.abilities.triangles) {
+                    Flat f;
+                    f.cell = c;
+                    f.key = lt.key;
+                    f.two_sided = lt.two_sided;
+                    f.cover = lt.cover;
+                    f.varies = lt.cover_varies;
                     for (std::size_t k = 0; k < 3; ++k) {
-                        beyond = beyond || dot(f.w[k] - clip->point, clip->normal) >
-                                               1e-9 * (1.0 + length(clip->point));
+                        f.w[k] = cell.placement.to_world(lt.p[k]);
                     }
-                    if (!beyond) {
-                        continue;
+                    if (clip != nullptr) {
+                        bool beyond = false;
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            beyond = beyond || dot(f.w[k] - clip->point, clip->normal) >
+                                                   1e-9 * (1.0 + length(clip->point));
+                        }
+                        if (!beyond) {
+                            continue;
+                        }
                     }
+                    flat.push_back(f);
                 }
-                flat.push_back(f);
+            }
+            std::vector<std::array<Vec3, 3>> triangles;
+            triangles.reserve(flat.size());
+            auto index = std::make_shared<std::unordered_map<PencilTriangleId, int, PencilTriangleIdHash>>();
+            for (std::size_t t = 0; t < flat.size(); ++t) {
+                triangles.push_back(flat[t].w);
+                (*index)[{flat[t].cell, flat[t].key}] = static_cast<int>(t);
+            }
+            made->adjacency = build_adjacency(triangles);
+            made->index = index;
+            total.edges_looked_up += made->adjacency.edges;
+            total.edges_shared += made->adjacency.shared;
+            shared = made;
+            if (cacheable) {
+                work->impl->shared[slot] = made;
             }
         }
-
-        // The adjacency of the lent triangles, once.
-        std::vector<std::array<Vec3, 3>> triangles;
-        triangles.reserve(flat.size());
-        for (std::size_t t = 0; t < flat.size(); ++t) {
-            triangles.push_back(flat[t].w);
-            map.triangle_index[{flat[t].cell, flat[t].key}] = static_cast<int>(t);
-        }
-        const Adjacency adjacency = build_adjacency(triangles);
-        total.edges_looked_up += adjacency.edges;
-        total.edges_shared += adjacency.shared;
+        const std::vector<Flat>& flat = shared->flat;
+        const std::vector<int>& unlent = shared->unlent;
+        const Adjacency& adjacency = shared->adjacency;
+        map.triangle_index = shared->index;
 
         for (std::size_t w = 0; w < pencil.views.size(); ++w) {
             const PencilView& v = pencil.views[w];
@@ -755,8 +811,8 @@ namespace bolt {
                 v.kind == PencilKind::PERSPECTIVE ? carrier.inside(v.origin) : -1);
             map.hits.emplace_back(static_cast<std::size_t>(v.width) *
                                   static_cast<std::size_t>(v.height));
-            map.cells.emplace_back(static_cast<std::size_t>(v.width) *
-                                   static_cast<std::size_t>(v.height));
+            map.cells.emplace_back();
+            map.cells.back().init(v.width, v.height);
             map.component.emplace_back();
             std::vector<char> active(static_cast<std::size_t>(carrier.count()), 0);
             for (int c = 0; c < carrier.count(); ++c) {

@@ -132,9 +132,11 @@ namespace bolt {
                 r.why = Unsure::NO_CELLS;
                 return r;
             }
-            const PencilCell& c = map.cells[w][static_cast<std::size_t>(r.j) *
-                                                   static_cast<std::size_t>(v.width) +
-                                               static_cast<std::size_t>(r.i)];
+            const PencilCell& c = map.cells[w].at(r.i, r.j);
+            if (c.overflow && c.partial) {
+                r.why = Unsure::MANY_PLANES;
+                return r;
+            }
             if (c.overflow) {
                 // The planes do not tell; the surfaces may.
                 Unsure why;
@@ -162,7 +164,10 @@ namespace bolt {
             const Vec3 target = pencil_target(v, point);
             const Real tol =
                 numerics().pencil_distance_round * (length(point) + length(target));
-            bool may_block = false;
+            bool may_block = false, may_partial = false;
+            // The share of the light that gets through the partly covered surfaces the segment
+            // certainly crosses (13.5: the product of 1 - cover).
+            Real factor = 1.0;
             r.sight = Sight::SEEN;
             r.why = Unsure::NOT;
             for (int k = 0; k < c.count; ++k) {
@@ -180,6 +185,18 @@ namespace bolt {
                 if (in_front >= -scale) {
                     continue;
                 }
+                // A partly covered plane is never an opaque blocker: where its coverage is one
+                // constant and a triangle of it covers the cell the segment is multiplied by
+                // 1 - cover; else the cell cannot decide and the line of the general path does.
+                if (pl.varies || pl.cover < 1.0) {
+                    if (!pl.varies && pl.covered) {
+                        factor *= 1.0 - pl.cover;
+                    } else {
+                        may_block = true;
+                        may_partial = true;
+                    }
+                    continue;
+                }
                 if (pl.covered) {
                     r.sight = Sight::HIDDEN;
                     return r;
@@ -191,6 +208,12 @@ namespace bolt {
                 r.why = Unsure::PARTIAL;
             }
             if (r.sight != Sight::UNSURE) {
+                r.factor = factor;
+                return r;
+            }
+            // A cell with a partly covered surface does not take the surfaces' rule (which takes
+            // every lent triangle for an opaque blocker): the line resolves it.
+            if (may_partial || c.partial) {
                 return r;
             }
             // The rule by surface, with the point's own component where it is known.
@@ -331,7 +354,7 @@ namespace bolt {
         }
         if (r.sight != Sight::UNSURE) {
             out.transmittance =
-                r.sight == Sight::SEEN ? Colour{1.0, 1.0, 1.0} : Colour{};
+                r.sight == Sight::SEEN ? Colour{r.factor, r.factor, r.factor} : Colour{};
             return out;
         }
         const std::size_t w = r.covered ? r.view : 0;

@@ -1,8 +1,10 @@
 // The lamp side of the back end on unified cells (docs/implementation.md 6.5, 6.6): the
-// right-hand side of the field equation, b = s_F + M_FR (I - M_RR)^-1 s_R, made by lines
-// from the cells' sources. It reads only what a unified cell is: its source (emit,
-// bounds, an optional field form), its ray part (answer, line) and the assembly's
-// entries and numbering; no triangle, no material, no albedo and no kind.
+// right-hand side of the field equation, b = s_F + M_FR (I - M_RR)^-1 s_R: the field form of the
+// sources that have one (an area lamp, the sky) laid on their own exits, and the lines of the
+// sources that are rays (a point, a spot, a directional light: one pencil each). It reads only
+// what a unified cell is: its source (emit, bounds, a field form, its pencils), its ray part
+// (answer, line, the lent triangles a map is made of and their coverage, the flat mirror pieces)
+// and the assembly's entries and numbering; no material, no albedo and no kind.
 //
 // Every cell with a source draws lines carrying LIGHT (a lattice over the source's own
 // number pairs, jittered by keyed numbers, the lines of a source in proportion to its
@@ -40,7 +42,8 @@
 
 namespace bolt {
 
-    // The counts of the lamp side: there is no default. `lines` is the number of lines
+    // The counts of the lamp side: they have no default but `field_sources` (the sources by their
+    // forms) and `pencil_first` (the raster). `lines` is the number of lines
     // of all the sources together, shared among them by their `bounds.power` (every
     // source with power gets at least one position cell); a source's lattice is
     // positions x positions by direction_side x direction_side. A line is cut after

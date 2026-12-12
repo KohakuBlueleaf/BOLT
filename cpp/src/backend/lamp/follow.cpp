@@ -659,6 +659,33 @@ namespace bolt {
             return r;
         }
 
+        void Follower::emission_crossing(int source, Vec3 origin, Vec3 direction, Colour weight) {
+            if (tally_ || source < 0 || source >= carrier_.count()) {
+                return;
+            }
+            const UnifiedCell& cell = carrier_.cell(source);
+            if (!cell.geometry.has_region()) {
+                return;
+            }
+            const Vec3 o = cell.placement.to_local(origin), d = cell.placement.to_local_direction(direction);
+            const Real near = numerics().pencil_distance_round * (1.0 + length(o));
+            for (std::size_t f = 0; f < cell.geometry.faces.size(); ++f) {
+                const FaceGeometry& face = cell.geometry.faces[f];
+                const Vec3 m = face.normal();
+                if (std::abs(dot(o - face.origin, m)) <= near && dot(d, m) > 0.0) {
+                    // On the face and outward: the line leaves the cell at its origin.
+                    const Vec2 st = face.coords(o);
+                    const int out = locators_[static_cast<std::size_t>(source)]->find(static_cast<int>(f), st, d);
+                    if (out >= 0) {
+                        cross(scene_.numbering.out_global[static_cast<std::size_t>(source)]
+                                                         [static_cast<std::size_t>(out)],
+                              weight);
+                    }
+                    return;
+                }
+            }
+        }
+
         Real Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
                                   int hit_cell, std::uint64_t key) {
             ledger_.lines += 1;
@@ -667,6 +694,7 @@ namespace bolt {
             if (!(largest(weight) > 0.0)) {
                 return -1.0;
             }
+            emission_crossing(source, origin, direction, weight);
             Packet p;
             p.weight = weight;
             p.key = key;
@@ -875,7 +903,7 @@ namespace bolt {
             return out;
         }
 
-        bool Follower::lay_quad(Colour power, const Landing land[4]) {
+        bool Follower::lay_quad(int source, Vec3 origin, Vec3 direction, Colour power, const Landing land[4]) {
             const Landing& A = land[0];
             for (int k = 1; k < 4; ++k) {
                 const Landing& L = land[k];
@@ -933,6 +961,7 @@ namespace bolt {
             ledger_.lines += static_cast<long>(k) * k;  // the sub-lines walked below, one each
             ledger_.pencil_points += 1;
             ledger_.absorbed = ledger_.absorbed + (power - arriving);
+            emission_crossing(source, origin, direction, power);
             const Real share = 1.0 / static_cast<Real>(k * k);
             for (int m = 0; m < k; ++m) {
                 for (int q = 0; q < k; ++q) {
@@ -970,7 +999,8 @@ namespace bolt {
                 land[k] = probe_hit(power, l.first, l.second, source, hit, key, nullptr);
                 all = all && land[k].ok;
             }
-            if (all && lay_quad(power, land)) {
+            const std::pair<Vec3, Vec3> middle = lines.line(0.5 * (a0 + a1), 0.5 * (b0 + b1));
+            if (all && lay_quad(source, middle.first, middle.second, power, land)) {
                 ledger_.quads += 1;
                 return;
             }
@@ -1021,7 +1051,10 @@ namespace bolt {
             // line's own length scale; there is no length in the scene's units.
             const Real allowed = limit * (1.0 + numerics().pencil_distance_round);
             for (const PencilCrossing* c = from; c != to; ++c) {
-                if (c->cell == hit_cell || c->distance > allowed) {
+                // The line's own emission on a face of its cell (a crossing at distance 0) is
+                // counted by emission_crossing, not here.
+                const Real at_origin = numerics().pencil_distance_round * (std::isfinite(limit) ? limit : Real(1.0));
+                if (c->cell == hit_cell || c->distance > allowed || (!c->entering && c->distance <= at_origin)) {
                     continue;
                 }
                 const UnifiedCell& cell = carrier_.cell(c->cell);

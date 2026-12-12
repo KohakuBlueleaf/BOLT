@@ -60,6 +60,9 @@ namespace bolt {
         // The view and the lattice point (the cell that holds the point).
         std::size_t view = 0;
         int i = 0, j = 0;
+        // SEEN: the share of the light that gets through the partly covered surfaces the segment
+        // crosses (the product of 1 - cover, 13.5); 1 where there are none.
+        Real factor = 1.0;
     };
 
     // The look-up of the point's lattice cell (PencilCell), which holds every plane and
