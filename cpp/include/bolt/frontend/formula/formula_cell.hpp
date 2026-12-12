@@ -21,8 +21,9 @@
 //             the read; radiance: the reconstruction's row on `arrival_field`) and its branches
 //             kept as lines; and `leaving`, the cell's FIELD IN, RAYS OUT: the lines of a private
 //             state's own measure (a patch lying in a face leaves at once through its face);
-//   products  after the solve: `arrival_field`, `arrival_lines` and the others its callback names:
-//             irradiances on the patches, the slopes, the correction.
+//   products  after the solve: `arrival_field`, the WHOLE arrival at a patch (the field's and every
+//             row laid on it over its albedo), `leaving_landed`, `neighbours`, the slopes and the
+//             correction.
 // Every surface material of the triangle kind is taken (diffuse, textured, metallic-roughness,
 // mirror, the dielectrics, opacity, the clear coat, shading normals, emitters): the material's
 // matrix is made from the triangle kind's own law at the lines' crossings. A region filled by a

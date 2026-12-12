@@ -56,7 +56,7 @@ namespace bolt {
             const Medium* medium = nullptr;
             std::shared_ptr<const detail::SphereSquares> sphere;
             // The indices of the products in the cell's product names.
-            int product_field = 0, product_lines = 1, product_landed = 4, product_slopes = 7;
+            int product_field = 0, product_landed = 2, product_slopes = 5;
 
             // Makes the operator on `entries` (the cell is bound to them from now on).
             void make(const CellEntries& given) {
@@ -342,8 +342,8 @@ namespace bolt {
         arrival.when = CallbackWhen::AFTER_SOLVE;
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
                          CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED};
-        arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given", "neighbours",
-                            "leaving_landed", "correction_private", "correction_out", "slopes"};
+        arrival.products = {"arrival_field", "neighbours", "leaving_landed", "correction_private",
+                            "correction_out", "slopes"};
         arrival.run = [state](CellVectors& v) {
             if (!state->made || !state->patches) {
                 throw std::logic_error("formula cell: the arrival before its operator");
@@ -365,8 +365,14 @@ namespace bolt {
                                                         corrected.arrival_z[static_cast<std::size_t>(a)];
                 }
             }
-            std::vector<Colour> by_lines(static_cast<std::size_t>(t.arriving)),
-                given_lines(static_cast<std::size_t>(t.arriving));
+            // The arrival the read looks up at a patch is the WHOLE arrival, each light once: the field's
+            // (S_x in + S_z z, with the correction) and EVERY row laid on the patch's unknown, over the
+            // albedo (a row is written AFTER the response, its weight holds rho): the whole right-hand
+            // side S of the solve there (the lamp end's rows at the lines' first events and at the later
+            // events of continued lines; the lamp is the solve's initial value) and what the entry
+            // relation landed (the light that arrives by lines, in no right-hand side). The solved field
+            // holds all the light, so the read takes nothing beside this at an event it reads from the
+            // field: no map, no connection, no deposit product. A channel with albedo 0 has 0 arrival.
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
             const std::span<const Colour>& landed = v.relation_landed.at(0);
             for (int a = 0; a < t.arriving; ++a) {
@@ -376,46 +382,32 @@ namespace bolt {
                                           : Real(0.0);
                 Colour& f = field[static_cast<std::size_t>(a)];
                 f = inv_area * f;
-                // The line-carried light ARRIVING, before the response, exists where the arrival
-                // is one state: a uniform side's response is B = the albedo, so it is the deposit
-                // the lamp end wrote on the side's unknown over the albedo. A side of squares has
-                // none given (the lamp end writes the response's density part on the leaving
-                // states): its element is 0 and `arrival_lines_given` says so; the read takes that
-                // side's line-carried arrival by the lamp's map or by connection.
-                const Colour b = rhs[static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)])];
-                const Colour rho = t.rho[static_cast<std::size_t>(a)];
-                const bool given = t.uniform[static_cast<std::size_t>(a)] != 0;
-                // The entry relation lands lines on the same unknown by the same row (the answer's
-                // own, AFTER the response: its weight holds the albedo): light of the field's own
-                // operator (the second term of (ELIM)) that arrives by lines, in no right-hand side
-                // and in neither S_x x nor S_z z: it is FIELD-carried arrival (formulation 9.3, the
-                // line-carried arrival is the sources' own, however it is read), divided by the
-                // albedo like the lamp end's deposit. A channel with albedo 0 has 0 arrival; a side
-                // of squares has no arrival recoverable from a flux on its leaving directions.
-                if (given) {
-                    const Colour l = landed[static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)])];
-                    f = f + Colour{rho.x > 0.0 ? inv_area * l.x / rho.x : Real(0.0),
-                                   rho.y > 0.0 ? inv_area * l.y / rho.y : Real(0.0),
-                                   rho.z > 0.0 ? inv_area * l.z / rho.z : Real(0.0)};
+                // A uniform side's arrival is one state and its response B is the albedo: the rows over
+                // it are the arrival. A side of squares has no arrival recoverable from a flux on its
+                // leaving directions: its rows are LEAVING light, the product `leaving_landed` below.
+                if (t.uniform[static_cast<std::size_t>(a)] != 0) {
+                    const std::size_t l = static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)]);
+                    const Colour laid = rhs[l] + landed[l];
+                    const Colour rho = t.rho[static_cast<std::size_t>(a)];
+                    f = f + Colour{rho.x > 0.0 ? inv_area * laid.x / rho.x : Real(0.0),
+                                   rho.y > 0.0 ? inv_area * laid.y / rho.y : Real(0.0),
+                                   rho.z > 0.0 ? inv_area * laid.z / rho.z : Real(0.0)};
                 }
-                given_lines[static_cast<std::size_t>(a)] = given ? Colour{1.0, 1.0, 1.0} : Colour{};
-                by_lines[static_cast<std::size_t>(a)] =
-                    given ? Colour{rho.x > 0.0 ? inv_area * b.x / rho.x : Real(0.0),
-                                   rho.y > 0.0 ? inv_area * b.y / rho.y : Real(0.0),
-                                   rho.z > 0.0 ? inv_area * b.z / rho.z : Real(0.0)}
-                          : Colour{};
             }
-            // The flux the relation landed on the leaving states of a side of squares is LEAVING
-            // light (after the law): no arrival is recoverable from it. As radiance (the flux of the
-            // state over the patch's area and the square's projected solid angle, held at one value
-            // a square) it is the product `leaving_landed`, by leaving unknown, 0 on a uniform side
-            // (whose landed light is in `arrival_field`); a row event on a side of squares reads it.
+            // The flux laid on the leaving states of a side of squares (the whole right-hand side and
+            // what the relation landed) is LEAVING light (after the law): no arrival is recoverable
+            // from it. As radiance (the flux of the state over the patch's area and the square's
+            // projected solid angle, held at one value a square) it is the product `leaving_landed`,
+            // by leaving unknown, 0 on a uniform side (whose laid light is in `arrival_field`); a row
+            // event on a side of squares reads it.
             std::vector<Colour> leaving_landed(landed.size());
             const Real unit = static_cast<Real>(state->patches->square_count()) / PI;
             for (int a = 0; a < t.arriving; ++a) {
                 if (t.uniform[static_cast<std::size_t>(a)] == 0) {
                     const std::size_t l = static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)]);
-                    leaving_landed[l] = (unit / t.area[static_cast<std::size_t>(a)]) * landed[l];
+                    leaving_landed[l] = t.area[static_cast<std::size_t>(a)] > 0.0
+                                            ? (unit / t.area[static_cast<std::size_t>(a)]) * (rhs[l] + landed[l])
+                                            : Colour{};
                 }
             }
             (*v.products)["leaving_landed"] = std::move(leaving_landed);
@@ -428,8 +420,6 @@ namespace bolt {
             }
             (*v.products)["slopes"] = std::move(slopes);
             (*v.products)["arrival_field"] = std::move(field);
-            (*v.products)["arrival_lines"] = std::move(by_lines);
-            (*v.products)["arrival_lines_given"] = std::move(given_lines);
         };
         cell.callbacks.add("arrival", arrival);
         // Before the solve: the frame says which private unknowns nothing can ever put light on (the
@@ -450,8 +440,6 @@ namespace bolt {
         const std::vector<std::string> names = cell.callbacks.product_names();
         state->product_field = static_cast<int>(
             std::find(names.begin(), names.end(), "arrival_field") - names.begin());
-        state->product_lines = static_cast<int>(
-            std::find(names.begin(), names.end(), "arrival_lines") - names.begin());
         state->product_landed = static_cast<int>(
             std::find(names.begin(), names.end(), "leaving_landed") - names.begin());
         state->product_slopes = static_cast<int>(
@@ -461,9 +449,6 @@ namespace bolt {
         // direction does not depend on the law's numbers) go on as lines; the part with a density
         // is written into the field and followed by no line: for light a row on the patch's
         // leaving unknowns, for radiance the reconstruction's row on `arrival_field`.
-        // `arrival_lines` has the same unknowns as `arrival_field` (its state a, the side's
-        // arriving state) where the side has one state, so the same row read on it is the
-        // deposit form; a side of squares has none (`arrival_lines_given`).
         const RayPart base = cell.rays;
         const auto inner = [state, base](const Line& line, Receiver& row) {
             Answer a = base.answer(line, row);
@@ -1006,10 +991,9 @@ namespace bolt {
             "(nu_hat); the ray part is the line-built kind's with an event's density part written "
             "as a row and its branches kept as lines; a line the cell does not meet passes "
             "unchanged (PASSES_UNCHANGED, as the line-built kind's, unless a medium fills the "
-            "region); `arrival_lines` has the unknowns of `arrival_field` on the sides of one state, so the row of "
-            "a radiance line read on it is the deposit form there; a side of squares has no "
-            "`arrival_lines` (`arrival_lines_given` is 0): the read takes its line-carried arrival by "
-            "the lamp's map or by connection";
+            "region); `arrival_field` is the whole arrival at a patch (the field's and every row laid on it "
+            "over its albedo), so the read of a radiance row takes nothing beside it; a side of squares' "
+            "laid light is `leaving_landed`";
         return cell;
     }
 
