@@ -389,8 +389,13 @@ namespace bolt {
                     }
                     LampPencil lp;
                     lp.cell = c;
+                    // The pencil is in the cell's frame (5.1); the lamp end's maps are the world's.
+                    SourcePencil world = sp;
+                    world.origin = cell.placement.to_world(sp.origin);
+                    world.centre = cell.placement.to_world(sp.centre);
+                    world.axis = cell.placement.to_world_direction(sp.axis);
                     lp.pencil = describe_pencil(
-                        sp, pencil_size(sp, static_cast<Real>(counts.lines) * power / all_power));
+                        world, pencil_size(sp, static_cast<Real>(counts.lines) * power / all_power));
                     all_pencils.push_back(std::move(lp));
                 }
             }
