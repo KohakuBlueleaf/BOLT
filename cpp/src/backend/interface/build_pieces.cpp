@@ -112,6 +112,18 @@ namespace bolt::interface_build {
                             : carry(p.open, itf.plane(p.cell_a, p.face_a), pc);
                     Vec2 lo, hi;
                     set_bounds(open, lo, hi);
+                    // The contact classes of the part's open support, in this face's (s, t)
+                    // (one class: the open support): a piece lies in one of them.
+                    std::vector<ConvexSet> classes;
+                    if (p.classes.empty()) {
+                        classes.push_back(open);
+                    } else if (p.cell_a == c && p.face_a == f) {
+                        classes = p.classes;
+                    } else {
+                        for (const ConvexSet& k : p.classes) {
+                            classes.push_back(carry(k, itf.plane(p.cell_a, p.face_a), pc));
+                        }
+                    }
                     // Common pieces: the other cell's leaves over the part, and its lines,
                     // in this face's (s, t).
                     std::vector<OtherCell> others;
@@ -149,16 +161,21 @@ namespace bolt::interface_build {
                             const Real cell_st = 1.0 / static_cast<Real>(nu * nv);
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
                             itf.counts.grid_cells += 1;
-                            const ConvexSet in = intersect(open, ConvexSet{cell});
                             // The share and the other cell's grid cell it lies in (M3): the
                             // whole share when one grid cell of the other cell covers it, else
-                            // its part in each grid cell that meets it.
+                            // its part in each grid cell that meets it; a contact class at a
+                            // time (M1).
                             struct Sub {
                                 ConvexSet set;
                                 const OtherCell* other = nullptr;
                                 bool covered = false;
                             };
                             std::vector<Sub> subs;
+                            for (const ConvexSet& klass : classes) {
+                            const ConvexSet in = intersect(klass, ConvexSet{cell});
+                            if (classes.size() > 1 && !(area(in) > 0.0)) {
+                                continue;
+                            }
                             if (others.empty()) {
                                 subs.push_back({in, nullptr, false});
                             } else {
@@ -184,6 +201,7 @@ namespace bolt::interface_build {
                                         subs.push_back(std::move(parts[q]));
                                     }
                                 }
+                            }
                             }
                             std::vector<PositionPiece> found;
                             for (const Sub& sub : subs) {

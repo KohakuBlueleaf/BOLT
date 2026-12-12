@@ -11,6 +11,13 @@ namespace bolt {
     // plane): an affine map, counter-clockwise again.
     ConvexSet carry(const ConvexSet& s, const PlaneCoords& from, const PlaneCoords& to);
 
+    // A set with its polygons joined where two share a whole edge and their union is convex
+    // (a vertex within `canonical_collinear` of the line through its neighbours is on that
+    // line and left out; a vertex farther inside the union than that makes it not convex);
+    // the same area, fewer polygons. A class of the open support is cut by the footprints'
+    // triangles and the grid, not by their edges: a triangulation is not geometry.
+    ConvexSet merge_convex(ConvexSet s);
+
     // The bounding box of a set.
     void set_bounds(const ConvexSet& s, Vec2& lo, Vec2& hi);
 

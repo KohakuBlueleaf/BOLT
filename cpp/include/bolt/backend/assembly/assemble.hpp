@@ -1,6 +1,6 @@
 // The faces' assembly (docs/implementation.md 3, 5.1): from the unified cells' placements
 // and geometry alone, the AssembledScene. The back end's first stage; it reads nothing of
-// a cell but its placement, its region and bins, its K and its blocked sets.
+// a cell but its placement, its region and bins, its K, its blocked sets and its footprints.
 #pragma once
 
 #include <vector>
@@ -11,8 +11,8 @@
 namespace bolt {
 
     // The assembled scene of `cells`. Uses of each cell: `placement`, `geometry` (its
-    // faces with their own origin, axes, hand, polygon, grid counts or leaves and blocked
-    // set, and its K). A cell with no region (geometry.has_region() false: the empty
+    // faces with their own origin, axes, hand, polygon, grid counts or leaves, blocked
+    // set and footprint, and its K). A cell with no region (geometry.has_region() false: the empty
     // space) takes no part in the faces and gets no entries (a shared part has the same pieces on
     // both sides, section 3, and the position hand-over across it is the identity). `handover_m`
     // is the lattice of the

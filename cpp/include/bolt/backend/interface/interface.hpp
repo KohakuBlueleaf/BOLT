@@ -26,6 +26,11 @@ namespace bolt {
         int cell_b = EMPTY_SPACE, face_b = -1;
         ConvexSet region;  // the part, in side a's face coordinates (s, t)
         ConvexSet open;    // the part minus its blocked set, in side a's coordinates
+        // The open support divided by contact class (side a's coordinates; the part's
+        // classes, the same from both sides): neither side's footprint, a's only, b's only,
+        // both, those that exist. Empty when the open support is one class (then it is
+        // `open` itself).
+        std::vector<ConvexSet> classes;
         Real area = 0.0, open_area = 0.0;
     };
 
@@ -153,7 +158,8 @@ namespace bolt {
     // One cell as the assembly takes it (docs/implementation.md 5.1, geometry): its region
     // (faces, each with its own two axes) in the cell's own frame, its placement, its own
     // grid (the count n, and the leaves where a face's grid is refined) and K x K direction
-    // squares, and its blocked set a face. Nothing else of the cell is read.
+    // squares, its blocked set and its in-plane footprint a face. Nothing else of the cell
+    // is read.
     struct AssemblyCell {
         Region region;
         AssemblyPose pose;
@@ -168,6 +174,9 @@ namespace bolt {
         // By face: where the face lies inside the cell's own opaque content, as convex
         // polygons in the face's (s, t), within the face's polygon; empty for none.
         std::vector<ConvexSet> blocked;
+        // By face: the cell's in-plane footprint (unified geometry), as convex polygons in
+        // the face's (s, t); empty for none at all.
+        std::vector<ConvexSet> footprint;
     };
 
     // Faces, parts, open supports, pieces and entries of the cells (section 3): from the

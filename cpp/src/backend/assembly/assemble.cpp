@@ -137,6 +137,7 @@ namespace bolt {
             c.region.polygons.push_back(std::move(corners));
             c.face_polygons.push_back(f.polygon);
             c.blocked.push_back(f.blocked);
+            c.footprint.push_back(f.footprint);
             c.grid_counts.push_back({f.grid.nu, f.grid.nv});
         }
         c.K = g.K;
