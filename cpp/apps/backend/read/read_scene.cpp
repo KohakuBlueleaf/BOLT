@@ -480,6 +480,17 @@ int main(int argc, char** argv) {
         write_npy(base + "_sumsq.npy", sumsq, shape);
         std::ofstream(base + "_samples.txt") << samples << "\n";
     }
+    write_npy(base + "_value.npy", part_value, shape);
+    write_npy(base + "_carried.npy", part_carried, shape);
+    if (lookup) {
+        std::vector<Real> cells_of(static_cast<std::size_t>(pixels)), bits(static_cast<std::size_t>(pixels));
+        for (std::size_t p = 0; p < cells_of.size(); ++p) {
+            cells_of[p] = first_cell[p];
+            bits[p] = path[p];
+        }
+        write_npy(base + "_cell.npy", cells_of, shape2);
+        write_npy(base + "_path.npy", bits, shape2);
+    }
     const auto average = [&](const std::vector<Real>& v) {
         Real t = 0.0;
         for (const Real x : v) {
