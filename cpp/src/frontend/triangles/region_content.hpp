@@ -81,6 +81,10 @@ namespace bolt {
             Meeting leave(int piece, Vec3 from, Vec3 d) const;
             // The line starting at the point o inside the region along d.
             Meeting start(Vec3 o, Vec3 d) const;
+            // The line starting at the point o of the face `face` (the point a surface in the
+            // face emits from: it looks out of the region) along d: outward it leaves by that
+            // face at once, inward it is a line starting inside.
+            Meeting start_on_face(int face, Vec3 o, Vec3 d) const;
 
             // The share of the segment (the whole connection, in the cell's frame) that the
             // surfaces of this region leave: 0 if one it strictly crosses is opaque, else the

@@ -190,6 +190,20 @@ namespace bolt {
             return march(o, d, -1);
         }
 
+        Meeting RegionContent::start_on_face(int face, Vec3 o, Vec3 d) const {
+            const FaceGeometry& fg = geometry_.faces[static_cast<std::size_t>(face)];
+            if (dot(d, fg.normal()) > 0.0) {
+                Meeting m;
+                m.kind = Meeting::Kind::EXIT;
+                m.distance = 0.0;
+                m.face = face;
+                m.st = fg.coords(o);
+                m.point = o;
+                return m;
+            }
+            return march(o, d, -1);
+        }
+
         Real RegionContent::length_inside(const LineSegment& s) const {
             Real t0 = 0.0, t1 = s.length;
             for (const FaceGeometry& f : geometry_.faces) {

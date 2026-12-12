@@ -192,7 +192,12 @@ namespace bolt {
                             : content.leave(piece_of(line.handle), line.origin, line.direction);
                     break;
                 case Line::Start::INSIDE:
-                    m = content.start(line.origin, line.direction);
+                    // A line that starts ON a face (an emitter that lies in it looks out of the
+                    // region) goes out by that face at once; it does not meet the surface it
+                    // starts from.
+                    m = line.face >= 0
+                            ? content.start_on_face(line.face, line.origin, line.direction)
+                            : content.start(line.origin, line.direction);
                     break;
             }
             Answer a;
