@@ -196,6 +196,8 @@ int main(int argc, char** argv) {
         kind.lattice.l_u = static_cast<int>(key("lu", kind.lattice.l_u));
         kind.lattice.emitter_points = static_cast<int>(key("ep", kind.lattice.emitter_points));
         kind.lattice.emitters_in_field = key("efield", 0) != 0;
+        kind.lattice.order = static_cast<int>(key("order", 2));
+        kind.lattice.spread_tables = key("spread", 0) != 0;
         UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
         std::string kinds;
         for (const std::string& k : unified.kinds) {
@@ -247,6 +249,7 @@ int main(int argc, char** argv) {
         fc.builder.stream = stream;
         fc.builder.share = share;
         fc.solve.max_rounds = rounds;
+        fc.order = static_cast<int>(key("order", 2));
         std::vector<Stage> stages = standard_stages(lamp);
         frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
         std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
