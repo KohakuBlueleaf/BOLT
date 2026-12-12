@@ -189,7 +189,7 @@ namespace bolt {
         lc.stream = counts.stream;
 
         const std::size_t n_entries = static_cast<std::size_t>(entries);
-        std::vector<std::vector<std::pair<int, Colour>>> rows(n_entries);
+        std::vector<std::vector<std::pair<int, Colour>>> rows(n_entries), incidents(n_entries);
         std::vector<Colour> kept(static_cast<std::size_t>(num.unknown_count)), lost(kept.size());
         KeptLedger local;
         local.emitted.assign(n_entries, Colour{});
@@ -247,7 +247,7 @@ namespace bolt {
                         }
                     }
                     const std::size_t g = static_cast<std::size_t>(ge);
-                    follower.take_row(&rows[g]);
+                    follower.take_row(&rows[g], nullptr, &incidents[g]);
                     const LampLedger l = follower.take_ledger();
                     kept[g] = follower.take_kept_exit();
                     local.emitted[g] = l.emitted;
@@ -283,10 +283,16 @@ namespace bolt {
         if (!error.empty()) {
             throw std::invalid_argument(error);
         }
-        std::vector<RelationValue> values;
+        std::vector<RelationValue> values, incident_values;
         for (std::size_t g = 0; g < n_entries; ++g) {
             for (const auto& [out, v] : rows[g]) {
                 values.push_back({static_cast<int>(g), out, v});
+            }
+            // The incident twin of a landing on a PRIVATE unknown (an entry's is the row's own).
+            for (const auto& [out, v] : incidents[g]) {
+                if (out >= num.entry_count) {
+                    incident_values.push_back({static_cast<int>(g), out, v});
+                }
             }
         }
         RelationMaking made;
@@ -304,7 +310,7 @@ namespace bolt {
             *ledger = std::move(local);
         }
         return make_relation(entries, num.unknown_count, values, std::move(kept), std::move(lost),
-                             by_lines, made);
+                             by_lines, made, incident_values);
     }
 
     namespace {
@@ -414,14 +420,15 @@ namespace bolt {
 
         // By origin: G's row (the field parts landed), the crossings, the ray part that left
         // the origin's cell, its fate, and the records of the stage now being made.
-        std::vector<std::vector<std::pair<int, Colour>>> rows(n_origins), crossings(n_origins);
+        std::vector<std::vector<std::pair<int, Colour>>> rows(n_origins), crossings(n_origins),
+            incidents(n_origins);
         std::vector<Colour> kept_of(n_origins), absorbed(n_origins), cut(n_origins),
             sink(n_origins), lost_walk(n_origins), laid(n_origins), dropped(n_origins);
         std::vector<std::vector<lamp_detail::ExitRecord>> records(n_origins);
         long lines_total = 0, answers_total = 0;
         std::string error;
         const auto book = [&](std::size_t w, lamp_detail::Follower& follower) {
-            follower.take_row(&rows[w], &crossings[w]);
+            follower.take_row(&rows[w], &crossings[w], &incidents[w]);
             const LampLedger l = follower.take_ledger();
             absorbed[w] = absorbed[w] + l.absorbed;
             cut[w] = cut[w] + l.cut;
@@ -752,7 +759,7 @@ namespace bolt {
         if (!error.empty()) {
             throw std::invalid_argument(error);
         }
-        std::vector<RelationValue> values;
+        std::vector<RelationValue> values, incident_values;
         std::vector<Colour> kept(n_unknowns), lost(n_unknowns);
         KeptLedger local;
         local.emitted.assign(n_unknowns, Colour{});
@@ -772,6 +779,7 @@ namespace bolt {
             for (const std::size_t w : order) {
                 gather(rows[w]);
                 gather(crossings[w]);
+                gather(incidents[w]);
             }
             std::size_t next = 0;
             for (std::size_t g = 0; g < n_unknowns; ++g) {
@@ -787,6 +795,11 @@ namespace bolt {
                     for (const auto& [entry, v] : crossings[w]) {
                         cross_entry.push_back(entry);
                         cross_weight.push_back(v);
+                    }
+                    for (const auto& [out, v] : incidents[w]) {
+                        if (out >= num.entry_count) {
+                            incident_values.push_back({static_cast<int>(g), out, v});
+                        }
                     }
                     kept[g] = kept_of[w];
                     lost[g] = kept_of[w] - landed;
@@ -814,7 +827,7 @@ namespace bolt {
         }
         EntryRelation relation =
             make_relation(num.entry_count, num.unknown_count, values, std::move(kept),
-                          std::move(lost), by_lines, made);
+                          std::move(lost), by_lines, made, incident_values);
         relation.cross_start = std::move(cross_start);
         relation.cross_entry = std::move(cross_entry);
         relation.cross_weight = std::move(cross_weight);

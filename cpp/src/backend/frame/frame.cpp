@@ -301,10 +301,17 @@ namespace bolt {
                 r.products.has(product::KEPT_RELATION)
                     ? &r.products.get<EntryRelation>(product::KEPT_RELATION)
                     : nullptr;
+            // The lamp's incident light of the rows reaches the callbacks beside the right-hand side
+            // (the solve copies it; it never holds the correction's source: the corrected solve is
+            // given the same).
+            SolveOptions solve_options = counts.solve;
+            if (r.products.has(product::LAMP_INCIDENT)) {
+                solve_options.incident = &r.products.get<std::vector<Colour>>(product::LAMP_INCIDENT);
+            }
             FieldSolution solution =
                 solve(cells, r.operators(), r.scene(),
                       r.products.get<std::vector<Colour>>(product::S),
-                      r.products.get<std::vector<Colour>>(product::LAID_IN), counts.solve,
+                      r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options,
                       relation);
             // The fourth block: the lamp end's lines that went on unmixed (their crossings) join the
             // relation's (added to every solution the frame keeps: the corrected one too).
@@ -386,7 +393,7 @@ namespace bolt {
                 solution = corrected_solution(cells, r.operators(), r.scene(),
                                               r.products.get<std::vector<Colour>>(product::S),
                                               r.products.get<std::vector<Colour>>(product::LAID_IN),
-                                              counts.solve, relation, std::move(solution), counts.order,
+                                              solve_options, relation, std::move(solution), counts.order,
                                               &correction);
                 solution.block_rr += lamp_crossings;
                 {

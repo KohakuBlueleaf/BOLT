@@ -28,7 +28,8 @@ namespace bolt {
         stage.when = When::BEFORE_LOOP;
         stage.needs = {product::CHANNELS};
         stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_SEQUENCES,
-                       product::SOURCE_CARRIERS, product::LAMP_SHARES, product::LAMP_CROSSINGS};
+                       product::SOURCE_CARRIERS, product::LAMP_SHARES, product::LAMP_CROSSINGS,
+                       product::LAMP_INCIDENT};
         const bool maps = counts.pencil_first != PencilFirst::OFF;
         if (maps) {
             stage.makes.push_back(product::LAMP_MAPS);
@@ -97,6 +98,7 @@ namespace bolt {
             if (maps) {
                 ctx.products.make(product::LAMP_MAPS, std::move(side.light_maps), name);
             }
+            ctx.products.make(product::LAMP_INCIDENT, std::move(side.incident), name);
             ctx.products.make(product::S, std::move(side.S), name);
             ctx.products.make(product::LAID_IN, std::move(side.laid_in), name);
         };

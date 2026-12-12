@@ -31,7 +31,7 @@ namespace bolt {
 
         // The cell's vectors one callback is given, by what it declared it takes.
         struct Gathered {
-            std::vector<Colour> out_field, in_field, no_landing;
+            std::vector<Colour> out_field, in_field, no_landing, no_incident;
             std::vector<char> dark_in;
         };
 
@@ -103,6 +103,20 @@ namespace bolt {
                                 g.no_landing.assign(u.size(), Colour{});
                             }
                             v.relation_landed = set_spans(landed.empty() ? g.no_landing : landed);
+                            break;
+                        case CallbackTakes::INCIDENT:
+                            // Where the lamp wrote no incident light nothing arrived: zeros.
+                            if (out.incident.empty()) {
+                                g.no_incident.assign(u.size(), Colour{});
+                            }
+                            v.incident = set_spans(out.incident.empty() ? g.no_incident : out.incident);
+                            break;
+                        case CallbackTakes::RELATION_INCIDENT:
+                            if (out.relation_incident.empty()) {
+                                g.no_incident.assign(u.size(), Colour{});
+                            }
+                            v.relation_incident =
+                                set_spans(out.relation_incident.empty() ? g.no_incident : out.relation_incident);
                             break;
                         }
                     }
@@ -419,24 +433,37 @@ namespace bolt {
 
         // What the relation landed on the private unknowns from the solved light, made once for the
         // callbacks that take it (a pass over G's values on private unknowns, no pass of the loop).
-        bool wants_landed = false;
+        bool wants_landed = false, wants_incident = false;
         for (const UnifiedCell& cell : cells) {
             for (const auto& [name, item] : cell.callbacks.items) {
                 for (const CallbackTakes t : item.takes) {
                     wants_landed = wants_landed || t == CallbackTakes::RELATION_LANDED;
+                    wants_incident = wants_incident || t == CallbackTakes::RELATION_INCIDENT;
                 }
             }
         }
-        if (wants_landed && relation && relation->unknowns > relation->entries) {
+        if (options.incident) {
+            // The lamp's incident light, as the lamp side made it: no correction in it.
+            fs.incident = *options.incident;
+        }
+        if ((wants_landed || wants_incident) && relation && relation->unknowns > relation->entries) {
             // The sources of the relation's rows at the solution: the in-field on the in-entries (G) and
             // the private solution on the private unknowns (H).
             std::vector<Colour> sources(N);
             for (std::size_t k = 0; k < N; ++k) {
                 sources[k] = k < static_cast<std::size_t>(num.entry_count) ? fs.xu[k] : fs.u[k];
             }
-            fs.relation_landed.assign(N, Colour{});
-            fs.relation_landed_count =
-                static_cast<OpCount>(apply_relation_private(*relation, sources, fs.relation_landed));
+            if (wants_landed) {
+                fs.relation_landed.assign(N, Colour{});
+                fs.relation_landed_count =
+                    static_cast<OpCount>(apply_relation_private(*relation, sources, fs.relation_landed));
+            }
+            if (wants_incident && !relation->inc_start.empty()) {
+                // The incident twin of the landing, with the same solution.
+                fs.relation_incident.assign(N, Colour{});
+                fs.relation_landed_count += static_cast<OpCount>(
+                    apply_relation_incident(*relation, sources, fs.relation_incident));
+            }
         }
         run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b,
                       fs.relation_landed, fs.dark, fs);

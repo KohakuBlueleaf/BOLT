@@ -7,7 +7,8 @@ namespace bolt {
 
     EntryRelation make_relation(int entries, int unknowns, const std::vector<RelationValue>& values,
                                 std::vector<Colour> kept, std::vector<Colour> lost,
-                                std::vector<char> by_lines, const RelationMaking& made) {
+                                std::vector<char> by_lines, const RelationMaking& made,
+                                const std::vector<RelationValue>& incident) {
         const std::size_t m = static_cast<std::size_t>(unknowns);
         if (entries < 0 || unknowns < entries || kept.size() != m || lost.size() != m) {
             throw std::invalid_argument("make_relation: kept and lost are by global unknown, the "
@@ -47,6 +48,27 @@ namespace bolt {
             r.col_in[b] = v.in;
             r.col_weight[b] = v.weight;
         }
+        if (!incident.empty()) {
+            r.inc_start.assign(m + 1, 0);
+            for (const RelationValue& v : incident) {
+                if (v.in < 0 || v.in >= unknowns || v.out < entries || v.out >= unknowns) {
+                    throw std::invalid_argument("make_relation: an incident value is on a private "
+                                                "unknown below `unknowns`");
+                }
+                r.inc_start[static_cast<std::size_t>(v.out) + 1] += 1;
+            }
+            for (std::size_t i = 0; i < m; ++i) {
+                r.inc_start[i + 1] += r.inc_start[i];
+            }
+            r.inc_in.resize(incident.size());
+            r.inc_weight.resize(incident.size());
+            std::vector<int> fill(r.inc_start.begin(), r.inc_start.end() - 1);
+            for (const RelationValue& v : incident) {
+                const std::size_t a = static_cast<std::size_t>(fill[static_cast<std::size_t>(v.out)]++);
+                r.inc_in[a] = v.in;
+                r.inc_weight[a] = v.weight;
+            }
+        }
         return r;
     }
 
@@ -83,6 +105,30 @@ namespace bolt {
                  k < r.col_start[static_cast<std::size_t>(o) + 1]; ++k) {
                 sum = sum + r.col_weight[static_cast<std::size_t>(k)] *
                                 x[static_cast<std::size_t>(r.col_in[static_cast<std::size_t>(k)])];
+                ++values;
+            }
+            y[static_cast<std::size_t>(o)] = y[static_cast<std::size_t>(o)] + sum;
+        }
+        return values;
+    }
+
+    long apply_relation_incident(const EntryRelation& r, const std::vector<Colour>& x,
+                                 std::vector<Colour>& y) {
+        if (r.inc_start.empty()) {
+            return 0;
+        }
+        if (x.size() < static_cast<std::size_t>(r.unknowns) ||
+            y.size() < static_cast<std::size_t>(r.unknowns)) {
+            throw std::invalid_argument("apply_relation_incident: x or y has fewer places than "
+                                        "unknowns");
+        }
+        long values = 0;
+        for (int o = r.entries; o < r.unknowns; ++o) {
+            Colour sum{};
+            for (int k = r.inc_start[static_cast<std::size_t>(o)];
+                 k < r.inc_start[static_cast<std::size_t>(o) + 1]; ++k) {
+                sum = sum + r.inc_weight[static_cast<std::size_t>(k)] *
+                                x[static_cast<std::size_t>(r.inc_in[static_cast<std::size_t>(k)])];
                 ++values;
             }
             y[static_cast<std::size_t>(o)] = y[static_cast<std::size_t>(o)] + sum;

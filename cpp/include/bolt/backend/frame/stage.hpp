@@ -105,6 +105,9 @@ namespace bolt {
         // (std::vector<Colour>): the light of the lamp's lines that is not in S where it crosses.
         constexpr const char* LAMP_SHARES = "lamp_shares";
         constexpr const char* LAMP_CROSSINGS = "lamp_crossings";
+        // The incident light of the lamp's rows by unknown (std::vector<Colour>, parallel to S): what
+        // arrived at each unknown before the response, never holding the correction's source.
+        constexpr const char* LAMP_INCIDENT = "lamp_incident";
         // By cell, the carrier of its source's light (RAYS, FIELD or NONE): the read is
         // given it and never derives it.
         constexpr const char* SOURCE_CARRIERS = "source_carriers";  // std::vector<SourceCarrier>

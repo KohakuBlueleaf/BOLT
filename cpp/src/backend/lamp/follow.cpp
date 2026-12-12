@@ -321,6 +321,7 @@ namespace bolt {
                 sum = Colour{};
                 calls = 0;
                 written.clear();
+                incident_written.clear();
             }
             // Takes the share r of the rows written since begin() back out of S (that share goes
             // on as the event's field-law line) and returns exactly the weight taken, a channel each:
@@ -331,6 +332,11 @@ namespace bolt {
                     f_.buffer_[g] = f_.buffer_[g] - r * w;
                     taken = taken + r * w;
                 }
+                // The incident light is shared exactly as the row is: the share r of it goes on with
+                // the event's field-law line.
+                for (const auto& [g, w] : incident_written) {
+                    f_.buffer_[3 * f_.unknowns_ + g] = f_.buffer_[3 * f_.unknowns_ + g] - r * w;
+                }
                 sum = sum - taken;
                 return taken;
             }
@@ -340,6 +346,9 @@ namespace bolt {
                 for (const auto& [g, w] : written) {
                     f_.buffer_[g] = f_.buffer_[g] + r * w;
                     taken = taken + r * w;
+                }
+                for (const auto& [g, w] : incident_written) {
+                    f_.buffer_[3 * f_.unknowns_ + g] = f_.buffer_[3 * f_.unknowns_ + g] + r * w;
                 }
                 sum = sum + taken;
             }
@@ -354,7 +363,20 @@ namespace bolt {
                 calls += 1;
                 written.push_back({g, weight});
             }
-            std::vector<std::pair<std::size_t, Colour>> written;
+            // The light ARRIVING at the unknown before the response, beside the row's weight (which is
+            // after it), for a line carrying LIGHT: a vector parallel to S, shared by the event exactly as
+            // the row is (give_back, restore). It holds no correction: the correction's source is not
+            // light a line brought.
+            void add_incident(const Unknown& u, Colour incident) override {
+                if (f_.tally_ || discard) {
+                    return;
+                }
+                const std::size_t g = static_cast<std::size_t>(f_.global_unknown(cell_, u));
+                f_.touch(3 * f_.unknowns_ + g);
+                f_.buffer_[3 * f_.unknowns_ + g] = f_.buffer_[3 * f_.unknowns_ + g] + incident;
+                incident_written.push_back({g, incident});
+            }
+            std::vector<std::pair<std::size_t, Colour>> written, incident_written;
             // The total of the rows written since begin(), and how many were.
             Colour sum{};
             long calls = 0;
@@ -373,8 +395,8 @@ namespace bolt {
               tally_(tally),
               unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
             if (!tally_) {
-                buffer_.assign(3 * unknowns_, Colour{});
-                marked_.assign(3 * unknowns_, 0);
+                buffer_.assign(4 * unknowns_, Colour{});
+                marked_.assign(4 * unknowns_, 0);
             }
         }
 
@@ -620,13 +642,16 @@ namespace bolt {
         }
 
         void Follower::take_row(std::vector<std::pair<int, Colour>>* row,
-                                std::vector<std::pair<int, Colour>>* crossings) {
+                                std::vector<std::pair<int, Colour>>* crossings,
+                                std::vector<std::pair<int, Colour>>* incident) {
             std::sort(touched_.begin(), touched_.end());
             for (const std::size_t t : touched_) {
                 if (t < unknowns_) {
                     row->push_back({static_cast<int>(t), buffer_[t]});
-                } else if (t >= 2 * unknowns_ && crossings) {
+                } else if (t >= 2 * unknowns_ && t < 3 * unknowns_ && crossings) {
                     crossings->push_back({static_cast<int>(t - 2 * unknowns_), buffer_[t]});
+                } else if (t >= 3 * unknowns_ && incident) {
+                    incident->push_back({static_cast<int>(t - 3 * unknowns_), buffer_[t]});
                 }
                 buffer_[t] = Colour{};
                 marked_[t] = 0;
@@ -1638,8 +1663,10 @@ namespace bolt {
                     out->S[t] = out->S[t] + buffer_[t];
                 } else if (t < 2 * unknowns_) {
                     out->laid_in[t - unknowns_] = out->laid_in[t - unknowns_] + buffer_[t];
-                } else {
+                } else if (t < 3 * unknowns_) {
                     out->crossings[t - 2 * unknowns_] = out->crossings[t - 2 * unknowns_] + buffer_[t];
+                } else {
+                    out->incident[t - 3 * unknowns_] = out->incident[t - 3 * unknowns_] + buffer_[t];
                 }
                 buffer_[t] = Colour{};
                 marked_[t] = 0;

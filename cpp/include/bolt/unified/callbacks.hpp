@@ -31,6 +31,13 @@ namespace bolt {
         // unknowns from the solved in-field (G applied to it): light a line wrote there that
         // is in the solution `z` and in no right-hand side.
         RELATION_LANDED,
+        // After the solve: by private set, the INCIDENT light of the rows the lamp's lines wrote on
+        // each unknown (Receiver::add_incident: the light that arrived there before the response,
+        // beside the right-hand side, which holds the weight after it). It holds no correction.
+        INCIDENT,
+        // After the solve: by private set, the incident twin of what the entry relation landed on
+        // each unknown (beside RELATION_LANDED, applied with the same solution); no correction.
+        RELATION_INCIDENT,
         // Before and after the solve: which of the cell's in-entries and private unknowns are
         // STRUCTURALLY DARK (nothing can ever put light on them: backend/solve/dark.hpp).
         DARK
@@ -47,6 +54,9 @@ namespace bolt {
         std::vector<std::span<const Colour>> private_solutions, right_hand_sides;
         // By private set: the flux the entry relation landed on each unknown (RELATION_LANDED).
         std::vector<std::span<const Colour>> relation_landed;
+        // By private set: the incident light of the lamp's rows (INCIDENT), and the incident twin of
+        // the relation's landing (RELATION_INCIDENT).
+        std::vector<std::span<const Colour>> incident, relation_incident;
         // (DARK) By in-entry (the cell's own numbering) and by private set: 1 where the unknown is
         // structurally dark.
         std::span<const char> dark_in;

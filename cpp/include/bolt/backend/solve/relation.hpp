@@ -75,13 +75,21 @@ namespace bolt {
         // light the field does not hold where it crosses); empty where not made.
         std::vector<int> cross_start, cross_entry;
         std::vector<Colour> cross_weight;
+        // The INCIDENT twin of the landing rows whose target is a PRIVATE unknown (CSR by global
+        // target unknown, `inc_start` has unknowns + 1 places or is empty): per unit of the source's
+        // flux, the light that ARRIVED at the private unknown before its response (Receiver::add_incident),
+        // beside the row's weight (after the response). Applied with the same solution as the landing
+        // (apply_relation_incident), handed to the cells' callback beside it (CallbackTakes::
+        // RELATION_INCIDENT). It never holds the correction's source.
+        std::vector<int> inc_start, inc_in;
+        std::vector<Colour> inc_weight;
 
         // The values stored (a value a colour or an index: both compressed copies of the rows, by row
         // and by column, the two vectors by entry, and the rays' crossings) and the multiply-adds of
         // one application (a value, a channel).
         long stored() const {
             return static_cast<long>(row_out.size() + col_in.size() + kept.size() + lost.size() +
-                                     cross_entry.size());
+                                     cross_entry.size() + inc_in.size());
         }
         long multiply_adds() const { return static_cast<long>(row_out.size()); }
         bool chosen(std::size_t cell) const {
@@ -93,9 +101,12 @@ namespace bolt {
     // `unknowns`; several values of one pair are kept as given), with `kept` and `lost` by
     // global unknown and the cells chosen. Throws std::invalid_argument for an index out of
     // range or vectors of another size.
+    // `incident` (default none): the incident twin values, `out` a private unknown and `weight` the
+    // incident light per unit of the source `in` (EntryRelation::inc_*).
     EntryRelation make_relation(int entries, int unknowns, const std::vector<RelationValue>& values,
                                 std::vector<Colour> kept, std::vector<Colour> lost,
-                                std::vector<char> by_lines, const RelationMaking& made);
+                                std::vector<char> by_lines, const RelationMaking& made,
+                                const std::vector<RelationValue>& incident = {});
 
     // y += (G, H) x by unknown: for every global unknown the sum over its source unknowns of
     // weight x[source]; x and y have at least `unknowns` places (x is the loop's whole vector). Parallel over
@@ -108,6 +119,12 @@ namespace bolt {
     // of values applied.
     long apply_relation_private(const EntryRelation& relation, const std::vector<Colour>& x,
                                 std::vector<Colour>& y);
+
+    // y += the incident twin of G x on the private unknowns (the same x as apply_relation_private:
+    // the in-field on the in-entries, the private solution on the private unknowns). Returns the
+    // number of values applied.
+    long apply_relation_incident(const EntryRelation& relation, const std::vector<Colour>& x,
+                                 std::vector<Colour>& y);
 
     // y += C x: the rays' crossings of the relation (by global entry) of the sources' flux x
     // (by unknown: the in-field on the in-entries, the private solution on the private ones).

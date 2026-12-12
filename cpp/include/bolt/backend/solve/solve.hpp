@@ -41,6 +41,9 @@ namespace bolt {
         // The sum of what the correction laid in this solve's sources (S and laid_in together, a
         // channel each): the ledger books it as `correction`, apart from S and laid_in.
         Colour correction{};
+        // The incident light of the lamp's rows by unknown (null: none; LampSide::incident), copied into
+        // the solution and handed to the callbacks that take it. It never holds a correction's source.
+        const std::vector<Colour>* incident = nullptr;
     };
 
     // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|

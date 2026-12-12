@@ -284,6 +284,11 @@ namespace bolt {
         // By global entry: the flux of the lines that cross it as rays (the lamp's light that
         // is not in S or laid_in where it crosses).
         std::vector<Colour> crossings;
+        // By unknown, parallel to S: the INCIDENT light of the rows the lamp's lines wrote (what
+        // arrived at the unknown before the response, Receiver::add_incident), shared by an event
+        // exactly as its row is. It holds no correction: the field's arrival has that already. Handed
+        // to the cells' callback after the solve beside the right-hand side (CallbackTakes::INCIDENT).
+        std::vector<Colour> incident;
         // The ray shares the lines were split by.
         LampShares shares;
         LampLedger ledger;

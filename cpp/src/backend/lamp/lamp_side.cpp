@@ -668,6 +668,7 @@ namespace bolt {
         out.S.assign(unknowns, Colour{});
         out.laid_in.assign(unknowns, Colour{});
         out.crossings.assign(unknowns, Colour{});
+        out.incident.assign(unknowns, Colour{});
         out.shares.setting = counts.share;
 
         // A source in the FIELD carrier: its field form is its light, added at once, in the

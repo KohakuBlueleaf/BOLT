@@ -262,9 +262,12 @@ namespace bolt {
             void follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight,
                               std::uint64_t key);
             // What the lines since the last take left: the out-entries (global) they landed
-            // on and the entries (global) their rays crossed (null: not taken, emptied).
+            // on, the entries (global) their rays crossed and the INCIDENT light of the rows by
+            // unknown (the light arriving there before the response: Receiver::add_incident), each
+            // null: not taken, emptied.
             void take_row(std::vector<std::pair<int, Colour>>* row,
-                          std::vector<std::pair<int, Colour>>* crossings = nullptr);
+                          std::vector<std::pair<int, Colour>>* crossings = nullptr,
+                          std::vector<std::pair<int, Colour>>* incident = nullptr);
             Colour take_kept_exit() {
                 const Colour c = kept_exit_;
                 kept_exit_ = Colour{};
@@ -414,8 +417,8 @@ namespace bolt {
             TallyArrays* tally_ = nullptr;
             std::size_t unknowns_ = 0;
             // S at [0, unknowns_), laid_in at [unknowns_, 2 unknowns_), the crossings at
-            // [2 unknowns_, 3 unknowns_), and which of them were touched, in the order they
-            // were.
+            // [2 unknowns_, 3 unknowns_), the incident light of the rows (parallel to S) at
+            // [3 unknowns_, 4 unknowns_), and which of them were touched, in the order they were.
             std::vector<Colour> buffer_;
             std::vector<char> marked_;
             std::vector<std::size_t> touched_;
