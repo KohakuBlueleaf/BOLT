@@ -16,6 +16,10 @@ namespace bolt {
         const auto t0 = std::chrono::steady_clock::now();
         const EntryNumbering& num = scene.numbering;
         FieldSolution solution = std::move(first);
+        // The corrections' sources are numerical: the structurally dark unknowns are the first solve's.
+        const std::vector<char> dark = solution.dark;
+        SolveOptions with_dark = options;
+        with_dark.dark = &dark;
         OpCount multiply_adds = 0, rounds = 0;
         long values = 0;
         for (int k = 0; k < order; ++k) {
@@ -63,7 +67,7 @@ namespace bolt {
             if (values == 0) {
                 break;  // no cell gives a correction: the field is what it was
             }
-            solution = solve(cells, ops, scene, source, laid, options, relation);
+            solution = solve(cells, ops, scene, source, laid, with_dark, relation);
             multiply_adds += solution.blocks_multiply_adds * solution.rounds;
             rounds += solution.rounds;
         }

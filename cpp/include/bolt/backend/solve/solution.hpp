@@ -63,6 +63,12 @@ namespace bolt {
         std::vector<Colour> relation_landed;
         // The multiply-adds of making it, once after the loop: the values of G on private unknowns.
         OpCount relation_landed_count = 0;
+        // By unknown: 1 where the unknown is STRUCTURALLY DARK (nothing can ever put light on
+        // it: dark.hpp), made once before the loop; the number of non-zeros that pass read and
+        // of the dark entries and private unknowns.
+        std::vector<char> dark;
+        OpCount dark_edges = 0;
+        long dark_entries = 0, dark_private = 0;
         // By cell: the named products its callbacks made.
         std::vector<std::map<std::string, std::vector<Colour>>> products;
         FieldLedger ledger;

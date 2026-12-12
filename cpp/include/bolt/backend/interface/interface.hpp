@@ -198,6 +198,9 @@ namespace bolt {
         Real length = 0.0;
     };
     std::vector<std::vector<Neighbour>> piece_neighbours(const Interface& itf);
+    // The same for the pieces of one face of DIFFERENT parts (a part's border is not always a
+    // discontinuity of the light: the read joins across it where the light is continuous).
+    std::vector<std::vector<Neighbour>> piece_neighbours_across(const Interface& itf);
 
     // The entry of cell `cell` that holds the face point st (face coordinates) and the
     // direction w (out of the cell if w . normal > 0, else in; the square in the face's own

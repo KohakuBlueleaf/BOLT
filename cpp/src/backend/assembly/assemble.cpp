@@ -16,6 +16,7 @@ namespace bolt {
         // interface piece) with the piece's number in its cell.
         CellEntries entries_of(const Interface& itf, int c,
                                const std::vector<std::vector<Neighbour>>& neighbours,
+                               const std::vector<std::vector<Neighbour>>& across,
                                std::vector<int>& local_of_piece, std::vector<int>& ids) {
             ids.clear();
             for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
@@ -60,6 +61,14 @@ namespace bolt {
                               return x.piece < y.piece;
                           });
                 e.neighbours.push_back(std::move(nb));
+                std::vector<EntryNeighbour> ac;
+                for (const Neighbour& n : across[ids[i]]) {
+                    ac.push_back({local_of_piece[n.piece], n.length});
+                }
+                std::sort(ac.begin(), ac.end(), [](const EntryNeighbour& x, const EntryNeighbour& y) {
+                    return x.piece < y.piece;
+                });
+                e.across.push_back(std::move(ac));
             }
             return e;
         }
@@ -92,6 +101,7 @@ namespace bolt {
             num.unknown_count = num.entry_count;
             out.cell_entries.assign(face_cell_of.size(), {});
             const std::vector<std::vector<Neighbour>> neighbours = piece_neighbours(f);
+            const std::vector<std::vector<Neighbour>> across = piece_neighbours_across(f);
             std::vector<int> local_of_piece(f.pieces.size(), -1);
             for (std::size_t u = 0; u < face_cell_of.size(); ++u) {
                 const int c = face_cell_of[u];
@@ -100,7 +110,7 @@ namespace bolt {
                 }
                 std::vector<int> ids;
                 const CellEntries& e = out.cell_entries[u] =
-                    entries_of(f, c, neighbours, local_of_piece, ids);
+                    entries_of(f, c, neighbours, across, local_of_piece, ids);
                 for (int i = 0; i < e.in_count(); ++i) {
                     const int g = f.entry(ids[e.in_ref[i].piece], SIDE_IN, e.in_ref[i].square);
                     num.in_global[u].push_back(g);

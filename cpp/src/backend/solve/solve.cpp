@@ -8,6 +8,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/solve/coarse.hpp"
+#include "bolt/backend/solve/dark.hpp"
 #include "bolt/backend/solve/relation.hpp"
 #include "bolt/backend/solve/transport.hpp"
 
@@ -31,13 +32,14 @@ namespace bolt {
         // The cell's vectors one callback is given, by what it declared it takes.
         struct Gathered {
             std::vector<Colour> out_field, in_field, no_landing;
+            std::vector<char> dark_in;
         };
 
         void run_callbacks(CallbackWhen when, const std::vector<UnifiedCell>& cells,
                            const Operators& ops, const EntryNumbering& num, const std::vector<Colour>& u,
                            const std::vector<Colour>& in_field,
                            const std::vector<Colour>& rhs, const std::vector<Colour>& landed,
-                           FieldSolution& out) {
+                           const std::vector<char>& dark, FieldSolution& out) {
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 for (const auto& [name, item] : cells[c].callbacks.items) {
                     if (item.when != when) {
@@ -49,7 +51,7 @@ namespace bolt {
                     const std::size_t sets = ops.parts[c] ? ops.parts[c]->sets.size() : 0;
                     for (const CallbackTakes t : item.takes) {
                         if (when == CallbackWhen::BEFORE_SOLVE &&
-                            t != CallbackTakes::RIGHT_HAND_SIDES) {
+                            t != CallbackTakes::RIGHT_HAND_SIDES && t != CallbackTakes::DARK) {
                             throw std::invalid_argument(
                                 "solve: callback '" + name + "' of " + cell_name(c) +
                                 " runs before the solve and takes a vector that "
@@ -82,6 +84,17 @@ namespace bolt {
                             break;
                         case CallbackTakes::RIGHT_HAND_SIDES:
                             v.right_hand_sides = set_spans(rhs);
+                            break;
+                        case CallbackTakes::DARK:
+                            for (const int e : num.in_global[c]) {
+                                g.dark_in.push_back(dark[static_cast<std::size_t>(e)]);
+                            }
+                            v.dark_in = g.dark_in;
+                            for (std::size_t k = 0; k < sets; ++k) {
+                                v.dark_private.emplace_back(
+                                    dark.data() + num.private_first[c][k],
+                                    static_cast<std::size_t>(ops.parts[c]->sets[k].count));
+                            }
                             break;
                         case CallbackTakes::RELATION_LANDED:
                             // Where the relation has no value on a private unknown nothing
@@ -173,7 +186,24 @@ namespace bolt {
                 b[k] = b[k] + deposit[k];
             }
         }
-        run_callbacks(CallbackWhen::BEFORE_SOLVE, cells, ops, num, {}, {}, b, {}, fs);
+        // The unknowns nothing can ever put light on, made once from the operators' structure and the
+        // sources (a pass over the non-zeros): the cells that take them are given them, the read keeps them.
+        {
+            if (options.dark != nullptr && options.dark->size() == N) {
+                fs.dark = *options.dark;
+                for (std::size_t k = 0; k < N; ++k) {
+                    (k < static_cast<std::size_t>(num.entry_count) ? fs.dark_entries : fs.dark_private) +=
+                        fs.dark[k] != 0 ? 1 : 0;
+                }
+            } else {
+                DarkSet dark = dark_unknowns(ops, scene, b, laid_in, relation);
+                fs.dark = std::move(dark.dark);
+                fs.dark_edges = static_cast<OpCount>(dark.edges);
+                fs.dark_entries = dark.dark_entries;
+                fs.dark_private = dark.dark_private;
+            }
+        }
+        run_callbacks(CallbackWhen::BEFORE_SOLVE, cells, ops, num, {}, {}, b, {}, fs.dark, fs);
 
         // The coarse level.
         const BlockCost h_cost = transport_cost(transport);
@@ -354,7 +384,7 @@ namespace bolt {
                 static_cast<OpCount>(apply_relation_private(*relation, fs.xu, fs.relation_landed));
         }
         run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b,
-                      fs.relation_landed, fs);
+                      fs.relation_landed, fs.dark, fs);
         return fs;
     }
 

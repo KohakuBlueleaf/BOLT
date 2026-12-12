@@ -59,7 +59,7 @@ namespace bolt {
 
     Reconstruction::Reconstruction(const CellGeometry& geometry, const CellEntries& entries)
         : geometry_(geometry), entries_(entries) {
-        axes_.resize(entries.pieces.size());
+        axes_[0].resize(entries.pieces.size());
         for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
             const EntryPiece& piece = entries.pieces[p];
             const Vec2 scale = scale_of(geometry.faces[static_cast<std::size_t>(piece.face)]);
@@ -77,7 +77,7 @@ namespace bolt {
                 c = c + a * m;
                 total += a;
             }
-            axes_[p].centre = total > 0.0 ? (1.0 / total) * c : Vec2{};
+            axes_[0][p].centre = total > 0.0 ? (1.0 / total) * c : Vec2{};
             Vec2 lo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()},
                  hi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max()};
             for (const Polygon& poly : piece.polygons) {
@@ -87,14 +87,41 @@ namespace bolt {
                     hi = {std::max(hi.x, m.x), std::max(hi.y, m.y)};
                 }
             }
-            axes_[p].extent = {hi.x - lo.x, hi.y - lo.y};
-            axes_[p].reach = 0.5 * std::sqrt(piece.area);
+            axes_[0][p].extent = {hi.x - lo.x, hi.y - lo.y};
+            axes_[0][p].reach = 0.5 * std::sqrt(piece.area);
         }
-        for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
-            AxisInfo& info = axes_[p];
+        axes_[1] = axes_[0];
+        link(0, nullptr);
+        link(1, nullptr);
+    }
+
+    void Reconstruction::set_dark(const std::vector<char>& dark_in, const std::vector<char>& dark_out) {
+        link(0, &dark_out);
+        link(1, &dark_in);
+    }
+
+    void Reconstruction::link(int side, const std::vector<char>* dark) {
+        std::vector<AxisInfo>& axes = axes_[side];
+        std::vector<std::vector<EntryNeighbour>>& links = link_[side];
+        links = entries_.neighbours;
+        if (dark != nullptr) {
+            for (std::size_t p = 0; p < entries_.pieces.size() && p < entries_.across.size(); ++p) {
+                for (const EntryNeighbour& n : entries_.across[p]) {
+                    if (!(*dark)[p] && !(*dark)[static_cast<std::size_t>(n.piece)]) {
+                        links[p].push_back(n);
+                    }
+                }
+                std::sort(links[p].begin(), links[p].end(),
+                          [](const EntryNeighbour& x, const EntryNeighbour& y) { return x.piece < y.piece; });
+            }
+        }
+        for (std::size_t p = 0; p < entries_.pieces.size(); ++p) {
+            AxisInfo& info = axes[p];
+            info.lo[0] = info.lo[1] = info.hi[0] = info.hi[1] = -1;
+            info.d_lo[0] = info.d_lo[1] = info.d_hi[0] = info.d_hi[1] = 0.0;
             Real lo_edge[2] = {0, 0}, hi_edge[2] = {0, 0};
-            for (const EntryNeighbour& n : entries.neighbours[p]) {
-                const Vec2 d = axes_[static_cast<std::size_t>(n.piece)].centre - info.centre;
+            for (const EntryNeighbour& n : links[p]) {
+                const Vec2 d = axes[static_cast<std::size_t>(n.piece)].centre - info.centre;
                 const int axis = std::fabs(d.x) >= std::fabs(d.y) ? 0 : 1;
                 const Real along = axis == 0 ? d.x : d.y;
                 if (along < 0 && n.length > lo_edge[axis]) {
@@ -115,7 +142,7 @@ namespace bolt {
         return disc_to_square({dot(w, f.t1), dot(w, f.t2)});
     }
 
-    std::vector<std::pair<int, Real>> Reconstruction::position_weights(int piece, Vec2 st) const {
+    std::vector<std::pair<int, Real>> Reconstruction::position_weights(int side, int piece, Vec2 st) const {
         const EntryPiece& own = entries_.pieces[static_cast<std::size_t>(piece)];
         const FaceGeometry& face = geometry_.faces[static_cast<std::size_t>(own.face)];
         const Vec2 scale = scale_of(face);
@@ -124,8 +151,7 @@ namespace bolt {
         for (int pass = 0; pass < 2; ++pass) {
             const std::size_t have = ring.size();
             for (std::size_t k = 0; k < have; ++k) {
-                for (const EntryNeighbour& n :
-                     entries_.neighbours[static_cast<std::size_t>(ring[k])]) {
+                for (const EntryNeighbour& n : link_[side][static_cast<std::size_t>(ring[k])]) {
                     ring.push_back(n.piece);
                 }
             }
@@ -150,7 +176,7 @@ namespace bolt {
                                  std::vector<Term>* out) const {
         out->clear();
         const int K = geometry_.K;
-        const std::vector<std::pair<int, Real>> position = position_weights(piece, st);
+        const std::vector<std::pair<int, Real>> position = position_weights(in ? 1 : 0, piece, st);
         Real total = 0.0;
         for (const auto& pw : position) {
             total += pw.second;
@@ -276,7 +302,7 @@ namespace bolt {
     Colour Reconstruction::value(bool in, int piece, Vec2 st, Vec2 sq, EdgeMode edge,
                                  const std::function<Colour(int)>& at) const {
         const int K = geometry_.K;
-        const std::vector<std::pair<int, Real>> position = position_weights(piece, st);
+        const std::vector<std::pair<int, Real>> position = position_weights(in ? 1 : 0, piece, st);
         Real total = 0.0;
         for (const auto& pw : position) {
             total += pw.second;
@@ -291,7 +317,7 @@ namespace bolt {
         // from the neighbours along it, limited (see EdgeMode).
         const auto nodal = [&](int q, int k) {
             const EntryGroup g = group(q);
-            const AxisInfo& a = axes_[static_cast<std::size_t>(q)];
+            const AxisInfo& a = axes_[in ? 1 : 0][static_cast<std::size_t>(q)];
             const Colour u = at(g.first + k);
             const Vec2 offset = metric(st, scale) - a.centre;
             Colour slope[2];

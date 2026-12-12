@@ -47,13 +47,17 @@ namespace bolt {
 
     }  // namespace
 
-    std::vector<std::vector<Neighbour>> piece_neighbours(const Interface& itf) {
+    namespace {
+
+        // `across` false: the pieces of one (cell, face, part) that share an edge; true: the pieces
+        // of one (cell, face) of DIFFERENT parts that share an edge.
+        std::vector<std::vector<Neighbour>> neighbours_of(const Interface& itf, bool across) {
         std::vector<std::vector<Neighbour>> out(itf.pieces.size());
         // The pieces of one (cell, face, part), by base cell.
         std::map<std::array<int, 3>, std::vector<int>> groups;
         for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
             const PositionPiece& q = itf.pieces[p];
-            groups[{q.cell, q.face, q.part}].push_back(p);
+            groups[{q.cell, q.face, across ? 0 : q.part}].push_back(p);
         }
         for (const auto& [key, members] : groups) {
             const int fi = itf.face_index(key[0], key[1]);
@@ -78,7 +82,7 @@ namespace bolt {
                             continue;
                         }
                         for (const int b : it->second) {
-                            if (b == a) {
+                            if (b == a || (across && itf.pieces[b].part == pa.part)) {
                                 continue;
                             }
                             const PositionPiece& pb = itf.pieces[b];
@@ -104,6 +108,16 @@ namespace bolt {
             }
         }
         return out;
+        }
+
+    }  // namespace
+
+    std::vector<std::vector<Neighbour>> piece_neighbours(const Interface& itf) {
+        return neighbours_of(itf, false);
+    }
+
+    std::vector<std::vector<Neighbour>> piece_neighbours_across(const Interface& itf) {
+        return neighbours_of(itf, true);
     }
 
 }  // namespace bolt

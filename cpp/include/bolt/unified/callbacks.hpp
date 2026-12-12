@@ -30,7 +30,10 @@ namespace bolt {
         // After the solve: by private set, the flux the entry relation landed on each of its
         // unknowns from the solved in-field (G applied to it): light a line wrote there that
         // is in the solution `z` and in no right-hand side.
-        RELATION_LANDED
+        RELATION_LANDED,
+        // Before and after the solve: which of the cell's in-entries and private unknowns are
+        // STRUCTURALLY DARK (nothing can ever put light on them: backend/solve/dark.hpp).
+        DARK
     };
 
     // A view of the cell's vectors for one callback: what it declared it takes is
@@ -44,6 +47,10 @@ namespace bolt {
         std::vector<std::span<const Colour>> private_solutions, right_hand_sides;
         // By private set: the flux the entry relation landed on each unknown (RELATION_LANDED).
         std::vector<std::span<const Colour>> relation_landed;
+        // (DARK) By in-entry (the cell's own numbering) and by private set: 1 where the unknown is
+        // structurally dark.
+        std::span<const char> dark_in;
+        std::vector<std::span<const char>> dark_private;
         // The named products of the cell: a vector of colours a name.
         std::map<std::string, std::vector<Colour>>* products = nullptr;
     };

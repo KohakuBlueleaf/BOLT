@@ -1419,8 +1419,29 @@ and nothing of what a cell is made of.
   (the cell's out-field `u`, in-field `in_field`, private solutions, right-hand sides, and the flux
   the relation landed on the private unknowns, `RELATION_LANDED`: G applied once after the loop to the
   solved `xu`, only the values of G on private unknowns, no pass of the loop; the landing of the laid-in
-  light is already in the right-hand side). Serially, cells in order, items by name; each product the callback declared must be made
+  light is already in the right-hand side; and `DARK`, before or after the solve: which of the cell's in-entries
+  and private unknowns are structurally dark, below). Serially, cells in order, items by name; each product the callback declared must be made
   (else the solve throws) and is stored by cell and name.
+- **The structurally dark unknowns** (`backend/solve/dark.hpp`, made once between the build and the loop, by the solve; the frame
+  counts it as its own line of the loop's matrices: the non-zeros read). An unknown is LIT when the right-hand side holds light on it
+  (the lamp end's `S`, a source's field form, the landing by the relation of the laid-in light), when light is laid on it (an in-entry),
+  or when a LIT unknown has a non-zero in a block that feeds it (in-entry to out-entry or private, private to out-entry or private;
+  the relation's values in place of the chosen cells' KEPT in-entry blocks; an APPLY block feeds its whole to-set from any lit unknown of
+  its from-set) or in the transport (an in-entry is fed by the out-entries the hand-over and the table land on it): a reachability over
+  the operators' non-zeros from the sources. An unknown that is not LIT is DARK: whatever the solve does, no light ever arrives there.
+  This is exact and a property of the operators; it replaces every rule that decided a discontinuity of the light by the parts, the
+  footprints or nearness. A cell that takes `DARK` gets its dark in-entries and private unknowns, and the read keeps the set
+  (`FieldSolution::dark`). The rule for a cell is that what it reconstructs is defined on its surface MINUS its dark patches: a
+  support (a reconstruction's, a slope's stencil) never contains a patch of the other kind (dark against not dark) and never reaches
+  through one. The formula kind's patches (5.5) take it so: a patch is dark when all its leaving states are, its support is itself,
+  the patches that share an edge with it and those one more shared edge away whose discs meet its disc, through patches of its own
+  kind only (never a patch that is merely near: the two sides of a thin wall are near and are not neighbours); `neighbours` is the one
+  list the reconstruction, the slopes and the neighbour table read.
+  The LIGHT rows (the transpose of the reconstruction, written by the lamp end and the relation before anything is known to be dark)
+  use a support by the same edges that never crosses the border of a part of a face's entry pieces (`row_neighbours`): a deposit spread
+  beside its hit stays on the part it hit, so that what the lamp lays never reaches a patch no line can reach (a spread over the whole
+  surface would make every patch next to a lit one lit, and nothing dark). The corrections' solves (second order) are given the
+  first solve's dark set (`SolveOptions::dark`): their sources are numerical and light every unknown they reach.
 - **The ledger** (`FieldLedger`): put in `sum S + sum laid_in`; taken out in the cells made
   by the builder, by the builder's own losses applied to the cell's input (in-field plus
   laid-in, private values): `absorbed`, `cut`, `lost_in_cell`; taken out in the cells that
@@ -2031,7 +2052,10 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    direction); the read evaluates it as any named product's item (no line of its own).
 4. **The reconstruction (9.3), with linear precision.** The value of a field at a reading line is
    `u(x) = sum_q phi_q(x) (u_q + g_q . (x - c_q))`, `phi_q = psi_q / sum psi`, over the entry's piece and the pieces of the same
-   part near it (its neighbours and theirs, `CellEntries::neighbours`, never across a part's boundary), `psi_q = max(0, 1 - d_q / h_q)`
+   part near it (its neighbours and theirs, `CellEntries::neighbours`, and across a part's border
+   `CellEntries::across`, the pieces of the same face and another part that share an edge, UNLESS one of the two is STRUCTURALLY
+   DARK (6.4: nothing can ever put light on it; a piece is dark when all its entries are): light is continuous across a part's border
+   where both sides can be lit and discontinuous where one cannot, and the read follows that, not the parts), `psi_q = max(0, 1 - d_q / h_q)`
    (`d_q` the distance of the point to the piece `q`, `h_q` half the side of the square of its area), `c_q` the piece's centre and
    `u_q` the entry's radiance; `g_q` its slope, per axis of the face from the neighbours found along it (the centres' line, the longest
    shared edge): centred where both exist, one-sided where one is missing (a part's EDGE: a room's corner, an object's edge), 0 where

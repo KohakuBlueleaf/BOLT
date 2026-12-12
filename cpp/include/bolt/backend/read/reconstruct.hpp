@@ -1,8 +1,9 @@
 // The reconstruction of the field a look-up reads through (docs/implementation.md 7.1, formulation
 // 9.3): the value at a line (a point of a face and a direction) is a convex combination of the
 // values of the entries around it, the weights not negative, summing to one, continuous across
-// the borders of pieces and of direction squares, and never across the boundary of a part (the
-// pieces that share an edge on one face are the assembly's neighbours: `CellEntries::neighbours`).
+// the borders of pieces and of direction squares, and across the border of a part unless one
+// side of it can never be lit (`set_dark`; without it never across a part: the pieces that share an
+// edge on one face are the assembly's neighbours, `CellEntries::neighbours`, `CellEntries::across`).
 //   in position   the pieces near the point: piece q has the weight psi_q = max(0, 1 - d_q / h_q)
 //                 with d_q the distance of the point to q's polygons and h_q half the side of the
 //                 square of q's area; the weights psi_q / sum psi (1 inside q away from its
@@ -35,6 +36,13 @@ namespace bolt {
         // The geometry and the entries must outlive it.
         Reconstruction(const CellGeometry& geometry, const CellEntries& entries);
 
+        // Joins the pieces of different parts across the part's border, side by side, where the
+        // light is continuous there: unless one of the two pieces is DARK (nothing can ever put
+        // light on it: `dark_in` / `dark_out` by piece, the in-entries' and the out-entries'; a
+        // piece is dark when all its entries are). Without it the reconstruction never crosses a
+        // part's border (the assembly's neighbours are of one part).
+        void set_dark(const std::vector<char>& dark_in, const std::vector<char>& dark_out);
+
         // The square point in [0, 1]^2 of the direction w (any side of the face) in the face's
         // own squares.
         Vec2 square_point(int face, Vec3 w) const;
@@ -48,7 +56,7 @@ namespace bolt {
         //   u(x) = sum_q phi_q(x) (u_q + g_q . (x - c_q)),   phi_q = psi_q / sum psi,
         // g_q the slope over q's neighbours of the same part in the face's two coordinates (per axis,
         // from the neighbours found along it: centred where both exist, one-sided where one is
-        // missing, 0 where none: a part's edge; never across parts), limited so that q's nodal function
+        // missing, 0 where none: a part's edge; across parts unless one side is dark), limited so that q's nodal function
         // stays in [0, u_q + max |u_q - u_neighbour|] on the reach of psi_q: exact for every linear
         // field, continuous, second order, non-negative; a jump is cut by the limiter. In direction the
         // bilinear tent between the squares' centres has linear precision; at the hemisphere's edge it
@@ -70,7 +78,10 @@ namespace bolt {
         void reading_line(int in_entry, Vec3 from, Vec2* st, Vec2* sq) const;
 
     private:
-        std::vector<std::pair<int, Real>> position_weights(int piece, Vec2 st) const;
+        std::vector<std::pair<int, Real>> position_weights(int side, int piece, Vec2 st) const;
+        // The neighbours of each piece on a side (0 out, 1 in): those of its part, and across the
+        // part's border where set_dark allows.
+        void link(int side, const std::vector<char>* dark);
         // By piece: its centre (in lengths) and, along each of the face's two axes, the neighbour
         // on the lower and on the upper side (the longest shared edge; -1: none: the part ends) and
         // the distance of its centre.
@@ -83,7 +94,8 @@ namespace bolt {
             Vec2 extent{};
             Real reach = 0.0;
         };
-        std::vector<AxisInfo> axes_;
+        std::vector<AxisInfo> axes_[2];
+        std::vector<std::vector<EntryNeighbour>> link_[2];
         const CellGeometry& geometry_;
         const CellEntries& entries_;
     };

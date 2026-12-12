@@ -278,6 +278,8 @@ namespace bolt {
                                  {"G", g, applications, g},
                                  {"G on the private unknowns (the landed flux, once after the loop)", 0, 0,
                                   solution.relation_landed_count},
+                                 {"the dark pass (the non-zeros read for the structurally dark unknowns, once before the loop)", 0, 0,
+                                  solution.dark_edges},
                                  {"the transport (hand-over and table)", transport, applications, transport},
                                  {"the unknowns", unknowns, applications, 0},
                                  {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0},
@@ -299,6 +301,8 @@ namespace bolt {
                          : r.operators().mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
                         " for the cells' blocks and the transport, corrections " + std::to_string(solution.corrections) +
                         ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
+            loop.note += std::string(", structurally dark ") + std::to_string(solution.dark_entries) + " entries and " +
+                        std::to_string(solution.dark_private) + " private unknowns";
             if (relation) {
                 loop.note += ", " +
                              std::to_string(relation->by_lines.size() -

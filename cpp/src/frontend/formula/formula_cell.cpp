@@ -41,6 +41,8 @@ namespace bolt {
             FormulaCounts counts;
             std::shared_ptr<const CellEntries> entries;
             std::shared_ptr<const detail::PatchSet> patches;
+            // The same set, for fix_support (before the solve, serially).
+            std::shared_ptr<detail::PatchSet> fixable;
             std::shared_ptr<const EntryLocator> locator;
             std::shared_ptr<detail::Operator> made;
             // The first-moment correction's tables (null: order 0).
@@ -58,9 +60,9 @@ namespace bolt {
             void make(const CellEntries& given) {
                 const auto t0 = std::chrono::steady_clock::now();
                 entries = std::make_shared<const CellEntries>(given);
-                auto set = std::make_shared<const detail::PatchSet>(*scene, pieces, world_origin,
-                                                                    lines.geometry, *entries, medium,
-                                                                    counts.order > 0 && counts.spread_tables);
+                auto set = std::make_shared<detail::PatchSet>(*scene, pieces, world_origin,
+                                                              lines.geometry, *entries, medium,
+                                                              counts.order > 0 && counts.spread_tables);
                 const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
                                                             *entries, counts);
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
@@ -83,6 +85,7 @@ namespace bolt {
                 }
                 patches = set;
                 set->neighbour_table(&neighbours);
+                fixable = set;
                 locator = std::make_shared<const EntryLocator>(lines.geometry, *entries);
                 const double seconds =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -362,6 +365,21 @@ namespace bolt {
             (*v.products)["arrival_lines_given"] = std::move(given_lines);
         };
         cell.callbacks.add("arrival", arrival);
+        // Before the solve: the frame says which private unknowns nothing can ever put light on (the
+        // structurally dark ones), and the patches' supports are fixed by it (PatchSet::fix_support):
+        // a reconstruction never reaches across the border of what can be lit and what cannot.
+        Callback support;
+        support.when = CallbackWhen::BEFORE_SOLVE;
+        support.takes = {CallbackTakes::DARK};
+        support.run = [state](CellVectors& v) {
+            if (!state->fixable) {
+                throw std::logic_error("formula cell: the support before its operator");
+            }
+            state->fixable->fix_support(std::vector<char>(v.dark_private.at(0).begin(),
+                                                          v.dark_private.at(0).end()));
+            state->fixable->neighbour_table(&state->neighbours);
+        };
+        cell.callbacks.add("support", support);
         const std::vector<std::string> names = cell.callbacks.product_names();
         state->product_field = static_cast<int>(
             std::find(names.begin(), names.end(), "arrival_field") - names.begin());
@@ -496,7 +514,7 @@ namespace bolt {
                     std::vector<std::pair<int, Real>> support;
                     bool all_uniform = st.counts.order > 0;
                     if (all_uniform) {
-                        patches.reconstruction(p, a.point, &support);
+                        patches.row_reconstruction(p, a.point, &support);
                         for (const auto& [r, w] : support) {
                             all_uniform = all_uniform && patches.patch(r).uniform;
                         }

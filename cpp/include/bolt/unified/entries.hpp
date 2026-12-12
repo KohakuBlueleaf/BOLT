@@ -56,6 +56,9 @@ namespace bolt {
         // positive length with it, whatever their leaves (specification 3, the first
         // difference of 6.2), with the length shared (in the cell's frame).
         std::vector<std::vector<EntryNeighbour>> neighbours;
+        // By piece: the pieces of the same face and ANOTHER part that share an edge of positive
+        // length with it (the read joins across a part's border unless one side is dark).
+        std::vector<std::vector<EntryNeighbour>> across;
 
         int in_count() const { return static_cast<int>(in_ref.size()); }
         int out_count() const { return static_cast<int>(out_ref.size()); }

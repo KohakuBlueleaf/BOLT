@@ -74,6 +74,12 @@ namespace bolt {
             Vec3 centroid{};
             Real radius = 0.0;
             std::vector<int> neighbours;
+            // The support of the LIGHT rows (the transpose of the reconstruction, written by the lamp
+            // end and the relation before the solve, so before anything is known to be dark): the
+            // same, but never across the border of a part of a face's entry pieces. A deposit spread
+            // beside its hit stays on the part it hit, so that what the lamp lays never reaches a
+            // patch that no line can reach.
+            std::vector<int> row_neighbours;
             // A BOX of the medium (a pseudo patch with no fragments): its volume, and its
             // `area` is the measure of collisions in it, 4 pi sigma_t |b| (9.5). `uniform` is
             // the isotropic phase function (one state), else 2 K x K squares over the sphere.
@@ -172,11 +178,23 @@ namespace bolt {
             // The same, the fragment's piece (the surface's triangle), or -1.
             int in_face_piece(int entry_piece, Vec2 st) const;
 
+            // The support of every surface patch's reconstruction by what can be lit: `dark_leaving`
+            // (by leaving unknown, the cell's private set) is 1 where no light can ever arrive
+            // (the frame's structurally dark unknowns). A patch is DARK when all its leaving states
+            // are; a support then holds only patches of the patch's own kind and never reaches
+            // through one of the other kind. Called once before the solve; `neighbours` (the one list
+            // the reconstruction, the slopes and the neighbour table read) follows it.
+            void fix_support(const std::vector<char>& dark_leaving);
+            // By patch: 1 where fix_support found it dark (empty before it).
+            const std::vector<char>& dark_patches() const { return dark_; }
+
             // The reconstruction of 9.3 at a point of patch `p`: its neighbours (Patch::
             // neighbours) with non-negative weights that sum to one, continuous across the
             // patches' borders: w_r = (1 - d_r^2 / R_r^2)^2 for d_r < R_r, d_r the distance of
             // the point to the patch's centroid, normalised.
             void reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
+            // The same over the support of the light rows (Patch::row_neighbours).
+            void row_reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
 
             // The LINEAR reconstruction (5.5): the same weights phi_r (a partition of unity) with
             // the place of the point in each node's own frame, so that the read value is
@@ -216,6 +234,10 @@ namespace bolt {
             std::unordered_map<std::string, int> box_by_signs_;
             int leaving_count_ = 0, arriving_count_ = 0;
             std::vector<int> leaving_first_, arriving_first_;
+            // By patch: the patches that share an edge with it (sorted); and the dark patches.
+            std::vector<std::vector<int>> adjacent_;
+            std::vector<char> dark_;
+            void build_support(const std::vector<char>* dark);
             std::vector<Plane3> planes_;
             std::vector<Fragment> fragments_;
             std::vector<Patch> patches_;

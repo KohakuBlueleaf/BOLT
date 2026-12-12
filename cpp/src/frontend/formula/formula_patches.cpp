@@ -319,16 +319,9 @@ namespace bolt {
             // face for a surface lying in a face) against its neighbours by an edge, over the
             // whole cell; two patches of one surface are the neighbours of the reconstruction.
             UnionFind surfaces(patches_.size());
-            // The PARTS of the faces' entry pieces (pieces that share an edge within one part, the
-            // assembly's neighbours: never across a part's boundary): a surface lying in a face is
-            // joined only within one part, for a part of the face that touches another cell's solid
-            // is not lit like the part that is exposed (their light jumps at the boundary).
-            UnionFind entry_parts(entries.pieces.size());
-            for (std::size_t e = 0; e < entries.neighbours.size(); ++e) {
-                for (const EntryNeighbour& nb : entries.neighbours[e]) {
-                    entry_parts.join(static_cast<int>(e), nb.piece);
-                }
-            }
+            // The graph of the patches that share an edge of their fragments (one side, one
+            // material, the crease rule): what the supports follow, never nearness.
+            adjacent_.assign(patches_.size(), {});
             std::map<std::vector<int>, std::vector<std::pair<int, int>>> classes;  // key -> (fragment, side)
             for (std::size_t i = 0; i < fragments_.size(); ++i) {
                 const Piece& pc = pieces[static_cast<std::size_t>(fragments_[i].piece)];
@@ -371,13 +364,14 @@ namespace bolt {
                         if (dot(fa.normal, fb.normal) < crease_cosine) {
                             continue;
                         }
-                        if (fa.entry_piece >= 0 && fb.entry_piece >= 0 &&
-                            entry_parts.find(fa.entry_piece) != entry_parts.find(fb.entry_piece)) {
-                            continue;
-                        }
                         if (polys_share_edge(fa.poly, fb.poly, reach, reach)) {
                             const int side = members[ia].second;
-                            surfaces.join(fa.patch[side > 0 ? 0 : 1], fb.patch[side > 0 ? 0 : 1]);
+                            const int pa = fa.patch[side > 0 ? 0 : 1], pb = fb.patch[side > 0 ? 0 : 1];
+                            surfaces.join(pa, pb);
+                            if (pa != pb) {
+                                adjacent_[static_cast<std::size_t>(pa)].push_back(pb);
+                                adjacent_[static_cast<std::size_t>(pb)].push_back(pa);
+                            }
                         }
                     }
                 }
@@ -399,18 +393,56 @@ namespace bolt {
                 }
                 p.radius = 1.5 * far;
             }
-            std::map<int, std::vector<int>> by_surface;
-            for (std::size_t q = 0; q < patches_.size(); ++q) {
-                by_surface[patches_[q].surface].push_back(static_cast<int>(q));
+            for (std::vector<int>& a : adjacent_) {
+                std::sort(a.begin(), a.end());
+                a.erase(std::unique(a.begin(), a.end()), a.end());
             }
-            for (const auto& [id, members] : by_surface) {
-                for (const int q : members) {
-                    Patch& p = patches_[static_cast<std::size_t>(q)];
-                    p.neighbours.push_back(q);
-                    for (const int r : members) {
-                        if (r != q && length(patches_[static_cast<std::size_t>(r)].centroid - p.centroid) <
-                                          patches_[static_cast<std::size_t>(r)].radius + p.radius) {
-                            p.neighbours.push_back(r);
+            build_support(nullptr);
+            // The support of the light rows: by the same edges, but only within one part of the faces'
+            // entry pieces (pieces that share an edge within one part are the assembly's neighbours).
+            {
+                UnionFind entry_parts(entries.pieces.size());
+                for (std::size_t e = 0; e < entries.neighbours.size(); ++e) {
+                    for (const EntryNeighbour& nb : entries.neighbours[e]) {
+                        entry_parts.join(static_cast<int>(e), nb.piece);
+                    }
+                }
+                std::vector<int> part(patches_.size(), -1);
+                for (std::size_t q = 0; q < patches_.size(); ++q) {
+                    for (const int fi : patches_[q].fragments) {
+                        const int piece = fragments_[static_cast<std::size_t>(fi)].entry_piece;
+                        if (piece >= 0) {
+                            part[q] = entry_parts.find(piece);
+                            break;
+                        }
+                    }
+                }
+                const auto same_part = [&](std::size_t a, std::size_t b) {
+                    return part[a] < 0 || part[b] < 0 || part[a] == part[b];
+                };
+                for (std::size_t q = 0; q < patches_.size(); ++q) {
+                    Patch& p = patches_[q];
+                    p.row_neighbours.assign(1, static_cast<int>(q));
+                    std::vector<int> reach;
+                    for (const int a : adjacent_[q]) {
+                        if (!same_part(q, static_cast<std::size_t>(a))) {
+                            continue;
+                        }
+                        reach.push_back(a);
+                        for (const int b : adjacent_[static_cast<std::size_t>(a)]) {
+                            if (same_part(q, static_cast<std::size_t>(b)) &&
+                                same_part(static_cast<std::size_t>(a), static_cast<std::size_t>(b))) {
+                                reach.push_back(b);
+                            }
+                        }
+                    }
+                    std::sort(reach.begin(), reach.end());
+                    reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
+                    for (const int r : reach) {
+                        if (r != static_cast<int>(q) &&
+                            length(patches_[static_cast<std::size_t>(r)].centroid - p.centroid) <
+                                patches_[static_cast<std::size_t>(r)].radius + p.radius) {
+                            p.row_neighbours.push_back(r);
                         }
                     }
                 }
@@ -813,6 +845,88 @@ namespace bolt {
                         }
                     }
                 }
+            }
+        }
+
+        // The support of the reconstruction of every surface patch (9.3): the patch itself, the patches
+        // that share an edge with it and those one more shared edge away, whose discs meet its disc
+        // (the diagonal ones). Never a patch that is merely near: two patches on the two sides of a
+        // thin wall or of a contact line are near and are not neighbours. With `dark` (by patch: 1
+        // where no light can ever arrive, see fix_support) a support holds only patches of its own
+        // kind, and never reaches through a patch of the other kind: light is discontinuous at the
+        // border of what can be lit and what cannot.
+        void PatchSet::build_support(const std::vector<char>* dark) {
+            const auto kind = [&](int q) { return dark != nullptr && (*dark)[static_cast<std::size_t>(q)] != 0; };
+            for (std::size_t q = 0; q < patches_.size(); ++q) {
+                Patch& p = patches_[q];
+                if (p.box) {
+                    continue;
+                }
+                p.neighbours.assign(1, static_cast<int>(q));
+                const bool mine = kind(static_cast<int>(q));
+                std::vector<int> reach;
+                for (const int a : adjacent_[q]) {
+                    if (kind(a) != mine) {
+                        continue;
+                    }
+                    reach.push_back(a);
+                    for (const int b : adjacent_[static_cast<std::size_t>(a)]) {
+                        if (kind(b) == mine) {
+                            reach.push_back(b);
+                        }
+                    }
+                }
+                std::sort(reach.begin(), reach.end());
+                reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
+                for (const int r : reach) {
+                    if (r != static_cast<int>(q) &&
+                        length(patches_[static_cast<std::size_t>(r)].centroid - p.centroid) <
+                            patches_[static_cast<std::size_t>(r)].radius + p.radius) {
+                        p.neighbours.push_back(r);
+                    }
+                }
+            }
+        }
+
+        void PatchSet::fix_support(const std::vector<char>& dark_leaving) {
+            std::vector<char> dark(patches_.size(), 0);
+            for (std::size_t q = 0; q < patches_.size(); ++q) {
+                const Patch& p = patches_[q];
+                if (p.box) {
+                    continue;
+                }
+                const int states = p.uniform ? 1 : K_ * K_;
+                bool all = true;
+                for (int s = 0; s < states && all; ++s) {
+                    all = dark_leaving[static_cast<std::size_t>(leaving_first_[q] + s)] != 0;
+                }
+                dark[q] = all ? 1 : 0;
+            }
+            build_support(&dark);
+            dark_ = std::move(dark);
+        }
+
+        void PatchSet::row_reconstruction(int p, Vec3 point,
+                                          std::vector<std::pair<int, Real>>* out) const {
+            out->clear();
+            Real total = 0.0;
+            const std::vector<int>& support = patches_[static_cast<std::size_t>(p)].row_neighbours;
+            for (const int r : support.empty() ? patches_[static_cast<std::size_t>(p)].neighbours : support) {
+                const Patch& q = patches_[static_cast<std::size_t>(r)];
+                const Vec3 d = point - q.centroid;
+                const Real x = dot(d, d) / (q.radius * q.radius);
+                if (x < 1.0) {
+                    const Real w = (1.0 - x) * (1.0 - x);
+                    out->push_back({r, w});
+                    total += w;
+                }
+            }
+            if (!(total > 0.0)) {
+                out->assign(1, {p, 1.0});
+                return;
+            }
+            for (auto& [r, w] : *out) {
+                w /= total;
             }
         }
 

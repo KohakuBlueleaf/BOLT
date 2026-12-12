@@ -29,6 +29,12 @@ namespace bolt {
         int max_rounds = 0;
         // COARSE_BY_COUNTS, COARSE_NONE, COARSE_FACE (0) or a power of two.
         int coarse_block = COARSE_BY_COUNTS;
+        // The structurally dark unknowns (dark.hpp) of the scene as a first solve found them, by
+        // unknown: given, they are used and not made again. A solve whose right-hand side holds a
+        // numerical correction (a light the operators' sources do not hold, on any unknown) would
+        // find every unknown the correction reaches lit; darkness is a property of the operators
+        // and the sources.
+        const std::vector<char>* dark = nullptr;
     };
 
     // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|

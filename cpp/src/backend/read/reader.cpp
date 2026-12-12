@@ -258,6 +258,34 @@ namespace bolt {
                 deposit_clean_ = false;
             }
         }
+        // The reconstruction joins across the border of a part where the light is continuous, that is,
+        // unless one side can never be lit: a piece is dark when all its entries are structurally dark
+        // (the frame's pass over the operators; FieldSolution::dark).
+        if (in_.solution != nullptr && !in_.solution->dark.empty()) {
+            const EntryNumbering& num = scene.numbering;
+            for (int c = 0; c < carrier.count(); ++c) {
+                if (!recon_[static_cast<std::size_t>(c)]) {
+                    continue;
+                }
+                const CellEntries& en = scene.cell_entries[static_cast<std::size_t>(c)];
+                std::vector<char> dark_in(en.pieces.size(), 1), dark_out(en.pieces.size(), 1);
+                for (std::size_t p = 0; p < en.pieces.size(); ++p) {
+                    for (int k = 0; k < en.in_group[p].count; ++k) {
+                        dark_in[p] = dark_in[p] &&
+                                     in_.solution->dark[static_cast<std::size_t>(
+                                         num.in_global[static_cast<std::size_t>(c)]
+                                                      [static_cast<std::size_t>(en.in_group[p].first + k)])];
+                    }
+                    for (int k = 0; k < en.out_group[p].count; ++k) {
+                        dark_out[p] = dark_out[p] &&
+                                      in_.solution->dark[static_cast<std::size_t>(
+                                          num.out_global[static_cast<std::size_t>(c)]
+                                                        [static_cast<std::size_t>(en.out_group[p].first + k)])];
+                    }
+                }
+                recon_[static_cast<std::size_t>(c)]->set_dark(dark_in, dark_out);
+            }
+        }
     }
 
     Colour Reader::radiance(const std::vector<Colour>& field, int cell, bool in,
