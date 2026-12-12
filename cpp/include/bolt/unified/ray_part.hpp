@@ -37,6 +37,12 @@ namespace bolt {
         // (two numbers of [0, 1), from the line's own key). 0 where the cell sets none.
         std::uint32_t narrow = 0;
         Vec2 shift{};
+        // How many of the answer's lines are the lines of such lattices: the LAST `lattice` of
+        // them, each an equal share of its lobe. A walk that already follows one line of a
+        // lattice (or a walk by lines alone) need not follow them all again at every later event
+        // (their count would grow with the chain's depth): it may follow ONE of them, drawn by its
+        // own key, with `lattice` times its weight (the same expectation). 0: none.
+        int lattice = 0;
     };
 
     // A line that the cell is asked about.

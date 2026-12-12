@@ -18,6 +18,7 @@ namespace bolt {
         constexpr std::uint64_t PURPOSE_CONNECTION = 1000;  // + 2 k
         constexpr std::uint64_t PURPOSE_POINTS = 2000;      // + 2 k
         constexpr std::uint64_t PURPOSE_LATTICE = 3000;     // + 0, 1
+        constexpr std::uint64_t PURPOSE_LATTICE_PICK = 3100;  // which line of a lobe's lattice goes on
         constexpr std::uint64_t KEY_STEP = 0x51ed2701f3a5c2b7ULL;
         constexpr std::uint64_t KEY_LINE = 0x2545f4914f6cdd1dULL;
         constexpr std::uint64_t KEY_LATTICE = 0x9e6c63d0876a9a99ULL;
@@ -60,6 +61,40 @@ namespace bolt {
     }  // namespace
 
     // A line of the read, in the world: where it is, how it goes on, what it carries.
+    namespace {
+
+        // The lines of an event that go on (Handle::lattice): every branch; the lines of the lobes'
+        // lattices all of them the first time a chain meets one, and afterwards (or for a walk by
+        // lines alone) ONE of them, drawn by the number `u`, with the lattice's count as its factor.
+        struct GoesOn {
+            int index = 0;
+            Real factor = 1.0;
+            bool of_lattice = false;
+        };
+
+        std::vector<GoesOn> lines_that_go_on(int lines, int lattice, bool one_of_lattice, Real u) {
+            std::vector<GoesOn> out;
+            const int in_lattice = std::clamp(lattice, 0, lines);
+            const int branches = lines - in_lattice;
+            for (int i = 0; i < branches; ++i) {
+                out.push_back({i, 1.0, false});
+            }
+            if (in_lattice == 0) {
+                return out;
+            }
+            if (!one_of_lattice) {
+                for (int i = branches; i < lines; ++i) {
+                    out.push_back({i, 1.0, true});
+                }
+                return out;
+            }
+            const int pick = std::min(in_lattice - 1, static_cast<int>(u * static_cast<Real>(in_lattice)));
+            out.push_back({branches + pick, static_cast<Real>(in_lattice), true});
+            return out;
+        }
+
+    }  // namespace
+
     struct Reader::Packet {
         // EMPTY: travelling through the empty space from `point` (`cell` is the one it
         // has just left, or -1); ENTER: entering `cell` through `face` at `st`; INSIDE:
@@ -92,6 +127,9 @@ namespace bolt {
         // the classical rule, taking nothing from a field law. `tail_entry` is the global
         // in-entry it read (for the statistics of what the ray-only line found).
         bool ray_only = false;
+        // The chain already follows a line of a lobe's lattice: at its later events one line of a
+        // lattice goes on, not all (Handle::lattice).
+        bool lattice_spent = false;
         int tail_entry = -1;
         // The camera's pencil said that nothing is met (EMPTY): the line leaves every region
         // and is the empty space's, with no walk.
@@ -612,7 +650,11 @@ namespace bolt {
                     L = L + p.share * *a.value;
                     note(p, *a.value);
                 }
-                for (int i = 0; i < a.lines && c.rays.line; ++i) {
+                // A walk by lines alone draws ONE line of a lobe's lattice at every event (the
+                // classical rule: one line an event for what is drawn).
+                for (const GoesOn& g : lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice, true,
+                                                        uniform(p, PURPOSE_LATTICE_PICK))) {
+                    const int i = g.index;
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
                     const LineDraw d = c.rays.line(a.handle, i, u);
@@ -621,7 +663,7 @@ namespace bolt {
                     child.point = c.placement.to_world(d.origin);
                     child.direction = c.placement.to_world_direction(d.direction);
                     child.handle = a.handle;
-                    child.weight = p.weight * d.weight;
+                    child.weight = g.factor * (p.weight * d.weight);
                     child.connected = false;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
@@ -756,7 +798,11 @@ namespace bolt {
             }
             // The event's ray lines go on as camera lines (the sharp chain).
             if (!bare) {
-                for (int i = 0; i < a.lines && c.rays.line; ++i) {
+                // A lobe's lattice goes on whole the first time the chain meets one; after that one
+                // line of a lattice, or the lattices would multiply at every event of the chain.
+                for (const GoesOn& g : lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice,
+                                                        p.lattice_spent, uniform(p, PURPOSE_LATTICE_PICK))) {
+                    const int i = g.index;
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
                     const LineDraw d = c.rays.line(a.handle, i, u);
@@ -769,7 +815,8 @@ namespace bolt {
                     child.point = c.placement.to_world(d.origin);
                     child.direction = c.placement.to_world_direction(d.direction);
                     child.handle = a.handle;
-                    child.weight = p.weight * d.weight;
+                    child.weight = g.factor * (p.weight * d.weight);
+                    child.lattice_spent = p.lattice_spent || g.of_lattice;
                     // A sharp line of a camera event is a camera line (it gets a lattice
                     // at its next event); one of an event of a reader's line stays in
                     // that reader's tree (one draw an event), or the lattices would

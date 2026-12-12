@@ -547,6 +547,7 @@ namespace bolt {
             const detail::Response response =
                 detail::respond(base, a.handle, n, st.counts.l_u, nullptr, narrow);
             a.lines = static_cast<int>(split.branches.size()) + narrow_lines * st.counts.l_u * st.counts.l_u;
+            a.handle.lattice = narrow_lines * st.counts.l_u * st.counts.l_u;
             const Real unit = static_cast<Real>(patches.square_count()) / PI;
             std::vector<std::pair<int, Real>> support;
             if (!light) {
