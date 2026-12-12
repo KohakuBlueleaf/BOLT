@@ -28,7 +28,7 @@
 //   e, g, gd         the lines read's boundary rule, its lattice at an event, the lattice of
 //                    points a source (defaults 0.02, 4, 4); samples (read=lines: default 16)
 //   kind=formula|lines  the kind of the regions' cells (default formula; lines: the line-built kind for every region), lu
-//   share=field|rays  the ray share of the lines at an exit (default field; rays with read=lines and
+//   share=needed|field|rays  the ray share of the lines at an exit (default needed; rays with read=lines and
 //                    e=0 is path tracing by the cells, the baseline: THE REFERENCE)
 //   batch=B          read=lines: the run's keyed shifts are batch B's; the picture is written
 //                    with its sample count and per-pixel sums of squares (read_combine averages
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
         (cammap != "raster" && cammap != "lines") ||
         (share_name != "rays" && share_name != "field" && share_name != "needed")) {
         std::fprintf(stderr, "read is lookup or lines; arrival map, deposit or connect; cammap "
-                             "raster or lines; share field or rays\n");
+                             "raster or lines; share needed, field or rays\n");
         return 2;
     }
     const bool lookup = read == "lookup";
@@ -387,12 +387,15 @@ int main(int argc, char** argv) {
         const FieldSolution& sol = frame->solution();
         const EntryNumbering& num = frame->scene().numbering;
         std::vector<Colour> landed(static_cast<std::size_t>(num.unknown_count), Colour{});
-        for (int in = 0; in < relation.entries; ++in) {
+        // The relation's rows start at any unknown: an in-entry (its in-field) or a private unknown
+        // (its solved value).
+        for (int in = 0; in < relation.unknowns; ++in) {
+            const Colour source = in < relation.entries ? sol.in_field[static_cast<std::size_t>(in)]
+                                                        : sol.u[static_cast<std::size_t>(in)];
             for (int k = relation.row_start[static_cast<std::size_t>(in)];
                  k < relation.row_start[static_cast<std::size_t>(in) + 1]; ++k) {
                 const std::size_t out = static_cast<std::size_t>(relation.row_out[static_cast<std::size_t>(k)]);
-                landed[out] = landed[out] + relation.row_weight[static_cast<std::size_t>(k)] *
-                                                sol.xu[static_cast<std::size_t>(in)];
+                landed[out] = landed[out] + relation.row_weight[static_cast<std::size_t>(k)] * source;
             }
         }
         std::printf("the relation G lands on private unknowns (cell: flux landed on its private unknowns / flux its "
