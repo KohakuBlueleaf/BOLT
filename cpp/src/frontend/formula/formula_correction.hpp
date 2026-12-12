@@ -57,9 +57,10 @@ namespace bolt {
 
             struct Result {
                 // The correction on the private unknowns and on the out-entries (the cell's own
-                // numbering), the arrivals' (before B) by the in-entries' part and the patches',
-                // and each patch state's limited slope by axis (5 slots a state, as `neighbours`).
-                std::vector<Colour> priv, out, arrival_x, arrival_z, slopes;
+                // numbering), the arrivals' (before B) by the in-entries' part and the patches'. (The
+                // slopes of the arrival the read looks up are PatchSet::arrival_slopes', a product of
+                // the cell's callback; these limited slopes are used inside `run` and kept nowhere.)
+                std::vector<Colour> priv, out, arrival_x, arrival_z;
             };
 
             // The correction of the solved fluxes: `in_flux` by in-entry, `z` by leaving state.
@@ -86,11 +87,15 @@ namespace bolt {
             // coordinates, 2, 3 direction in the squares' coordinates) and its widths.
             std::vector<std::array<Stencil, 4>> in_stencil_;
             std::vector<std::array<Real, 4>> in_width_;
+            // The REACH of each element along each axis, for the limiter (core/slope_limit.hpp): the
+            // distance from the place the element's value stands for (its area centroid, the square's
+            // centre) to the FARTHER side, the same rule as PatchSet::arrival_slopes'.
+            std::vector<std::array<Real, 4>> in_reach_;
             // By leaving state: the same by the slots of the product `neighbours` (PatchSet::AXES):
             // 0, 1 the patch's surface axes (a medium box: the cell frame's x, y), 2 a box's z, 3, 4 the
             // two axes of the direction square (a side or box of squares).
             std::vector<std::array<Stencil, PatchSet::AXES>> l_stencil_;
-            std::vector<std::array<Real, PatchSet::AXES>> l_width_;
+            std::vector<std::array<Real, PatchSet::AXES>> l_width_, l_reach_;
             // By leaving state of a patch (not a box): its two surface slopes are the least-squares
             // fit over its neighbours' states, each with the two coefficients and the two offsets
             // (PatchSet::slope_fit);

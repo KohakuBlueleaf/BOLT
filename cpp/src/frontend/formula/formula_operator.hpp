@@ -32,7 +32,7 @@ namespace bolt {
             int arriving = 0, leaving = 0, in_count = 0;
             std::vector<int> sx_row, sx_col, sz_row, sz_col;
             std::vector<Real> sx_val, sz_val;
-            // By arriving state: the measure of its patch (its area where it is not uniform), the patch's uniform flag, and (uniform)
+            // By arriving state: the measure of its patch (its AREA; under deposit=weights a uniform side's is the integral of its weight; stored as `area`), the patch's uniform flag, and (uniform)
             // the albedo B holds, the leaving unknown that is its reverse.
             std::vector<Real> area;
             std::vector<char> uniform;

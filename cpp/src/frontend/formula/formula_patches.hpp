@@ -70,11 +70,8 @@ namespace bolt {
             // by the quadrature the weights are evaluated with, made once with the set. The unknown
             // of a patch is the phi_p-weighted mean of the light, so that a UNIFORM light, whose
             // flux on the patch is E m_p, gives the same value E on every patch; the sum of the
-            // measures over the patches of a surface is its area. `rho_basis` is the albedo of
-            // that mean (the phi_p-weighted mean of the base colour), the one a deposit is divided
-            // by.
+            // measures over the patches of a surface is its area.
             Real measure = 0.0;
-            Colour rho_basis{};
             std::vector<int> fragments;
             // The connected surface it belongs to (patches joined through edges of their
             // fragments, one side, one material, the crease rule of the patch itself): its number,
@@ -89,9 +86,10 @@ namespace bolt {
             Real radius = 0.0;
             Vec2 half{};
             std::vector<int> neighbours;
-            // The support of the LIGHT rows (the transpose of the reconstruction, written by the lamp
-            // end and the relation before the solve, so before anything is known to be dark): the
-            // same, but never across the border of a part of a face's entry pieces. A deposit spread
+            // The support of the LIGHT rows (the patches a line's footprint is split among, written by
+            // the lamp end and the relation before the solve, so before anything is known to be
+            // dark; under deposit=weights the support of the weights): the same as the read's
+            // neighbours, but never across the border of a part of a face's entry pieces. A deposit spread
             // beside its hit stays on the part it hit, so that what the lamp lays never reaches a
             // patch that no line can reach.
             std::vector<int> row_neighbours;
@@ -180,11 +178,11 @@ namespace bolt {
                                         const Triangle& triangle);
 
             // The exact measure of the state of leaving unknown `l`: pi times the patch's measure
-            // (Patch::measure: the area, for a uniform side the integral of its weight) for a
-            // uniform side, its share of the area for a square of the side's K x K, the collisions'
+            // (Patch::measure: the AREA; the integral of its weight only under deposit=weights) for
+            // a uniform side, its share of the area for a square of the side's K x K, the collisions'
             // measure of a box (its share of it for one of its 2 K x K squares). The tables'
             // balance, the correction's densities, the emitters' flux and the arrival's division
-            // all use this one measure: the basis the deposit is written in.
+            // by the measure all use this one measure.
             Real state_measure(int l) const;
 
             int count() const { return static_cast<int>(patches_.size()); }

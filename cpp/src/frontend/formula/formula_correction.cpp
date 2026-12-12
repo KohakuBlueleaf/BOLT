@@ -19,6 +19,8 @@ namespace bolt {
             struct PieceShape {
                 Vec2 centre{};
                 Vec2 extent{};
+                // The distance from the centre to the farther side along each axis (the limiter's reach).
+                Vec2 reach{};
             };
 
             PieceShape shape_of(const EntryPiece& piece, Vec2 scale) {
@@ -44,6 +46,8 @@ namespace bolt {
                 if (total > 0.0) {
                     out.centre = (1.0 / total) * out.centre;
                     out.extent = {Real(hi.x - lo.x), Real(hi.y - lo.y)};
+                    out.reach = {Real(std::max(hi.x - out.centre.x, out.centre.x - lo.x)),
+                                 Real(std::max(hi.y - out.centre.y, out.centre.y - lo.y))};
                 }
                 return out;
             }
@@ -99,17 +103,18 @@ namespace bolt {
             // The slopes of one element (`axes` of them) limited (core/slope_limit.hpp,
             // monotone_scale) so that the linear light stays within the range of the values of the
             // element and of the neighbours the slopes are taken from, [lowest, highest]: per
-            // channel the sum of |g_a| h_a / 2 at most the room to the range's ends; ONE scale for
+            // channel the sum of |g_a| r_a at most the room to the range's ends, r_a the element's REACH
+            // along the axis (the distance from its place to the farther side); ONE scale for
             // the three channels (the smallest), so the limiter never changes a colour. A jump of
             // the light has no slope (it is the lines' work); non-negativity follows.
-            void limit(const Colour& own, const Colour& lowest, const Colour& highest, const Real* width,
+            void limit(const Colour& own, const Colour& lowest, const Colour& highest, const Real* reach_of,
                        int axes, Colour* g) {
                 Real scale = 1.0;
                 for (int c = 0; c < 3; ++c) {
                     const auto at = [&](const Colour& v) -> Real { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
                     Real reach = 0.0;
                     for (int a = 0; a < axes; ++a) {
-                        reach += std::abs(at(g[a])) * width[a] * 0.5;
+                        reach += std::abs(at(g[a])) * reach_of[a];
                     }
                     scale = std::min(scale, monotone_scale(at(own), at(lowest), at(highest), reach));
                 }
@@ -136,6 +141,7 @@ namespace bolt {
             nu_in_hat_.assign(static_cast<std::size_t>(nin_), 0.0);
             in_stencil_.assign(static_cast<std::size_t>(nin_), {});
             in_width_.assign(static_cast<std::size_t>(nin_), {});
+            in_reach_.assign(static_cast<std::size_t>(nin_), {});
             std::vector<PieceShape> shapes(entries.pieces.size());
             for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
                 const FaceGeometry& f = geometry.faces[static_cast<std::size_t>(entries.pieces[p].face)];
@@ -197,6 +203,7 @@ namespace bolt {
                         }
                     }
                     in_width_[e] = {shapes[p].extent.x, shapes[p].extent.y, inv, inv};
+                    in_reach_[e] = {shapes[p].reach.x, shapes[p].reach.y, Real(0.5 * inv), Real(0.5 * inv)};
                 }
             }
 
@@ -205,6 +212,7 @@ namespace bolt {
             nu_l_hat_.assign(static_cast<std::size_t>(nl_), 0.0);
             l_stencil_.assign(static_cast<std::size_t>(nl_), {});
             l_width_.assign(static_cast<std::size_t>(nl_), {});
+            l_reach_.assign(static_cast<std::size_t>(nl_), {});
             l_fitted_.assign(static_cast<std::size_t>(nl_), 0);
             l_fit_.assign(static_cast<std::size_t>(nl_), {});
             std::vector<Colour> nb;
@@ -214,10 +222,16 @@ namespace bolt {
                 // The widths along the spatial axes: a patch's, the extent of its fragments along
                 // its two tangents; a medium box's, its extent along the cell frame's three axes.
                 Real width[3] = {0.0, 0.0, 0.0};
+                // and the reach: from the centroid to the farther side along each (a box's: half its
+                // extent, its centroid being the middle of a regular lattice's cell set).
+                Real reach[3] = {0.0, 0.0, 0.0};
                 if (P.box) {
                     width[0] = P.extent.x;
                     width[1] = P.extent.y;
                     width[2] = P.extent.z;
+                    for (int a = 0; a < 3; ++a) {
+                        reach[a] = Real(0.5 * width[a]);
+                    }
                 } else {
                     Real lo_a[2] = {std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()};
                     Real hi_a[2] = {-lo_a[0], -lo_a[1]};
@@ -232,6 +246,10 @@ namespace bolt {
                     }
                     width[0] = Real(hi_a[0] - lo_a[0]);
                     width[1] = Real(hi_a[1] - lo_a[1]);
+                    const Real centre_a[2] = {dot(P.centroid, P.frame.t1), dot(P.centroid, P.frame.t2)};
+                    for (int a = 0; a < 2; ++a) {
+                        reach[a] = std::max(hi_a[a] - centre_a[a], centre_a[a] - lo_a[a]);
+                    }
                 }
                 const int states = P.uniform ? 1 : (P.box ? 2 * K * K : K * K);
                 std::vector<PatchSet::Fit> fit;
@@ -253,6 +271,9 @@ namespace bolt {
                     l_width_[static_cast<std::size_t>(l)] = {width[0], width[1], width[2],
                                                              P.uniform ? Real(0.0) : inv,
                                                              P.uniform ? Real(0.0) : inv};
+                    l_reach_[static_cast<std::size_t>(l)] = {reach[0], reach[1], reach[2],
+                                                             P.uniform ? Real(0.0) : Real(0.5 * inv),
+                                                             P.uniform ? Real(0.0) : Real(0.5 * inv)};
                     // A patch's two surface slopes are the least-squares fit over its neighbours
                     // (PatchSet::slope_fit; the product's pair stencil of slots 0 and 1 puts a
                     // diagonal neighbour's cross-axis difference on one axis): the neighbour's
@@ -331,9 +352,8 @@ namespace bolt {
                     g[static_cast<std::size_t>(a)] = slope_of(st, in_flux, nu_in_, own);
                     widen(st, in_flux, nu_in_, own, &lowest, &highest);
                 }
-                limit(own, lowest, highest, in_width_[static_cast<std::size_t>(i)].data(), 4, g.data());
+                limit(own, lowest, highest, in_reach_[static_cast<std::size_t>(i)].data(), 4, g.data());
             }
-            out->slopes.assign(static_cast<std::size_t>(5 * nl_), Colour{});
             for (int l = 0; l < nl_; ++l) {
                 if (!(nu_l_[static_cast<std::size_t>(l)] > 0.0)) {
                     continue;
@@ -365,11 +385,7 @@ namespace bolt {
                         widen(own, v, one_sided(offsets[i], offsets), &lowest, &highest);
                     }
                 }
-                limit(own, lowest, highest, l_width_[static_cast<std::size_t>(l)].data(), PatchSet::AXES, g.data());
-                // The product's slots (0, 1 the surface axes, 2 a box's z, 3, 4 the square's).
-                for (int a = 0; a < PatchSet::AXES; ++a) {
-                    out->slopes[static_cast<std::size_t>(5 * l + a)] = g[static_cast<std::size_t>(a)];
-                }
+                limit(own, lowest, highest, l_reach_[static_cast<std::size_t>(l)].data(), PatchSet::AXES, g.data());
             }
 
             // The arrivals' and the out-entries' correction: (nu / nu_hat) M . g, by source element.

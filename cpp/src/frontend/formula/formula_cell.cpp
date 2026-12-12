@@ -51,6 +51,10 @@ namespace bolt {
         std::mutex ledger_mutex;
         FormulaLedger the_ledger;
 
+        // How far past a segment's end `solid_intervals` looks for the crossing of a solid's surface the
+        // segment ends on (a fraction of the segment's length: no length of the scene).
+        constexpr Real SOLID_END_MARGIN = 1e-6;
+
         // What a formula cell holds besides the line-built cell it was made over: the content
         // in the cell's frame, and what its last `express` bound it to (the entries, the
         // patches, the operator): the ray part's answers read the patches from here.
@@ -86,6 +90,18 @@ namespace bolt {
             };
             std::shared_ptr<const SolidIndex> solid_index;
 
+            // "INSIDE A CLOSED SOLID" is decided in three places, each for its own caller: (1) HERE, by the
+            // crossings of the segment with the pieces of the transmitting closed meshes (a mesh whose
+            // first crossing along the segment is from behind began inside, the counter of its entering
+            // and leaving crossings), used by the rows (the medium's collision row and its passage), the
+            // connection's transmittance (`transmit`) and the walk by lines alone's free flight, from ANY
+            // start (an event, a face, a point); (2) formula_tau.cpp's crossing counter over the same
+            // meshes, for the tables' lines (the same rule, the same set of pieces); (3) PatchSet's
+            // `in_matter`, the first surface met from a box's sample point in six fixed directions (ANY
+            // mesh, an opaque one included), for which boxes exist at all. (1) and (2) agree by
+            // construction; (3) agrees on a closed mesh and may differ on an open one or one clipped by a
+            // face of the region.
+            //
             // The intervals [t1, t2] of the segment from `origin` along `direction` for `length` (the cell's frame) that
             // lie inside a closed solid that transmits, in increasing t, disjoint, clipped to [0, length]. The medium
             // does not exist there: the connection's transmittance, the gather's medium row and the tables use the same
@@ -96,8 +112,12 @@ namespace bolt {
                 if (!solid_index) {
                     return;
                 }
+                // The crossings are looked for a little past the segment's end (SOLID_END_MARGIN of its
+                // length): a segment that ends ON a surface of the solid it is inside (a line that left
+                // an event toward the back side, the connection's end on a surface) has that surface
+                // as its first crossing, from behind, which is how it is known to have begun inside.
                 std::vector<std::pair<Real, int>> hits;
-                solid_index->tree.all_hits(origin, direction, length, &hits);
+                solid_index->tree.all_hits(origin, direction, length * (1.0 + SOLID_END_MARGIN), &hits);
                 if (hits.empty()) {
                     return;
                 }
@@ -122,28 +142,14 @@ namespace bolt {
                     if (before <= 0 && solid > 0) {
                         opened = hit.first;
                     } else if (before > 0 && solid <= 0) {
-                        out->push_back({opened, hit.first});
+                        if (opened < length) {
+                            out->push_back({opened, std::min(hit.first, length)});
+                        }
                     }
                 }
-                if (solid > 0) {
+                if (solid > 0 && opened < length) {
                     out->push_back({opened, length});
                 }
-            }
-            // Whether the line begins inside a closed solid that transmits: it leaves an event of a
-            // piece of such a mesh toward the piece's back side (the inside of a closed mesh). A line
-            // that begins elsewhere (a face, a point of the region) is taken to begin outside here; a
-            // segment with no start event (RayPart::transmit, medium_row, the passage of an answer) is
-            // cut by the solids through `solid_intervals`, which knows a start inside one by the first
-            // crossing being from behind.
-            bool starts_in_solid(const Line& line) const {
-                if (line.start != Line::Start::LEAVE || line.handle.collision || solid_piece.empty()) {
-                    return false;
-                }
-                // (the triangle kind's handle: the piece in the low 32 bits of the first word)
-                const int piece = static_cast<int>(static_cast<std::uint32_t>(line.handle.word[0]));
-                return piece >= 0 && static_cast<std::size_t>(piece) < solid_piece.size() &&
-                       solid_piece[static_cast<std::size_t>(piece)] != 0 &&
-                       dot(line.direction, pieces[static_cast<std::size_t>(piece)].frame.m) < 0.0;
             }
             // The medium filling the region (null: none) and, when its phase function is not
             // isotropic, the squares of the sphere it is averaged on.
@@ -390,6 +396,9 @@ namespace bolt {
                 l.balance_unscaled_states += tau.balance_unscaled_states;
                 l.balance_unmatched += tau.balance_unmatched_mass;
                 l.balance_no_solution += tau.balance_stop == 3 ? 1 : 0;
+                l.balance_rounded += tau.balance_stop == 0 ? 1 : 0;
+                l.balance_settled += tau.balance_stop == 1 ? 1 : 0;
+                l.balance_guard += tau.balance_stop == 2 ? 1 : 0;
                 l.unreached_states += tau.unreached_states;
                 l.mass_branches += tau.mass_branches;
                 l.mass_wide += tau.mass_wide;
@@ -418,6 +427,7 @@ namespace bolt {
 
         // The numbers of the narrow lobes' lattice shift (the keyed uniforms of the answer's line).
         constexpr std::uint64_t PURPOSE_LATTICE_U = 41, PURPOSE_LATTICE_V = 42;
+
 
         // A collision in the medium is an event whose handle holds the point (three words) and
         // the direction of the line that met it (the octahedral map of the sphere, each
@@ -647,7 +657,8 @@ namespace bolt {
         }
 
         // The products after the solve: the light arriving at the patches' arriving states, as
-        // irradiance (flux over the patch's area, a state's own share of it).
+        // irradiance (flux over the measure of the patch's unknown, which is the patch's AREA except
+        // under deposit=weights, a state's own share of it).
         Callback arrival;
         arrival.when = CallbackWhen::AFTER_SOLVE;
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
@@ -781,7 +792,7 @@ namespace bolt {
             const Real sigma = patches.sigma();
             // Inside a closed solid that transmits the region's medium does not exist: no passage
             // weight, no collision row (the solid's own medium is the law's).
-            if (sigma > 0.0 && !st.starts_in_solid(line)) {
+            if (sigma > 0.0) {
                 const Vec3 start =
                     line.start == Line::Start::ENTER
                         ? st.lines.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
@@ -808,6 +819,10 @@ namespace bolt {
                 a.weight = passage * a.weight;
             } else if (a.kind == Answer::Kind::EMIT) {
                 a.radiance = passage * a.radiance;
+            } else if (a.kind == Answer::Kind::ENDED) {
+                // A line ended by the work budget books the weight it had at its end: the medium's
+                // passage up to there (the other answers' weights are scaled the same way).
+                a.unresolved = passage * a.unresolved;
             }
             if (a.kind != Answer::Kind::EVENT) {
                 return a;
@@ -893,7 +908,18 @@ namespace bolt {
                     }
                     for (const auto& [r, share] : where) {
                         const Unknown laid{{SetKind::PRIVATE, 0}, patches.leaving_first(r)};
-                        row.add(laid, share * (rho * carried));
+                        // The albedo the share of the light is laid with: the row's weight on patch r is
+                        // the albedo AT THE PART OF THE FOOTPRINT ON r. The patch hit has the albedo at
+                        // the hit point, a one-point sample of its part (exact in expectation for a line
+                        // that falls inside the patch; at a TEXTURED SEAM, where the footprint reaches
+                        // across a change of colour, the sample is the colour of the hit side only, so it
+                        // is NOT used for the part on another patch). A
+                        // patch the footprint reaches but the line did not hit takes its OWN MEAN albedo
+                        // (Patch::rho, the area mean of the base colour), the albedo B of its own column
+                        // holds, so no light is laid on r with the colour of another patch; the cost is that
+                        // on r the texture is the patch's mean, not the part's.
+                        const Colour albedo_on = r == p ? rho : patches.patch(r).rho;
+                        row.add(laid, share * (albedo_on * carried));
                         row.add_incident(laid, share * carried);
                     }
                 } else {
@@ -1006,15 +1032,25 @@ namespace bolt {
                 line.start = Line::Start::INSIDE;
             }
             Answer a = inner(line, row);
-            if (line.rows || !(sigma_medium > 0.0) || !state->patches || state->starts_in_solid(line)) {
+            if (line.rows || !(sigma_medium > 0.0) || !state->patches) {
                 return a;
             }
             const Vec3 start =
                 line.start == Line::Start::ENTER
                     ? state->lines.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
                     : line.origin;
-            const Real flight = flight_distance(
+            // The free flight is drawn in OPTICAL length (the medium does not exist inside a closed solid
+            // that transmits): its geometric distance is the optical one plus the solids' intervals before it.
+            Real flight = flight_distance(
                 keyed_uniform(flight_key(line, start), 0, 0, PURPOSE_FLIGHT), sigma_medium);
+            std::vector<std::pair<Real, Real>> solids;
+            state->solid_intervals(start, line.direction, std::max<Real>(a.distance, 0.0), &solids);
+            for (const auto& interval : solids) {
+                if (flight < interval.first) {
+                    break;
+                }
+                flight += interval.second - interval.first;
+            }
             if (!(flight < a.distance)) {
                 return a;
             }
@@ -1335,9 +1371,10 @@ namespace bolt {
             "(nu_hat); the ray part is the line-built kind's with an event's density part written "
             "as a row and its branches kept as lines; a line the cell does not meet passes "
             "unchanged (PASSES_UNCHANGED, as the line-built kind's, unless a medium fills the "
-            "region); `arrival_field` is the whole arrival at a patch (the field's and every row laid on it "
-            "over its albedo), so the read of a radiance row takes nothing beside it; a side of squares' "
-            "laid light is `leaving_landed`";
+            "region); `arrival_field` is the whole arrival at a patch (the field's and the incident light "
+            "recorded where the light was laid, over the patch's measure), so the read of a radiance row "
+            "takes nothing beside it; a side of squares' laid light (the right-hand side and the "
+            "relation's landing) is `leaving_landed`";
         return cell;
     }
 

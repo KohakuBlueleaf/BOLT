@@ -1044,14 +1044,12 @@ namespace bolt {
             // lattice of a x a points of the area-preserving map on every triangle of a fan of
             // every fragment (a = K, the cell's own count), the weights the points' share of the
             // area. The sum of the measures is the area (phi sums to one at every point). The
-            // phi_p-weighted mean of the base colour is the albedo a deposit is divided by.
+            // (The arrival is recorded as incident light where it is laid: no albedo is divided.)
             for (Patch& p : patches_) {
                 p.measure = p.area;
-                p.rho_basis = p.rho;
             }
             if (by_weights) {
                 std::vector<Real> mass(patches_.size(), 0.0);
-                std::vector<Colour> colour(patches_.size(), Colour{});
                 std::vector<std::pair<int, Real>> support;
                 const int a = std::max(1, K);
                 for (int q = 0; q < shape_->first_box; ++q) {
@@ -1061,8 +1059,6 @@ namespace bolt {
                     }
                     for (const int fi : P.fragments) {
                         const Fragment& f = shape_->fragments[static_cast<std::size_t>(fi)];
-                        const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
-                        const std::array<Vec3, 3>& corners = scene.triangles[static_cast<std::size_t>(pc.triangle)].p;
                         for (std::size_t i = 1; i + 1 < f.poly.size(); ++i) {
                             const Real at = 0.5 * length(cross(f.poly[i] - f.poly[0], f.poly[i + 1] - f.poly[0]));
                             const Real each = at / static_cast<Real>(a * a);
@@ -1079,14 +1075,10 @@ namespace bolt {
                                         mass[static_cast<std::size_t>(q)] += each;
                                         continue;
                                     }
-                                    const Colour rho = base_colour(scene, pc.triangle,
-                                                                   barycentric(corners, x + world_origin));
                                     for (const auto& [r, w] : support) {
                                         if (patches_[static_cast<std::size_t>(r)].uniform) {
                                             const Real share = each * w / held;
                                             mass[static_cast<std::size_t>(r)] += share;
-                                            colour[static_cast<std::size_t>(r)] =
-                                                colour[static_cast<std::size_t>(r)] + share * rho;
                                         }
                                     }
                                 }
@@ -1098,7 +1090,6 @@ namespace bolt {
                     Patch& P = patches_[static_cast<std::size_t>(q)];
                     if (P.uniform && mass[static_cast<std::size_t>(q)] > 0.0) {
                         P.measure = mass[static_cast<std::size_t>(q)];
-                        P.rho_basis = (1.0 / P.measure) * colour[static_cast<std::size_t>(q)];
                     }
                 }
             }

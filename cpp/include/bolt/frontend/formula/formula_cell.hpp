@@ -17,13 +17,18 @@
 //   operator  (EXT-SYS) as the contract's private unknowns: in -> private rho S_x, private ->
 //             private rho S_z, private -> out E_z, in -> out E_x; nothing multiplied out;
 //   rays      the triangle kind's, with an event whose response has a density writing that part as
-//             a row (light: the reconstruction's weights on the patches' unknowns, the transpose of
-//             the read; radiance: the reconstruction's row on `arrival_field`) and its branches
+//             a row (light: the line's light split among the patches by the overlap of its
+//             footprint, or all to the patch hit, with the incident light recorded beside it by
+//             Receiver::add_incident; radiance: the reconstruction's row on `arrival_field`, a
+//             post-process of the patch means, not the light row's transpose) and its branches
 //             kept as lines; and `leaving`, the cell's FIELD IN, RAYS OUT: the lines of a private
 //             state's own measure (a patch lying in a face leaves at once through its face);
-//   products  after the solve: `arrival_field`, the WHOLE arrival at a patch (the field's and every
-//             row laid on it over its albedo), `leaving_landed`, `neighbours`, the slopes and the
-//             correction.
+//   products  after the solve: `arrival_field`, the WHOLE arrival at a patch: the field's and the
+//             incident light recorded where the light was laid (nothing is divided by the albedo;
+//             an emission is never incident), over the patch's measure (its AREA, the weight's
+//             integral only under deposit=weights); `leaving_landed`, the light laid on a side of
+//             squares' leaving states (the right-hand side AND the relation's landing) as radiance;
+//             `neighbours`, the slopes and the correction.
 // Every surface material of the triangle kind is taken (diffuse, textured, metallic-roughness,
 // mirror, the dielectrics, opacity, the clear coat, shading normals, emitters): the material's
 // matrix is made from the triangle kind's own law at the lines' crossings. A region filled by a
@@ -138,6 +143,10 @@ namespace bolt {
         // solution (a state with a target and no row).
         double balance_unmatched = 0.0;
         long balance_no_solution = 0;
+        // The cells by the reason their balance's sweeps ended (formula_tau.hpp, `balance_stop`):
+        // within rounding, settled (a sweep moved no factor by more than the solve's own stop: the
+        // rest is the residual), at the guard (BALANCE_GUARD sweeps, neither), no solution.
+        long balance_rounded = 0, balance_settled = 0, balance_guard = 0;
         // The patch states no in-entry line reached, which made lines of their own.
         long unreached_states = 0;
         double moment_residual = 0.0;

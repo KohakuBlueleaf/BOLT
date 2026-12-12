@@ -32,7 +32,11 @@ namespace bolt {
             // The balance of the tables is done when every row sum is within this of its exact
             // measure; or when a sweep moves no factor by more than the solve's own stop
             // (numerics().solve_stop), the residual then being the answer; BALANCE_GUARD ends a
-            // sweep that does neither (reported as such).
+            // sweep that does neither (reported as such, with the cells that ended each way, in the
+            // ledger and where the balance is printed). THE GUARD'S SIZE: each sweep is two passes over
+            // every non-zero of the cell's symmetric table, so a balance that neither converges nor
+            // settles costs BALANCE_GUARD x that, minutes for a large cell; a cell that reaches it is
+            // a fault to look at (an element nearly infeasible), not a setting to wait out.
             constexpr Real BALANCE_TOLERANCE = 1e-12;
             constexpr int BALANCE_GUARD = 100000;
 
