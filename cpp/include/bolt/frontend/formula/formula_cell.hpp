@@ -115,6 +115,8 @@ namespace bolt {
         double balance_weighted = 0.0;
         double balance_before = 0.0, balance_after = 0.0, balance_min = 1.0, balance_max = 1.0;
         long balance_unscaled_entries = 0, balance_unscaled_states = 0;
+        // The patch states no in-entry line reached, which made lines of their own.
+        long unreached_states = 0;
         double moment_residual = 0.0;
         double seconds = 0.0;
         double measure_gap_max = 0.0, measure_gap_sum = 0.0;

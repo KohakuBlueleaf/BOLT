@@ -89,6 +89,8 @@ namespace bolt {
             Real balance_residual_before = 0.0, balance_residual = 0.0, balance_factor_min = 1.0,
                  balance_factor_max = 1.0;
             long balance_unscaled_entries = 0, balance_unscaled_states = 0;
+            // The uniform patch states no in-entry line reached, which made lines of their own.
+            long unreached_states = 0;
         };
 
         // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`

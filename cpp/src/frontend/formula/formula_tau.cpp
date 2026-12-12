@@ -25,6 +25,8 @@ namespace bolt {
             // The shifts of the lattices: a fixed irrational part of a cell, so that no line runs
             // along an edge or a corner of the content or of a square (a null set that rounding
             // would decide). Regular, not random: the same for every cell.
+            // A hit nearer than this along a line that starts on a surface is that surface itself.
+            constexpr Real SELF_HIT = 1e-9;
             constexpr Vec2 POSITION_SHIFT{0.6180339887498949, 0.4142135623730951};
             constexpr Vec2 DIRECTION_SHIFT{0.4142135623730951, 0.6180339887498949};
             // The moments of an element are held to the energy residual only above this share of
@@ -458,6 +460,158 @@ namespace bolt {
                 }
             };
 
+            // The walk along one line of weight w from the state `previous` at the point q in the
+            // direction d (the crossings of the content in order, `start_patch` the patch the line
+            // starts on when it starts in a face's surface), booking its gaps; an in-entry's line
+            // carries `entering_line` (the law's question at the entry), a state's does not.
+            const auto walk = [&](Collector& c, End previous, Vec3 q, Vec3 d, Real w,
+                                  const std::vector<Crossing>& crossings, int start_patch,
+                                  const Line* entering_line, bool leaves, const RayExit& exit,
+                                  int previous_piece, int previous_side, int previous_patch) {
+                // The walk along the line: `previous` is the state that begins the
+                // next gap (the far side of the last crossing; the entry at first).
+                Vec3 previous_point = q;
+                int depth = 0;
+                std::map<int, int> inside;
+                for (const Crossing& cr : crossings) {
+                    const Piece& met = pieces[static_cast<std::size_t>(cr.piece)];
+                    const Vec3 point = cr.t > 0.0 ? q + cr.t * d : q;
+                    const bool at_entry = cr.t == 0.0 && start_patch >= 0 &&
+                                          &cr == &crossings.front();
+                    const int near_side = cr.front_first ? 1 : -1, far_side = -near_side;
+                    const int patch_near =
+                        at_entry ? start_patch : patches.find(cr.piece, near_side, point, -1);
+                    const int patch_far =
+                        at_entry ? -1 : patches.find(cr.piece, far_side, point, -1);
+                    // A partly covered surface: the crossing is there only where the
+                    // surface is (the kind's own answer at the point).
+                    Answer known;
+                    bool have_known = false;
+                    const bool non_uniform =
+                        patch_near >= 0 && !patches.patch(patch_near).uniform;
+                    if (partial[static_cast<std::size_t>(cr.piece)] || non_uniform) {
+                        have_known = event_at(cr.piece, point,
+                                              0.5 * (previous_point + point), d,
+                                              at_entry ? entering_line : nullptr, &known);
+                        if (!have_known && partial[static_cast<std::size_t>(cr.piece)]) {
+                            continue;  // a hole: no crossing
+                        }
+                    }
+                    c.crossings += 1;
+                    End near_end{Kind::SINK, 0};
+                    if (patch_near >= 0) {
+                        const int s = patches.arriving_state(patch_near, -1.0 * d);
+                        if (s >= 0) {
+                            near_end = {Kind::ARRIVE, s};
+                        } else {
+                            c.unplaced += 1;
+                        }
+                    }
+                    End far_end{Kind::SINK, 0};
+                    if (patch_far >= 0) {
+                        const int s = patches.leaving_state(patch_far, d);
+                        if (s >= 0) {
+                            far_end = {Kind::LEAVE, s};
+                        } else {
+                            c.unplaced += 1;
+                        }
+                    }
+                    const bool matter = met.mesh >= 0 && opaque.at(met.mesh) != 0;
+                    if (depth == 0) {
+                        const Real gap_length = length(point - previous_point);
+                        medium_gap(c, previous, near_end, w, previous_point, d, gap_length);
+                        // What arrives at a state is the line's whole weight: the part
+                        // that passed (from the state that began the gap, an in-entry's
+                        // or a leaving state's) and the part the boxes collided. The
+                        // part that comes from the sink is only the collided one.
+                        const Real through = std::exp(-sigma * gap_length);
+                        const bool from_real =
+                            previous.kind == Kind::IN || previous.kind == Kind::LEAVE;
+                        if (near_end.kind == Kind::ARRIVE) {
+                            if (from_real) {
+                                arrival(c, near_end.index, patch_near, cr.piece, near_side,
+                                        point, d, previous_point, w * through,
+                                        at_entry ? entering_line : nullptr,
+                                        have_known ? &known : nullptr,
+                                        previous.kind == Kind::IN);
+                            }
+                            if (through < 1.0) {
+                                arrival(c, near_end.index, patch_near, cr.piece, near_side,
+                                        point, d, previous_point, w * (1.0 - through),
+                                        at_entry ? entering_line : nullptr,
+                                        have_known ? &known : nullptr, false);
+                            }
+                        }
+                        if (previous.kind == Kind::LEAVE) {
+                            if (near_end.kind == Kind::ARRIVE) {
+                                arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                        previous_piece, previous_side, previous_point,
+                                        -1.0 * d, point, w * through, nullptr, nullptr, false);
+                            }
+                            if (through < 1.0) {
+                                arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                        previous_piece, previous_side, previous_point,
+                                        -1.0 * d, point, w * (1.0 - through), nullptr, nullptr,
+                                        false);
+                            }
+                        }
+                    }
+                    if (matter) {
+                        int& n = inside[met.mesh];
+                        const int before = n;
+                        n = cr.front_first ? n + 1 : std::max(0, n - 1);
+                        depth += n - before;
+                    }
+                    previous = far_end;
+                    previous_point = point;
+                    previous_piece = cr.piece;
+                    previous_side = far_side;
+                    previous_patch = patch_far;
+                }
+                if (leaves && depth == 0) {
+                    const FaceGeometry& out_face =
+                        geometry.faces[static_cast<std::size_t>(exit.face)];
+                    End end{Kind::SINK, 0};
+                    bool held = in_footprint(out_face, exit.st);
+                    if (held && face_partial[static_cast<std::size_t>(exit.face)]) {
+                        // A hole lets the line out: the kind's own answer from the
+                        // middle of the gap says whether it leaves there.
+                        Discard discard;
+                        Line probe;
+                        probe.start = Line::Start::INSIDE;
+                        probe.origin = 0.5 * (previous_point + exit.point);
+                        probe.direction = d;
+                        probe.weight = {1.0, 1.0, 1.0};
+                        const Answer through = lines.rays.answer(probe, discard);
+                        held = !(through.kind == Answer::Kind::PASS &&
+                                 through.face == exit.face);
+                    }
+                    if (!held) {
+                        const int out = locator.find(exit.face, exit.st, d);
+                        if (out >= 0) {
+                            end = {Kind::OUT, out};
+                        } else {
+                            c.unplaced += 1;
+                        }
+                    }
+                    const Real gap_length = length(exit.point - previous_point);
+                    medium_gap(c, previous, end, w, previous_point, d, gap_length);
+                    if (previous.kind == Kind::LEAVE) {
+                        const Real through = std::exp(-sigma * gap_length);
+                        if (end.kind == Kind::OUT) {
+                            arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                    previous_piece, previous_side, previous_point, -1.0 * d,
+                                    exit.point, w * through, nullptr, nullptr, true);
+                        }
+                        if (through < 1.0) {
+                            arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                    previous_piece, previous_side, previous_point, -1.0 * d,
+                                    exit.point, w * (1.0 - through), nullptr, nullptr, false);
+                        }
+                    }
+                }
+            };
+
 #pragma omp parallel for schedule(dynamic, 4)
             for (long i = 0; i < static_cast<long>(nin); ++i) {
                 Collector& c = collectors[static_cast<std::size_t>(omp_get_thread_num())];
@@ -500,149 +654,91 @@ namespace bolt {
                             entering.direction = d;
                             entering.key = static_cast<std::uint64_t>(i);
 
-                            // The walk along the line: `previous` is the state that begins the
-                            // next gap (the far side of the last crossing; the entry at first).
-                            End previous{Kind::IN, static_cast<int>(i)};
-                            Vec3 previous_point = q;
-                            int previous_piece = -1, previous_side = 0, previous_patch = -1;
-                            int depth = 0;
-                            std::map<int, int> inside;
-                            for (const Crossing& cr : crossings) {
-                                const Piece& met = pieces[static_cast<std::size_t>(cr.piece)];
-                                const Vec3 point = cr.t > 0.0 ? q + cr.t * d : q;
-                                const bool at_entry = cr.t == 0.0 && start_patch >= 0 &&
-                                                      &cr == &crossings.front();
-                                const int near_side = cr.front_first ? 1 : -1, far_side = -near_side;
-                                const int patch_near =
-                                    at_entry ? start_patch : patches.find(cr.piece, near_side, point, -1);
-                                const int patch_far =
-                                    at_entry ? -1 : patches.find(cr.piece, far_side, point, -1);
-                                // A partly covered surface: the crossing is there only where the
-                                // surface is (the kind's own answer at the point).
-                                Answer known;
-                                bool have_known = false;
-                                const bool non_uniform =
-                                    patch_near >= 0 && !patches.patch(patch_near).uniform;
-                                if (partial[static_cast<std::size_t>(cr.piece)] || non_uniform) {
-                                    have_known = event_at(cr.piece, point,
-                                                          0.5 * (previous_point + point), d,
-                                                          at_entry ? &entering : nullptr, &known);
-                                    if (!have_known && partial[static_cast<std::size_t>(cr.piece)]) {
-                                        continue;  // a hole: no crossing
-                                    }
+                            walk(c, End{Kind::IN, static_cast<int>(i)}, q, d, w, crossings, start_patch,
+                                 &entering, leaves, exit, -1, 0, -1);
+                        }
+                    }
+                }
+            }
+
+            // The states no line reaches. A patch that the lattice's lines of the in-entries pass
+            // between (a sliver at a facet's corner, a piece of a curved surface smaller than the
+            // lines' spacing) has no arrival: no row to balance and no light, a dark spot. The tables
+            // are symmetric (a segment counts for both its ends), so such a state makes lines of its
+            // OWN, from the centroid of each fragment of its patch, l_d x l_d directions in each square
+            // of the state (a uniform side's state holds all K x K), with the state's exact measure
+            // shared over them: the
+            // segments they make are booked as any other (the balance then scales the row to the
+            // measure). A side of squares takes the lines of the square that is unreached, in
+            // the directions that leave the fragment's own plane; a surface lying in a face keeps
+            // the in-entries' lines.
+            std::vector<int> unreached;
+            {
+                std::vector<Real> reached(static_cast<std::size_t>(nA), 0.0);
+                for (const Collector& c : collectors) {
+                    for (int a = 0; a < nA; ++a) {
+                        reached[static_cast<std::size_t>(a)] += c.arrived[static_cast<std::size_t>(a)];
+                    }
+                }
+                for (int a = 0; a < nA; ++a) {
+                    const Patch& P = patches.patch(patches.patch_of_arriving(a));
+                    if (!(reached[static_cast<std::size_t>(a)] > 0.0) && !P.box && P.face < 0) {
+                        unreached.push_back(a);
+                    }
+                }
+            }
+            tau.unreached_states = static_cast<long>(unreached.size());
+#pragma omp parallel for schedule(dynamic, 4)
+            for (long u = 0; u < static_cast<long>(unreached.size()); ++u) {
+                Collector& c = collectors[static_cast<std::size_t>(omp_get_thread_num())];
+                const int a = unreached[static_cast<std::size_t>(u)];
+                const int patch_index = patches.patch_of_arriving(a);
+                const Patch& P = patches.patch(patch_index);
+                const int l = patches.leaving_of(a);
+                const Real measure = patches.state_measure(l);
+                const int squares = P.uniform ? K * K : 1;
+                const int own_square = a - patches.arriving_first(patch_index);
+                std::vector<std::pair<Real, int>> hits;
+                std::vector<Crossing> crossings;
+                for (const int fi : P.fragments) {
+                    const Fragment& fr = patches.fragments()[static_cast<std::size_t>(fi)];
+                    if (fr.entry_piece >= 0 || !(fr.area > 0.0)) {
+                        continue;
+                    }
+                    const Piece& source_piece = pieces[static_cast<std::size_t>(fr.piece)];
+                    const Frame side_frame = P.side > 0 ? source_piece.frame
+                                                        : Frame{source_piece.frame.t1, -1.0 * source_piece.frame.t2,
+                                                                -1.0 * source_piece.frame.m};
+                    const Vec3 q = fr.centroid;
+                    for (int k = 0; k < squares; ++k) {
+                        const int square = P.uniform ? k : own_square;
+                        const int iu = square % K, iv = square / K;
+                        for (int b = 0; b < l_d; ++b) {
+                            for (int aa = 0; aa < l_d; ++aa) {
+                                const Vec2 sq{(iu + (aa + DIRECTION_SHIFT.x) / l_d) / K,
+                                              (iv + (b + DIRECTION_SHIFT.y) / l_d) / K};
+                                const Vec3 d = face_square_direction(P.uniform ? side_frame : P.frame, sq, true);
+                                if (!(dot(d, side_frame.m) > 0.0)) {
+                                    continue;  // below the fragment's own plane
                                 }
-                                c.crossings += 1;
-                                End near_end{Kind::SINK, 0};
-                                if (patch_near >= 0) {
-                                    const int s = patches.arriving_state(patch_near, -1.0 * d);
-                                    if (s >= 0) {
-                                        near_end = {Kind::ARRIVE, s};
-                                    } else {
-                                        c.unplaced += 1;
+                                const Real w = measure / static_cast<Real>(squares) * (fr.area / P.area) /
+                                               (static_cast<Real>(l_d) * l_d);
+                                c.lines += 1;
+                                RayExit exit;
+                                const bool leaves = ray_exit(geometry, q, d, exit);
+                                const Real tmax = leaves ? std::max<Real>(exit.distance, 0.0)
+                                                         : std::numeric_limits<Real>::infinity();
+                                tree.all_hits(q, d, tmax, &hits);
+                                crossings.clear();
+                                for (const auto& [t, j] : hits) {
+                                    if (t <= SELF_HIT) {
+                                        continue;  // the surface the line starts on
                                     }
+                                    crossings.push_back(
+                                        {t, j, dot(d, pieces[static_cast<std::size_t>(j)].frame.m) < 0.0});
                                 }
-                                End far_end{Kind::SINK, 0};
-                                if (patch_far >= 0) {
-                                    const int s = patches.leaving_state(patch_far, d);
-                                    if (s >= 0) {
-                                        far_end = {Kind::LEAVE, s};
-                                    } else {
-                                        c.unplaced += 1;
-                                    }
-                                }
-                                const bool matter = met.mesh >= 0 && opaque.at(met.mesh) != 0;
-                                if (depth == 0) {
-                                    const Real gap_length = length(point - previous_point);
-                                    medium_gap(c, previous, near_end, w, previous_point, d, gap_length);
-                                    // What arrives at a state is the line's whole weight: the part
-                                    // that passed (from the state that began the gap, an in-entry's
-                                    // or a leaving state's) and the part the boxes collided. The
-                                    // part that comes from the sink is only the collided one.
-                                    const Real through = std::exp(-sigma * gap_length);
-                                    const bool from_real =
-                                        previous.kind == Kind::IN || previous.kind == Kind::LEAVE;
-                                    if (near_end.kind == Kind::ARRIVE) {
-                                        if (from_real) {
-                                            arrival(c, near_end.index, patch_near, cr.piece, near_side,
-                                                    point, d, previous_point, w * through,
-                                                    at_entry ? &entering : nullptr,
-                                                    have_known ? &known : nullptr,
-                                                    previous.kind == Kind::IN);
-                                        }
-                                        if (through < 1.0) {
-                                            arrival(c, near_end.index, patch_near, cr.piece, near_side,
-                                                    point, d, previous_point, w * (1.0 - through),
-                                                    at_entry ? &entering : nullptr,
-                                                    have_known ? &known : nullptr, false);
-                                        }
-                                    }
-                                    if (previous.kind == Kind::LEAVE) {
-                                        if (near_end.kind == Kind::ARRIVE) {
-                                            arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                                    previous_piece, previous_side, previous_point,
-                                                    -1.0 * d, point, w * through, nullptr, nullptr, false);
-                                        }
-                                        if (through < 1.0) {
-                                            arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                                    previous_piece, previous_side, previous_point,
-                                                    -1.0 * d, point, w * (1.0 - through), nullptr, nullptr,
-                                                    false);
-                                        }
-                                    }
-                                }
-                                if (matter) {
-                                    int& n = inside[met.mesh];
-                                    const int before = n;
-                                    n = cr.front_first ? n + 1 : std::max(0, n - 1);
-                                    depth += n - before;
-                                }
-                                previous = far_end;
-                                previous_point = point;
-                                previous_piece = cr.piece;
-                                previous_side = far_side;
-                                previous_patch = patch_far;
-                            }
-                            if (leaves && depth == 0) {
-                                const FaceGeometry& out_face =
-                                    geometry.faces[static_cast<std::size_t>(exit.face)];
-                                End end{Kind::SINK, 0};
-                                bool held = in_footprint(out_face, exit.st);
-                                if (held && face_partial[static_cast<std::size_t>(exit.face)]) {
-                                    // A hole lets the line out: the kind's own answer from the
-                                    // middle of the gap says whether it leaves there.
-                                    Discard discard;
-                                    Line probe;
-                                    probe.start = Line::Start::INSIDE;
-                                    probe.origin = 0.5 * (previous_point + exit.point);
-                                    probe.direction = d;
-                                    probe.weight = {1.0, 1.0, 1.0};
-                                    const Answer through = lines.rays.answer(probe, discard);
-                                    held = !(through.kind == Answer::Kind::PASS &&
-                                             through.face == exit.face);
-                                }
-                                if (!held) {
-                                    const int out = locator.find(exit.face, exit.st, d);
-                                    if (out >= 0) {
-                                        end = {Kind::OUT, out};
-                                    } else {
-                                        c.unplaced += 1;
-                                    }
-                                }
-                                const Real gap_length = length(exit.point - previous_point);
-                                medium_gap(c, previous, end, w, previous_point, d, gap_length);
-                                if (previous.kind == Kind::LEAVE) {
-                                    const Real through = std::exp(-sigma * gap_length);
-                                    if (end.kind == Kind::OUT) {
-                                        arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                                previous_piece, previous_side, previous_point, -1.0 * d,
-                                                exit.point, w * through, nullptr, nullptr, true);
-                                    }
-                                    if (through < 1.0) {
-                                        arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                                previous_piece, previous_side, previous_point, -1.0 * d,
-                                                exit.point, w * (1.0 - through), nullptr, nullptr, false);
-                                    }
-                                }
+                                walk(c, End{Kind::LEAVE, l}, q, d, w, crossings, -1, nullptr, leaves,
+                                     exit, fr.piece, P.side, patch_index);
                             }
                         }
                     }

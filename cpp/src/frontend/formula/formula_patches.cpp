@@ -1003,6 +1003,9 @@ namespace bolt {
                         half[k] = hi[k] > lo[k] ? 0.5 * (hi[k] - lo[k]) : Real(0.0);
                     }
                 }
+                // ONE scale for the three channels (a limiter per channel would change the colour):
+                // the smallest of the channels' scales.
+                Real scale = 1.0;
                 for (int c = 0; c < 3; ++c) {
                     const auto at = [&](Colour& v) -> Real& { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
                     const Real have = std::max<Real>(c == 0 ? own.x : c == 1 ? own.y : own.z, 0.0);
@@ -1011,10 +1014,12 @@ namespace bolt {
                         reach += std::abs(at(g[k])) * half[k];
                     }
                     if (reach > have) {
-                        const Real f = have / reach;
-                        for (int k = 0; k < 2; ++k) {
-                            at(g[k]) *= f;
-                        }
+                        scale = std::min<Real>(scale, have / reach);
+                    }
+                }
+                if (scale < 1.0) {
+                    for (int k = 0; k < 2; ++k) {
+                        g[k] = scale * g[k];
                     }
                 }
                 (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = g[0];

@@ -70,8 +70,10 @@ namespace bolt {
             }
 
             // The slopes of one element (`axes` of them) limited so that the linear light stays
-            // non-negative on it: per channel, the sum of |g_a| h_a / 2 at most the element's density.
+            // non-negative on it: per channel, the sum of |g_a| h_a / 2 at most the element's density;
+            // ONE scale for the three channels (the smallest), so the limiter never changes a colour.
             void limit(const Colour& own, const std::array<Real, 4>& width, int axes, Colour* g) {
+                Real scale = 1.0;
                 for (int c = 0; c < 3; ++c) {
                     const auto at = [&](const Colour& v) -> Real { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
                     Real reach = 0.0;
@@ -80,10 +82,12 @@ namespace bolt {
                     }
                     const Real have = std::max<Real>(at(own), 0.0);
                     if (reach > have) {
-                        const Real f = reach > 0.0 ? have / reach : Real(0.0);
-                        for (int a = 0; a < axes; ++a) {
-                            (c == 0 ? g[a].x : c == 1 ? g[a].y : g[a].z) *= f;
-                        }
+                        scale = std::min<Real>(scale, have / reach);
+                    }
+                }
+                if (scale < 1.0) {
+                    for (int a = 0; a < axes; ++a) {
+                        g[a] = scale * g[a];
                     }
                 }
             }

@@ -113,6 +113,7 @@ namespace bolt {
                 l.balance_max = std::max<double>(l.balance_max, tau.balance_factor_max);
                 l.balance_unscaled_entries += tau.balance_unscaled_entries;
                 l.balance_unscaled_states += tau.balance_unscaled_states;
+                l.unreached_states += tau.unreached_states;
                 l.mass_branches += tau.mass_branches;
                 l.mass_wide += tau.mass_wide;
                 l.mass_narrow += tau.mass_narrow;
