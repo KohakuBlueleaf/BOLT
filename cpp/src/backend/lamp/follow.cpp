@@ -152,10 +152,21 @@ namespace bolt {
             if (setting != ShareSetting::NEEDED) {
                 return out;
             }
+            // The statistic of a bundle at a piece is BY CHANNEL (the share is the largest of the
+            // three: a red light on one half and a green light on the other with equal totals is
+            // even in the mean over the channels and a jump in each), and BY POSITION: each real event
+            // is counted ONCE (its weight, its square), in the position quarter of its point, the
+            // degrees of freedom those of the position classes (position_stat). Only an event whose
+            // response depends on its arriving direction (EventRecord::directional) is also counted,
+            // once, in ONE joint (position, direction) class of the sub-cells (beam_stat's own form).
             struct Bundle {
-                BeamCount count;
+                bool made = false, directional = false;
+                std::array<PositionCount, 3> position;
+                std::array<BinCount, 3> pooled;
+                std::array<BeamCount, 3> joint;
+                std::array<BinCount, 3> pooled_joint;
                 SubShares measure{};
-                BinCount pooled;
+                std::array<Real, 4> position_measure{};
                 std::vector<Real> pooled_measure;
             };
             // Pass 1: the pooled sums by (bundle, cell, piece), for the grid's side.
@@ -176,24 +187,39 @@ namespace bolt {
                 Bundle& b = bundles[key];
                 const std::array<Real, 2>& sq = sums.at(key);
                 const PieceGrid& grid = cells.grid(e.piece, grid_side(sq[0] * sq[0] / sq[1], 1));
-                if (b.pooled.bin.empty()) {
+                if (!b.made) {
+                    b.made = true;
                     b.measure = cells.measure(true, first_out);
-                    b.pooled = BinCount(grid.side * grid.side);
+                    for (int s = 0; s < SUB_CELLS; ++s) {
+                        b.position_measure[static_cast<std::size_t>(s % 4)] += b.measure[static_cast<std::size_t>(s)];
+                    }
+                    for (int ch = 0; ch < 3; ++ch) {
+                        b.pooled[static_cast<std::size_t>(ch)] = BinCount(grid.side * grid.side);
+                        b.pooled_joint[static_cast<std::size_t>(ch)] = BinCount(grid.side * grid.side);
+                    }
                     b.pooled_measure = grid.measure;
                 }
-                const Real w = mean_weight(e.weight);
-                // The bundle is placed by position: its weight is shared over the four direction
-                // quarters of the sub-cell (the event is a point of the piece; its arriving direction
-                // is the lines', not the patch's).
+                // The event is a point of the piece, counted ONCE by position (the index of the
+                // sub-cell modulo 4 does not depend on the direction given).
                 const int position = cells.of(true, first_out, e.st, Vec3{0.0, 0.0, 1.0}) % 4;
-                for (int quarter = 0; quarter < 4; ++quarter) {
-                    b.count.add(position + 4 * quarter, 0.25 * w);
+                const int at = grid.cell(e.st);
+                int joint = -1;
+                if (e.directional) {
+                    b.directional = true;
+                    joint = cells.of(true, first_out, e.st, e.local_direction);
                 }
-                b.pooled.add(grid.cell(e.st), w);
+                for (int ch = 0; ch < 3; ++ch) {
+                    const Real w = ch == 0 ? e.weight.x : ch == 1 ? e.weight.y : e.weight.z;
+                    b.position[static_cast<std::size_t>(ch)].add(position, w);
+                    b.pooled[static_cast<std::size_t>(ch)].add(at, w);
+                    if (joint >= 0) {
+                        b.joint[static_cast<std::size_t>(ch)].add(joint, w);
+                        b.pooled_joint[static_cast<std::size_t>(ch)].add(at, w);
+                    }
+                }
             }
             for (const auto& [key, b] : bundles) {
                 const int cell = key[1], piece = key[2];
-                const BeamStat stat = beam_stat(b.count, b.measure, b.pooled, b.pooled_measure);
                 const CellEntries& en = scene.cell_entries[static_cast<std::size_t>(cell)];
                 Real spread = 0.0;
                 if (receiver != nullptr) {
@@ -207,8 +233,21 @@ namespace bolt {
                 }
                 // Several bundles on one piece (several pencils, several origins): the largest share
                 // any of them needs (a sharp bundle must go on as lines whatever the others do).
+                // The share of the bundle is the largest of its three channels' (and, where an event
+                // depends on its direction, of the joint statistic's); only then the maximum over bundles.
+                Real need = 0.0;
+                for (std::size_t ch = 0; ch < 3; ++ch) {
+                    const BeamStat by_position =
+                        position_stat(b.position[ch], b.position_measure, b.pooled[ch], b.pooled_measure);
+                    need = std::max(need, ray_share(setting, true, &by_position, spread));
+                    if (b.directional) {
+                        const BeamStat by_joint =
+                            beam_stat(b.joint[ch], b.measure, b.pooled_joint[ch], b.pooled_measure);
+                        need = std::max(need, ray_share(setting, true, &by_joint, spread));
+                    }
+                }
                 Real& r = out.r[static_cast<std::size_t>(cell)][static_cast<std::size_t>(piece)];
-                r = std::max(r, ray_share(setting, true, &stat, spread));
+                r = std::max(r, need);
             }
             return out;
         }

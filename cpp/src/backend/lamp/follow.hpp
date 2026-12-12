@@ -188,12 +188,33 @@ namespace bolt {
             int cell = -1, piece = -1, bundle = 0;
             Vec2 st;
             Colour weight{};
+            // Only where the event's response depends on the arriving direction (a glossy lobe, not a
+            // diffuse side): the arriving direction in the cell's frame; the event then also counts, ONCE,
+            // in one joint (position, direction) class of the piece's 16 sub-cells. false (the default,
+            // and every event of a uniform side): the event is counted by position only. Set by the
+            // cell's declaration, which no cell makes yet.
+            bool directional = false;
+            Vec3 local_direction{};
         };
 
         // The share e of an event with a row, by cell and entry piece (empty: none known): the
         // same ray_share as an exit's, NEEDED: the smallest share at which the field share's bias
         // (the arriving bundle's unevenness over the piece's sub-cells times the receivers'
         // spread) is down to the lines' noise. `forced` >= 0 is a constant for comparison only.
+        //
+        // WHAT ONE SHARE A PIECE CANNOT EXPRESS. The share is ONE number for the whole piece, and
+        // the field-law line it keeps goes on with every line scaled alike. The field then holds
+        // (1 - e) of what arrived, in every sub-cell, in the proportion of the arrival; the lines hold e
+        // of it in the same proportion. What a bundle makes necessary is not that: the largest part of
+        // the arrival that is UNIFORM over the piece (a = min over sub-cells of x_s / e_s, field a e_s,
+        // lines x_s - a e_s) needs a share by sub-cell, 1 - a e_s / x_s. Counter-example: two
+        // sub-cells of equal measure, arrival (0.75, 0.25): the uniform part is (0.25, 0.25) and the
+        // lines are (0.5, 0); a share 0.5 on every line gives lines (0.375, 0.125) and a field
+        // (0.375, 0.125), non-uniform: the field keeps the pattern the share was to take off. A
+        // constant share reduces the field's bias by (1 - e) at best, it never removes it where e < 1;
+        // it can only be a bound that is paid in lines (take enough that (1 - e) times the bias is below
+        // the noise), never the exact split. The exact split (a share by sub-cell, or drawing the
+        // residual) needs a table by sub-cell and per channel; it is not written here.
         struct EventShares {
             std::vector<std::vector<Real>> r;
             Real forced = -1.0;

@@ -75,6 +75,18 @@ namespace bolt {
         return out;
     }
 
+    BeamStat position_stat(const PositionCount& own, const std::array<Real, 4>& measure,
+                           const BinCount& pooled, const std::vector<Real>& pooled_measure) {
+        const Raw quarters = raw_estimate(own.bin.data(), measure.data(), own.bin.size(), own.sum, own.square);
+        const Raw grid = raw_estimate(pooled.bin.data(), pooled_measure.data(), pooled.bin.size(),
+                                      pooled.sum, pooled.square);
+        BeamStat out;
+        out.n_eff = quarters.n_eff;
+        out.spread = std::max(grid.carries() ? grid.spread : Real(0.0),
+                              quarters.carries() ? quarters.spread : Real(0.0));
+        return out;
+    }
+
     Real table_effect(const std::vector<Real>& table, int rows_count, int classes, bool lines, Real* noise) {
         const std::size_t k_count = static_cast<std::size_t>(classes);
         const std::size_t n_rows = static_cast<std::size_t>(rows_count);

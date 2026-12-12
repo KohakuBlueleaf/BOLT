@@ -100,6 +100,22 @@ namespace bolt {
         }
     };
 
+    // The events of a bundle that arrive at a piece, counted BY POSITION only: each real event once
+    // (its weight w into the sum, w^2 into the square), in the position quarter (pu + 2 pv, the
+    // index of a sub-cell modulo 4) of its point. An event with a row of a uniform (diffuse) side has no
+    // arriving direction that matters to its row, so its statistic has the degrees of freedom of the
+    // position classes (the cells of positive measure less one), never those of the 16 sub-cells and
+    // never four copies of one event as four observations (n_eff would be four times too large).
+    struct PositionCount {
+        std::array<Real, 4> bin{};
+        Real sum = 0.0, square = 0.0;
+        void add(int position, Real weight) {
+            bin[static_cast<std::size_t>(position)] += weight;
+            sum += weight;
+            square += weight * weight;
+        }
+    };
+
     // Weights of lines by cell of a grid, the sum and the sum of squares.
     struct BinCount {
         std::vector<Real> bin;
@@ -146,6 +162,14 @@ namespace bolt {
     // n_eff is the entry's own. No estimate within its own noise gives a spread.
     BeamStat beam_stat(const BeamCount& own, const SubShares& measure, const BinCount& pooled,
                        const std::vector<Real>& pooled_measure);
+
+    // The same for a bundle of EVENTS counted by position (PositionCount): the position quarters of
+    // the piece, `measure` their shares of the piece's measure, and the pooled grid as in beam_stat.
+    // n_eff = (sum w)^2 / sum w^2 over the events, each counted once; the spread is the larger of the
+    // two position estimates (the quarters' and the grid's, which is the finer version of the same
+    // thing: they are not added), each used only above SIGNIFICANT_SDS of its own standard deviation.
+    BeamStat position_stat(const PositionCount& own, const std::array<Real, 4>& measure,
+                           const BinCount& pooled, const std::vector<Real>& pooled_measure);
 
     // The effect size of a table of `rows` rows (the cells of an entry) and `classes`
     // columns (what the receiver does with a unit of light that lands in the sub-cell), stored
