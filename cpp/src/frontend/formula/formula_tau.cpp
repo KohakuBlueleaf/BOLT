@@ -1,0 +1,674 @@
+#include "formula_tau.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <memory>
+#include <omp.h>
+#include <unordered_map>
+
+#include "formula_geometry.hpp"
+#include "formula_law.hpp"
+#include "formula_phase.hpp"
+#include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
+#include "bolt/scene/base_colour.hpp"
+#include "bolt/unified/locate.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        namespace {
+
+            // The shifts of the lattices: a fixed irrational part of a cell, so that no line runs
+            // along an edge or a corner of the content or of a square (a null set that rounding
+            // would decide). Regular, not random: the same for every cell.
+            constexpr Vec2 POSITION_SHIFT{0.6180339887498949, 0.4142135623730951};
+            constexpr Vec2 DIRECTION_SHIFT{0.4142135623730951, 0.6180339887498949};
+
+            struct Position2 {
+                Vec2 st;
+                Real weight = 0.0;
+            };
+
+            int lattice_side(Real share, int l_p) {
+                const Real count = std::max<Real>(1.0, std::round(static_cast<Real>(l_p) * l_p * share));
+                return std::max(1, static_cast<int>(std::ceil(std::sqrt(count))));
+            }
+
+            // The lattice of a piece of a face: each polygon fanned into triangles, each triangle
+            // its own lattice by the area-preserving map, its count in proportion to its share of
+            // the piece's area and never less than one.
+            std::vector<Position2> piece_positions(const EntryPiece& pc, const FaceGeometry& face,
+                                                   int l_p) {
+                Real total = 0.0;
+                for (const Polygon& poly : pc.polygons) {
+                    total += area(poly);
+                }
+                std::vector<Position2> out;
+                for (const Polygon& poly : pc.polygons) {
+                    for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+                        const Real at = 0.5 * std::abs(cross(poly[i] - poly[0], poly[i + 1] - poly[0]));
+                        if (!(at > 0.0)) {
+                            continue;
+                        }
+                        const int a = lattice_side(at / total, l_p);
+                        for (int v = 0; v < a; ++v) {
+                            for (int u = 0; u < a; ++u) {
+                                out.push_back(
+                                    {triangle_map(poly[0], poly[i], poly[i + 1],
+                                                  (u + POSITION_SHIFT.x) / a, (v + POSITION_SHIFT.y) / a),
+                                     at * face.scale() / (static_cast<Real>(a) * a)});
+                            }
+                        }
+                    }
+                }
+                return out;
+            }
+
+            // A state at the end of a segment: of the source side an in-entry, a leaving state
+            // or the sink; of the destination side an arriving state, an out-entry or the sink.
+            struct End {
+                enum class Kind { IN, LEAVE, ARRIVE, OUT, SINK } kind = Kind::SINK;
+                int index = 0;
+            };
+
+            struct Triple {
+                int source, destination;
+                Real weight;
+            };
+
+            // What one thread collects.
+            struct Collector {
+                std::vector<Triple> triples;
+                std::vector<std::pair<int, Real>> sinks;
+                std::vector<Real> arrived, arrived_x;
+                std::vector<Colour> albedo;
+                std::unordered_map<std::uint64_t, Colour> law, law_x;
+                long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0;
+            };
+
+            struct Discard : Receiver {
+                void add(const Unknown&, Colour) override {}
+            };
+
+            bool in_footprint(const FaceGeometry& face, Vec2 st) {
+                for (const Polygon& poly : face.footprint) {
+                    if (holds_half_open(poly, st)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            struct Crossing {
+                Real t = 0.0;
+                int piece = -1;
+                bool front_first = true;
+            };
+
+        }  // namespace
+
+        Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin,
+                        const PatchSet& patches, const std::vector<Piece>& pieces,
+                        const CellEntries& entries, const FormulaCounts& counts) {
+            const CellGeometry& geometry = lines.geometry;
+            const int K = geometry.K, l_p = counts.l_p, l_d = counts.l_d;
+            const Real pi_over = PI / static_cast<Real>(K * K);
+            const int nin = entries.in_count(), nA = patches.arriving_count(),
+                      nL = patches.leaving_count();
+            Tau tau;
+            const EntryLocator locator(geometry, entries);
+
+            // The tree over the content that lies in no face; which meshes are opaque matter
+            // (no light inside) and which pieces are partly covered (a hole there is no crossing).
+            std::vector<std::array<Vec3, 3>> triangles;
+            std::vector<int> plane, members;
+            std::vector<char> partial;
+            std::map<int, char> opaque;
+            for (std::size_t j = 0; j < pieces.size(); ++j) {
+                triangles.push_back(pieces[j].p);
+                plane.push_back(pieces[j].plane);
+                if (pieces[j].face < 0) {
+                    members.push_back(static_cast<int>(j));
+                }
+                const Material& m = scene.materials[static_cast<std::size_t>(pieces[j].material)];
+                partial.push_back(m.opacity.partial() ? 1 : 0);
+                if (pieces[j].mesh >= 0) {
+                    char& o = opaque.emplace(pieces[j].mesh, char(1)).first->second;
+                    if (m.transmission > 0.0) {
+                        o = 0;
+                    }
+                }
+            }
+            const TriangleTree tree(triangles, plane, members);
+            // The faces that hold a partly covered surface: where it holds, the line may pass
+            // through a hole of it (the kind's own answer says).
+            std::vector<char> face_partial(geometry.faces.size(), 0);
+            for (std::size_t j = 0; j < pieces.size(); ++j) {
+                if (pieces[j].face >= 0 && partial[j]) {
+                    face_partial[static_cast<std::size_t>(pieces[j].face)] = 1;
+                }
+            }
+            std::vector<Frame> face_frame;
+            for (const FaceGeometry& f : geometry.faces) {
+                face_frame.push_back(f.frame());
+            }
+            std::vector<std::vector<Position2>> piece_lattice(entries.pieces.size());
+#pragma omp parallel for schedule(dynamic, 4)
+            for (long p = 0; p < static_cast<long>(entries.pieces.size()); ++p) {
+                const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
+                piece_lattice[static_cast<std::size_t>(p)] =
+                    piece_positions(pc, geometry.faces[static_cast<std::size_t>(pc.face)], l_p);
+            }
+
+            // The reverse states of the faces.
+            const auto reverse_out = [&](int i) {
+                const EntryRef r = entries.in_ref[static_cast<std::size_t>(i)];
+                return entries.out_group[static_cast<std::size_t>(r.piece)].first +
+                       reversed_square(r.square, K);
+            };
+            const auto reverse_in = [&](int o) {
+                const EntryRef r = entries.out_ref[static_cast<std::size_t>(o)];
+                return entries.in_group[static_cast<std::size_t>(r.piece)].first +
+                       reversed_square(r.square, K);
+            };
+
+            const int threads = omp_get_max_threads();
+            std::vector<Collector> collectors(static_cast<std::size_t>(threads));
+            for (Collector& c : collectors) {
+                c.arrived.assign(static_cast<std::size_t>(nA), 0.0);
+                c.arrived_x.assign(static_cast<std::size_t>(nA), 0.0);
+                c.albedo.assign(static_cast<std::size_t>(nA), Colour{});
+            }
+
+            using Kind = End::Kind;
+            const auto source_of = [&](const End& e) {
+                return e.kind == Kind::IN ? e.index : nin + e.index;
+            };
+            const auto destination_of = [&](const End& e) {
+                return e.kind == Kind::ARRIVE ? e.index : nA + e.index;
+            };
+            // The source state that is the reverse of a destination state.
+            const auto reverse_source = [&](const End& e) {
+                return e.kind == Kind::OUT ? reverse_in(e.index)
+                                           : nin + patches.leaving_of(e.index);
+            };
+
+            // The segment from `a` to `b` with the weight w: G[b, a] and the reverse's.
+            const auto add_gap = [&](Collector& c, const End& a, const End& b, Real w) {
+                if (a.kind == Kind::SINK && b.kind == Kind::SINK) {
+                    return;
+                }
+                c.segments += 1;
+                if (b.kind == Kind::SINK) {
+                    c.sinks.push_back({source_of(a), w});
+                    return;
+                }
+                if (a.kind == Kind::SINK) {
+                    c.sinks.push_back({reverse_source(b), w});
+                    return;
+                }
+                c.triples.push_back({source_of(a), destination_of(b), w});
+                const int destination_back =
+                    a.kind == Kind::IN ? nA + reverse_out(a.index) : patches.arriving_of(a.index);
+                c.triples.push_back({reverse_source(b), destination_back, w});
+            };
+
+            // The medium (9.5): along a gap of length L in free space from `a` to `b`, the flights
+            // between its two ends and the boxes it crosses, in closed form (VOL), each added by
+            // add_gap (so counted for both its ends). t is measured from the gap's start.
+            const Real sigma = patches.sigma();
+            const auto series = [](Real x) {
+                // x + expm1(-x) = x^2/2 - x^3/6 + ...: the flights that start and collide in one box.
+                return x < 0.1 ? x * x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0)))
+                               : x + std::expm1(-x);
+            };
+            const auto medium_gap = [&](Collector& c, const End& a, const End& b, Real w, Vec3 o,
+                                        Vec3 d, Real length) {
+                if (!(sigma > 0.0) || !(length > 0.0)) {
+                    add_gap(c, a, b, w);
+                    return;
+                }
+                add_gap(c, a, b, w * std::exp(-sigma * length));
+                thread_local std::vector<PatchSet::BoxPiece> pieces_here;
+                patches.segment_boxes(o, d, length, &pieces_here);
+                const std::vector<PatchSet::BoxPiece> boxes = pieces_here;
+                std::vector<End> leave(boxes.size()), arrive(boxes.size());
+                for (std::size_t i = 0; i < boxes.size(); ++i) {
+                    if (boxes[i].box >= 0) {
+                        const int l = patches.leaving_state(boxes[i].box, d);
+                        const int r = patches.arriving_state(boxes[i].box, -1.0 * d);
+                        leave[i] = {Kind::LEAVE, l};
+                        arrive[i] = {Kind::ARRIVE, r};
+                    }
+                }
+                const auto e = [&](Real x) { return std::exp(-sigma * x); };
+                for (std::size_t i = 0; i < boxes.size(); ++i) {
+                    const Real t1 = boxes[i].t1, t2 = boxes[i].t2;
+                    add_gap(c, a, arrive[i], w * (e(t1) - e(t2)));
+                    add_gap(c, leave[i], b, w * (e(length - t2) - e(length - t1)));
+                    add_gap(c, leave[i], arrive[i], w * series(sigma * (t2 - t1)));
+                    for (std::size_t j = i + 1; j < boxes.size(); ++j) {
+                        const Real t3 = boxes[j].t1, t4 = boxes[j].t2;
+                        add_gap(c, leave[i], arrive[j],
+                                w * (e(t3 - t2) - e(t4 - t2) - e(t3 - t1) + e(t4 - t1)));
+                    }
+                }
+            };
+
+            // An arrival at the arriving state `a` of `patch` (side `side` of `piece`) at
+            // `point`, travelling along `travel`, the other end of its segment at `other`.
+            const auto albedo_at = [&](int piece, Vec3 point) {
+                const Piece& pc = pieces[static_cast<std::size_t>(piece)];
+                return base_colour(scene, pc.triangle,
+                                   barycentric(scene.triangles[static_cast<std::size_t>(pc.triangle)].p,
+                                               point + world_origin));
+            };
+            // The triangle kind's event at `piece`, met by a line from `from` along `travel`
+            // (or the entering line given): false when the first meeting is not that piece at
+            // that distance (a hole of a partly covered surface).
+            const auto event_at = [&](int piece, Vec3 point, Vec3 from, Vec3 travel, const Line* entering,
+                                      Answer* out) {
+                Discard discard;
+                Line line;
+                if (entering) {
+                    line = *entering;
+                } else {
+                    line.start = Line::Start::INSIDE;
+                    line.origin = from;
+                    line.direction = travel;
+                }
+                line.carries = Line::Carries::LIGHT;
+                line.weight = {1.0, 1.0, 1.0};
+                *out = lines.rays.answer(line, discard);
+                if (out->kind != Answer::Kind::EVENT ||
+                    static_cast<int>(out->visibility.key) != piece) {
+                    return false;
+                }
+                if (entering) {
+                    return out->distance == 0.0;
+                }
+                const Real expected = length(point - line.origin);
+                return std::abs(out->distance - expected) <=
+                       numerics().pencil_distance_round * expected;
+            };
+            const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
+                                     Vec3 travel, Vec3 other, Real w, const Line* entering,
+                                     const Answer* known, bool from_entry) {
+                c.arrivals += 1;
+                c.arrived[static_cast<std::size_t>(a)] += w;
+                if (from_entry) {
+                    c.arrived_x[static_cast<std::size_t>(a)] += w;
+                }
+                const Patch& P = patches.patch(patch);
+                if (P.uniform) {
+                    c.albedo[static_cast<std::size_t>(a)] =
+                        c.albedo[static_cast<std::size_t>(a)] + w * albedo_at(piece, point);
+                    return;
+                }
+                Answer ans;
+                if (known) {
+                    ans = *known;
+                } else if (!event_at(piece, point, 0.5 * (other + point), travel, entering, &ans)) {
+                    return;
+                }
+                const Response r = respond(lines.rays, ans.handle, ans.lines, counts.l_u);
+                const Piece& pc = pieces[static_cast<std::size_t>(piece)];
+                for (const std::vector<LawLine>* set : {&r.branches, &r.density}) {
+                    const bool density = set == &r.density;
+                    for (const LawLine& line : *set) {
+                        const int out_side = dot(line.direction, pc.frame.m) >= 0.0 ? 1 : -1;
+                        const int q = out_side == side ? patch
+                                                       : patches.find(piece, out_side, point, -1);
+                        const int l = q >= 0 ? patches.leaving_state(q, line.direction) : -1;
+                        if (l < 0) {
+                            c.law_lost += 1;
+                            continue;
+                        }
+                        const std::uint64_t key =
+                            (static_cast<std::uint64_t>(l) << 32) | static_cast<std::uint32_t>(a);
+                        if (from_entry) {
+                            if (density) {
+                                Colour& vx = c.law_x[key];
+                                vx = vx + w * line.weight;
+                            }
+                        } else {
+                            Colour& v = c.law[key];
+                            v = v + w * line.weight;
+                        }
+                    }
+                }
+            };
+
+#pragma omp parallel for schedule(dynamic, 4)
+            for (long i = 0; i < static_cast<long>(nin); ++i) {
+                Collector& c = collectors[static_cast<std::size_t>(omp_get_thread_num())];
+                const EntryRef ref = entries.in_ref[static_cast<std::size_t>(i)];
+                const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(ref.piece)];
+                const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(pc.face)];
+                const Frame& frame = face_frame[static_cast<std::size_t>(pc.face)];
+                const int iu = ref.square % K, iv = ref.square / K;
+                std::vector<std::pair<Real, int>> hits;
+                std::vector<Crossing> crossings;
+                for (const Position2& pos : piece_lattice[static_cast<std::size_t>(ref.piece)]) {
+                    const Vec3 q = face.point(pos.st);
+                    const int start_patch = patches.in_face_patch(ref.piece, pos.st);
+                    const int start_piece =
+                        start_patch >= 0 ? patches.in_face_piece(ref.piece, pos.st) : -1;
+                    for (int b = 0; b < l_d; ++b) {
+                        for (int a = 0; a < l_d; ++a) {
+                            const Vec2 sq{(iu + (a + DIRECTION_SHIFT.x) / l_d) / K,
+                                          (iv + (b + DIRECTION_SHIFT.y) / l_d) / K};
+                            const Vec3 d = face_square_direction(frame, sq, false);
+                            const Real w = pos.weight * pi_over / (static_cast<Real>(l_d) * l_d);
+                            c.lines += 1;
+                            RayExit exit;
+                            const bool leaves = ray_exit(geometry, q, d, exit);
+                            const Real tmax = leaves ? std::max<Real>(exit.distance, 0.0)
+                                                     : std::numeric_limits<Real>::infinity();
+                            tree.all_hits(q, d, tmax, &hits);
+                            crossings.clear();
+                            if (start_patch >= 0) {
+                                crossings.push_back({0.0, start_piece, true});
+                            }
+                            for (const auto& [t, j] : hits) {
+                                crossings.push_back(
+                                    {t, j, dot(d, pieces[static_cast<std::size_t>(j)].frame.m) < 0.0});
+                            }
+                            Line entering;
+                            entering.start = Line::Start::ENTER;
+                            entering.face = pc.face;
+                            entering.st = pos.st;
+                            entering.direction = d;
+                            entering.key = static_cast<std::uint64_t>(i);
+
+                            // The walk along the line: `previous` is the state that begins the
+                            // next gap (the far side of the last crossing; the entry at first).
+                            End previous{Kind::IN, static_cast<int>(i)};
+                            Vec3 previous_point = q;
+                            int previous_piece = -1, previous_side = 0, previous_patch = -1;
+                            int depth = 0;
+                            std::map<int, int> inside;
+                            for (const Crossing& cr : crossings) {
+                                const Piece& met = pieces[static_cast<std::size_t>(cr.piece)];
+                                const Vec3 point = cr.t > 0.0 ? q + cr.t * d : q;
+                                const bool at_entry = cr.t == 0.0 && start_patch >= 0 &&
+                                                      &cr == &crossings.front();
+                                const int near_side = cr.front_first ? 1 : -1, far_side = -near_side;
+                                const int patch_near =
+                                    at_entry ? start_patch : patches.find(cr.piece, near_side, point, -1);
+                                const int patch_far =
+                                    at_entry ? -1 : patches.find(cr.piece, far_side, point, -1);
+                                // A partly covered surface: the crossing is there only where the
+                                // surface is (the kind's own answer at the point).
+                                Answer known;
+                                bool have_known = false;
+                                const bool non_uniform =
+                                    patch_near >= 0 && !patches.patch(patch_near).uniform;
+                                if (partial[static_cast<std::size_t>(cr.piece)] || non_uniform) {
+                                    have_known = event_at(cr.piece, point,
+                                                          0.5 * (previous_point + point), d,
+                                                          at_entry ? &entering : nullptr, &known);
+                                    if (!have_known && partial[static_cast<std::size_t>(cr.piece)]) {
+                                        continue;  // a hole: no crossing
+                                    }
+                                }
+                                c.crossings += 1;
+                                End near_end{Kind::SINK, 0};
+                                if (patch_near >= 0) {
+                                    const int s = patches.arriving_state(patch_near, -1.0 * d);
+                                    if (s >= 0) {
+                                        near_end = {Kind::ARRIVE, s};
+                                    } else {
+                                        c.unplaced += 1;
+                                    }
+                                }
+                                End far_end{Kind::SINK, 0};
+                                if (patch_far >= 0) {
+                                    const int s = patches.leaving_state(patch_far, d);
+                                    if (s >= 0) {
+                                        far_end = {Kind::LEAVE, s};
+                                    } else {
+                                        c.unplaced += 1;
+                                    }
+                                }
+                                const bool matter = met.mesh >= 0 && opaque.at(met.mesh) != 0;
+                                if (depth == 0) {
+                                    const Real gap_length = length(point - previous_point);
+                                    medium_gap(c, previous, near_end, w, previous_point, d, gap_length);
+                                    // What arrives at a state is the line's whole weight: the part
+                                    // that passed (from the state that began the gap, an in-entry's
+                                    // or a leaving state's) and the part the boxes collided. The
+                                    // part that comes from the sink is only the collided one.
+                                    const Real through = std::exp(-sigma * gap_length);
+                                    const bool from_real =
+                                        previous.kind == Kind::IN || previous.kind == Kind::LEAVE;
+                                    if (near_end.kind == Kind::ARRIVE) {
+                                        if (from_real) {
+                                            arrival(c, near_end.index, patch_near, cr.piece, near_side,
+                                                    point, d, previous_point, w * through,
+                                                    at_entry ? &entering : nullptr,
+                                                    have_known ? &known : nullptr,
+                                                    previous.kind == Kind::IN);
+                                        }
+                                        if (through < 1.0) {
+                                            arrival(c, near_end.index, patch_near, cr.piece, near_side,
+                                                    point, d, previous_point, w * (1.0 - through),
+                                                    at_entry ? &entering : nullptr,
+                                                    have_known ? &known : nullptr, false);
+                                        }
+                                    }
+                                    if (previous.kind == Kind::LEAVE) {
+                                        if (near_end.kind == Kind::ARRIVE) {
+                                            arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                                    previous_piece, previous_side, previous_point,
+                                                    -1.0 * d, point, w * through, nullptr, nullptr, false);
+                                        }
+                                        if (through < 1.0) {
+                                            arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                                    previous_piece, previous_side, previous_point,
+                                                    -1.0 * d, point, w * (1.0 - through), nullptr, nullptr,
+                                                    false);
+                                        }
+                                    }
+                                }
+                                if (matter) {
+                                    int& n = inside[met.mesh];
+                                    const int before = n;
+                                    n = cr.front_first ? n + 1 : std::max(0, n - 1);
+                                    depth += n - before;
+                                }
+                                previous = far_end;
+                                previous_point = point;
+                                previous_piece = cr.piece;
+                                previous_side = far_side;
+                                previous_patch = patch_far;
+                            }
+                            if (leaves && depth == 0) {
+                                const FaceGeometry& out_face =
+                                    geometry.faces[static_cast<std::size_t>(exit.face)];
+                                End end{Kind::SINK, 0};
+                                bool held = in_footprint(out_face, exit.st);
+                                if (held && face_partial[static_cast<std::size_t>(exit.face)]) {
+                                    // A hole lets the line out: the kind's own answer from the
+                                    // middle of the gap says whether it leaves there.
+                                    Discard discard;
+                                    Line probe;
+                                    probe.start = Line::Start::INSIDE;
+                                    probe.origin = 0.5 * (previous_point + exit.point);
+                                    probe.direction = d;
+                                    probe.weight = {1.0, 1.0, 1.0};
+                                    const Answer through = lines.rays.answer(probe, discard);
+                                    held = !(through.kind == Answer::Kind::PASS &&
+                                             through.face == exit.face);
+                                }
+                                if (!held) {
+                                    const int out = locator.find(exit.face, exit.st, d);
+                                    if (out >= 0) {
+                                        end = {Kind::OUT, out};
+                                    } else {
+                                        c.unplaced += 1;
+                                    }
+                                }
+                                const Real gap_length = length(exit.point - previous_point);
+                                medium_gap(c, previous, end, w, previous_point, d, gap_length);
+                                if (previous.kind == Kind::LEAVE) {
+                                    const Real through = std::exp(-sigma * gap_length);
+                                    if (end.kind == Kind::OUT) {
+                                        arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                                previous_piece, previous_side, previous_point, -1.0 * d,
+                                                exit.point, w * through, nullptr, nullptr, true);
+                                    }
+                                    if (through < 1.0) {
+                                        arrival(c, patches.arriving_of(previous.index), previous_patch,
+                                                previous_piece, previous_side, previous_point, -1.0 * d,
+                                                exit.point, w * (1.0 - through), nullptr, nullptr, false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The sums G[d, s], by source, in the order of the source and the destination.
+            std::vector<Triple> all;
+            std::vector<Real> sink(static_cast<std::size_t>(nin + nL), 0.0);
+            std::vector<Real> arrived(static_cast<std::size_t>(nA), 0.0);
+            std::vector<Colour> albedo(static_cast<std::size_t>(nA), Colour{});
+            std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0);
+            std::map<std::uint64_t, Colour> law, law_x;
+            for (Collector& c : collectors) {
+                tau.lines += c.lines;
+                tau.crossings += c.crossings;
+                tau.segments += c.segments;
+                tau.unplaced += c.unplaced;
+                tau.arrivals += c.arrivals;
+                tau.law_lost += c.law_lost;
+                all.insert(all.end(), c.triples.begin(), c.triples.end());
+                for (const auto& [source, w] : c.sinks) {
+                    sink[static_cast<std::size_t>(source)] += w;
+                }
+                for (int a = 0; a < nA; ++a) {
+                    arrived[static_cast<std::size_t>(a)] += c.arrived[static_cast<std::size_t>(a)];
+                    albedo[static_cast<std::size_t>(a)] =
+                        albedo[static_cast<std::size_t>(a)] + c.albedo[static_cast<std::size_t>(a)];
+                }
+                for (const auto& [key, v] : c.law) {
+                    Colour& t = law[key];
+                    t = t + v;
+                }
+                for (const auto& [key, v] : c.law_x) {
+                    Colour& t = law_x[key];
+                    t = t + v;
+                }
+                for (int a = 0; a < nA; ++a) {
+                    arrived_x[static_cast<std::size_t>(a)] += c.arrived_x[static_cast<std::size_t>(a)];
+                }
+                c = Collector{};
+            }
+            std::sort(all.begin(), all.end(), [](const Triple& a, const Triple& b) {
+                return a.source != b.source ? a.source < b.source : a.destination < b.destination;
+            });
+            tau.in_columns.resize(static_cast<std::size_t>(nin));
+            tau.leave_columns.resize(static_cast<std::size_t>(nL));
+            const auto column_of = [&](int source) -> Column& {
+                return source < nin ? tau.in_columns[static_cast<std::size_t>(source)]
+                                    : tau.leave_columns[static_cast<std::size_t>(source - nin)];
+            };
+            for (std::size_t k = 0; k < all.size();) {
+                std::size_t m = k;
+                Real w = 0.0;
+                while (m < all.size() && all[m].source == all[k].source &&
+                       all[m].destination == all[k].destination) {
+                    w += all[m].weight;
+                    ++m;
+                }
+                Column& col = column_of(all[k].source);
+                col.nu += w;
+                if (all[k].destination < nA) {
+                    col.arrive.push_back(all[k].destination);
+                    col.arrive_tau.push_back(w);
+                } else {
+                    col.out.push_back(all[k].destination - nA);
+                    col.out_tau.push_back(w);
+                }
+                k = m;
+            }
+            for (int s = 0; s < nin + nL; ++s) {
+                Column& col = column_of(s);
+                col.sink = sink[static_cast<std::size_t>(s)];
+                col.nu += col.sink;
+                if (col.nu > 0.0) {
+                    for (Real& v : col.arrive_tau) {
+                        v /= col.nu;
+                    }
+                    for (Real& v : col.out_tau) {
+                        v /= col.nu;
+                    }
+                    col.sink /= col.nu;
+                }
+            }
+
+            // The material's matrix: a column of B by arriving state, the law's leaving lines
+            // over the weight that arrived there; a uniform side's is the mean albedo of what
+            // arrived (the patch's area mean where nothing did).
+            tau.matrix_x.assign(static_cast<std::size_t>(nA), {});
+            tau.matrix_z.assign(static_cast<std::size_t>(nA), {});
+            tau.arrived = arrived;
+            for (int a = 0; a < nA; ++a) {
+                const int p = patches.patch_of_arriving(a);
+                const Patch& P = patches.patch(p);
+                if (P.uniform) {
+                    const Real w = arrived[static_cast<std::size_t>(a)];
+                    const Colour rho = w > 0.0 ? (1.0 / w) * albedo[static_cast<std::size_t>(a)] : P.rho;
+                    tau.matrix_x[static_cast<std::size_t>(a)].push_back({patches.leaving_first(p), rho});
+                    tau.matrix_z[static_cast<std::size_t>(a)].push_back({patches.leaving_first(p), rho});
+                }
+            }
+            // The boxes of a medium whose phase function is not isotropic: B = albedo times the
+            // phase function averaged over the squares of the sphere.
+            if (patches.sigma() > 0.0 && patches.medium_g() != 0.0) {
+                const SphereSquares sphere(K, counts.l_u);
+                const std::vector<std::vector<Real>> F = sphere.scatter_matrix(patches.medium_g());
+                const Colour albedo = patches.medium_albedo();
+                for (int p = 0; p < patches.count(); ++p) {
+                    if (!patches.patch(p).box) {
+                        continue;
+                    }
+                    for (int k = 0; k < sphere.count(); ++k) {
+                        auto& column = tau.matrix_z[static_cast<std::size_t>(patches.arriving_first(p) + k)];
+                        for (int kp = 0; kp < sphere.count(); ++kp) {
+                            const Real f = F[static_cast<std::size_t>(kp)][static_cast<std::size_t>(k)];
+                            if (f > 0.0) {
+                                column.push_back({patches.leaving_first(p) + kp, f * albedo});
+                                tau.matrix_x[static_cast<std::size_t>(patches.arriving_first(p) + k)].push_back(
+                                    {patches.leaving_first(p) + kp, f * albedo});
+                            }
+                        }
+                    }
+                }
+            }
+            for (const auto& [key, v] : law) {
+                const int l = static_cast<int>(key >> 32), a = static_cast<int>(key & 0xFFFFFFFFULL);
+                const Real w = arrived[static_cast<std::size_t>(a)] - arrived_x[static_cast<std::size_t>(a)];
+                if (w > 0.0) {
+                    tau.matrix_z[static_cast<std::size_t>(a)].push_back({l, (1.0 / w) * v});
+                }
+            }
+            for (const auto& [key, v] : law_x) {
+                const int l = static_cast<int>(key >> 32), a = static_cast<int>(key & 0xFFFFFFFFULL);
+                const Real w = arrived_x[static_cast<std::size_t>(a)];
+                if (w > 0.0) {
+                    tau.matrix_x[static_cast<std::size_t>(a)].push_back({l, (1.0 / w) * v});
+                }
+            }
+            return tau;
+        }
+
+    }  // namespace detail
+
+}  // namespace bolt

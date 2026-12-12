@@ -5,18 +5,33 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "bolt/backend/carry/camera.hpp"
+#include "bolt/frontend/formula/formula_cell.hpp"
 #include "bolt/frontend/triangles/scene_cells.hpp"
 #include "bolt/scene/types.hpp"
 #include "bolt/unified/unified_cell.hpp"
 
 namespace bolt {
 
+    // Which kind of cell a region gets.
+    struct KindChoice {
+        // The formula kind (frontend/formula, docs/implementation.md 5.5) for every region
+        // whose content it accepts; false: the line-built kind for every region (the
+        // side-by-side run).
+        bool formula = true;
+        // The lattice of the formula kind's regular lines.
+        FormulaCounts lattice;
+    };
+
     struct UnifiedScene {
         // The regions' cells in the scene's order, then the empty space's cell.
         std::vector<UnifiedCell> cells;
+        // By region: the kind its cell is ("formula", or "lines" with the reason the formula
+        // kind did not take it).
+        std::vector<std::string> kinds;
         CarryCamera camera;
         // By region: the pieces its cell owns and its emitters.
         std::vector<int> pieces, emitters;
@@ -25,12 +40,14 @@ namespace bolt {
     };
 
     // The scene's cells. A region's counts are the run's override for it if set, else its
-    // own if set, else n and K; a region's medium (scene.media) fills its cell. Throws
+    // own if set, else n and K; a region's medium (scene.media) fills its cell. A region whose
+    // content the formula kind accepts gets it (`kind`); the others the line-built kind. Throws
     // std::invalid_argument for a medium outside its range and what the ownership refuses (a
     // channel of an albedo outside [0, 1), one surface given twice) and std::runtime_error
     // for a two-sided surface lying in a face's plane.
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
-                               const std::vector<CellCounts>& counts = {});
+                               const std::vector<CellCounts>& counts = {},
+                               const KindChoice& kind = {});
 
     // The scene's pinhole as the back end's camera.
     CarryCamera carry_camera(const Camera& camera);

@@ -10,7 +10,7 @@ realisation.
 
 The program has three parts: a **front end**, the **unified cell** and a **back end**.
 
-    front end (one folder a kind of cell)      frontend/handmade, frontend/triangles
+    front end (one folder a kind of cell)      frontend/handmade, frontend/triangles, frontend/formula
           -> unified cell (the boundary type)  unified
           -> back end (unified cells to pixels) backend/interface -> empty -> assembly
                                                 -> carry -> channels -> solve -> lamp -> read
@@ -31,6 +31,7 @@ the new back end and is removed when the new back end's first run-through passes
 | `unified` | the unified cell (the boundary type) and the framework's services on it |
 | `frontend/handmade` | the hand-written unified cells: operators by formulas on a box |
 | `frontend/triangles` | the cell contract and the kind of cell made of triangles |
+| `frontend/formula` | the cell in its mathematical form: the triangle kind's cell, for every surface material, with its field part by (EXT-SYS), (MATFORM) |
 | `backend/interface` | faces, parts, open supports, position pieces, entries, the hand-over across a shared part |
 | `backend/empty` | the empty space's table by geometry |
 | `backend/assembly` | the assembled scene: cells' entries, global numbering, hand-over, table |

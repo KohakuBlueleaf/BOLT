@@ -1,0 +1,88 @@
+#include "formula_phase.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "bolt/core/squares.hpp"
+#include "bolt/material/medium.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        SphereSquares::SphereSquares(int K, int m) : K_(K), m_(m) {
+            const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+            const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
+            direction_.resize(static_cast<std::size_t>(2 * K * K));
+            weight_.resize(direction_.size());
+            solid_angle_.assign(direction_.size(), 0.0);
+            for (int hemisphere = 0; hemisphere < 2; ++hemisphere) {
+                const Frame& frame = hemisphere == 0 ? up : down;
+                for (int k = 0; k < K * K; ++k) {
+                    const int bin = hemisphere * K * K + k;
+                    const int iu = k % K, iv = k / K;
+                    for (int b = 0; b < m; ++b) {
+                        for (int a = 0; a < m; ++a) {
+                            const Vec2 sq{Real((iu + (a + 0.5) / m) / K), Real((iv + (b + 0.5) / m) / K)};
+                            const Vec3 w = square_direction(frame, sq);
+                            // dw = pi / cos dA on the disc, the sample's area 1 / (K m)^2 of the
+                            // unit square, whose image on the disc has area pi.
+                            const Real weight = PI / (dot(w, frame.m) * static_cast<Real>(K) * K * m * m);
+                            direction_[static_cast<std::size_t>(bin)].push_back(w);
+                            weight_[static_cast<std::size_t>(bin)].push_back(weight);
+                            solid_angle_[static_cast<std::size_t>(bin)] += weight;
+                        }
+                    }
+                }
+            }
+        }
+
+        int SphereSquares::bin_of(Vec3 w) const {
+            static const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+            static const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
+            return w.z >= 0.0 ? face_square_of(up, w, K_) : K_ * K_ + face_square_of(down, w, K_);
+        }
+
+        std::vector<std::vector<Real>> SphereSquares::scatter_matrix(Real g) const {
+            const std::size_t n = direction_.size();
+            std::vector<std::vector<Real>> F(n, std::vector<Real>(n, 0.0));
+            for (std::size_t k = 0; k < n; ++k) {
+                for (std::size_t s = 0; s < direction_[k].size(); ++s) {
+                    const Vec3 travel = -1.0 * direction_[k][s];
+                    const Real share = weight_[k][s] / solid_angle_[k];
+                    for (std::size_t kp = 0; kp < n; ++kp) {
+                        Real sum = 0.0;
+                        for (std::size_t t = 0; t < direction_[kp].size(); ++t) {
+                            sum += weight_[kp][t] * phase(dot(travel, direction_[kp][t]), g);
+                        }
+                        F[kp][k] += share * sum;
+                    }
+                }
+            }
+            return F;
+        }
+
+        std::vector<Real> SphereSquares::leaving_shares(Vec3 d, Real g) const {
+            std::vector<Real> out(direction_.size(), 0.0);
+            for (std::size_t k = 0; k < direction_.size(); ++k) {
+                for (std::size_t t = 0; t < direction_[k].size(); ++t) {
+                    out[k] += weight_[k][t] * phase(dot(d, direction_[k][t]), g);
+                }
+            }
+            return out;
+        }
+
+        std::vector<Real> SphereSquares::arriving_phase(Vec3 toward, Real g) const {
+            std::vector<Real> out(direction_.size(), 0.0);
+            for (std::size_t k = 0; k < direction_.size(); ++k) {
+                for (std::size_t t = 0; t < direction_[k].size(); ++t) {
+                    out[k] += weight_[k][t] * phase(dot(-1.0 * direction_[k][t], toward), g);
+                }
+                out[k] /= solid_angle_[k];
+            }
+            return out;
+        }
+
+    }  // namespace detail
+
+}  // namespace bolt

@@ -1,0 +1,73 @@
+// The geometry's tables of a formula cell, (TAU) of the formulation, and the material's matrix
+// B of (MATFORM), both from ONE set of lines for the whole cell (private to frontend/formula).
+//
+// Lines are made only on the cell's in-entries (the regular lattice l_p x l_p positions on a
+// piece x l_d x l_d directions of its square; a line's weight is the entry's measure over its
+// lines). Each is carried STRAIGHT through the whole cell with ALL its crossings of the
+// content. Every gap of the line in which light can travel (free space, or the inside of a
+// transmitting solid; never the inside of opaque matter) is ONE segment joining two states, and
+// counts for both its ends. The states: the in-entries and out-entries; of a patch side, the
+// ARRIVING states (light that reaches it) and the LEAVING states (light it sends), one each for
+// a side whose response is uniform in direction, a square each otherwise; the SINK (the back
+// of a one-sided surface, a surface lying in a face seen from inside, a direction a square of
+// the patch does not hold). A segment from s to d adds its weight to G[d, s] and, reversed, to
+// G[s', d'] (an arriving state and the leaving state of its square are each other's reverse).
+// Then nu_hat(s) = sum over d of G[d, s] (the sink included) and tau[d <- s] = G[d, s] /
+// nu_hat(s): every column sums to 1, the table is exactly reciprocal in nu_hat.
+//
+// B is the bin average of the whole response (branches and density), made at the lines' own
+// crossings: each arrival (point, arriving square, the line's weight) asks the triangle kind's
+// own law at the point for its leaving lines on a regular lattice of the law's numbers; every
+// leaving line adds its weight to the leaving state of its side and square; divided by the
+// weight that arrived in that square. A uniform (Lambert) side's B is the albedo at the points
+// the lines met.
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "formula_patches.hpp"
+#include "bolt/frontend/formula/formula_cell.hpp"
+#include "bolt/unified/unified_cell.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        // The destinations of one source state with the fractions tau of its measure that land
+        // there: arriving states and out-entries.
+        struct Column {
+            std::vector<int> arrive, out;
+            std::vector<Real> arrive_tau, out_tau;
+            // The measure nu_hat of the state (every segment that leaves it, the sink's
+            // included) and the part of it that ended in the sink.
+            Real nu = 0.0, sink = 0.0;
+        };
+
+        struct Tau {
+            // By in-entry: S_x (arrive, arrive_tau) and E_x (out, out_tau); by leaving state:
+            // S_z and E_z.
+            std::vector<Column> in_columns, leave_columns;
+            // By arriving state: the leaving states its light goes to and the weights (a colour
+            // each): a column of B. B is applied to two kinds of arrival: `matrix_x` to the light
+            // that comes from the in-entries (S_x): only the response's DENSITY part, since what
+            // the cell does to that light as branches (a mirror's reflection, a pass) is the entry
+            // relation's, by lines; `matrix_z` to the light that comes from inside the cell (S_z,
+            // the boxes too): the whole response, for the relation does not start there.
+            std::vector<std::vector<std::pair<int, Colour>>> matrix_x, matrix_z;
+            std::vector<Real> arrived;
+            // The ledger: lines made, their crossings of the content, the segments added, the
+            // ends no state holds (booked to the sink), the arrivals the law was asked about,
+            // and the law's leaving lines whose direction no square of the patch holds.
+            long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0;
+        };
+
+        // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`
+        // the scene and the world point of the cell's frame (the albedo at a point).
+        Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin,
+                        const PatchSet& patches, const std::vector<Piece>& pieces,
+                        const CellEntries& entries, const FormulaCounts& counts);
+
+    }  // namespace detail
+
+}  // namespace bolt

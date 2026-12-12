@@ -1,0 +1,449 @@
+#include "bolt/frontend/formula/formula_cell.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <span>
+#include <stdexcept>
+
+#include "formula_law.hpp"
+#include "formula_operator.hpp"
+#include "formula_patches.hpp"
+#include "formula_phase.hpp"
+#include "formula_tau.hpp"
+#include "formula_geometry.hpp"
+#include "bolt/core/squares.hpp"
+#include "bolt/scene/base_colour.hpp"
+#include "bolt/unified/locate.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        std::mutex ledger_mutex;
+        FormulaLedger the_ledger;
+
+        // What a formula cell holds besides the line-built cell it was made over: the content
+        // in the cell's frame, and what its last `express` bound it to (the entries, the
+        // patches, the operator): the ray part's answers read the patches from here.
+        struct State {
+            std::shared_ptr<const Scene> scene;
+            std::vector<Piece> pieces;
+            Vec3 world_origin{};
+            UnifiedCell lines;
+            FormulaCounts counts;
+            std::shared_ptr<const CellEntries> entries;
+            std::shared_ptr<const detail::PatchSet> patches;
+            std::shared_ptr<const EntryLocator> locator;
+            std::shared_ptr<detail::Operator> made;
+            // The medium filling the region (null: none) and, when its phase function is not
+            // isotropic, the squares of the sphere it is averaged on.
+            const Medium* medium = nullptr;
+            std::shared_ptr<const detail::SphereSquares> sphere;
+            // The indices of the products in the cell's product names.
+            int product_field = 0, product_lines = 1;
+
+            // Makes the operator on `entries` (the cell is bound to them from now on).
+            void make(const CellEntries& given) {
+                const auto t0 = std::chrono::steady_clock::now();
+                entries = std::make_shared<const CellEntries>(given);
+                auto set = std::make_shared<const detail::PatchSet>(*scene, pieces, world_origin,
+                                                                    lines.geometry, *entries, medium);
+                const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
+                                                            *entries, counts);
+                made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
+                patches = set;
+                locator = std::make_shared<const EntryLocator>(lines.geometry, *entries);
+                const double seconds =
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                std::lock_guard<std::mutex> lock(ledger_mutex);
+                FormulaLedger& l = the_ledger;
+                l.cells += 1;
+                l.patches += set->count();
+                l.fragments += static_cast<long>(set->fragments().size());
+                l.lines += tau.lines;
+                l.crossings += tau.crossings;
+                l.segments += tau.segments;
+                l.unplaced += tau.unplaced;
+                l.arrivals += tau.arrivals;
+                l.law_lost += tau.law_lost;
+                l.matrix_values += made->matrix;
+                l.sx_values += made->sx;
+                l.sz_values += made->sz;
+                l.ex_values += made->ex;
+                l.ez_values += made->ez;
+                l.stored_values += made->stored;
+                l.seconds += seconds;
+                l.measure_gap_max = std::max<double>(l.measure_gap_max, made->measure_gap);
+                l.measure_gap_sum += made->measure_gap_mean;
+            }
+        };
+
+    }  // namespace
+
+    std::string formula_refusal(const Scene&, const std::vector<Piece>&, const Medium* medium) {
+        if (medium != nullptr &&
+            (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 || medium->emitted.z > 0.0)) {
+            return "the medium emits (9.5 gives its scattering and its passage, no emission)";
+        }
+        return "";
+    }
+
+    namespace {
+
+        // The kind keeps the number of ray lines an event had in the top bits of the handle's
+        // first word (the triangle kind reads only its low 34 bits), so that `line` can tell the
+        // event's branches from its density part without asking the material.
+        constexpr int LINES_SHIFT = 58, DEPTH_SHIFT = 34;
+        // The optical depth the event's line travelled in the medium, as a 24 bit fixed point of
+        // 2^-18 (the depth 64 at most), kept beside the line count.
+        constexpr Real DEPTH_UNIT = 262144.0;
+        constexpr std::uint64_t DEPTH_MASK = (std::uint64_t(1) << 24) - 1;
+
+        std::uint64_t tag_event(std::uint64_t word, int lines, Real depth) {
+            const std::uint64_t q = static_cast<std::uint64_t>(
+                std::min<Real>(std::max<Real>(depth, 0.0) * DEPTH_UNIT, static_cast<Real>(DEPTH_MASK)));
+            return word | (q << DEPTH_SHIFT) | ((static_cast<std::uint64_t>(lines) + 1) << LINES_SHIFT);
+        }
+
+        // The event's ray lines, or -1 for a handle that was not tagged.
+        int tagged_lines(const Handle& h) {
+            return static_cast<int>(h.word[0] >> LINES_SHIFT) - 1;
+        }
+
+        // The transmittance of the depth the event's line travelled.
+        Real tagged_through(const Handle& h) {
+            return std::exp(-static_cast<Real>((h.word[0] >> DEPTH_SHIFT) & DEPTH_MASK) / DEPTH_UNIT);
+        }
+
+        // The length of the segment inside the region (a convex polyhedron of the geometry's faces).
+        Real chord_inside(const CellGeometry& geometry, const LineSegment& s) {
+            Real lo = 0.0, hi = s.length;
+            for (const FaceGeometry& f : geometry.faces) {
+                const Vec3 n = f.normal();
+                const Real c = dot(n, s.origin - f.origin), v = dot(n, s.direction);
+                if (v > 0.0) {
+                    hi = std::min(hi, -c / v);
+                } else if (v < 0.0) {
+                    lo = std::max(lo, -c / v);
+                } else if (c > 0.0) {
+                    return 0.0;
+                }
+            }
+            return std::max<Real>(0.0, hi - lo);
+        }
+
+    }  // namespace
+
+    UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
+                             const std::vector<Piece>& pieces, const FormulaCounts& counts,
+                             const Medium* medium) {
+        if (counts.l_p < 1 || counts.l_d < 1 || counts.l_u < 1) {
+            throw std::invalid_argument("formula cell: l_p, l_d and l_u are counts of 1 or more");
+        }
+        auto state = std::make_shared<State>();
+        state->scene = scene;
+        state->world_origin = lines.placement.origin;
+        state->counts = counts;
+        state->medium = medium;
+        if (medium != nullptr && medium->g != 0.0) {
+            state->sphere = std::make_shared<const detail::SphereSquares>(lines.geometry.K, counts.l_u);
+        }
+        bool emits = false;
+        for (Piece pc : pieces) {
+            for (Vec3& p : pc.p) {
+                p = p - state->world_origin;
+            }
+            const Material& m = scene->materials[static_cast<std::size_t>(pc.material)];
+            // A surface a line can pass through or be refracted through is met from both sides
+            // (the triangle kind's rule for a transmitting or a partly covered surface).
+            pc.two_sided = pc.two_sided || (m.gltf && m.transmission > 0.0) || m.opacity.partial();
+            emits = emits || m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0;
+            state->pieces.push_back(std::move(pc));
+        }
+        state->lines = lines;
+
+        UnifiedCell cell = std::move(lines);
+        cell.abilities.set(Ability::PRIVATE_UNKNOWNS);
+        cell.callbacks.express = [state](const CellEntries& entries) {
+            state->make(entries);
+            FieldPart part = std::move(state->made->part);
+            return part;
+        };
+        if (emits) {
+            cell.abilities.set(Ability::SOURCE_FIELD);
+            cell.callbacks.express_source = [state](const CellEntries& entries) {
+                if (!state->made || !state->entries || state->entries->in_count() != entries.in_count() ||
+                    state->entries->out_count() != entries.out_count()) {
+                    state->make(entries);
+                }
+                return state->made->source;
+            };
+        }
+
+        // The products after the solve: the light arriving at the patches' arriving states, as
+        // irradiance (flux over the patch's area, a state's own share of it).
+        Callback arrival;
+        arrival.when = CallbackWhen::AFTER_SOLVE;
+        arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
+                         CallbackTakes::RIGHT_HAND_SIDES};
+        arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given"};
+        arrival.run = [state](CellVectors& v) {
+            if (!state->made || !state->patches) {
+                throw std::logic_error("formula cell: the arrival before its operator");
+            }
+            const detail::ArrivalTables& t = *state->made->arrival;
+            const std::vector<Colour> in(v.in_field.begin(), v.in_field.end());
+            const std::vector<Colour> z(v.private_solutions.at(0).begin(),
+                                        v.private_solutions.at(0).end());
+            std::vector<Colour> field = t.field_flux(in, z);
+            std::vector<Colour> by_lines(static_cast<std::size_t>(t.arriving)),
+                given_lines(static_cast<std::size_t>(t.arriving));
+            const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
+            for (int a = 0; a < t.arriving; ++a) {
+                const Real inv_area = 1.0 / t.area[static_cast<std::size_t>(a)];
+                Colour& f = field[static_cast<std::size_t>(a)];
+                f = inv_area * f;
+                // The line-carried light ARRIVING, before the response, exists where the arrival
+                // is one state: a uniform side's response is B = the albedo, so it is the deposit
+                // the lamp end wrote on the side's unknown over the albedo. A side of squares has
+                // none given (the lamp end writes the response's density part on the leaving
+                // states): its element is 0 and `arrival_lines_given` says so; the read takes that
+                // side's line-carried arrival by the lamp's map or by connection.
+                const Colour b = rhs[static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)])];
+                const Colour rho = t.albedo[static_cast<std::size_t>(a)];
+                const bool given = t.uniform[static_cast<std::size_t>(a)] != 0;
+                given_lines[static_cast<std::size_t>(a)] = given ? Colour{1.0, 1.0, 1.0} : Colour{};
+                by_lines[static_cast<std::size_t>(a)] =
+                    given ? Colour{rho.x > 0.0 ? inv_area * b.x / rho.x : Real(0.0),
+                                   rho.y > 0.0 ? inv_area * b.y / rho.y : Real(0.0),
+                                   rho.z > 0.0 ? inv_area * b.z / rho.z : Real(0.0)}
+                          : Colour{};
+            }
+            (*v.products)["arrival_field"] = std::move(field);
+            (*v.products)["arrival_lines"] = std::move(by_lines);
+            (*v.products)["arrival_lines_given"] = std::move(given_lines);
+        };
+        cell.callbacks.add("arrival", arrival);
+        const std::vector<std::string> names = cell.callbacks.product_names();
+        state->product_field = static_cast<int>(
+            std::find(names.begin(), names.end(), "arrival_field") - names.begin());
+        state->product_lines = static_cast<int>(
+            std::find(names.begin(), names.end(), "arrival_lines") - names.begin());
+
+        // The ray part: the triangle kind's. The BRANCHES of an event's response (its lines whose
+        // direction does not depend on the law's numbers) go on as lines; the part with a density
+        // is written into the field and followed by no line: for light a row on the patch's
+        // leaving unknowns, for radiance the reconstruction's row on `arrival_field`.
+        // `arrival_lines` has the same unknowns as `arrival_field` (its state a, the side's
+        // arriving state) where the side has one state, so the same row read on it is the
+        // deposit form; a side of squares has none (`arrival_lines_given`).
+        const RayPart base = cell.rays;
+        cell.rays.answer = [state, base](const Line& line, Receiver& row) {
+            Answer a = base.answer(line, row);
+            if (!state->patches) {
+                return a;
+            }
+            const State& st = *state;
+            const detail::PatchSet& patches = *st.patches;
+            const bool light = line.carries == Line::Carries::LIGHT;
+
+            // The medium (9.5): along the line from its start to its end (the surface it meets,
+            // the face it leaves by) the collided part is written in the field at once, as a row
+            // on the boxes it crosses (the expectation of the collision: no draw, no walk), and
+            // the uncollided part goes on with the weight e^(-sigma_t L).
+            Real depth = 0.0, through = 1.0;
+            const Real sigma = patches.sigma();
+            if (sigma > 0.0) {
+                const Vec3 start =
+                    line.start == Line::Start::ENTER
+                        ? st.lines.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
+                        : line.origin;
+                const Real length = std::max<Real>(a.distance, 0.0);
+                depth = sigma * length;
+                through = std::exp(-depth);
+                std::vector<detail::PatchSet::BoxPiece> boxes;
+                patches.segment_boxes(start, line.direction, length, &boxes);
+                const Colour albedo = patches.medium_albedo();
+                std::vector<std::pair<int, Real>> support;
+                for (const detail::PatchSet::BoxPiece& piece : boxes) {
+                    if (piece.box < 0) {
+                        continue;
+                    }
+                    const Real collided = std::exp(-sigma * piece.t1) - std::exp(-sigma * piece.t2);
+                    const Colour weight = collided * (albedo * line.weight);
+                    const bool isotropic = patches.patch(piece.box).uniform;
+                    if (light) {
+                        if (isotropic) {
+                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(piece.box)}, weight);
+                        } else {
+                            const std::vector<Real> share =
+                                st.sphere->leaving_shares(line.direction, patches.medium_g());
+                            for (std::size_t k = 0; k < share.size(); ++k) {
+                                row.add({{SetKind::PRIVATE, 0},
+                                         patches.leaving_first(piece.box) + static_cast<int>(k)},
+                                        share[k] * weight);
+                            }
+                        }
+                    } else {
+                        const Vec3 middle = start + (0.5 * (piece.t1 + piece.t2)) * line.direction;
+                        patches.reconstruction(piece.box, middle, &support);
+                        std::vector<Real> phase_toward;
+                        if (!isotropic) {
+                            phase_toward = st.sphere->arriving_phase(-1.0 * line.direction,
+                                                                     patches.medium_g());
+                        }
+                        for (const auto& [r, w] : support) {
+                            if (isotropic) {
+                                row.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(r)},
+                                        w * weight);
+                            } else {
+                                for (std::size_t k = 0; k < phase_toward.size(); ++k) {
+                                    row.add({{SetKind::PRODUCT, st.product_field},
+                                             patches.arriving_first(r) + static_cast<int>(k)},
+                                            (w * 4.0 * PI * phase_toward[k]) * weight);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (a.kind == Answer::Kind::PASS) {
+                    a.weight = through * a.weight;
+                }
+            }
+            if (a.kind != Answer::Kind::EVENT) {
+                return a;
+            }
+            const Colour carried = through * line.weight;
+            if (a.value) {
+                a.value = through * *a.value;
+            }
+            const int piece = static_cast<int>(a.visibility.key);
+            const Piece& pc = st.pieces[static_cast<std::size_t>(piece)];
+            int entry_piece = -1;
+            if (pc.face >= 0) {
+                const int in = st.locator->find(
+                    pc.face, st.lines.geometry.faces[static_cast<std::size_t>(pc.face)].coords(a.point),
+                    line.direction);
+                entry_piece = in >= 0 ? st.entries->in_ref[static_cast<std::size_t>(in)].piece : -1;
+            }
+            const int side = a.visibility.side;
+            const int p = patches.find(piece, side, a.point, entry_piece);
+            const int n = a.lines;
+            a.handle.word[0] = tag_event(a.handle.word[0], n, depth);
+            if (p < 0) {
+                return a;
+            }
+            const Colour rho = base_colour(
+                *st.scene, pc.triangle,
+                detail::barycentric(st.scene->triangles[static_cast<std::size_t>(pc.triangle)].p,
+                                    a.point + st.world_origin));
+            if (patches.patch(p).uniform) {
+                a.lines = 0;
+                if (light) {
+                    row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
+                } else {
+                    std::vector<std::pair<int, Real>> support;
+                    patches.reconstruction(p, a.point, &support);
+                    for (const auto& [r, w] : support) {
+                        row.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(r)},
+                                (w / PI) * (rho * carried));
+                    }
+                }
+                return a;
+            }
+            const detail::Response response =
+                detail::respond(base, a.handle, n, st.counts.l_u);
+            a.lines = static_cast<int>(detail::split_law(base, a.handle, n).branches.size());
+            const Real unit = static_cast<Real>(patches.square_count()) / PI;
+            std::vector<std::pair<int, Real>> support;
+            for (const detail::LawLine& d : response.density) {
+                const int out_side = dot(d.direction, pc.frame.m) >= 0.0 ? 1 : -1;
+                const int q = out_side == side ? p : patches.find(piece, out_side, a.point, -1);
+                if (q < 0) {
+                    continue;
+                }
+                const Colour weight = d.weight * carried;
+                if (light) {
+                    const int l = patches.leaving_state(q, d.direction);
+                    if (l >= 0) {
+                        row.add({{SetKind::PRIVATE, 0}, l}, weight);
+                    }
+                } else {
+                    patches.reconstruction(q, a.point, &support);
+                    for (const auto& [r, w] : support) {
+                        const int s = patches.arriving_state(r, d.direction);
+                        if (s >= 0) {
+                            row.add({{SetKind::PRODUCT, st.product_field}, s},
+                                    (w * (patches.patch(r).uniform ? Real(1.0 / PI) : unit)) * weight);
+                        }
+                    }
+                }
+            }
+            return a;
+        };
+        // The i-th line: a branch of the response as the kind gives it; the line after them draws
+        // the density part, one of its lines by the first number (each of the nd lines with
+        // weight nd times its own).
+        cell.rays.line = [base](const Handle& h, int i, Vec2 u) {
+            const int n = tagged_lines(h);
+            if (n < 0) {
+                return base.line(h, i, u);
+            }
+            // The weight of what the event's line carried in the medium before it met the surface.
+            const Real through = tagged_through(h);
+            const detail::LawSplit split = detail::split_law(base, h, n);
+            if (i < static_cast<int>(split.branches.size())) {
+                LineDraw d = base.line(h, split.branches[static_cast<std::size_t>(i)], u);
+                d.weight = through * d.weight;
+                return d;
+            }
+            const int nd = static_cast<int>(split.density.size());
+            const Real x = u.x * nd;
+            const int t = std::min(nd - 1, static_cast<int>(x));
+            LineDraw d = base.line(h, split.density[static_cast<std::size_t>(t)], {x - t, u.y});
+            d.weight = (through * static_cast<Real>(nd)) * d.weight;
+            return d;
+        };
+
+        if (medium != nullptr) {
+            // The medium takes weight off a segment between its ends: the connection's
+            // transmittance has it (the part of the segment inside the region), and a line the cell
+            // does not meet no longer leaves as it entered.
+            const RayPart plain = cell.rays;
+            const Real sigma = medium->extinction;
+            cell.rays.transmit = [state, plain, sigma](const LineSegment& segment) {
+                const Colour surfaces = plain.transmit(segment);
+                const Real t = std::exp(-sigma * chord_inside(state->lines.geometry, segment));
+                return t * surfaces;
+            };
+            cell.abilities.flags &= ~(1u << static_cast<unsigned>(Ability::PASSES_UNCHANGED));
+        }
+        cell.declaration.gives = Gives::BOTH;
+        cell.declaration.costs.lines_a_entry = counts.l_p * counts.l_p * counts.l_d * counts.l_d;
+        cell.declaration.premise =
+            "the field part is a quadrature of (TAU) with the material's matrix made by the law at "
+            "the lines' crossings, over the patches' private unknowns, its measure declared "
+            "(nu_hat); the ray part is the line-built kind's with an event's density part written "
+            "as a row and its branches kept as lines; a line the cell does not meet passes "
+            "unchanged (PASSES_UNCHANGED, as the line-built kind's, unless a medium fills the "
+            "region); `arrival_lines` has the unknowns of `arrival_field` on the sides of one state, so the row of "
+            "a radiance line read on it is the deposit form there; a side of squares has no "
+            "`arrival_lines` (`arrival_lines_given` is 0): the read takes its line-carried arrival by "
+            "the lamp's map or by connection";
+        return cell;
+    }
+
+    FormulaLedger formula_ledger() {
+        std::lock_guard<std::mutex> lock(ledger_mutex);
+        return the_ledger;
+    }
+
+    void formula_ledger_reset() {
+        std::lock_guard<std::mutex> lock(ledger_mutex);
+        the_ledger = FormulaLedger{};
+    }
+
+}  // namespace bolt

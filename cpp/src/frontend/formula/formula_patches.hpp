@@ -1,0 +1,176 @@
+// The patches of a formula cell (private to frontend/formula): the connected pieces of its
+// content's surface, one side each, that carry the interior states.
+//
+// A patch is cut by the cell's own lattice, which depends on nothing but the cell: the planes of
+// its faces' position grids (a face's grid lines, each carried through the region along the
+// face's normal). The surface is clipped by those planes into FRAGMENTS, each a convex polygon
+// inside one lattice box, on one piece of one triangle. A surface that lies in a face is cut by
+// that face's pieces instead (the entries' pieces). Fragments of one box (of one entry piece),
+// one side and one material that share an edge, and whose normals differ by less than the
+// angle whose cap is one direction square (sin = 1 / K), are one patch.
+#pragma once
+
+#include <array>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "formula_geometry.hpp"
+#include "bolt/core/frame.hpp"
+#include "bolt/frontend/triangles/ownership.hpp"
+#include "bolt/geometry/polygon.hpp"
+#include "bolt/scene/types.hpp"
+#include "bolt/unified/entries.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        struct Fragment {
+            // The piece it is a part of, and for a surface lying in a face the entry piece that
+            // cuts it (else -1) with its polygon in the face's coordinates.
+            int piece = -1;
+            int entry_piece = -1;
+            Polygon st;
+            // The convex polygon in the cell's frame, its area, centroid and the front normal
+            // of its piece.
+            Poly3 poly;
+            Real area = 0.0;
+            Vec3 centroid{}, normal{};
+            // The patch of its front side and of its back side (-1: none).
+            std::array<int, 2> patch{-1, -1};
+        };
+
+        struct Patch {
+            // +1 the front side of its surface, -1 the back.
+            int side = 1;
+            int material = 0;
+            // The face it lies in (a surface lying in a face), else -1.
+            int face = -1;
+            Real area = 0.0;
+            // The patch's own frame: m the area-weighted mean of its fragments' normals on its
+            // side, t1 and t2 the tangents the pieces' own frames give; its K x K direction
+            // squares are the squares of this frame.
+            Frame frame;
+            Vec3 normal{};
+            // The patch's whole response is uniform in direction (a plain Lambert surface or
+            // emitter): the leaving light is ONE number and so is the arriving light.
+            bool uniform = false;
+            // The albedo (the area mean of the base colour at the fragments' centroids) and the
+            // emitted radiance toward the side.
+            Colour rho{}, emitted{};
+            std::vector<int> fragments;
+            // The connected surface it belongs to (patches joined through edges of their
+            // fragments, one side, one material, the crease rule of the patch itself): its number,
+            // the patch's area centroid and the radius of the disc about it that holds the patch
+            // (1.5 times the farthest vertex), and the patches of the same surface whose discs meet
+            // its disc, itself first: the support of the reconstruction (9.3).
+            int surface = -1;
+            Vec3 centroid{};
+            Real radius = 0.0;
+            std::vector<int> neighbours;
+            // A BOX of the medium (a pseudo patch with no fragments): its volume, and its
+            // `area` is the measure of collisions in it, 4 pi sigma_t |b| (9.5). `uniform` is
+            // the isotropic phase function (one state), else 2 K x K squares over the sphere.
+            bool box = false;
+            Real volume = 0.0;
+        };
+
+        class PatchSet {
+        public:
+            // `pieces` the region's pieces in the cell's frame (a piece in a face has `face` and
+            // `st`), `world_origin` the world point of the cell's frame, `scene` the scene they
+            // belong to, `geometry` the cell's own, `entries` the assembly's, K the cell's
+            // direction count.
+            // `medium`, when the region is filled by one, cuts its free space into the lattice's
+            // boxes, which follow the surface patches in the numbering.
+            PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
+                     const CellGeometry& geometry, const CellEntries& entries,
+                     const Medium* medium = nullptr);
+
+            // The medium: its extinction (0 for none) and the box that holds a point (-1: none).
+            Real sigma() const { return sigma_; }
+            Colour medium_albedo() const { return medium_albedo_; }
+            Real medium_g() const { return medium_g_; }
+            int box_at(Vec3 point) const;
+            // The pieces a segment o + t d, 0 < t < length, makes in the boxes (the box -1 where
+            // none holds the piece), in increasing t, t from o.
+            struct BoxPiece {
+                int box = -1;
+                Real t1 = 0.0, t2 = 0.0;
+            };
+            void segment_boxes(Vec3 o, Vec3 d, Real length, std::vector<BoxPiece>* out) const;
+
+            int count() const { return static_cast<int>(patches_.size()); }
+            const Patch& patch(int p) const { return patches_[static_cast<std::size_t>(p)]; }
+            const std::vector<Patch>& patches() const { return patches_; }
+            const std::vector<Fragment>& fragments() const { return fragments_; }
+            int planes() const { return static_cast<int>(planes_.size()); }
+
+            // The states of the patch sides. A side whose response is uniform in direction has
+            // ONE leaving unknown and ONE arriving state; any other has K x K of each (the
+            // squares of its frame). The leaving unknowns are the cell's private unknowns, in
+            // the order of the patches; the arriving states number the same way. An arriving
+            // state and the leaving unknown with the same index in its patch are the reverse of
+            // one another.
+            int square_count() const { return K_ * K_; }
+            int leaving_count() const { return leaving_count_; }
+            int arriving_count() const { return arriving_count_; }
+            int leaving_first(int p) const { return leaving_first_[static_cast<std::size_t>(p)]; }
+            int arriving_first(int p) const { return arriving_first_[static_cast<std::size_t>(p)]; }
+            // The index of the state of patch p whose square holds the direction `away` (pointing
+            // off the surface on its side), or -1 when the direction lies outside the patch's
+            // hemisphere (the part of the light the squares do not hold).
+            int leaving_state(int p, Vec3 away) const { return state_of(p, away, leaving_first_); }
+            int arriving_state(int p, Vec3 away) const { return state_of(p, away, arriving_first_); }
+            // The patch of a leaving unknown and of an arriving state.
+            int patch_of_leaving(int l) const;
+            int patch_of_arriving(int a) const;
+            // The arriving state that is the reverse of a leaving unknown, and back.
+            int arriving_of(int l) const;
+            int leaving_of(int a) const;
+
+            // The patch a point of the piece `piece` lies on, met on `side` (+1 front, -1 back);
+            // for a surface lying in a face `entry_piece` is the entry piece that holds the point.
+            // -1 when there is none (a side that is not a patch, a point no fragment holds).
+            int find(int piece, int side, Vec3 point, int entry_piece) const;
+
+            // The patch of the front side of the surface lying in a face that holds the point
+            // `st` of the entry piece `entry_piece`; -1 where the piece holds no surface there.
+            int in_face_patch(int entry_piece, Vec2 st) const;
+            // The same, the fragment's piece (the surface's triangle), or -1.
+            int in_face_piece(int entry_piece, Vec2 st) const;
+
+            // The reconstruction of 9.3 at a point of patch `p`: its neighbours (Patch::
+            // neighbours) with non-negative weights that sum to one, continuous across the
+            // patches' borders: w_r = (1 - d_r^2 / R_r^2)^2 for d_r < R_r, d_r the distance of
+            // the point to the patch's centroid, normalised.
+            void reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
+
+        private:
+            int state_of(int p, Vec3 away, const std::vector<int>& first) const;
+            int K_ = 1;
+            Real sigma_ = 0.0, medium_g_ = 0.0;
+            Colour medium_albedo_{};
+            std::unordered_map<std::string, int> box_by_signs_;
+            int leaving_count_ = 0, arriving_count_ = 0;
+            std::vector<int> leaving_first_, arriving_first_;
+            std::vector<Plane3> planes_;
+            std::vector<Fragment> fragments_;
+            std::vector<Patch> patches_;
+            // By piece: the lattice planes that cross it; by (piece, signs against them): the
+            // fragment.
+            std::vector<std::vector<int>> crossing_;
+            std::unordered_map<std::string, int> by_signs_;
+            // By (piece, entry piece): its fragments.
+            std::unordered_map<std::string, std::vector<int>> by_entry_;
+            // By entry piece: its fragments of a surface lying in a face.
+            std::unordered_map<int, std::vector<int>> by_piece_;
+            const std::vector<Piece>* pieces_ = nullptr;
+            const CellGeometry* geometry_ = nullptr;
+        };
+
+    }  // namespace detail
+
+}  // namespace bolt

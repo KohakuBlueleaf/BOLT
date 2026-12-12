@@ -53,7 +53,7 @@ namespace bolt {
     }  // namespace
 
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
-                               const std::vector<CellCounts>& counts) {
+                               const std::vector<CellCounts>& counts, const KindChoice& kind) {
         // A medium fills the region it names (validate_media refuses one outside its range).
         validate_media(*scene);
         std::vector<const Medium*> medium_of(scene->regions.size(), nullptr);
@@ -69,9 +69,21 @@ namespace bolt {
             const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
             const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
             const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
-            const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n,
-                                        cell_K, blocked_sets(meshes, r), tolerance, medium_of[c]);
-            out.cells.push_back(region.unified_cell());
+            const std::string refusal =
+                kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
+                             : "the line-built kind was asked for";
+            // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
+            const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n, cell_K,
+                                        blocked_sets(meshes, r), tolerance,
+                                        refusal.empty() ? nullptr : medium_of[c]);
+            if (refusal.empty()) {
+                out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c],
+                                                 kind.lattice, medium_of[c]));
+                out.kinds.push_back(medium_of[c] ? "formula (with its medium)" : "formula");
+            } else {
+                out.cells.push_back(region.unified_cell());
+                out.kinds.push_back("lines (" + refusal + ")");
+            }
             out.pieces.push_back(region.piece_count());
             out.emitters.push_back(region.emitter_count());
         }

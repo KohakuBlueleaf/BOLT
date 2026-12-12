@@ -545,7 +545,15 @@ int main(int argc, char** argv) {
             std::make_shared<const Scene>(load_scene(name, 16, 16));
         events = events > 0 ? events : walk_cut(largest_albedo(*scene));
         steps = steps > 0 ? steps : 4 * events;
-        UnifiedScene unified = unified_scene(scene, n, K);
+        // kind=lines gives every region the line-built kind (the default gives the formula kind
+        // to the regions whose content it accepts); its regular lines are the builder's lp, ld.
+        KindChoice choice;
+        choice.formula = !(keys.count("kind") && keys.at("kind") == "lines");
+        choice.lattice = {lp, ld, static_cast<int>(key("lu", FormulaCounts().l_u))};
+        UnifiedScene unified = unified_scene(scene, n, K, {}, choice);
+        for (std::size_t r = 0; r < unified.kinds.size(); ++r) {
+            std::printf("region %zu: %s\n", r, unified.kinds[r].c_str());
+        }
         cells = std::move(unified.cells);
         regions = scene->regions.size();
         std::printf("scene %s: %zu regions, %zu triangles, %zu materials\n", name.c_str(),
@@ -605,6 +613,18 @@ int main(int argc, char** argv) {
     };
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
     print_cost_table(stdout, frame);
+    {
+        // The formula kind's own ledger (the cost table's builder row counts the line-built kind
+        // only).
+        const FormulaLedger fl = formula_ledger();
+        std::printf("formula cells: %ld cells, %ld private unknowns (patch sides, %ld fragments); regular lines %ld "
+                    "(crossings of the content %ld; segments %ld; ends no state holds %ld; draws 0); tables' non-zeros "
+                    "S_x %ld S_z %ld E_x %ld E_z %ld; stored values %ld; the quadrature's measure differs from the "
+                    "entries' own by at most %.4f (mean over cells %.4f); arrivals the law was asked at %ld, its lines no square holds %ld, B's non-zeros %ld; %.2f s\n",
+                    fl.cells, fl.patches, fl.fragments, fl.lines, fl.crossings, fl.segments, fl.unplaced,
+                    fl.sx_values, fl.sz_values, fl.ex_values, fl.ez_values, fl.stored_values, fl.measure_gap_max,
+                    fl.cells > 0 ? fl.measure_gap_sum / static_cast<double>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
+    }
 
     const std::vector<UnifiedCell>& bound = frame.cells();
     const AssembledScene& scene = frame.scene();
@@ -740,7 +760,34 @@ int main(int argc, char** argv) {
             x_in[e] = tally.field.mean[e];
         }
     }
+    // A cell's operator is (MATFORM): for a cell with private unknowns its blocks are applied to
+    // their fixed point for the cell alone (the private unknowns solved with the tally's in-flux
+    // and no other cell: no block reads another cell's unknowns), then the out-entries are read.
     std::vector<Colour> f_of_in = apply(ops, scene, x_in), f_of_in2;
+    if (num.unknown_count > num.entry_count) {
+        int iterations = 0;
+        Real change = 1.0;
+        std::vector<Colour> x_now = x_in;
+        for (; iterations < 2000 && change > numerics().solve_stop; ++iterations) {
+            for (int g = num.entry_count; g < num.unknown_count; ++g) {
+                x_now[static_cast<std::size_t>(g)] = f_of_in[static_cast<std::size_t>(g)];
+            }
+            std::vector<Colour> next = apply(ops, scene, x_now);
+            Real diff = 0.0, total = 0.0;
+            for (int g = num.entry_count; g < num.unknown_count; ++g) {
+                const Colour d = next[static_cast<std::size_t>(g)] - f_of_in[static_cast<std::size_t>(g)];
+                diff += std::fabs(d.x) + std::fabs(d.y) + std::fabs(d.z);
+                const Colour v = next[static_cast<std::size_t>(g)];
+                total += std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z);
+            }
+            change = total > 0.0 ? diff / total : 0.0;
+            f_of_in = std::move(next);
+        }
+        std::printf("(b) the cells' private unknowns solved with each cell alone, on the tally's in-flux: %d "
+                    "iterations, last relative change %.3g%s\n",
+                    iterations, static_cast<double>(change),
+                    change > numerics().solve_stop ? " (NOT converged: row (b) gives no number for such a cell)" : "");
+    }
     EntryRelation G;
     {
         // The chosen cells' unmixed light by lines: F without their KEPT blocks, and G (the

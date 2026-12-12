@@ -1,7 +1,7 @@
 # frontend/triangles: the cell contract and the kind of cell made of triangles.
 bolt_module(frontend/triangles bolt_geometry bolt_scene bolt_material
             bolt_backend_interface bolt_backend_carry bolt_unified bolt_frontend_handmade
-            bolt_frontend_empty)
+            bolt_frontend_empty bolt_frontend_formula)
 
 bolt_check(frontend/triangles ownership bolt_frontend_triangles)
 bolt_check(frontend/triangles emitters bolt_frontend_triangles)

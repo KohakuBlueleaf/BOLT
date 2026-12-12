@@ -1,0 +1,91 @@
+// The cell in its mathematical form (docs/implementation.md 5.5): a kind of cell whose
+// operator is COMPUTED BY THE DOCUMENT'S FORMULA, (MATFORM) and (SRC) of the formulation,
+// for content whose surfaces are Lambert and whose emitters are Lambert emitters.
+//
+// The kind is made over the line-built triangle cell of the same region (frontend/triangles):
+// it takes that cell whole (its geometry, its ray part, its abilities, its source's ray form)
+// and gives the field part beside it through `callbacks.express`:
+//   states    the in-entries and out-entries of the assembly, and the PATCHES: connected
+//             pieces of the content's surface, one side, cut by the cell's own lattice
+//             (the planes of its faces' piece grids carried through the region; a surface
+//             lying in a face is cut by that face's pieces). A Lambert patch's light is
+//             uniform in direction, so its unknown is ONE number, its flux (a colour each);
+//   tables    tau (TAU): S_x, S_z, E_x, E_z from ONE set of lines made on the in-entries only,
+//             each carried through the whole cell, every gap in free space one segment counted
+//             for both its ends; every column sums to 1 (the sink: what ends on the back of a
+//             one-sided surface), the table is exactly reciprocal in its own measure nu_hat;
+//   operator  (EXT-SYS) as the contract's private unknowns: in -> private rho S_x, private ->
+//             private rho S_z, private -> out E_z, in -> out E_x; nothing multiplied out;
+//   rays      the triangle kind's, with an event that meets a Lambert point writing the patch's
+//             row (light) or the reconstruction's row on `arrival_field` (radiance) and no line;
+//   products  after the solve: `arrival_field` and `arrival_lines`, irradiances on the patches.
+// Every surface material of the triangle kind is taken (diffuse, textured, metallic-roughness,
+// mirror, the dielectrics, opacity, the clear coat, shading normals, emitters): the material's
+// matrix is made from the triangle kind's own law at the lines' crossings. A region filled by a
+// medium is taken by (VOL) of 9.5 (boxes as states, the flights between two states along a line in
+// closed form, the passage as the branch); only an emitting medium is refused.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "bolt/frontend/triangles/ownership.hpp"
+#include "bolt/scene/types.hpp"
+#include "bolt/unified/unified_cell.hpp"
+
+namespace bolt {
+
+    // The lattice of the tables' regular lines: l_p x l_p positions on a piece or a patch of
+    // average shape and l_d x l_d directions in each direction square (the builder's counts of
+    // build_field.hpp, with the same meaning).
+    struct FormulaCounts {
+        int l_p = 1;
+        int l_d = 3;
+        // The law's numbers: a regular lattice l_u x l_u of them over which the density part of
+        // a surface's response is drawn where the material's matrix is made and where a line that
+        // meets a surface writes its row.
+        int l_u = 4;
+    };
+
+    // Why the formula kind does not take this region's content ("" when it does): only a
+    // medium that emits (9.5 gives the scattering and the passage, not an emission). `pieces`
+    // are the region's pieces (ownership) in the world; `medium` the region's medium or null.
+    std::string formula_refusal(const Scene& scene, const std::vector<Piece>& pieces,
+                                const Medium* medium);
+
+    // The formula cell of a region: `lines` is the line-built cell of the same region (the
+    // triangle kind's `unified_cell()`), `pieces` the pieces it owns in the world, `scene` the
+    // scene they belong to. The cell keeps everything of `lines` and gives its field part
+    // by `callbacks.express`, its source's field form by `callbacks.express_source` (when it
+    // has an emitter) and the product "inner_light" by a callback after the solve. Throws
+    // std::invalid_argument for a count below 1 or content the kind refuses.
+    // `medium`, when a homogeneous medium fills the region (its entry of `scene.media`): `lines`
+    // must then be the triangle kind's cell made WITHOUT the medium (the surfaces only); the
+    // cell adds the medium by (VOL) (formulation 9.5).
+    UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
+                             const std::vector<Piece>& pieces, const FormulaCounts& counts,
+                             const Medium* medium = nullptr);
+
+    // What the formula cells have computed so far in this process (the cost table's builder row
+    // counts the line-built kind only): their regular lines (each carried through the whole cell:
+    // its crossings of the content), the segments (gaps in free space) they made, the lines'
+    // ends that no state holds, the tables' non-zeros, the values stored, the seconds the cells
+    // took, and the largest and the summed relative difference of the quadrature's measure
+    // nu_hat from the entries' own measure (the quadrature's error).
+    struct FormulaLedger {
+        long cells = 0;
+        long patches = 0, fragments = 0;
+        long lines = 0, crossings = 0, segments = 0, unplaced = 0;
+        // The arrivals the law was asked about, the law's leaving lines no square holds, the
+        // non-zeros of the material's matrix B.
+        long arrivals = 0, law_lost = 0, matrix_values = 0;
+        long sx_values = 0, sz_values = 0, ex_values = 0, ez_values = 0;
+        long stored_values = 0;
+        double seconds = 0.0;
+        double measure_gap_max = 0.0, measure_gap_sum = 0.0;
+    };
+    FormulaLedger formula_ledger();
+    void formula_ledger_reset();
+
+}  // namespace bolt

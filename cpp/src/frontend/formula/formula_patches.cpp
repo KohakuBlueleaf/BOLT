@@ -1,0 +1,643 @@
+#include "formula_patches.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <numeric>
+
+#include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
+#include "bolt/scene/base_colour.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        namespace {
+
+            std::string key_of(int piece, const std::vector<char>& signs) {
+                std::string s(reinterpret_cast<const char*>(&piece), sizeof(int));
+                s.append(signs.begin(), signs.end());
+                return s;
+            }
+
+            std::string entry_key(int piece, int entry) {
+                std::string s(reinterpret_cast<const char*>(&piece), sizeof(int));
+                s.append(reinterpret_cast<const char*>(&entry), sizeof(int));
+                return s;
+            }
+
+            struct UnionFind {
+                std::vector<int> parent;
+                explicit UnionFind(std::size_t n) : parent(n) {
+                    std::iota(parent.begin(), parent.end(), 0);
+                }
+                int find(int a) {
+                    while (parent[static_cast<std::size_t>(a)] != a) {
+                        parent[static_cast<std::size_t>(a)] =
+                            parent[static_cast<std::size_t>(parent[static_cast<std::size_t>(a)])];
+                        a = parent[static_cast<std::size_t>(a)];
+                    }
+                    return a;
+                }
+                void join(int a, int b) {
+                    a = find(a);
+                    b = find(b);
+                    if (a != b) {
+                        parent[static_cast<std::size_t>(std::max(a, b))] = std::min(a, b);
+                    }
+                }
+            };
+
+        }  // namespace
+
+        PatchSet::PatchSet(const Scene& scene, const std::vector<Piece>& pieces,
+                           Vec3 world_origin, const CellGeometry& geometry,
+                           const CellEntries& entries, const Medium* medium)
+            : pieces_(&pieces) {
+            geometry_ = &geometry;
+            const int K = geometry.K;
+            Real scale = 0.0;
+            for (const FaceGeometry& f : geometry.faces) {
+                scale = std::max({scale, length(f.eu), length(f.ev)});
+            }
+            const Real tol = numerics().plane_group_distance * scale;
+
+            // The lattice: the planes of the faces' position grids.
+            const auto add_plane = [&](Vec3 n, Vec3 through) {
+                n = normalize(n);
+                const Real d = dot(n, through);
+                for (const Plane3& q : planes_) {
+                    const Real c = dot(n, q.n);
+                    if (std::abs(c) >= 1.0 - numerics().plane_group_normal &&
+                        std::abs(d - (c > 0.0 ? q.d : -q.d)) <= tol) {
+                        return;
+                    }
+                }
+                planes_.push_back({n, d});
+            };
+            for (const FaceGeometry& f : geometry.faces) {
+                Vec2 lo, hi;
+                bounds(f.polygon, lo, hi);
+                const Vec3 n = f.normal();
+                for (int j = 1; j < f.grid.nu; ++j) {
+                    const Real s = lo.x + (hi.x - lo.x) * static_cast<Real>(j) / f.grid.nu;
+                    add_plane(cross(f.ev, n), f.point({s, lo.y}));
+                }
+                for (int j = 1; j < f.grid.nv; ++j) {
+                    const Real t = lo.y + (hi.y - lo.y) * static_cast<Real>(j) / f.grid.nv;
+                    add_plane(cross(f.eu, n), f.point({lo.x, t}));
+                }
+            }
+
+            // The fragments. A surface in no face: clipped by the lattice planes that cross it.
+            crossing_.assign(pieces.size(), {});
+            std::vector<std::vector<char>> box_signs;
+            for (std::size_t j = 0; j < pieces.size(); ++j) {
+                const Piece& pc = pieces[j];
+                if (pc.face >= 0) {
+                    continue;
+                }
+                std::vector<int>& cross_list = crossing_[j];
+                for (std::size_t k = 0; k < planes_.size(); ++k) {
+                    Real lo = planes_[k].value(pc.p[0]), hi = lo;
+                    for (int c = 1; c < 3; ++c) {
+                        const Real v = planes_[k].value(pc.p[static_cast<std::size_t>(c)]);
+                        lo = std::min(lo, v);
+                        hi = std::max(hi, v);
+                    }
+                    if (lo < -tol && hi > tol) {
+                        cross_list.push_back(static_cast<int>(k));
+                    }
+                }
+                std::vector<std::pair<Poly3, std::vector<char>>> parts;
+                parts.push_back({Poly3{pc.p[0], pc.p[1], pc.p[2]}, {}});
+                for (const int k : cross_list) {
+                    std::vector<std::pair<Poly3, std::vector<char>>> next;
+                    for (const auto& [poly, signs] : parts) {
+                        for (const bool above : {true, false}) {
+                            Poly3 half = clip_poly(poly, planes_[static_cast<std::size_t>(k)], above);
+                            if (half.empty()) {
+                                continue;
+                            }
+                            std::vector<char> s = signs;
+                            s.push_back(above ? 1 : -1);
+                            next.push_back({std::move(half), std::move(s)});
+                        }
+                    }
+                    parts = std::move(next);
+                }
+                for (auto& [poly, signs] : parts) {
+                    Fragment f;
+                    f.piece = static_cast<int>(j);
+                    f.poly = std::move(poly);
+                    f.area = poly_area(f.poly);
+                    if (!(f.area > 0.0)) {
+                        continue;
+                    }
+                    f.centroid = poly_centroid(f.poly);
+                    f.normal = pc.frame.m;
+                    by_signs_[key_of(static_cast<int>(j), signs)] =
+                        static_cast<int>(fragments_.size());
+                    std::vector<char> box;
+                    for (const Plane3& pl : planes_) {
+                        box.push_back(pl.value(f.centroid) >= -tol ? 1 : -1);
+                    }
+                    box_signs.push_back(std::move(box));
+                    fragments_.push_back(std::move(f));
+                }
+            }
+            // A surface lying in a face: cut by the face's entry pieces.
+            std::vector<std::vector<int>> entry_pieces(geometry.faces.size());
+            for (std::size_t e = 0; e < entries.pieces.size(); ++e) {
+                entry_pieces[static_cast<std::size_t>(entries.pieces[e].face)].push_back(
+                    static_cast<int>(e));
+            }
+            for (std::size_t j = 0; j < pieces.size(); ++j) {
+                const Piece& pc = pieces[j];
+                if (pc.face < 0) {
+                    continue;
+                }
+                const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(pc.face)];
+                const Polygon tri = counter_clockwise({pc.st[0], pc.st[1], pc.st[2]});
+                for (const int e : entry_pieces[static_cast<std::size_t>(pc.face)]) {
+                    for (const Polygon& cell : entries.pieces[static_cast<std::size_t>(e)].polygons) {
+                        const Polygon part = intersect_convex(tri, cell);
+                        const Real a2 = part.size() >= 3 ? area(part) : 0.0;
+                        if (!(a2 > 0.0)) {
+                            continue;
+                        }
+                        Fragment f;
+                        f.piece = static_cast<int>(j);
+                        f.entry_piece = e;
+                        f.st = part;
+                        for (const Vec2& s : part) {
+                            f.poly.push_back(face.point(s));
+                        }
+                        f.area = a2 * face.scale();
+                        f.centroid = poly_centroid(f.poly);
+                        f.normal = pc.frame.m;
+                        by_entry_[entry_key(static_cast<int>(j), e)].push_back(
+                            static_cast<int>(fragments_.size()));
+                        by_piece_[e].push_back(static_cast<int>(fragments_.size()));
+                        box_signs.push_back({});
+                        fragments_.push_back(std::move(f));
+                    }
+                }
+            }
+
+            // The patches: fragments of one box (entry piece), side and material that share an
+            // edge and whose normals lie within the crease angle.
+            const Real crease_cosine = std::sqrt(1.0 - 1.0 / (static_cast<Real>(K) * K));
+            std::map<std::vector<int>, std::vector<int>> groups;
+            for (std::size_t i = 0; i < fragments_.size(); ++i) {
+                const Fragment& f = fragments_[i];
+                const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
+                for (const int side : {1, -1}) {
+                    if (side < 0 && (pc.face >= 0 || !pc.two_sided)) {
+                        continue;
+                    }
+                    std::vector<int> key = {pc.face >= 0 ? 1 : 0, pc.material, side,
+                                            pc.face >= 0 ? f.entry_piece : 0};
+                    for (const char s : box_signs[i]) {
+                        key.push_back(s);
+                    }
+                    groups[key].push_back(static_cast<int>(i));
+                }
+            }
+            for (const auto& [key, members] : groups) {
+                const int side = key[2];
+                const std::size_t n = members.size();
+                // Bounding boxes, and the sweep along x for the pairs that can touch.
+                std::vector<Vec3> lo(n), hi(n);
+                for (std::size_t m = 0; m < n; ++m) {
+                    const Poly3& poly = fragments_[static_cast<std::size_t>(members[m])].poly;
+                    lo[m] = hi[m] = poly[0];
+                    for (const Vec3& v : poly) {
+                        lo[m] = {std::min(lo[m].x, v.x), std::min(lo[m].y, v.y),
+                                 std::min(lo[m].z, v.z)};
+                        hi[m] = {std::max(hi[m].x, v.x), std::max(hi[m].y, v.y),
+                                 std::max(hi[m].z, v.z)};
+                    }
+                }
+                std::vector<std::size_t> order(n);
+                std::iota(order.begin(), order.end(), 0);
+                std::sort(order.begin(), order.end(),
+                          [&](std::size_t a, std::size_t b) { return lo[a].x < lo[b].x; });
+                UnionFind uf(n);
+                for (std::size_t a = 0; a < n; ++a) {
+                    const std::size_t ia = order[a];
+                    const Fragment& fa = fragments_[static_cast<std::size_t>(members[ia])];
+                    for (std::size_t b = a + 1; b < n; ++b) {
+                        const std::size_t ib = order[b];
+                        const Real reach = numerics().component_edge *
+                                           std::max(poly_extent(fa.poly),
+                                                    poly_extent(fragments_[static_cast<std::size_t>(members[ib])].poly));
+                        if (lo[ib].x > hi[ia].x + reach) {
+                            break;
+                        }
+                        if (lo[ib].y > hi[ia].y + reach || hi[ib].y < lo[ia].y - reach ||
+                            lo[ib].z > hi[ia].z + reach || hi[ib].z < lo[ia].z - reach) {
+                            continue;
+                        }
+                        const Fragment& fb = fragments_[static_cast<std::size_t>(members[ib])];
+                        if (dot(fa.normal, fb.normal) < crease_cosine) {
+                            continue;
+                        }
+                        if (polys_share_edge(fa.poly, fb.poly, reach, reach)) {
+                            uf.join(static_cast<int>(ia), static_cast<int>(ib));
+                        }
+                    }
+                }
+                std::map<int, int> patch_of_root;
+                for (std::size_t m = 0; m < n; ++m) {
+                    const int root = uf.find(static_cast<int>(m));
+                    auto it = patch_of_root.find(root);
+                    if (it == patch_of_root.end()) {
+                        it = patch_of_root.emplace(root, static_cast<int>(patches_.size())).first;
+                        Patch p;
+                        p.side = side;
+                        p.material = key[1];
+                        patches_.push_back(std::move(p));
+                    }
+                    Patch& p = patches_[static_cast<std::size_t>(it->second)];
+                    const int fi = members[m];
+                    p.fragments.push_back(fi);
+                    fragments_[static_cast<std::size_t>(fi)].patch[side > 0 ? 0 : 1] = it->second;
+                }
+            }
+
+            // The patches' own numbers: area, frame, albedo, emission.
+            for (Patch& p : patches_) {
+                std::sort(p.fragments.begin(), p.fragments.end());
+                Vec3 mean{};
+                Colour rho{};
+                for (const int fi : p.fragments) {
+                    const Fragment& f = fragments_[static_cast<std::size_t>(fi)];
+                    const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
+                    p.area += f.area;
+                    mean = mean + (f.area * static_cast<Real>(p.side)) * f.normal;
+                    const Vec3 w = barycentric(scene.triangles[static_cast<std::size_t>(pc.triangle)].p,
+                                               f.centroid + world_origin);
+                    rho = rho + f.area * base_colour(scene, pc.triangle, w);
+                    if (p.face < 0 && pc.face >= 0) {
+                        p.face = pc.face;
+                    }
+                }
+                const Fragment& first = fragments_[static_cast<std::size_t>(p.fragments.front())];
+                p.normal = length(mean) > 0.0 ? normalize(mean)
+                                              : static_cast<Real>(p.side) * first.normal;
+                const Piece& first_piece = pieces[static_cast<std::size_t>(first.piece)];
+                Vec3 t1 = first_piece.frame.t1 - dot(first_piece.frame.t1, p.normal) * p.normal;
+                if (!(length(t1) > 0.0)) {
+                    t1 = first_piece.frame.t2 - dot(first_piece.frame.t2, p.normal) * p.normal;
+                }
+                t1 = normalize(t1);
+                p.frame = {t1, cross(p.normal, t1), p.normal};
+                p.uniform = true;
+                for (const int fi : p.fragments) {
+                    const Piece& pc = pieces[static_cast<std::size_t>(fragments_[static_cast<std::size_t>(fi)].piece)];
+                    const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+                    p.uniform = p.uniform && !m.mirror && !m.gltf && !(m.transmission > 0.0) &&
+                                !m.opacity.partial() && !m.coat.present() && !m.normal.present() &&
+                                !scene.triangles[static_cast<std::size_t>(pc.triangle)].smooth();
+                }
+                p.rho = (1.0 / p.area) * rho;
+                const Material& mat = scene.materials[static_cast<std::size_t>(p.material)];
+                p.emitted = p.side > 0 ? mat.emitted : Colour{};
+            }
+
+            // The connected surfaces: every fragment of one material and one side (of one
+            // face for a surface lying in a face) against its neighbours by an edge, over the
+            // whole cell; two patches of one surface are the neighbours of the reconstruction.
+            UnionFind surfaces(patches_.size());
+            std::map<std::vector<int>, std::vector<std::pair<int, int>>> classes;  // key -> (fragment, side)
+            for (std::size_t i = 0; i < fragments_.size(); ++i) {
+                const Piece& pc = pieces[static_cast<std::size_t>(fragments_[i].piece)];
+                for (const int side : {1, -1}) {
+                    if (fragments_[i].patch[side > 0 ? 0 : 1] >= 0) {
+                        classes[{pc.face, pc.material, side}].push_back({static_cast<int>(i), side});
+                    }
+                }
+            }
+            for (const auto& [key, members] : classes) {
+                const std::size_t n = members.size();
+                std::vector<Vec3> lo(n), hi(n);
+                for (std::size_t m = 0; m < n; ++m) {
+                    const Poly3& poly = fragments_[static_cast<std::size_t>(members[m].first)].poly;
+                    lo[m] = hi[m] = poly[0];
+                    for (const Vec3& v : poly) {
+                        lo[m] = {std::min(lo[m].x, v.x), std::min(lo[m].y, v.y), std::min(lo[m].z, v.z)};
+                        hi[m] = {std::max(hi[m].x, v.x), std::max(hi[m].y, v.y), std::max(hi[m].z, v.z)};
+                    }
+                }
+                std::vector<std::size_t> order(n);
+                std::iota(order.begin(), order.end(), 0);
+                std::sort(order.begin(), order.end(),
+                          [&](std::size_t a, std::size_t b) { return lo[a].x < lo[b].x; });
+                for (std::size_t a = 0; a < n; ++a) {
+                    const std::size_t ia = order[a];
+                    const Fragment& fa = fragments_[static_cast<std::size_t>(members[ia].first)];
+                    for (std::size_t b = a + 1; b < n; ++b) {
+                        const std::size_t ib = order[b];
+                        const Fragment& fb = fragments_[static_cast<std::size_t>(members[ib].first)];
+                        const Real reach = numerics().component_edge *
+                                           std::max(poly_extent(fa.poly), poly_extent(fb.poly));
+                        if (lo[ib].x > hi[ia].x + reach) {
+                            break;
+                        }
+                        if (lo[ib].y > hi[ia].y + reach || hi[ib].y < lo[ia].y - reach ||
+                            lo[ib].z > hi[ia].z + reach || hi[ib].z < lo[ia].z - reach) {
+                            continue;
+                        }
+                        if (dot(fa.normal, fb.normal) < crease_cosine) {
+                            continue;
+                        }
+                        if (polys_share_edge(fa.poly, fb.poly, reach, reach)) {
+                            const int side = members[ia].second;
+                            surfaces.join(fa.patch[side > 0 ? 0 : 1], fb.patch[side > 0 ? 0 : 1]);
+                        }
+                    }
+                }
+            }
+            for (std::size_t q = 0; q < patches_.size(); ++q) {
+                Patch& p = patches_[q];
+                p.surface = surfaces.find(static_cast<int>(q));
+                Vec3 c{};
+                for (const int fi : p.fragments) {
+                    const Fragment& f = fragments_[static_cast<std::size_t>(fi)];
+                    c = c + f.area * f.centroid;
+                }
+                p.centroid = (1.0 / p.area) * c;
+                Real far = 0.0;
+                for (const int fi : p.fragments) {
+                    for (const Vec3& v : fragments_[static_cast<std::size_t>(fi)].poly) {
+                        far = std::max(far, length(v - p.centroid));
+                    }
+                }
+                p.radius = 1.5 * far;
+            }
+            std::map<int, std::vector<int>> by_surface;
+            for (std::size_t q = 0; q < patches_.size(); ++q) {
+                by_surface[patches_[q].surface].push_back(static_cast<int>(q));
+            }
+            for (const auto& [id, members] : by_surface) {
+                for (const int q : members) {
+                    Patch& p = patches_[static_cast<std::size_t>(q)];
+                    p.neighbours.push_back(q);
+                    for (const int r : members) {
+                        if (r != q && length(patches_[static_cast<std::size_t>(r)].centroid - p.centroid) <
+                                          patches_[static_cast<std::size_t>(r)].radius + p.radius) {
+                            p.neighbours.push_back(r);
+                        }
+                    }
+                }
+            }
+
+            // The medium's boxes: the cells of the lattice that hold free space, found by a regular
+            // sample of the region (4 points a lattice cell along each axis), each with its volume,
+            // centroid and the disc that holds its samples.
+            K_ = K;
+            if (medium != nullptr) {
+                sigma_ = medium->extinction;
+                medium_albedo_ = medium->albedo;
+                medium_g_ = medium->g;
+                Vec3 lo = geometry.faces[0].point(geometry.faces[0].polygon[0]), hi = lo;
+                for (const FaceGeometry& f : geometry.faces) {
+                    for (const Vec2& st : f.polygon) {
+                        const Vec3 v = f.point(st);
+                        lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)};
+                        hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+                    }
+                }
+                int grid = 1;
+                for (const FaceGeometry& f : geometry.faces) {
+                    grid = std::max({grid, f.grid.nu, f.grid.nv});
+                }
+                const int N = std::min(64, std::max(8, 4 * grid));
+                const Vec3 h{(hi.x - lo.x) / N, (hi.y - lo.y) / N, (hi.z - lo.z) / N};
+                struct Acc {
+                    long count = 0;
+                    Vec3 sum{};
+                    std::vector<Vec3> points;
+                };
+                std::map<std::string, Acc> cells;
+                const auto key_at = [&](Vec3 x) {
+                    std::string key;
+                    key.reserve(planes_.size());
+                    for (const Plane3& pl : planes_) {
+                        key.push_back(pl.value(x) >= 0.0 ? 1 : 0);
+                    }
+                    return key;
+                };
+                for (int a = 0; a < N; ++a) {
+                    for (int b = 0; b < N; ++b) {
+                        for (int c = 0; c < N; ++c) {
+                            const Vec3 x{Real(lo.x + (a + 0.5) * h.x), Real(lo.y + (b + 0.5) * h.y),
+                                         Real(lo.z + (c + 0.5) * h.z)};
+                            bool inside = true;
+                            for (const FaceGeometry& f : geometry.faces) {
+                                inside = inside && dot(f.normal(), x - f.origin) <= 0.0;
+                            }
+                            if (!inside) {
+                                continue;
+                            }
+                            Acc& acc = cells[key_at(x)];
+                            acc.count += 1;
+                            acc.sum = acc.sum + x;
+                            acc.points.push_back(x);
+                        }
+                    }
+                }
+                const std::size_t first_box = patches_.size();
+                const Real cell_volume = h.x * h.y * h.z;
+                const Real half_diagonal = 0.5 * length(h);
+                for (const auto& [key, acc] : cells) {
+                    Patch box;
+                    box.box = true;
+                    box.side = 0;
+                    box.uniform = medium->g == 0.0;
+                    box.volume = static_cast<Real>(acc.count) * cell_volume;
+                    box.area = 4.0 * PI * sigma_ * box.volume;
+                    box.rho = medium->albedo;
+                    box.centroid = (1.0 / static_cast<Real>(acc.count)) * acc.sum;
+                    Real far = 0.0;
+                    for (const Vec3& x : acc.points) {
+                        far = std::max(far, length(x - box.centroid));
+                    }
+                    box.radius = 1.5 * (far + half_diagonal);
+                    box.surface = -2;
+                    box_by_signs_[key] = static_cast<int>(patches_.size());
+                    patches_.push_back(std::move(box));
+                }
+                for (std::size_t q = first_box; q < patches_.size(); ++q) {
+                    Patch& p = patches_[q];
+                    p.neighbours.push_back(static_cast<int>(q));
+                    for (std::size_t r = first_box; r < patches_.size(); ++r) {
+                        if (r != q && length(patches_[r].centroid - p.centroid) <
+                                          patches_[r].radius + p.radius) {
+                            p.neighbours.push_back(static_cast<int>(r));
+                        }
+                    }
+                }
+            }
+            for (const Patch& p : patches_) {
+                leaving_first_.push_back(leaving_count_);
+                arriving_first_.push_back(arriving_count_);
+                const int states = p.uniform ? 1 : (p.box ? 2 * K * K : K * K);
+                leaving_count_ += states;
+                arriving_count_ += states;
+            }
+        }
+
+        int PatchSet::state_of(int p, Vec3 away, const std::vector<int>& first) const {
+            const Patch& patch = patches_[static_cast<std::size_t>(p)];
+            if (patch.uniform) {
+                return first[static_cast<std::size_t>(p)];
+            }
+            if (patch.box) {
+                // The sphere: the two hemispheres about +z and -z of the cell's frame.
+                static const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+                static const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
+                return first[static_cast<std::size_t>(p)] +
+                       (away.z >= 0.0 ? face_square_of(up, away, K_)
+                                      : K_ * K_ + face_square_of(down, away, K_));
+            }
+            if (!(dot(away, patch.frame.m) > 0.0)) {
+                return -1;
+            }
+            return first[static_cast<std::size_t>(p)] + face_square_of(patch.frame, away, K_);
+        }
+
+        namespace {
+            int owner_of(const std::vector<int>& first, int index) {
+                return static_cast<int>(std::upper_bound(first.begin(), first.end(), index) -
+                                        first.begin()) - 1;
+            }
+        }  // namespace
+
+        int PatchSet::patch_of_leaving(int l) const { return owner_of(leaving_first_, l); }
+        int PatchSet::patch_of_arriving(int a) const { return owner_of(arriving_first_, a); }
+        int PatchSet::arriving_of(int l) const {
+            const int p = patch_of_leaving(l);
+            return arriving_first_[static_cast<std::size_t>(p)] + (l - leaving_first_[static_cast<std::size_t>(p)]);
+        }
+        int PatchSet::leaving_of(int a) const {
+            const int p = patch_of_arriving(a);
+            return leaving_first_[static_cast<std::size_t>(p)] + (a - arriving_first_[static_cast<std::size_t>(p)]);
+        }
+
+        int PatchSet::box_at(Vec3 point) const {
+            std::string key;
+            key.reserve(planes_.size());
+            for (const Plane3& pl : planes_) {
+                key.push_back(pl.value(point) >= 0.0 ? 1 : 0);
+            }
+            const auto it = box_by_signs_.find(key);
+            return it == box_by_signs_.end() ? -1 : it->second;
+        }
+
+        void PatchSet::segment_boxes(Vec3 o, Vec3 d, Real length, std::vector<BoxPiece>* out) const {
+            out->clear();
+            std::vector<Real> cuts = {0.0, length};
+            for (const Plane3& pl : planes_) {
+                const Real denom = dot(pl.n, d);
+                if (denom != 0.0) {
+                    const Real t = (pl.d - dot(pl.n, o)) / denom;
+                    if (t > 0.0 && t < length) {
+                        cuts.push_back(t);
+                    }
+                }
+            }
+            std::sort(cuts.begin(), cuts.end());
+            for (std::size_t k = 0; k + 1 < cuts.size(); ++k) {
+                if (!(cuts[k + 1] > cuts[k])) {
+                    continue;
+                }
+                out->push_back({box_at(o + (0.5 * (cuts[k] + cuts[k + 1])) * d), cuts[k], cuts[k + 1]});
+            }
+        }
+
+        int PatchSet::in_face_patch(int entry_piece, Vec2 st) const {
+            const auto it = by_piece_.find(entry_piece);
+            if (it == by_piece_.end()) {
+                return -1;
+            }
+            for (const int f : it->second) {
+                if (holds_half_open(fragments_[static_cast<std::size_t>(f)].st, st)) {
+                    return fragments_[static_cast<std::size_t>(f)].patch[0];
+                }
+            }
+            return -1;
+        }
+
+        int PatchSet::in_face_piece(int entry_piece, Vec2 st) const {
+            const auto it = by_piece_.find(entry_piece);
+            if (it == by_piece_.end()) {
+                return -1;
+            }
+            for (const int f : it->second) {
+                if (holds_half_open(fragments_[static_cast<std::size_t>(f)].st, st)) {
+                    return fragments_[static_cast<std::size_t>(f)].piece;
+                }
+            }
+            return -1;
+        }
+
+        void PatchSet::reconstruction(int p, Vec3 point,
+                                      std::vector<std::pair<int, Real>>* out) const {
+            out->clear();
+            Real total = 0.0;
+            for (const int r : patches_[static_cast<std::size_t>(p)].neighbours) {
+                const Patch& q = patches_[static_cast<std::size_t>(r)];
+                const Vec3 d = point - q.centroid;
+                const Real x = dot(d, d) / (q.radius * q.radius);
+                if (x < 1.0) {
+                    const Real w = (1.0 - x) * (1.0 - x);
+                    out->push_back({r, w});
+                    total += w;
+                }
+            }
+            if (!(total > 0.0)) {
+                out->assign(1, {p, 1.0});
+                return;
+            }
+            for (auto& [r, w] : *out) {
+                w /= total;
+            }
+        }
+
+        int PatchSet::find(int piece, int side, Vec3 point, int entry_piece) const {
+            const Piece& pc = (*pieces_)[static_cast<std::size_t>(piece)];
+            int fragment = -1;
+            if (pc.face >= 0) {
+                const auto it = by_entry_.find(entry_key(piece, entry_piece));
+                if (it == by_entry_.end() || it->second.empty()) {
+                    return -1;
+                }
+                const Vec2 st = geometry_->faces[static_cast<std::size_t>(pc.face)].coords(point);
+                fragment = it->second.front();
+                for (const int f : it->second) {
+                    if (holds_half_open(fragments_[static_cast<std::size_t>(f)].st, st)) {
+                        fragment = f;
+                        break;
+                    }
+                }
+            } else {
+                std::vector<char> signs;
+                for (const int k : crossing_[static_cast<std::size_t>(piece)]) {
+                    signs.push_back(planes_[static_cast<std::size_t>(k)].value(point) >= 0.0 ? 1 : -1);
+                }
+                const auto it = by_signs_.find(key_of(piece, signs));
+                if (it == by_signs_.end()) {
+                    return -1;
+                }
+                fragment = it->second;
+            }
+            return fragments_[static_cast<std::size_t>(fragment)].patch[side > 0 ? 0 : 1];
+        }
+
+    }  // namespace detail
+
+}  // namespace bolt

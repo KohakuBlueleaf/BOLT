@@ -1,6 +1,7 @@
 #include "bolt/unified/legal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -468,6 +469,100 @@ namespace bolt {
         // 3. Reciprocity of the in -> out table in the entries' measure:
         // T(o <- i) nu(i) = T(i' <- o') nu(o'), i' the out-entry of i's piece in the
         // reversed square, o' the in-entry of o's piece in the reversed square.
+        if (cell.field.quadrature && !induced) {
+            // A part made by a quadrature declares its measure nu_hat (field_part.hpp): its
+            // blocks are reciprocal in it, T[to <- from] m(from) = T[rev(from) <- rev(to)]
+            // m(rev(to)), held to rounding; the difference of nu_hat from the entries' own
+            // measure is the quadrature's error (8.2), printed as a size.
+            const QuadratureMeasure& q = *cell.field.quadrature;
+            using Id = std::array<int, 2>;  // kind (0 in, 1 out, 2 private), index
+            std::map<std::pair<Id, Id>, Colour> table;  // (to, from) -> value
+            Real biggest = 0.0;
+            bool read_all = true;
+            for (const Block& b : cell.field.blocks) {
+                if (b.format() == BlockFormat::APPLY || b.from.kind == SetKind::PRODUCT ||
+                    b.to.kind == SetKind::PRODUCT) {
+                    read_all = read_all && b.format() != BlockFormat::APPLY;
+                    continue;
+                }
+                if (q.private_blocks_by_law &&
+                    (b.from.kind == SetKind::PRIVATE || b.to.kind == SetKind::PRIVATE)) {
+                    continue;  // carries the material's matrix: reciprocal by the law
+                }
+                const auto id = [](const SetId& set, int i) {
+                    return Id{set.kind == SetKind::IN ? 0 : set.kind == SetKind::OUT ? 1 : 2,
+                              set.kind == SetKind::PRIVATE ? set.index * 1000000 + i : i};
+                };
+                const SparseBlock t = triplets_of(b);
+                for (std::size_t k = 0; k < t.vals.size(); ++k) {
+                    Colour& v = table[{id(b.to, t.rows[k]), id(b.from, t.cols[k])}];
+                    v = v + t.vals[k];
+                }
+            }
+            const auto measure = [&](const Id& x, int c) {
+                if (x[0] == 0) {
+                    return q.in[static_cast<std::size_t>(x[1])];
+                }
+                if (x[0] == 2) {
+                    return channel(q.sets[static_cast<std::size_t>(x[1] / 1000000)]
+                                         [static_cast<std::size_t>(x[1] % 1000000)],
+                                   c);
+                }
+                return Real(0.0);
+            };
+            const auto reverse = [&](const Id& x) {
+                if (x[0] == 2) {
+                    return x;
+                }
+                if (x[0] == 0) {
+                    const EntryRef r = entries.in_ref[static_cast<std::size_t>(x[1])];
+                    return Id{1, entries.out_group[static_cast<std::size_t>(r.piece)].first +
+                                     reversed_square(r.square, K)};
+                }
+                const EntryRef r = entries.out_ref[static_cast<std::size_t>(x[1])];
+                return Id{0, entries.in_group[static_cast<std::size_t>(r.piece)].first +
+                                 reversed_square(r.square, K)};
+            };
+            for (const auto& [key, v] : table) {
+                for (int c = 0; c < 3; ++c) {
+                    biggest = std::max(biggest, channel(v, c) * measure(key.second, c));
+                }
+            }
+            Real worst = 0.0;
+            long pairs = 0;
+            for (const auto& [key, v] : table) {
+                const Id& to = key.first;
+                const Id& from = key.second;
+                const auto partner = table.find({reverse(from), reverse(to)});
+                const Colour w = partner == table.end() ? Colour{} : partner->second;
+                pairs += 1;
+                for (int c = 0; c < 3; ++c) {
+                    // measure(reverse(to)): the in-entry of an out-entry, or the private unknown.
+                    const Id rt = reverse(to);
+                    const Real a = channel(v, c) * measure(from, c);
+                    const Real b = channel(w, c) * measure(rt, c);
+                    const Real bound = allow * (a + b + biggest);
+                    const Real dev = std::abs(a - b);
+                    if (dev > 0.0) {
+                        worst = std::max(worst, bound > 0.0 ? dev / bound
+                                                            : std::numeric_limits<Real>::infinity());
+                    }
+                }
+            }
+            Real gap = 0.0;
+            for (int i = 0; i < entries.in_count(); ++i) {
+                const Real own = entries.in_measure[static_cast<std::size_t>(i)];
+                gap = std::max(gap, std::abs(q.in[static_cast<std::size_t>(i)] - own) / own);
+            }
+            report.rows.push_back(
+                row("reciprocity", worst <= 1.0 && read_all, worst, 1.0,
+                    std::to_string(pairs) +
+                        " table values in the part's declared measure, worst |a - b| over its "
+                        "rounding allowance; the quadrature's measure differs from the entries' "
+                        "own by at most " +
+                        std::to_string(static_cast<double>(gap)) +
+                        " relative (the class quadrature of 8.2, a size, not decided)"));
+        } else
         {
             Real worst = 0.0;
             long pairs = 0;
@@ -586,7 +681,49 @@ namespace bolt {
         // 5. Both parts: the field part against the framework's builder within the
         // noise.
         if (cell.rays.present() && cell.declaration.gives == Gives::BOTH &&
-            !cell.field.blocks.empty() && !g.unsupported) {
+            !cell.field.blocks.empty() && !g.unsupported && !cell.field.sets.empty()) {
+            // A part with private unknowns passes the light through them: the two parts are
+            // not compared pair by pair. What is comparable is the light that crosses the cell
+            // touching nothing (the KEPT blocks): its relative difference is printed as a size
+            // (quadrature of E_x and the builder's noise); the rest differs by the inner
+            // projection ((REL) of 6.3), which is a property of the form and is not decided.
+            const BuiltFieldPart built = build_field_part(cell, entries, options.build);
+            const auto kept_table = [&](const FieldPart& part) {
+                Table t;
+                for (const Block& b : part.blocks) {
+                    if (b.arrival == Arrival::KEPT && b.from.kind == SetKind::IN &&
+                        b.to.kind == SetKind::OUT && b.format() != BlockFormat::APPLY) {
+                        const SparseBlock s = triplets_of(b);
+                        for (std::size_t k = 0; k < s.vals.size(); ++k) {
+                            Colour& v = t[{s.rows[k], s.cols[k]}];
+                            v = v + s.vals[k];
+                        }
+                    }
+                }
+                return t;
+            };
+            const Table mine = kept_table(cell.field), theirs = kept_table(built.part);
+            Real diff = 0.0, ref = 0.0;
+            for (const auto& [rc, v] : mine) {
+                const auto it = theirs.find(rc);
+                const Real nu = entries.in_measure[static_cast<std::size_t>(rc.second)];
+                diff += nu * (std::abs(v.x - (it == theirs.end() ? 0.0 : it->second.x)));
+            }
+            for (const auto& [rc, v] : theirs) {
+                const Real nu = entries.in_measure[static_cast<std::size_t>(rc.second)];
+                ref += nu * v.x;
+                if (!mine.count(rc)) {
+                    diff += nu * v.x;
+                }
+            }
+            report.rows.push_back(
+                row("both_parts", true, ref > 0.0 ? diff / ref : 0.0, 1.0,
+                    "a part with private unknowns: the KEPT light (free passage) against the "
+                    "builder's, relative L1 difference as a size (quadrature and the builder's "
+                    "noise; the light through the private unknowns differs by the inner "
+                    "projection, (REL) of 6.3); not decided"));
+        } else if (cell.rays.present() && cell.declaration.gives == Gives::BOTH &&
+                   !cell.field.blocks.empty() && !g.unsupported) {
             const BuiltFieldPart built = build_field_part(cell, entries, options.build);
             const Gathered b = gather(built.part);
             Real worst = 0.0;

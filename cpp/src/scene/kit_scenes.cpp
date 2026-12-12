@@ -782,9 +782,9 @@ namespace bolt {
 
         // The cell contract's toy room (1.5 x 1.0 x 1.5 m): an open grey box (floating), a mirror
         // panel (rho .9), a glass ball, a water basin of five boards, an area lamp of radiance 12,
-        // the camera inside a fog cell (optical thickness 1, albedo .9). The water is a closed body
-        // of glass of index 1.33 between the boards with a wavy top (a smooth height mesh). Left
-        // out: the second fog cell holding a cube (the kit leaves it out too).
+        // a fog cell (optical thickness 1 across, albedo .9, isotropic) that holds a diffuse cube. The
+        // water is a closed body of glass of index 1.33 between the boards with a wavy top (a smooth
+        // height mesh).
         Scene blog_contract_room(int w, int h) {
             Kit k("blog_contract_room");
             room(k, 0.0, 1.5, 1.0, 0.0, 1.5, {{0.75, 0.15, 0.12}, {0.15, 0.70, 0.20}, {0.75, 0.75, 0.75},
@@ -912,6 +912,10 @@ namespace bolt {
             k.solid(centre, axis, half, k.diffuse({0.75, 0.45, 0.15}));
             k.scene.regions.push_back({"turned_block", centre, axis, half});
             ball(k, "ball", {0.7, 0.3, SLOT_Z}, 0.3, k.diffuse({0.8, 0.8, 0.8}));
+            // The fog cell between the mirror and the basin, standing on the floor, with a cube in it
+            // (the cube's triangles are the fog cell's own content).
+            k.fog("fog", vec(0.55, 0.0, 0.1), vec(0.95, 0.4, 0.5), 1.0, {0.9, 0.9, 0.9}, 0.0);
+            k.solid(vec(0.69, 0.0, 0.29), vec(0.81, 0.12, 0.41), k.diffuse({0.75, 0.75, 0.75}));
             stage_camera(k, w, h);
             return k.scene;
         }

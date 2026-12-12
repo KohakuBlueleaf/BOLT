@@ -4,6 +4,9 @@
 // (non-negative, column sums, reciprocity, linearity, the field part against the ray part,
 // all emission in the source, a KEPT block only where there is a pass or a ray line, the
 // premise). No picture, no read, no solve.
+// A cell with `callbacks.express` (the formula kind) is run on its expressed field part: express is
+// called on the entries the assembly gave, as prepare_operators calls it, and legal() reads that
+// part (a closed form: no sampled columns); kind=lines gives every region the line-built kind.
 // Usage: legal_scene [--numerics=FILE] SCENE [key=value ...]
 // Keys (every count is an argument; those not given take the value printed in the first
 // line): n, K (the cells' bins), hm, s (the assembly's lattices), lp, ld (the builder's
@@ -176,14 +179,24 @@ namespace {
                   const FieldBuildCounts& build, Real standard_errors, bool finer) {
         Run r;
         const auto n = std::make_shared<std::atomic<long>>(0);
-        const UnifiedCell wrapped = counted(cell, n);
+        UnifiedCell wrapped = counted(cell, n);
         const auto t0 = std::chrono::steady_clock::now();
+        const bool expressed = static_cast<bool>(cell.callbacks.express);
+        const long formula_lines_before = formula_ledger().lines;
+        if (expressed) {
+            // The cell's own field part on the assembly's entries, as prepare_operators makes it.
+            wrapped.field = wrapped.callbacks.express(entries);
+        }
         LegalOptions o;
         o.build = build;
         o.standard_errors = standard_errors;
         r.report = legal(wrapped, entries, o);
         r.seconds = seconds_since(t0);
         r.answers = n->load();
+        if (expressed) {
+            r.lines = formula_ledger().lines - formula_lines_before;
+            return r;
+        }
         const BuiltFieldPart part = build_field_part(cell, entries, build);
         r.lines = part.total_rays;
         if (finer) {
@@ -216,7 +229,7 @@ namespace {
         for (const LegalRow& row : r.report.rows) {
             std::printf("%s%-20s %-5s worst %-11.4g bound %-11.4g\n", indent,
                         row.name.c_str(), row.ok ? "ok" : "FAILS", row.worst, row.bound);
-            if (row.name == "kept_block") {
+            if (row.name == "kept_block" || row.name == "reciprocity" || row.name == "both_parts") {
                 std::printf("%s    %s\n", indent, row.note.c_str());
             }
         }
@@ -290,7 +303,13 @@ int main(int argc, char** argv) {
     std::printf("counts: n %d, K %d, assembly m %d s %d, builder lp %d ld %d cut %d "
                 "events, standard errors %g\n",
                 n, K, hm, s, lp, ld, events, static_cast<double>(standard_errors));
-    UnifiedScene u = unified_scene(scene, n, K);
+    KindChoice choice;
+    choice.formula = !(keys.count("kind") && keys.at("kind") == "lines");
+    choice.lattice = {lp, ld, key("lu", FormulaCounts().l_u)};
+    UnifiedScene u = unified_scene(scene, n, K, {}, choice);
+    for (std::size_t r = 0; r < u.kinds.size(); ++r) {
+        std::printf("region %zu: %s\n", r, u.kinds[r].c_str());
+    }
     const AssembledScene assembled = assemble(u.cells, hm, s);
     std::printf("scene %s: %zu cells, %d entries\n", scene->name.c_str(), u.cells.size(),
                 assembled.numbering.entry_count);
@@ -360,5 +379,15 @@ int main(int argc, char** argv) {
         std::printf(" %s %.4g;", row.c_str(), worst);
     }
     std::printf("\n%d cells run, %d of equal content shared, %d failing\n", run, shared, failing);
+    {
+        const FormulaLedger fl = formula_ledger();
+        std::printf("formula cells: %ld cells, %ld private unknowns (%ld fragments); regular lines %ld (crossings of the "
+                    "content %ld; segments %ld; ends no state holds %ld); tables' non-zeros S_x %ld S_z %ld E_x %ld E_z %ld; "
+                    "stored values %ld; the quadrature's measure differs from the entries' own by at most %.4f (mean over "
+                    "cells %.4f); arrivals the law was asked at %ld, its lines no square holds %ld, B's non-zeros %ld; %.2f s\n",
+                    fl.cells, fl.patches, fl.fragments, fl.lines, fl.crossings, fl.segments, fl.unplaced, fl.sx_values,
+                    fl.sz_values, fl.ex_values, fl.ez_values, fl.stored_values, fl.measure_gap_max,
+                    fl.cells > 0 ? fl.measure_gap_sum / static_cast<double>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
+    }
     return failing == 0 ? 0 : 1;
 }

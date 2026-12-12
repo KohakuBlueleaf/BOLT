@@ -8,6 +8,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -107,11 +108,32 @@ namespace bolt {
         BlockFormat format() const { return static_cast<BlockFormat>(payload.index()); }
     };
 
+    // The measure a field part made by a QUADRATURE declares (docs/implementation.md 5.1): the
+    // part's tables are exactly reciprocal in the measure nu_hat of the lines that made them,
+    // not in the entries' own measure. `in`: nu_hat of every in-entry; `sets`: by private set
+    // and unknown, the measure a colour channel each (rho nu_hat for a Lambert patch's flux).
+    // A block T[to <- from] then satisfies T[to <- from] m(from) = T[rev(from) <- rev(to)]
+    // m(rev(to)), rev the reversal of an entry (an in-entry to the out-entry of its piece in
+    // the reversed square, and back) and the identity on a private unknown, m(in-entry i) =
+    // in[i], m(private) = sets[set][unknown]. The part's difference from the entries' own
+    // measure is the quadrature's error (8.2) and is printed by legal(), not decided.
+    struct QuadratureMeasure {
+        std::vector<Real> in;
+        std::vector<std::vector<Colour>> sets;
+        // The blocks that touch a private set carry the material's matrix B folded into them
+        // (B S_x, B S_z): their reciprocity is the law's, not the lines', and legal() does not
+        // hold them to the measure; the blocks between entries still are.
+        bool private_blocks_by_law = false;
+    };
+
     // The operator on the cell's entries: its private sets and its blocks (the least is
     // one block from the in-entries to the out-entries).
     struct FieldPart {
         std::vector<PrivateSet> sets;
         std::vector<Block> blocks;
+        // Declared by a part made by a quadrature (empty: a closed form, or lines whose
+        // sampling error `LegalOptions` states).
+        std::optional<QuadratureMeasure> quadrature;
     };
 
     // A sparse block of the triplets, ordered by the group of their column
