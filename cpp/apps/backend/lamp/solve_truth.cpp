@@ -555,8 +555,6 @@ int main(int argc, char** argv) {
         choice.sky_d = static_cast<int>(key("skyd", 8));
         choice.lattice = {lp, ld, static_cast<int>(key("lu", FormulaCounts().l_u))};
         choice.lattice.emitter_points = static_cast<int>(key("ep", choice.lattice.emitter_points));
-        choice.lattice.emitter_join = static_cast<Real>(key("ejoin", 8)) / 100.0;
-        choice.lattice.emitter_max_points = static_cast<int>(key("emax", choice.lattice.emitter_max_points));
         choice.lattice.emitters_in_field = key("efield", 0) != 0;
         choice.lattice.order = static_cast<int>(key("order", 2));
         choice.lattice.direction_tent = key("tent", 1) != 0;
@@ -601,6 +599,8 @@ int main(int argc, char** argv) {
     fc.table_s = s;
     fc.builder.l_p = lp;
     fc.order = static_cast<int>(key("order", 2));
+    fc.emitter.join = static_cast<Real>(key("ejoin", 8)) / 100.0;
+    fc.emitter.max_points = static_cast<int>(key("emax", fc.emitter.max_points));
     fc.builder.l_d = ld;
     fc.builder.max_events = events;
     fc.builder.stream = stream;

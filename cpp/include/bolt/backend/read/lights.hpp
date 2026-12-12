@@ -6,7 +6,11 @@
 // transmittance.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 #include "bolt/backend/carry/carrier.hpp"
@@ -27,8 +31,9 @@ namespace bolt {
         // `edge`: a PARALLEL pencil that declares a width is read with its edge as a ramp (the map
         // gives, once, the distance of each lattice cell to the nearest change of what the lines
         // through it first meet).
+        // `patch_split`: the per-patch list (ReadInputs::patch_split; 0: none).
         LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps,
-                  const std::vector<char>& field_carried, bool edge = true);
+                  const std::vector<char>& field_carried, bool edge = true, int patch_split = 0);
 
         bool mapped(int cell) const {
             return static_cast<std::size_t>(cell) < mapped_.size() && mapped_[static_cast<std::size_t>(cell)];
@@ -59,9 +64,53 @@ namespace bolt {
         // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
         // whose map answered `t` (1 or 0): t where no change is within the ramp.
         Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp,
-                  Vec3 xw, Real t) const;
+                  Vec3 xw, Real t, Vec3 normal) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
+        bool edge_ramp_ = true;
+
+        // The transmittance of pencil k of cell s at the point of the event `a` of cell e: the
+        // map's look-up (counted into *counts) and the penumbra ramp.
+        Colour visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
+                          PencilLookupCounts* counts) const;
+
+        // THE PER-PATCH LIST (7.2). The receiver's triangle is cut into split x split patches (a
+        // regular subdivision, the triangle's own barycentric lattice). For a patch and a pencil,
+        // once, from probes (the patch's corners, edge middles and centre, each by the look-up and
+        // the ramp as a point is) and the pencil's edge field: WHOLLY LIT (all probes see it, with
+        // no ramp, and no change of what the lines meet within the patch's footprint in the
+        // lattice and the margin of a cell), WHOLLY IN SHADOW likewise, else MIXED (looked up for
+        // every point). The footprint's centre is where the edge field is read: the nearest change
+        // must be farther than the probes' spread and a cell and a half.
+        enum PatchState : std::uint8_t { UNKNOWN = 0, LIT = 1, SHADOW = 2, MIXED = 3 };
+        int patch_split_ = 0;
+        // By cell: the index in its lent triangles of a key.
+        std::vector<std::unordered_map<std::uint64_t, int>> triangle_of_;
+        // By cell: the number of the cell's first pencil among all mapped pencils.
+        std::vector<std::size_t> pencil_base_;
+        std::size_t pencil_total_ = 0;
+        struct PatchKey {
+            int cell;
+            std::uint64_t key;
+            std::uint32_t tile;
+            bool operator==(const PatchKey& o) const {
+                return cell == o.cell && key == o.key && tile == o.tile;
+            }
+        };
+        struct PatchKeyHash {
+            std::size_t operator()(const PatchKey& k) const {
+                return static_cast<std::size_t>((static_cast<std::uint64_t>(k.cell) + 1) * 0x9e3779b97f4a7c15ULL ^
+                                                (k.key * 0xbf58476d1ce4e5b9ULL + k.tile * 0x94d049bb133111ebULL));
+            }
+        };
+        struct PatchShard {
+            std::mutex mutex;
+            std::unordered_map<PatchKey, std::unique_ptr<std::atomic<std::uint8_t>[]>, PatchKeyHash> tiles;
+        };
+        static constexpr int PATCH_SHARDS = 64;
+        std::unique_ptr<PatchShard[]> shards_;
+        PatchState patch_state(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
+                               ReadStats* stats) const;
     };
 
 }  // namespace bolt

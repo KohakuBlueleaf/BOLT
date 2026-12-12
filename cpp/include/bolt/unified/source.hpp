@@ -81,6 +81,17 @@ namespace bolt {
         Real spacing = 0.0;
     };
 
+    // The pencils of one emitting piece (HEMISPHERE points on a subdivision of its edges): the
+    // range of `Source::pencils` they fill and a generator of the same points at any count p of
+    // the edge subdivision. The count is the back end's to set from what the piece's own pilot
+    // sees (docs/implementation.md 7.2); the declaration gives the least. Local to the cell.
+    struct EmitterGroup {
+        std::size_t first = 0, count = 0;
+        Real longest = 0.0;
+        Vec3 centre{}, axis{};
+        std::function<std::vector<SourcePencil>(int p)> points;
+    };
+
     struct Source {
         // Field part: the vectors.
         std::vector<SourceVector> field;
@@ -109,6 +120,8 @@ namespace bolt {
         // pencil. Declared by a source whose lines may be taken as a pencil; the back end
         // that does not take them draws `emit`, the whole.
         std::vector<SourcePencil> pencils;
+        // The emitting pieces whose points are the pencils (in the order of the ranges).
+        std::vector<EmitterGroup> emitter_groups;
         std::function<Line(int k, int of, Vec2 u, Vec2 v)> emit_rest;
         Colour rest_power{};
         // The number of emitters that have an analytic description (the ability's

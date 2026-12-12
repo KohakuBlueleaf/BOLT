@@ -196,8 +196,6 @@ int main(int argc, char** argv) {
         kind.lattice.l_d = ld;
         kind.lattice.l_u = static_cast<int>(key("lu", kind.lattice.l_u));
         kind.lattice.emitter_points = static_cast<int>(key("ep", kind.lattice.emitter_points));
-        kind.lattice.emitter_join = static_cast<Real>(key("ejoin", 8)) / 100.0;
-        kind.lattice.emitter_max_points = static_cast<int>(key("emax", kind.lattice.emitter_max_points));
         kind.lattice.emitters_in_field = key("efield", 0) != 0;
         kind.lattice.order = static_cast<int>(key("order", 2));
         kind.lattice.direction_tent = key("tent", 1) != 0;
@@ -255,8 +253,20 @@ int main(int argc, char** argv) {
         fc.builder.share = share;
         fc.solve.max_rounds = rounds;
         fc.order = static_cast<int>(key("order", 2));
+        fc.emitter.join = static_cast<Real>(key("ejoin", 8)) / 100.0;
+        fc.emitter.max_points = static_cast<int>(key("emax", fc.emitter.max_points));
         std::vector<Stage> stages = standard_stages(lamp);
         frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
+        if (frame->emitter_report.pieces > 0) {
+            std::printf("emitter points: %ld pieces, %ld refined by their pilot, points %ld -> %ld, pilot lattice points %ld; by count p:",
+                        frame->emitter_report.pieces, frame->emitter_report.refined,
+                        frame->emitter_report.points_before, frame->emitter_report.points_after,
+                        frame->emitter_report.pilot_points);
+            for (const auto& e : frame->emitter_report.by_count) {
+                std::printf(" p=%d x%ld", e.first, e.second);
+            }
+            std::printf("\n");
+        }
         std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
                     frame->cells().size(), frame->scene().numbering.entry_count, frame->seconds,
                     frame->solution().rounds, frame->solution().last_change);
@@ -287,6 +297,7 @@ int main(int argc, char** argv) {
     ReadInputs inputs;
     inputs.scene = solved ? &frame->scene() : assembled.get();
     inputs.edge = key("edge", 1) != 0;
+    inputs.patch_split = static_cast<int>(key("patch", 0));
     inputs.solution = solved ? &frame->solution() : &empty_solution;
     if (solved) {
         for (const SourceCarrier c :
@@ -458,6 +469,11 @@ int main(int argc, char** argv) {
                 "(%ld connections, %ld blocked)\n",
                 stats.arrival_map, stats.map_asked, stats.map_seen, stats.map_hidden, stats.map_unsure,
                 stats.arrival_deposit, stats.arrival_connect, stats.connections, stats.blocked);
+    if (stats.patch_lit + stats.patch_shadow + stats.patch_mixed > 0) {
+        std::printf("  per-patch list: (event, pencil) pairs answered by it: wholly lit %ld, wholly in shadow %ld; "
+                    "looked up (a change across the patch or no list) %ld; the lists' own probes %ld look-ups\n",
+                    stats.patch_lit, stats.patch_shadow, stats.patch_mixed, stats.patch_probes);
+    }
     std::printf("  lines walked a pixel by path: camera lines walked from the camera %.3f, chain lines "
                 "%.3f, connections %.3f, reader lattice lines %.3f; row entries a pixel %.1f\n",
                 static_cast<double>(stats.walked_from_camera) / pixels,

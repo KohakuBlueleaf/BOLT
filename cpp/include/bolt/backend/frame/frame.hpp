@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "bolt/backend/frame/stage.hpp"
+#include "bolt/backend/lamp/emitter_points.hpp"
 #include "bolt/backend/solve/solve.hpp"
 
 namespace bolt {
@@ -40,6 +41,9 @@ namespace bolt {
         // (the first-order field), else that many solves added, each with the cells' correction
         // as its source.
         int order = 0;
+        // The count of the points of the emitting pieces (emitter_points.hpp), set before the stages
+        // from what each piece's own pilot raster sees.
+        EmitterPointCounts emitter;
         // Called with the name of each step of the frame as it begins (assembly, builder, each
         // stage, loop): a run that does not finish can be placed. Empty: none.
         std::function<void(const std::string&)> on_begin;
@@ -51,6 +55,8 @@ namespace bolt {
         Products products;
         std::vector<StageCost> costs;
         Real seconds = 0.0;
+        // What the count of the emitting pieces' points came to (emitter_points.hpp).
+        EmitterPointReport emitter_report;
 
         std::vector<UnifiedCell>& cells() {
             return products.get<std::vector<UnifiedCell>>(product::CELLS);

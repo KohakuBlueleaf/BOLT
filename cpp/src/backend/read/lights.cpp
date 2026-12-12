@@ -1,6 +1,7 @@
 #include "bolt/backend/read/lights.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -48,11 +49,14 @@ namespace bolt {
     }  // namespace
 
     LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps,
-                         const std::vector<char>& field_carried, bool edge)
+                         const std::vector<char>& field_carried, bool edge, int patch_split)
         : carrier_(carrier),
           maps_(static_cast<std::size_t>(carrier.count())),
           edges_(static_cast<std::size_t>(carrier.count())),
-          mapped_(static_cast<std::size_t>(carrier.count()), 0) {
+          mapped_(static_cast<std::size_t>(carrier.count()), 0),
+          edge_ramp_(edge),
+          patch_split_(std::max(0, patch_split)),
+          pencil_base_(static_cast<std::size_t>(carrier.count()), 0) {
         for (const ReadLightMap& m : maps) {
             if (m.cell >= 0 && m.cell < carrier.count() && m.map != nullptr) {
                 maps_[static_cast<std::size_t>(m.cell)].push_back(m.map);
@@ -81,7 +85,7 @@ namespace bolt {
                 // meeting (the change of lit and shadow for a receiver in it), by two passes of the
                 // 8-point sequential distance transform, made once a map.
                 edges_[i].resize(maps_[i].size());
-                for (std::size_t k = 0; edge && k < maps_[i].size(); ++k) {
+                for (std::size_t k = 0; (edge || patch_split_ > 0) && k < maps_[i].size(); ++k) {
                     const PencilMap& map = *maps_[i][k];
                     const SourcePencil& sp = cell.source.pencils[k];
                     const bool parallel = sp.shape == SourcePencil::Shape::PARALLEL;
@@ -166,43 +170,70 @@ namespace bolt {
                 }
             }
         }
+        if (patch_split_ > 0) {
+            triangle_of_.resize(static_cast<std::size_t>(carrier.count()));
+            for (int c = 0; c < carrier.count(); ++c) {
+                const auto& triangles = carrier.cell(c).abilities.triangles;
+                for (std::size_t q = 0; q < triangles.size(); ++q) {
+                    triangle_of_[static_cast<std::size_t>(c)][triangles[q].key] = static_cast<int>(q);
+                }
+            }
+            for (const int c : cells_) {
+                pencil_base_[static_cast<std::size_t>(c)] = pencil_total_;
+                pencil_total_ += carrier.cell(c).source.pencils.size();
+            }
+            shards_ = std::make_unique<PatchShard[]>(PATCH_SHARDS);
+        }
     }
 
     namespace {
 
-        // The ramp of a PARALLEL pencil by the point's own lit and shadow STATE: a lattice cell is lit
-        // for the point when what its line first meets is not nearer than the point (within a
-        // rounding tolerance), shadow when it is nearer (a blocker). The edge the ramp is about is the
-        // nearest cell whose state is not the point's own, found by rings of lattice cells outward from
-        // the point's cell (the nearest change of ANY kind, the distance field, only bounds where to
-        // look: the nearest change need not be an edge of light for this point). The blocker's depth
-        // is that cell's meeting for a lit point, the point's own cell's for a shadowed one; the ramp is
-        // clamp(1/2 +- t / ((depth - blocker) width), 0, 1) with t the distance to the cell's edge.
-        Real ramp_by_state(const PencilView& v, const PencilMap& map, std::size_t vw, int i, int j,
-                           Real depth, Real cell_size, Real width, Real t, const std::vector<std::int16_t>& dx,
-                           const std::vector<std::int16_t>& dy, const std::vector<int>& partner, int w, int h) {
-            (void)v;
-            const std::size_t at = static_cast<std::size_t>(j) * w + i;
-            if (partner[at] < 0) {
-                return t;
-            }
+        // The ramp of a PARALLEL pencil, the edge ONE object found the same from both sides. A lattice
+        // cell is lit for the point when what its line first meets is not nearer than the point (within
+        // a rounding tolerance), shadow when nearer (a blocker). The edge is the boundary between a lit
+        // cell and a shadowed cell, half way between their centres; the point's position in the lattice
+        // (fi, fj, the cell centres at the integers) gives the signed distance t to the nearest such
+        // boundary (positive on the lit side), and the blocker is the SHADOWED cell's meeting (it is
+        // what casts the edge), used by both sides for the span (depth - blocker) x width. The share
+        // is clamp(1/2 + t / span, 0, 1) on both sides, antisymmetric about the edge, so across an edge
+        // the mean share equals the hard visibility's. `nearest` (the distance transform of the cells
+        // whose first meeting differs, in cells) only bounds where to look.
+        Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth,
+                          Real cell_size, Real width, Real nearest, bool point_lit, int w, int h,
+                          Vec3 xw, Vec3 normal) {
+            const PencilView& pv = map.pencil.views[vw];
+            // The distance along the line of cell (x, y) to the receiver's PLANE (through the point,
+            // with its normal): a cell whose first meeting is nearer than that is a blocker; the
+            // receiver's own surface, tilted against the lines, is nearer in some cells and farther
+            // in others and is not. Without a usable normal the plane is the point's depth.
+            const Real across_normal = dot(pv.forward, normal);
+            const bool planar = std::abs(across_normal) > 1e-3;
+            const auto plane_depth = [&](int x, int y) -> Real {
+                if (!planar) {
+                    return depth;
+                }
+                const Vec3 start = pv.start(x, y);
+                return dot(xw - start, normal) / across_normal;
+            };
             const Real tol = EDGE_DEPTH_TOLERANCE * std::max<Real>(1.0, std::abs(depth));
-            const bool lit = t > 0.5;
-            const PencilHit& own = map.at(vw, i, j);
-            if (!lit && !(own.distance < depth - tol)) {
-                return t;
-            }
-            // The most a ramp can reach: a blocker at the point's own depth would span depth x width.
             const Real reach = 0.5 * depth * width;
-            const Real nearest = std::sqrt(static_cast<Real>(dx[at]) * dx[at] + static_cast<Real>(dy[at]) * dy[at]);
-            if ((nearest - 0.5) * cell_size >= reach) {
-                return t;
+            if ((nearest - 1.5) * cell_size >= reach) {
+                return -1.0;
             }
-            const int limit = static_cast<int>(std::ceil(reach / cell_size)) + 1;
-            Real best2 = std::numeric_limits<Real>::infinity();
-            const PencilHit* found = nullptr;
-            for (int r = 1; r <= limit; ++r) {
-                if (static_cast<Real>(r - 1) * (r - 1) > best2) {
+            const int i = static_cast<int>(std::floor(fi + 0.5)), j = static_cast<int>(std::floor(fj + 0.5));
+            const int limit = static_cast<int>(std::ceil(reach / cell_size)) + 2;
+            // The point's own cell must hold the state the point has (an unsure cell resolved by a
+            // line against the map's meeting is not one continuous surface with its neighbours).
+            if (i < 0 || i >= w || j < 0 || j >= h || (map.at(vw, i, j).distance >= plane_depth(i, j) - tol) != point_lit) {
+                return -1.0;
+            }
+            const auto lit_for = [&](int x, int y) {
+                return map.at(vw, x, y).distance >= plane_depth(x, y) - tol;
+            };
+            Real best = std::numeric_limits<Real>::infinity(), best_blocker = 0.0;
+            bool best_lit_side = true;
+            for (int r = 0; r <= limit; ++r) {
+                if (static_cast<Real>(r) - 1.5 > best) {
                     break;
                 }
                 for (int oy = -r; oy <= r; ++oy) {
@@ -211,31 +242,54 @@ namespace bolt {
                         continue;
                     }
                     const bool edge_row = oy == -r || oy == r;
-                    for (int ox = -r; ox <= r; ox += edge_row ? 1 : 2 * r) {
+                    for (int ox = -r; ox <= r; ox += (edge_row || r == 0) ? 1 : 2 * r) {
                         const int x = i + ox;
                         if (x < 0 || x >= w) {
                             continue;
                         }
-                        const PencilHit& c = map.at(vw, x, y);
-                        const bool cell_lit = c.distance >= depth - tol;
-                        const Real d2 = static_cast<Real>(ox) * ox + static_cast<Real>(oy) * oy;
-                        if (cell_lit != lit && d2 < best2) {
-                            best2 = d2;
-                            found = &c;
+                        const bool here = lit_for(x, y);
+                        // The boundary with the right neighbour (vertical, at x + 1/2) and with the
+                        // lower one (horizontal, at y + 1/2).
+                        for (int side = 0; side < 2; ++side) {
+                            const int nx = x + (side == 0 ? 1 : 0), ny = y + (side == 1 ? 1 : 0);
+                            if (nx >= w || ny >= h) {
+                                continue;
+                            }
+                            const bool other = lit_for(nx, ny);
+                            if (other == here) {
+                                continue;
+                            }
+                            // The distance from the point to the boundary's segment.
+                            const Real bx = side == 0 ? x + 0.5 : x, by = side == 0 ? y : y + 0.5;
+                            Real d1, d2;
+                            if (side == 0) {
+                                d1 = std::abs(fi - bx);
+                                d2 = std::max<Real>(0.0, std::abs(fj - by) - 0.5);
+                            } else {
+                                d1 = std::abs(fj - by);
+                                d2 = std::max<Real>(0.0, std::abs(fi - bx) - 0.5);
+                            }
+                            const Real dist = std::sqrt(d1 * d1 + d2 * d2);
+                            if (dist < best) {
+                                best = dist;
+                                const int sx = here ? nx : x, sy = here ? ny : y;
+                                best_blocker = plane_depth(sx, sy) - map.at(vw, sx, sy).distance;
+                                // Which side of this boundary the point is on: the side of its own cell.
+                                best_lit_side = point_lit;
+                            }
                         }
                     }
                 }
             }
-            if (found == nullptr) {
-                return t;
+            if (!std::isfinite(best)) {
+                return -1.0;
             }
-            const Real blocker = lit ? found->distance : own.distance;
-            const Real span = (depth - blocker) * width;
-            const Real away = std::max<Real>(0.0, std::sqrt(best2) - 0.5) * cell_size;
+            const Real span = best_blocker * width;
+            const Real away = best * cell_size;
             if (!(span > 0.0) || away >= 0.5 * span) {
-                return t;
+                return -1.0;
             }
-            return std::clamp<Real>(0.5 + (lit ? away : -away) / span, 0.0, 1.0);
+            return std::clamp<Real>(0.5 + (best_lit_side ? away : -away) / span, 0.0, 1.0);
         }
 
     }  // namespace
@@ -249,7 +303,7 @@ namespace bolt {
     // constructor), and its depth. Where no change is within the ramp, or the nearest change is not a
     // blocker of this point, the map's own answer.
     Real LightMaps::ramp(const std::vector<EdgeField>& fields, const PencilMap& map,
-                         const SourcePencil& sp, Vec3 xw, Real t) const {
+                         const SourcePencil& sp, Vec3 xw, Real t, Vec3 normal) const {
         // The view that holds the point, its lattice cell, the point's distance along its line and
         // the length of one lattice cell in the units the width is given in: PARALLEL across the
         // lines (the width an angle, the blocker's depth multiplies it); a point's cube in angle at
@@ -295,7 +349,18 @@ namespace bolt {
         }
         const EdgeField& f = fields[vw];
         if (parallel) {
-            return ramp_by_state(map.pencil.views[vw], map, vw, i, j, depth, cell_size, sp.width, t, f.dx, f.dy, f.partner, f.width, f.height);
+            const PencilView& pv = map.pencil.views[vw];
+            const Vec3 foot = xw - dot(xw - pv.origin, pv.forward) * pv.forward - pv.origin;
+            const Real fi = pv.index_i(dot(foot, pv.ax) / dot(pv.ax, pv.ax));
+            const Real fj = pv.index_j(dot(foot, pv.ay) / dot(pv.ay, pv.ay));
+            const std::size_t at0 = static_cast<std::size_t>(j) * f.width + i;
+            if (f.partner[at0] < 0) {
+                return t;
+            }
+            const Real nearest = std::sqrt(static_cast<Real>(f.dx[at0]) * f.dx[at0] +
+                                           static_cast<Real>(f.dy[at0]) * f.dy[at0]);
+            const Real share = ramp_by_edge(map, vw, fi, fj, depth, cell_size, sp.width, nearest, t > 0.5, f.width, f.height, xw, normal);
+            return share < 0.0 ? t : share;
         }
         const std::size_t at = static_cast<std::size_t>(j) * f.width + i;
         if (f.partner[at] < 0) {
@@ -345,6 +410,220 @@ namespace bolt {
         return std::clamp<Real>(0.5 + signed_t / span, 0.0, 1.0);
     }
 
+    Colour LightMaps::visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
+                                 PencilLookupCounts* counts) const {
+        const UnifiedCell& E = carrier_.cell(e);
+        const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
+        const Visible v = visible_exact(*maps_[static_cast<std::size_t>(s)][k], carrier_, xw, e, key,
+                                        counts, &a.visibility.key);
+        Colour transmittance = v.transmittance;
+        const auto& field = edges_[static_cast<std::size_t>(s)];
+        if (edge_ramp_ && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
+            transmittance.y == transmittance.z && (transmittance.x == 0.0 || transmittance.x == 1.0)) {
+            const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x,
+                                    E.placement.to_world_direction(a.visibility.geometric_normal));
+            transmittance = {share, share, share};
+        }
+        return transmittance;
+    }
+
+    LightMaps::PatchState LightMaps::patch_state(int s, std::size_t k, int e, const Answer& a, Vec3 xw,
+                                                 std::uint64_t key, ReadStats* stats) const {
+        const auto& field = edges_[static_cast<std::size_t>(s)];
+        if (k >= field.size() || field[k].empty()) {
+            return PatchState::MIXED;
+        }
+        const UnifiedCell& E = carrier_.cell(e);
+        const auto found = triangle_of_[static_cast<std::size_t>(e)].find(a.visibility.key);
+        if (found == triangle_of_[static_cast<std::size_t>(e)].end()) {
+            return PatchState::MIXED;
+        }
+        const LentTriangle& lt = E.abilities.triangles[static_cast<std::size_t>(found->second)];
+        const Vec3 w0 = E.placement.to_world(lt.p[0]), w1 = E.placement.to_world(lt.p[1]),
+                   w2 = E.placement.to_world(lt.p[2]);
+        // The point's barycentric coordinates in the triangle, and the patch they fall in.
+        const Vec3 e1 = w1 - w0, e2 = w2 - w0, d = xw - w0;
+        const Real d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2), dd1 = dot(d, e1), dd2 = dot(d, e2);
+        const Real det = d11 * d22 - d12 * d12;
+        if (!(std::abs(det) > 0.0)) {
+            return PatchState::MIXED;
+        }
+        const Real b1 = (d22 * dd1 - d12 * dd2) / det, b2 = (d11 * dd2 - d12 * dd1) / det;
+        const int n = patch_split_;
+        const Real u = b1 * n, v = b2 * n;
+        const int i = std::clamp(static_cast<int>(std::floor(u)), 0, n - 1);
+        const int j = std::clamp(static_cast<int>(std::floor(v)), 0, n - 1);
+        const bool down = (u - i) + (v - j) > 1.0;
+        const std::uint32_t tile = static_cast<std::uint32_t>((i * n + j) * 2 + (down ? 1 : 0));
+        const PatchKey pk{e, a.visibility.key, tile};
+        std::atomic<std::uint8_t>* states = nullptr;
+        {
+            PatchShard& shard = shards_[PatchKeyHash{}(pk) % PATCH_SHARDS];
+            std::lock_guard<std::mutex> lock(shard.mutex);
+            auto it = shard.tiles.find(pk);
+            if (it == shard.tiles.end()) {
+                std::unique_ptr<std::atomic<std::uint8_t>[]> made(new std::atomic<std::uint8_t>[pencil_total_]);
+                for (std::size_t q = 0; q < pencil_total_; ++q) {
+                    made[q].store(0, std::memory_order_relaxed);
+                }
+                it = shard.tiles.emplace(pk, std::move(made)).first;
+            }
+            states = it->second.get();
+        }
+        const std::size_t g = pencil_base_[static_cast<std::size_t>(s)] + k;
+        const std::uint8_t known = states[g].load(std::memory_order_relaxed);
+        if (known != 0) {
+            return static_cast<PatchState>(known);
+        }
+        // The probes: the patch's corners, edge middles and centre, in the barycentric lattice.
+        // Up: (i, j), (i + 1, j), (i, j + 1). Down: (i + 1, j + 1), (i, j + 1), (i + 1, j).
+        Real pu[3], pv[3];
+        if (!down) {
+            pu[0] = i; pv[0] = j; pu[1] = i + 1.0; pv[1] = j; pu[2] = i; pv[2] = j + 1.0;
+        } else {
+            pu[0] = i + 1.0; pv[0] = j + 1.0; pu[1] = i; pv[1] = j + 1.0; pu[2] = i + 1.0; pv[2] = j;
+        }
+        std::array<Vec3, 7> probes;
+        {
+            std::array<Vec3, 3> corner;
+            for (int q = 0; q < 3; ++q) {
+                corner[q] = w0 + (pu[q] / n) * e1 + (pv[q] / n) * e2;
+            }
+            probes[0] = corner[0];
+            probes[1] = corner[1];
+            probes[2] = corner[2];
+            probes[3] = 0.5 * (corner[0] + corner[1]);
+            probes[4] = 0.5 * (corner[1] + corner[2]);
+            probes[5] = 0.5 * (corner[2] + corner[0]);
+            probes[6] = (1.0 / 3.0) * (corner[0] + corner[1] + corner[2]);
+        }
+        const PencilMap& map = *maps_[static_cast<std::size_t>(s)][k];
+        const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
+        const bool parallel = sp.shape == SourcePencil::Shape::PARALLEL;
+        // ONE look-up, at the patch's centre (by the look-up and the ramp as a point is); the other
+        // probes are read from the map's own cells (no look-up): the lattice cell of each probe holds
+        // the same state against the plane of the receiver's triangle.
+        PatchState state = PatchState::UNKNOWN;
+        {
+            PencilLookupCounts counts;
+            const Colour t = visibility(s, k, e, a, probes[6], key, &counts);
+            stats->map_asked += counts.asked;
+            stats->map_seen += counts.seen;
+            stats->map_hidden += counts.hidden;
+            stats->map_unsure += counts.unsure;
+            ++stats->patch_probes;
+            state = counts.unsure > 0 ? PatchState::MIXED
+                    : (t.x == 1.0 && t.y == 1.0 && t.z == 1.0) ? PatchState::LIT
+                    : (t.x == 0.0 && t.y == 0.0 && t.z == 0.0) ? PatchState::SHADOW
+                                                                : PatchState::MIXED;
+        }
+        std::size_t vw = map.pencil.views.size();
+        Real fi[7], fj[7], depth_max = 0.0;
+        if (state != PatchState::MIXED) {
+            const Vec3 normal = normalize(cross(e1, e2));
+            for (int q = 6; q >= 0 && state != PatchState::MIXED; --q) {
+                bool placed = false;
+                for (std::size_t w = 0; w < map.pencil.views.size() && !placed; ++w) {
+                    if (q < 6 && w != vw) {
+                        continue;
+                    }
+                    const PencilView& pv = map.pencil.views[w];
+                    Real a_, b_, depth;
+                    if (parallel) {
+                        const Vec3 foot = probes[q] - dot(probes[q] - pv.origin, pv.forward) * pv.forward - pv.origin;
+                        a_ = dot(foot, pv.ax) / dot(pv.ax, pv.ax);
+                        b_ = dot(foot, pv.ay) / dot(pv.ay, pv.ay);
+                        depth = dot(probes[q] - pv.origin, pv.forward);
+                    } else {
+                        const Vec3 dd = probes[q] - pv.origin;
+                        const Real f = dot(dd, pv.forward);
+                        if (!(f > 0.0)) {
+                            continue;
+                        }
+                        a_ = dot(dd, pv.ax) / (f * dot(pv.ax, pv.ax));
+                        b_ = dot(dd, pv.ay) / (f * dot(pv.ay, pv.ay));
+                        depth = length(dd);
+                    }
+                    if (std::abs(a_) > 1.0 || std::abs(b_) > 1.0) {
+                        continue;
+                    }
+                    vw = w;
+                    fi[q] = pv.index_i(a_);
+                    fj[q] = pv.index_j(b_);
+                    depth_max = std::max(depth_max, depth);
+                    placed = true;
+                    if (q < 6) {
+                        // The probe's cell against the plane of the receiver's triangle: the same
+                        // state as the centre's.
+                        const int ci = std::clamp(static_cast<int>(std::floor(fi[q] + 0.5)), 0, pv.width - 1);
+                        const int cj = std::clamp(static_cast<int>(std::floor(fj[q] + 0.5)), 0, pv.height - 1);
+                        const Vec3 start = parallel ? pv.start(ci, cj) : pv.origin;
+                        const Vec3 along = parallel ? pv.forward : pv.direction(ci, cj);
+                        const Real across_normal = dot(along, normal);
+                        if (std::abs(across_normal) < 1e-3) {
+                            state = PatchState::MIXED;
+                            break;
+                        }
+                        const Real plane_depth = dot(w0 - start, normal) / across_normal;
+                        const Real tol = EDGE_DEPTH_TOLERANCE * std::max<Real>(1.0, std::abs(plane_depth));
+                        const bool lit = map.at(w, ci, cj).distance >= plane_depth - tol;
+                        if (lit != (state == PatchState::LIT)) {
+                            state = PatchState::MIXED;
+                        }
+                    }
+                }
+                if (!placed) {
+                    state = PatchState::MIXED;
+                }
+            }
+        }
+        if (state != PatchState::MIXED) {
+            // No change of what the lines meet within the footprint, and beyond it the ramp's reach
+            // and a cell and a half.
+            const EdgeField& f = field[k][vw];
+            const PencilView& pv = map.pencil.views[vw];
+            Real ci = 0.0, cj = 0.0;
+            for (int q = 0; q < 7; ++q) {
+                ci += fi[q] / 7.0;
+                cj += fj[q] / 7.0;
+            }
+            Real spread = 0.0;
+            for (int q = 0; q < 7; ++q) {
+                spread = std::max(spread, std::hypot(fi[q] - ci, fj[q] - cj));
+            }
+            const int ii = std::clamp(static_cast<int>(std::floor(ci + 0.5)), 0, f.width - 1);
+            const int jj = std::clamp(static_cast<int>(std::floor(cj + 0.5)), 0, f.height - 1);
+            const std::size_t at = static_cast<std::size_t>(jj) * f.width + ii;
+            if (f.partner[at] >= 0) {
+                const Real nearest = std::sqrt(static_cast<Real>(f.dx[at]) * f.dx[at] +
+                                               static_cast<Real>(f.dy[at]) * f.dy[at]);
+                // The ramp's reach in cells: PARALLEL half of the blocker's gap x width (at most the
+                // point's depth x width), a point's cube half of the spacing's angle at the nearest
+                // blocker seen in the change.
+                Real reach;
+                const Real cell_size = 2.0 * length(pv.ax) / static_cast<Real>(pv.width);
+                if (parallel) {
+                    reach = 0.5 * depth_max * sp.width / cell_size;
+                } else {
+                    const int sx = std::clamp(ii + f.dx[at], 0, f.width - 1), sy = std::clamp(jj + f.dy[at], 0, f.height - 1);
+                    const Real blocker = std::min(map.at(vw, sx, sy).distance,
+                                                  map.at(vw, f.partner[at] % f.width, f.partner[at] / f.width).distance);
+                    reach = std::isfinite(blocker) && blocker > 0.0
+                                ? 0.5 * sp.spacing / blocker * 3.0 / cell_size
+                                : 0.0;
+                }
+                if (!(nearest > spread + 1.5 + reach)) {
+                    state = PatchState::MIXED;
+                }
+            }
+        }
+        if (state == PatchState::UNKNOWN) {
+            state = PatchState::MIXED;
+        }
+        states[g].store(static_cast<std::uint8_t>(state), std::memory_order_relaxed);
+        return state;
+    }
+
     Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key,
                              ReadStats* stats) const {
         const UnifiedCell& E = carrier_.cell(e);
@@ -390,25 +669,29 @@ namespace bolt {
                 if (kv.value.x <= 0.0 && kv.value.y <= 0.0 && kv.value.z <= 0.0) {
                     continue;
                 }
-                PencilLookupCounts counts;
-                const Visible v = visible_exact(*maps_[static_cast<std::size_t>(s)][k], carrier_,
-                                                xw, e, key, &counts, &a.visibility.key);
-                stats->map_asked += counts.asked;
-                stats->map_seen += counts.seen;
-                stats->map_hidden += counts.hidden;
-                stats->map_unsure += counts.unsure;
-                stats->map_reasons.resize(UNSURE_KINDS, 0);
-                for (int k = 0; k < UNSURE_KINDS; ++k) {
-                    stats->map_reasons[static_cast<std::size_t>(k)] += counts.by_reason[k];
-                }
-                Colour transmittance = v.transmittance;
-                const auto& field = edges_[static_cast<std::size_t>(s)];
-                if (k < field.size() && !field[k].empty() &&
-                    transmittance.x == transmittance.y && transmittance.y == transmittance.z &&
-                    (transmittance.x == 0.0 || transmittance.x == 1.0)) {
-                    const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw,
-                                            transmittance.x);
-                    transmittance = {share, share, share};
+                Colour transmittance;
+                const PatchState state =
+                    patch_split_ > 0 ? patch_state(s, k, e, a, xw, key, stats) : PatchState::UNKNOWN;
+                if (state == PatchState::LIT) {
+                    ++stats->patch_lit;
+                    transmittance = {1.0, 1.0, 1.0};
+                } else if (state == PatchState::SHADOW) {
+                    ++stats->patch_shadow;
+                    continue;
+                } else {
+                    if (patch_split_ > 0) {
+                        ++stats->patch_mixed;
+                    }
+                    PencilLookupCounts counts;
+                    transmittance = visibility(s, k, e, a, xw, key, &counts);
+                    stats->map_asked += counts.asked;
+                    stats->map_seen += counts.seen;
+                    stats->map_hidden += counts.hidden;
+                    stats->map_unsure += counts.unsure;
+                    stats->map_reasons.resize(UNSURE_KINDS, 0);
+                    for (int q = 0; q < UNSURE_KINDS; ++q) {
+                        stats->map_reasons[static_cast<std::size_t>(q)] += counts.by_reason[q];
+                    }
                 }
                 if (transmittance.x <= 0.0 && transmittance.y <= 0.0 && transmittance.z <= 0.0) {
                     continue;

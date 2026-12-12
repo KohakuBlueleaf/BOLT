@@ -823,84 +823,72 @@ namespace bolt {
             if (all_uniform && counts.emitters_in_field) {
                 cell.declaration.source = SourceAsks::FIELD;
             } else if (all_uniform && counts.emitter_points >= 1) {
-                // The boxes of the scene's regions (the nearest other region's distance sets the count).
-                std::vector<std::array<Vec3, 2>> boxes;
-                Real scene_size = 0.0;
-                for (const Region& rg : scene->regions) {
-                    Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
-                    for (int f = 0; f < rg.face_count(); ++f) {
-                        for (const Vec3 v : rg.polygon(f)) {
-                            lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)};
-                            hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
-                        }
-                    }
-                    boxes.push_back({lo, hi});
-                    scene_size = std::max(scene_size, length(hi - lo));
-                }
                 for (const Piece& pc : state->pieces) {
                     const Material& m = scene->materials[static_cast<std::size_t>(pc.material)];
                     if (!(m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0)) {
                         continue;
                     }
-                    // THE COUNT FOLLOWS THE GEOMETRY (7.2): the shift of an edge between two
-                    // neighbouring points of spacing a is a (d_x - d_b) / d_b, and the ramp that joins
-                    // them is first order in a / d_b; the points' spacing is chosen so that a / d_b
-                    // stays within `emitter_join`, d_b the distance to the nearest other region (the
-                    // nearest blocker), from the piece's longest edge: p = ceil(longest / (join d)),
-                    // at least `emitter_points`, at most `emitter_max_points`. Scale free.
-                    const Real longest = std::max({length(pc.p[1] - pc.p[0]), length(pc.p[2] - pc.p[1]),
-                                                   length(pc.p[0] - pc.p[2])});
-                    const Vec3 centre = (1.0 / 3.0) * (pc.p[0] + pc.p[1] + pc.p[2]);
-                    Real nearest = INFINITY;
-                    for (const auto& b : boxes) {
-                        const Vec3 d{std::max({b[0].x - centre.x, Real(0.0), centre.x - b[1].x}),
-                                     std::max({b[0].y - centre.y, Real(0.0), centre.y - b[1].y}),
-                                     std::max({b[0].z - centre.z, Real(0.0), centre.z - b[1].z})};
-                        const Real dist = length(d);
-                        if (dist > 1e-6 * scene_size) {
-                            nearest = std::min(nearest, dist);
-                        }
-                    }
-                    int p = counts.emitter_points;
-                    if (counts.emitter_join > 0.0 && std::isfinite(nearest)) {
-                        p = std::min(counts.emitter_max_points,
-                                     std::max(p, static_cast<int>(std::ceil(longest / (counts.emitter_join * nearest)))));
-                    }
-                    const Real piece_area = 0.5 * length(cross(pc.p[1] - pc.p[0], pc.p[2] - pc.p[0]));
-                    const Real point_area = piece_area / static_cast<Real>(p * p);
-                    const auto point_at = [&](Real b1, Real b2) {
-                        return pc.p[0] + (b1 / static_cast<Real>(p)) * (pc.p[1] - pc.p[0]) +
-                               (b2 / static_cast<Real>(p)) * (pc.p[2] - pc.p[0]);
-                    };
-                    // The spacing of the lattice of points: the mean edge of the piece over p (the
-                    // distance between neighbouring points of the edge subdivision).
-                    const Real spacing = std::max({length(pc.p[1] - pc.p[0]), length(pc.p[2] - pc.p[1]),
-                                                   length(pc.p[0] - pc.p[2])}) /
-                                         static_cast<Real>(p);
-                    const auto declare = [&](Vec3 origin) {
-                        SourcePencil pencil;
-                        // A Lambert point: the whole hemisphere about the normal to the horizon, the
-                        // cosine law, its power exactly pi x the strength.
-                        pencil.shape = SourcePencil::Shape::HEMISPHERE;
-                        pencil.origin = origin;
-                        pencil.axis = pc.frame.m;
-                        pencil.law = [](Real cosine) { return cosine; };
-                        pencil.strength = point_area * m.emitted;
-                        pencil.power = PI * pencil.strength;
-                        // The point stands for the patch of the emitter between the lattice's
-                        // points: its spacing, the width of the penumbra's ramp.
-                        pencil.spacing = spacing;
-                        cell.source.pencils.push_back(std::move(pencil));
-                    };
-                    // The centres of the p^2 congruent triangles of the edge subdivision.
-                    for (int i = 0; i < p; ++i) {
-                        for (int j = 0; i + j < p; ++j) {
-                            declare(point_at(i + 1.0 / 3.0, j + 1.0 / 3.0));
-                            if (i + j + 1 < p) {
-                                declare(point_at(i + 2.0 / 3.0, j + 2.0 / 3.0));
+                    // THE POINTS OF A PIECE: the centres of the p^2 congruent triangles of its edge
+                    // subdivision, each a Lambert point (the whole hemisphere about the normal to
+                    // the horizon, the cosine law, its power exactly pi x the strength). The count p
+                    // is declared at its least (`emitter_points`) and a GENERATOR for any other p is
+                    // kept with the piece: the back end sets p from the geometry the piece's own
+                    // pilot raster sees (backend/lamp/emitter_points.hpp), since the penumbra's
+                    // first-order ramp that joins neighbouring points needs their spacing small
+                    // against the distance to the nearest blocker.
+                    const Colour emitted = m.emitted;
+                    const Vec3 normal = pc.frame.m;
+                    const Piece piece = pc;
+                    const auto points = [piece, emitted, normal](int p) {
+                        const Real piece_area =
+                            0.5 * length(cross(piece.p[1] - piece.p[0], piece.p[2] - piece.p[0]));
+                        const Real point_area = piece_area / static_cast<Real>(p * p);
+                        const auto point_at = [&](Real b1, Real b2) {
+                            return piece.p[0] + (b1 / static_cast<Real>(p)) * (piece.p[1] - piece.p[0]) +
+                                   (b2 / static_cast<Real>(p)) * (piece.p[2] - piece.p[0]);
+                        };
+                        // The spacing of the lattice of points: the longest edge of the piece over p
+                        // (the distance between neighbouring points of the edge subdivision).
+                        const Real spacing = std::max({length(piece.p[1] - piece.p[0]),
+                                                       length(piece.p[2] - piece.p[1]),
+                                                       length(piece.p[0] - piece.p[2])}) /
+                                             static_cast<Real>(p);
+                        std::vector<SourcePencil> out;
+                        const auto declare = [&](Vec3 origin) {
+                            SourcePencil pencil;
+                            pencil.shape = SourcePencil::Shape::HEMISPHERE;
+                            pencil.origin = origin;
+                            pencil.axis = normal;
+                            pencil.law = [](Real cosine) { return cosine; };
+                            pencil.strength = point_area * emitted;
+                            pencil.power = PI * pencil.strength;
+                            // The point stands for the patch of the emitter between the lattice's
+                            // points: its spacing, the width of the penumbra's ramp.
+                            pencil.spacing = spacing;
+                            out.push_back(std::move(pencil));
+                        };
+                        for (int i = 0; i < p; ++i) {
+                            for (int j = 0; i + j < p; ++j) {
+                                declare(point_at(i + 1.0 / 3.0, j + 1.0 / 3.0));
+                                if (i + j + 1 < p) {
+                                    declare(point_at(i + 2.0 / 3.0, j + 2.0 / 3.0));
+                                }
                             }
                         }
+                        return out;
+                    };
+                    EmitterGroup group;
+                    group.first = cell.source.pencils.size();
+                    group.longest = std::max({length(pc.p[1] - pc.p[0]), length(pc.p[2] - pc.p[1]),
+                                              length(pc.p[0] - pc.p[2])});
+                    group.centre = (1.0 / 3.0) * (pc.p[0] + pc.p[1] + pc.p[2]);
+                    group.axis = normal;
+                    group.points = points;
+                    for (SourcePencil& pencil : points(counts.emitter_points)) {
+                        cell.source.pencils.push_back(std::move(pencil));
                     }
+                    group.count = cell.source.pencils.size() - group.first;
+                    cell.source.emitter_groups.push_back(std::move(group));
                 }
             }
         }

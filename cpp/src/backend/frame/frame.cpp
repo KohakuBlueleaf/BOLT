@@ -448,6 +448,7 @@ namespace bolt {
             }
         }
         r.costs.push_back(builder_row(ops, seconds_since(t0)));
+        r.emitter_report = refine_emitter_points(bound, counts.emitter);
         r.products.make<AssembledScene>(product::SCENE, std::move(scene), "frame");
         r.products.make<Operators>(product::OPERATORS, std::move(ops), "frame");
         run_from_bound(r, counts, stages, order);
@@ -462,7 +463,9 @@ namespace bolt {
         const StageOrder order = order_stages(stages);
         const auto t_all = Clock::now();
         FrameResult r;
-        r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
+        std::vector<UnifiedCell>& bound =
+            r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
+        r.emitter_report = refine_emitter_points(bound, counts.emitter);
         r.costs.push_back(assembly_row(scene, 0.0));
         r.costs.push_back(builder_row(operators, 0.0));
         r.products.make<AssembledScene>(product::SCENE, std::move(scene), "frame");

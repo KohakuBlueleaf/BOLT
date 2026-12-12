@@ -49,6 +49,10 @@ namespace bolt {
         long arrival_map = 0, arrival_deposit = 0, arrival_connect = 0;
         long walked_from_camera = 0, chain_lines = 0;
         long map_asked = 0, map_seen = 0, map_hidden = 0, map_unsure = 0;
+        // The per-patch list (7.2): the (event, pencil) pairs answered by the list of the receiver's
+        // patch with no look-up (wholly lit, wholly in shadow), those with a change across the
+        // patch (looked up), and the look-ups the lists' own making cost (a patch's probes, once).
+        long patch_lit = 0, patch_shadow = 0, patch_mixed = 0, patch_probes = 0;
         // The not sure look-ups by reason (the order of Unsure in pencil/lookup.hpp).
         std::vector<long> map_reasons;
         // By cell: the events read by look-up, the events read by lines, the camera lines that
@@ -92,6 +96,10 @@ namespace bolt {
             walked_from_camera += o.walked_from_camera;
             chain_lines += o.chain_lines;
             map_asked += o.map_asked;
+            patch_lit += o.patch_lit;
+            patch_shadow += o.patch_shadow;
+            patch_mixed += o.patch_mixed;
+            patch_probes += o.patch_probes;
             map_seen += o.map_seen;
             map_hidden += o.map_hidden;
             map_unsure += o.map_unsure;

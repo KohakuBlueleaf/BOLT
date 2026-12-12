@@ -42,6 +42,12 @@ namespace bolt {
         // The penumbra by the edge's position (7.2): a pencil that declares a width has its hard
         // lit/shadow edge read as a linear ramp of that width; false: the hard maps.
         bool edge = true;
+        // The per-patch list of the pencils (7.2): the receiver's triangle is cut into split^2
+        // patches, and for each patch and pencil, once, whether the pencil is wholly lit, wholly in
+        // shadow or has a change across the patch; only the last is looked up for a point of it.
+        // 0: every pencil is looked up for every point (the default: the list did not pay on the
+        // scenes measured, see the hand-in).
+        int patch_split = 0;
     };
 
 }  // namespace bolt
