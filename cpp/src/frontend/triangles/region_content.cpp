@@ -263,15 +263,6 @@ namespace bolt {
             // leaving by it; a surface whose plane holds the segment's start or end is
             // the one it starts or ends on. The share it leaves: 0 if opaque, 1 - a if partly
             // covered, 1 if none holds the point.
-            // What a connection keeps of a partly covered piece at a point: 1 - a where the
-            // coverage a is 0 (not there) or 1 (a board: 0), 0 where it lies strictly between
-            // (a blended surface): the line the event gives straight on already carries the
-            // light behind it (1 - a), and by the classical rule a lamp is counted once, by the
-            // connection or by the line, never both.
-            const auto kept = [&](int piece, Vec3 point) {
-                const Real a = cover_(pieces_[static_cast<std::size_t>(piece)], point);
-                return (a > 0.0 && a < 1.0) ? Real(0.0) : Real(1.0 - a);
-            };
             const auto face_share = [&](int face, Real t) {
                 const Vec3 point = o + t * d;
                 const Vec2 st = geometry_.faces[static_cast<std::size_t>(face)].coords(point);
@@ -280,7 +271,7 @@ namespace bolt {
                     if (point_in_triangle_2d(st, pc.st) && !on_plane(pc, o) &&
                         !(finite && on_plane(pc, end))) {
                         const bool partial = !partial_.empty() && partial_[static_cast<std::size_t>(i)];
-                        return partial ? kept(i, point) : Real(0.0);
+                        return partial ? Real(1.0 - cover_(pc, point)) : Real(0.0);
                     }
                 }
                 return Real(1.0);
@@ -318,7 +309,7 @@ namespace bolt {
                 if (partial_.empty() || !partial_[static_cast<std::size_t>(hit)]) {
                     return 0.0;
                 }
-                share *= kept(hit, o + t * d);
+                share *= 1.0 - cover_(pc, o + t * d);
                 if (!(share > 0.0)) {
                     return 0.0;
                 }

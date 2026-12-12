@@ -53,8 +53,7 @@ namespace bolt {
             // MASK surface, whose coverage is 0 or 1: fine content), and `cover` the
             // coverage of a piece (in the cell's frame) at a point of the cell's frame (called
             // for partial pieces only): a surface of coverage 0 at the point a line meets is not there, a segment
-            // that crosses a partly covered surface keeps the share 1 - a where a is 0 or 1 (a
-            // blended surface of a in between keeps none: its straight line carries it).
+            // that crosses a partly covered surface keeps the share 1 - a.
             RegionContent(const std::vector<Piece>& world_pieces, Vec3 origin,
                           CellGeometry geometry, Real plane_tolerance,
                           std::vector<char> partial = {},
@@ -88,10 +87,8 @@ namespace bolt {
             Meeting start_on_face(int face, Vec3 o, Vec3 d) const;
 
             // The share of the segment (the whole connection, in the cell's frame) that the
-            // surfaces of this region leave: 0 if one it strictly crosses is opaque or is
-            // blended (coverage a strictly between 0 and 1: the event's straight line carries
-            // that light, a lamp is counted once), 1 - a (0 or 1) over the others partly
-            // covered; a surface whose plane
+            // surfaces of this region leave: 0 if one it strictly crosses is opaque, else the
+            // product of 1 - a over the partly covered ones it crosses; a surface whose plane
             // holds the segment's start or its end is the one it starts or ends on and is not
             // crossed.
             Real passes(const LineSegment& segment) const;
