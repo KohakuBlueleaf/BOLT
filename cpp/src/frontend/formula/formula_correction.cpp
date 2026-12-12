@@ -13,7 +13,8 @@ namespace bolt {
         namespace {
 
             // A piece's centre (the polygons' vertices averaged by area) and its width along the
-            // two axes, in lengths of the face's own axes.
+            // two axes, in lengths of the face's own axes: the frame the in-entries' position
+            // moments are in (formula_tau.cpp, in_moment); a piece with no polygon has width 0.
             struct PieceShape {
                 Vec2 centre{};
                 Vec2 extent{};
@@ -41,8 +42,8 @@ namespace bolt {
                 }
                 if (total > 0.0) {
                     out.centre = (1.0 / total) * out.centre;
+                    out.extent = {Real(hi.x - lo.x), Real(hi.y - lo.y)};
                 }
-                out.extent = {Real(hi.x - lo.x), Real(hi.y - lo.y)};
                 return out;
             }
 
@@ -102,7 +103,6 @@ namespace bolt {
             nout_ = entries.out_count();
             const int K = geometry.K;
             const Real inv = 1.0 / static_cast<Real>(K);
-            residual_ = tau.moment_residual;
 
             // The in-entries.
             nu_in_ = entries.in_measure;
@@ -244,6 +244,27 @@ namespace bolt {
                 }
                 for (std::size_t k = 0; k < col.out.size(); ++k) {
                     ez_.push_back({col.out[k], l, col.out_mom[k]});
+                }
+            }
+            // The error of the lines' first moment: where each element's lines lie, on average,
+            // against where the element's own measure puts them, relative to its width.
+            residual_ = 0.0;
+            for (int i = 0; i < nin_; ++i) {
+                const Column& col = tau.in_columns[static_cast<std::size_t>(i)];
+                for (std::size_t q = 0; q < 4; ++q) {
+                    const Real width = in_width_[static_cast<std::size_t>(i)][q];
+                    if (col.nu > 0.0 && width > 0.0) {
+                        residual_ = std::max<Real>(residual_, std::abs(col.mean[q] - col.exact_mean[q]) / width);
+                    }
+                }
+            }
+            for (int l = 0; l < nl_; ++l) {
+                const Column& col = tau.leave_columns[static_cast<std::size_t>(l)];
+                for (std::size_t q = 0; q < static_cast<std::size_t>(PatchSet::AXES); ++q) {
+                    const Real width = l_width_[static_cast<std::size_t>(l)][q];
+                    if (col.nu > 0.0 && width > 0.0) {
+                        residual_ = std::max<Real>(residual_, std::abs(col.mean[q] - col.exact_mean[q]) / width);
+                    }
                 }
             }
             bx_ = tau.matrix_x;

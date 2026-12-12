@@ -22,20 +22,19 @@ namespace bolt {
 
         namespace {
 
+            // A hit nearer than this along a line that starts on a surface is that surface itself.
+            constexpr Real SELF_HIT = 1e-9;
             // The shifts of the lattices: a fixed irrational part of a cell, so that no line runs
             // along an edge or a corner of the content or of a square (a null set that rounding
             // would decide). Regular, not random: the same for every cell.
-            // A hit nearer than this along a line that starts on a surface is that surface itself.
-            constexpr Real SELF_HIT = 1e-9;
             constexpr Vec2 POSITION_SHIFT{0.6180339887498949, 0.4142135623730951};
             constexpr Vec2 DIRECTION_SHIFT{0.4142135623730951, 0.6180339887498949};
-            // The moments of an element are held to the energy residual only above this share of
-            // its measure (below it they are rounding about a single place).
-            constexpr Real MOMENT_FLOOR = 1e-9;
             // The balance of the tables is done when every row sum is within this of its exact
-            // measure, or after this many sweeps.
+            // measure; or when a sweep moves no factor by more than the solve's own stop
+            // (numerics().solve_stop), the residual then being the answer; BALANCE_GUARD ends a
+            // sweep that does neither (reported as such).
             constexpr Real BALANCE_TOLERANCE = 1e-12;
-            constexpr int BALANCE_SWEEPS = 300;
+            constexpr int BALANCE_GUARD = 100000;
 
             struct Position2 {
                 Vec2 st;
@@ -114,6 +113,10 @@ namespace bolt {
                      law_draws = 0;
                 // The response's mass by part (the law's weights times the arrivals' weights).
                 Real mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
+                // The lines that end in matter or meet no face, and the weight of the lines of a
+                // state's own measure that point below the plane they start on.
+                long matter_ends = 0, open_ends = 0;
+                Real matter_weight = 0.0, open_weight = 0.0, below_weight = 0.0;
             };
 
             struct Discard : Receiver {
@@ -242,33 +245,56 @@ namespace bolt {
             };
 
             // The places of the source ends on their elements, for the moments. An in-entry: the
-            // place on its piece (the face's two axes, relative to the piece's first corner) and the
+            // place on its piece in the face's own scaled coordinates (s |eu|, t |ev|: lengths
+            // along the face's two orthogonal axes, the frame the correction's widths and spacings
+            // are in), relative to the piece's reference point (the mean of its vertices), and the
             // square coordinates of the direction the line travels inward, relative to the
             // square's centre; a leaving state: the place on its patch relative to its centroid
             // along its two axes.
-            std::vector<Vec3> piece_ref(entries.pieces.size());
-            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
-                const EntryPiece& pc = entries.pieces[p];
+            const auto polygon_centroid = [](const Polygon& poly, Real* weight) {
                 Vec2 sum{};
                 Real total = 0.0;
+                for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+                    const Real at = 0.5 * std::abs(cross(poly[i] - poly[0], poly[i + 1] - poly[0]));
+                    sum = sum + at * (1.0 / 3.0) * (poly[0] + poly[i] + poly[i + 1]);
+                    total += at;
+                }
+                *weight = total;
+                return total > 0.0 ? (1.0 / total) * sum : Vec2{};
+            };
+            std::vector<Vec2> piece_ref(entries.pieces.size());
+            // By piece: the area centroid of its polygons relative to the reference point, scaled
+            // (the exact mean place of its lines).
+            std::vector<Vec2> piece_centroid(entries.pieces.size());
+            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                const EntryPiece& pc = entries.pieces[p];
+                const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(pc.face)];
+                Vec2 sum{}, centroid{};
+                Real total = 0.0, area_total = 0.0;
                 for (const Polygon& poly : pc.polygons) {
                     for (const Vec2& v : poly) {
                         sum = sum + v;
                         total += 1.0;
                     }
+                    Real a = 0.0;
+                    const Vec2 c = polygon_centroid(poly, &a);
+                    centroid = centroid + a * c;
+                    area_total += a;
                 }
-                piece_ref[p] = geometry.faces[static_cast<std::size_t>(pc.face)].point(
-                    total > 0.0 ? (1.0 / total) * sum : Vec2{});
+                piece_ref[p] = total > 0.0 ? (1.0 / total) * sum : Vec2{};
+                const Vec2 rel = (area_total > 0.0 ? (1.0 / area_total) * centroid : piece_ref[p]) - piece_ref[p];
+                piece_centroid[p] = {Real(rel.x * length(face.eu)), Real(rel.y * length(face.ev))};
             }
             const auto in_moment = [&](int in, Vec3 point, Vec3 inward, Real w) {
                 const EntryRef r = entries.in_ref[static_cast<std::size_t>(in)];
                 const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(r.piece)];
+                const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(pc.face)];
                 const Frame& f = face_frame[static_cast<std::size_t>(pc.face)];
-                const Vec3 rel = point - piece_ref[static_cast<std::size_t>(r.piece)];
+                const Vec2 rel = face.coords(point) - piece_ref[static_cast<std::size_t>(r.piece)];
                 const Vec2 sq = disc_to_square({dot(inward, f.t1), dot(inward, f.t2)});
                 const int iu = r.square % K, iv = r.square / K;
                 const Real inv = 1.0 / static_cast<Real>(K);
-                return Moment{Real(w * dot(rel, f.t1)), Real(w * dot(rel, f.t2)),
+                return Moment{Real(w * rel.x * length(face.eu)), Real(w * rel.y * length(face.ev)),
                               Real(w * (sq.x - (iu + 0.5) * inv)), Real(w * (sq.y - (iv + 0.5) * inv)),
                               Real(0.0)};
             };
@@ -348,24 +374,40 @@ namespace bolt {
 
             // The medium (9.5): along a gap of length L in free space from `a` to `b`, the flights
             // between its two ends and the boxes it crosses, in closed form (VOL), each added by
-            // add_gap (so counted for both its ends). t is measured from the gap's start.
+            // add_gap (so counted for both its ends). t is measured from the gap's start. The
+            // boxes the gap crosses are given back in `crossed` (empty without a medium).
             const Real sigma = patches.sigma();
             const auto series = [](Real x) {
                 // x + expm1(-x) = x^2/2 - x^3/6 + ...: the flights that start and collide in one box.
                 return x < 0.1 ? x * x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0)))
                                : x + std::expm1(-x);
             };
+            // The mean of the free flight that starts and collides in one box of chord T, as a
+            // share of T, x = sigma T: the place of the source end (T less it from the box's far
+            // side) and of the destination end (from its near side) of the pair the box makes
+            // with itself, whose density along the chord is sigma (1 - e^{-sigma u}) in the
+            // distance u to the far (near) side: (x^2 / 2 - 1 + e^{-x} (1 + x)) / (x (x - 1 + e^{-x})),
+            // 2/3 for a thin box (series), 1/2 for a thick one.
+            const auto self_fraction = [](Real x) {
+                if (x < 0.1) {
+                    const Real top = 1.0 / 3.0 - x * (1.0 / 8.0 - x * (1.0 / 30.0 - x * (1.0 / 144.0 - x / 840.0)));
+                    const Real bottom = 0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x * (1.0 / 120.0 - x / 720.0)));
+                    return Real(top / bottom);
+                }
+                const Real decay = std::exp(-x);
+                return Real((0.5 * x * x - 1.0 + decay * (1.0 + x)) / (x * (x - 1.0 + decay)));
+            };
             const auto medium_gap = [&](Collector& c, const End& a, const End& b, Real w, Vec3 o,
-                                        Vec3 d, Real length) {
+                                        Vec3 d, Real length, std::vector<PatchSet::BoxPiece>* crossed) {
+                crossed->clear();
                 const Ends whole{o, o + length * d, d, true, true};
                 if (!(sigma > 0.0) || !(length > 0.0)) {
                     add_gap(c, a, b, w, whole);
                     return;
                 }
                 add_gap(c, a, b, w * std::exp(-sigma * length), whole);
-                thread_local std::vector<PatchSet::BoxPiece> pieces_here;
-                patches.segment_boxes(o, d, length, &pieces_here);
-                const std::vector<PatchSet::BoxPiece> boxes = pieces_here;
+                patches.segment_boxes(o, d, length, crossed);
+                const std::vector<PatchSet::BoxPiece>& boxes = *crossed;
                 std::vector<End> leave(boxes.size()), arrive(boxes.size());
                 for (std::size_t i = 0; i < boxes.size(); ++i) {
                     if (boxes[i].box >= 0) {
@@ -383,23 +425,50 @@ namespace bolt {
                     const Real m = e(s1) - e(s2);
                     return m > 0.0 ? Real((s1 * e(s1) - s2 * e(s2) + m / sigma) / m) : Real(0.5 * (s1 + s2));
                 };
-                // Where two boxes of one line meet each other the places are the middles of their
-                // chords (the first moment is then approximate there; the energy is not: the moments
-                // of an element are centred over all its lines).
+                // The pair measure of the box i and a later box j along the line factorises,
+                // sigma e^{sigma x} dx sigma e^{-sigma y} dy, so the place of each end is the mean of
+                // its own factor: the source end in [t1, t2] at t2 less the mean depth of a collision
+                // from t2 backwards, the destination end in [t3, t4] at t3 plus the mean depth from
+                // t3 forwards (the same densities as a box's end of a segment from or to a surface,
+                // with the box's own far or near side in the place of the surface). Exact for the
+                // pair, so are the places of a box with itself (self_fraction).
                 for (std::size_t i = 0; i < boxes.size(); ++i) {
                     const Real t1 = boxes[i].t1, t2 = boxes[i].t2;
-                    const Vec3 middle_i = o + (0.5 * (t1 + t2)) * d;
                     add_gap(c, a, arrive[i], w * (e(t1) - e(t2)), {o, o + mean_depth(t1, t2) * d, d, true, true});
                     add_gap(c, leave[i], b, w * (e(length - t2) - e(length - t1)),
                             {o + (length - mean_depth(length - t2, length - t1)) * d, o + length * d, d, true, true});
-                    add_gap(c, leave[i], arrive[i], w * series(sigma * (t2 - t1)), {middle_i, middle_i, d, true, true});
+                    const Real chord = t2 - t1;
+                    const Real within = self_fraction(sigma * chord) * chord;
+                    add_gap(c, leave[i], arrive[i], w * series(sigma * chord),
+                            {o + (t2 - within) * d, o + (t1 + within) * d, d, true, true});
                     for (std::size_t j = i + 1; j < boxes.size(); ++j) {
                         const Real t3 = boxes[j].t1, t4 = boxes[j].t2;
                         add_gap(c, leave[i], arrive[j],
                                 w * (e(t3 - t2) - e(t4 - t2) - e(t3 - t1) + e(t4 - t1)),
-                                {middle_i, o + (0.5 * (t3 + t4)) * d, d, true, true});
+                                {o + (t2 - mean_depth(0.0, t2 - t1)) * d,
+                                 o + (t3 + mean_depth(0.0, t4 - t3)) * d, d, true, true});
                     }
                 }
+            };
+            // The collided part of a gap of length L as the arrivals the boxes' flights make: the
+            // sum over the boxes it crosses of the weights of (VOL)'s pairs a box to the end of the
+            // gap (`forward`: w (e^{-sigma (L - t2)} - e^{-sigma (L - t1)})) or the start of the gap
+            // to a box, reversed (w (e^{-sigma t1} - e^{-sigma t2})). Where the boxes tile the gap
+            // (every point of the free space has a box) either sum is 1 - e^{-sigma L}: with the
+            // passed part e^{-sigma L} the arrival at a surface is the line's own weight w. The
+            // albedo is not in it: the weight is the pair's measure (geometry, G); what a collision
+            // scatters is the box's matrix B = varpi p, applied once to the light the box holds.
+            const auto collided_share = [&](const std::vector<PatchSet::BoxPiece>& boxes, Real length,
+                                            bool forward) {
+                Real share = 0.0;
+                for (const PatchSet::BoxPiece& bp : boxes) {
+                    if (bp.box < 0) {
+                        continue;
+                    }
+                    share += forward ? std::exp(-sigma * (length - bp.t2)) - std::exp(-sigma * (length - bp.t1))
+                                     : std::exp(-sigma * bp.t1) - std::exp(-sigma * bp.t2);
+                }
+                return share;
             };
 
             // An arrival at the arriving state `a` of `patch` (side `side` of `piece`) at
@@ -470,9 +539,11 @@ namespace bolt {
                 // light comes from an in-entry (the relation carries them), so B_x holds the wide
                 // density only; light from inside the cell has no lines that start there, so B_z
                 // holds the whole response.
-                std::uint32_t narrow = 0;
+                // (the response's narrow lines are in `r.narrow`; the bit set the call also gives is
+                // not read: formula_law.cpp writes it through the pointer whatever it is)
+                std::uint32_t narrow_bits = 0;
                 const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
-                                                    &c.law_draws, &narrow, nullptr);
+                                                    &c.law_draws, &narrow_bits, nullptr);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
                 for (const std::vector<LawLine>* set : {&r.branches, &r.density, &r.narrow}) {
                     const bool density = set == &r.density;
@@ -561,12 +632,17 @@ namespace bolt {
                     const bool matter = met.mesh >= 0 && opaque.at(met.mesh) != 0;
                     if (depth == 0) {
                         const Real gap_length = length(point - previous_point);
-                        medium_gap(c, previous, near_end, w, previous_point, d, gap_length);
-                        // What arrives at a state is the line's whole weight: the part
-                        // that passed (from the state that began the gap, an in-entry's
-                        // or a leaving state's) and the part the boxes collided. The
-                        // part that comes from the sink is only the collided one.
+                        std::vector<PatchSet::BoxPiece> crossed;
+                        medium_gap(c, previous, near_end, w, previous_point, d, gap_length, &crossed);
+                        // What arrives at a state is the line's whole weight: the part that passed
+                        // (from the state that began the gap, an in-entry's or a leaving state's)
+                        // and the part the boxes collided, which arrives as the boxes' flights to
+                        // the state (their pairs of (VOL), along the line's own direction: a box's
+                        // leaving state of that direction), summed (collided_share). The part that
+                        // comes from the sink is only the collided one.
                         const Real through = std::exp(-sigma * gap_length);
+                        const Real flights = collided_share(crossed, gap_length, true);
+                        const Real returns = collided_share(crossed, gap_length, false);
                         const bool from_real =
                             previous.kind == Kind::IN || previous.kind == Kind::LEAVE;
                         if (near_end.kind == Kind::ARRIVE) {
@@ -577,9 +653,9 @@ namespace bolt {
                                         have_known ? &known : nullptr,
                                         previous.kind == Kind::IN);
                             }
-                            if (through < 1.0) {
+                            if (flights > 0.0) {
                                 arrival(c, near_end.index, patch_near, cr.piece, near_side,
-                                        point, d, previous_point, w * (1.0 - through),
+                                        point, d, previous_point, w * flights,
                                         at_entry ? entering_line : nullptr,
                                         have_known ? &known : nullptr, false);
                             }
@@ -590,11 +666,10 @@ namespace bolt {
                                         previous_piece, previous_side, previous_point,
                                         -1.0 * d, point, w * through, nullptr, nullptr, false);
                             }
-                            if (through < 1.0) {
+                            if (returns > 0.0) {
                                 arrival(c, patches.arriving_of(previous.index), previous_patch,
                                         previous_piece, previous_side, previous_point,
-                                        -1.0 * d, point, w * (1.0 - through), nullptr, nullptr,
-                                        false);
+                                        -1.0 * d, point, w * returns, nullptr, nullptr, false);
                             }
                         }
                     }
@@ -637,20 +712,35 @@ namespace bolt {
                         }
                     }
                     const Real gap_length = length(exit.point - previous_point);
-                    medium_gap(c, previous, end, w, previous_point, d, gap_length);
+                    std::vector<PatchSet::BoxPiece> crossed;
+                    medium_gap(c, previous, end, w, previous_point, d, gap_length, &crossed);
                     if (previous.kind == Kind::LEAVE) {
                         const Real through = std::exp(-sigma * gap_length);
+                        const Real returns = collided_share(crossed, gap_length, false);
                         if (end.kind == Kind::OUT) {
                             arrival(c, patches.arriving_of(previous.index), previous_patch,
                                     previous_piece, previous_side, previous_point, -1.0 * d,
                                     exit.point, w * through, nullptr, nullptr, true);
                         }
-                        if (through < 1.0) {
+                        if (returns > 0.0) {
                             arrival(c, patches.arriving_of(previous.index), previous_patch,
                                     previous_piece, previous_side, previous_point, -1.0 * d,
-                                    exit.point, w * (1.0 - through), nullptr, nullptr, false);
+                                    exit.point, w * returns, nullptr, nullptr, false);
                         }
                     }
+                } else if (depth == 0) {
+                    // A line that meets no face (a convex region has none but by rounding): what
+                    // is left of its weight travels to nothing, the sink.
+                    c.open_ends += 1;
+                    c.open_weight += w;
+                    add_gap(c, previous, End{Kind::SINK, 0}, w,
+                            Ends{previous_point, previous_point, d, true, false});
+                } else {
+                    // A line that ends inside opaque matter (a closed mesh clipped by a face of the
+                    // cell): the rest of its weight lies in the matter, which is no state; the gaps
+                    // before it were booked as they were met, and the weight of this end is named.
+                    c.matter_ends += 1;
+                    c.matter_weight += w;
                 }
             };
 
@@ -760,11 +850,17 @@ namespace bolt {
                                 const Vec2 sq{(iu + (aa + DIRECTION_SHIFT.x) / l_d) / K,
                                               (iv + (b + DIRECTION_SHIFT.y) / l_d) / K};
                                 const Vec3 d = face_square_direction(P.uniform ? side_frame : P.frame, sq, true);
-                                if (!(dot(d, side_frame.m) > 0.0)) {
-                                    continue;  // below the fragment's own plane
-                                }
                                 const Real w = measure / static_cast<Real>(squares) * (fr.area / P.area) /
                                                (static_cast<Real>(l_d) * l_d);
+                                if (!(dot(d, side_frame.m) > 0.0)) {
+                                    // Below the fragment's own plane: its share of the state's
+                                    // measure is the sink's (a direction the surface does not hold),
+                                    // so that the lines of the state sum to its measure.
+                                    c.sinks.push_back({source_of(End{Kind::LEAVE, l}), w,
+                                                       leave_moment(l, q, d, w)});
+                                    c.below_weight += w;
+                                    continue;
+                                }
                                 c.lines += 1;
                                 RayExit exit;
                                 const bool leaves = ray_exit(geometry, q, d, exit);
@@ -806,6 +902,11 @@ namespace bolt {
                 tau.mass_branches += c.mass_branches;
                 tau.mass_wide += c.mass_wide;
                 tau.mass_narrow += c.mass_narrow;
+                tau.matter_ends += c.matter_ends;
+                tau.matter_weight += c.matter_weight;
+                tau.open_ends += c.open_ends;
+                tau.open_weight += c.open_weight;
+                tau.below_weight += c.below_weight;
                 all.insert(all.end(), c.triples.begin(), c.triples.end());
                 for (const SinkEntry& s : c.sinks) {
                     sink[static_cast<std::size_t>(s.source)] += s.weight;
@@ -910,10 +1011,19 @@ namespace bolt {
                 tau.balance_residual_before = rows();
                 Real worst = tau.balance_residual_before;
                 int sweeps = 0;
-                while (worst > BALANCE_TOLERANCE && sweeps < BALANCE_SWEEPS) {
+                tau.balance_stop = 0;
+                while (worst > BALANCE_TOLERANCE) {
+                    if (sweeps >= BALANCE_GUARD) {
+                        tau.balance_stop = 2;
+                        break;
+                    }
                     // A sweep sets each factor in turn (the others as they stand) to the one that
                     // makes its own row exact, taken half way in the logarithm (the damping that
-                    // keeps the symmetric scaling from oscillating).
+                    // keeps the symmetric scaling from oscillating). The sweeps end when the rows
+                    // are exact or when a sweep moves no factor by more than the solve's own stop:
+                    // the scaling is at its fixed point and what is left is the residual (an element
+                    // the lines cannot make exact), reported.
+                    Real moved = 0.0;
                     for (int s = 0; s < nodes; ++s) {
                         const Column& col = column_of(s);
                         const Real e = exact[static_cast<std::size_t>(s)];
@@ -928,12 +1038,18 @@ namespace bolt {
                             r += col.out_tau[k] * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
                         }
                         if (r > 0.0) {
-                            scale[static_cast<std::size_t>(s)] =
-                                std::sqrt(scale[static_cast<std::size_t>(s)] * e / r);
+                            const Real before = scale[static_cast<std::size_t>(s)];
+                            const Real after = std::sqrt(before * e / r);
+                            moved = std::max(moved, Real(std::abs(after / before - 1.0)));
+                            scale[static_cast<std::size_t>(s)] = after;
                         }
                     }
                     worst = rows();
                     ++sweeps;
+                    if (worst > BALANCE_TOLERANCE && moved <= numerics().solve_stop) {
+                        tau.balance_stop = 1;
+                        break;
+                    }
                 }
                 tau.balance_sweeps = sweeps;
                 tau.balance_residual = worst;
@@ -1008,12 +1124,14 @@ namespace bolt {
                     for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                         mean[q] = total[q] / col.nu;
                     }
-                    Moment sum{}, scale{};
+                    col.mean = mean;
+                    if (s < nin) {
+                        const std::size_t piece = static_cast<std::size_t>(entries.in_ref[static_cast<std::size_t>(s)].piece);
+                        col.exact_mean = Moment{piece_centroid[piece].x, piece_centroid[piece].y, 0.0, 0.0, 0.0};
+                    }
                     const auto centre = [&](Moment& mm, Real weight) {
                         for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                             mm[q] -= weight * mean[q];
-                            sum[q] += mm[q];
-                            scale[q] += std::abs(mm[q]);
                         }
                     };
                     for (std::size_t k2 = 0; k2 < col.arrive.size(); ++k2) {
@@ -1023,13 +1141,6 @@ namespace bolt {
                         centre(col.out_mom[k2], col.out_tau[k2]);
                     }
                     centre(col.sink_mom, col.sink);
-                    for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
-                        // (an element whose lines all lie at one place has moments of rounding only)
-                        if (scale[q] > MOMENT_FLOOR * col.nu) {
-                            tau.moment_residual = std::max<Real>(tau.moment_residual,
-                                                                std::abs(sum[q]) / scale[q]);
-                        }
-                    }
                     for (Real& v : col.arrive_tau) {
                         v /= col.nu;
                     }

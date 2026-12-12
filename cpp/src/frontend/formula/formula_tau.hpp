@@ -1,9 +1,11 @@
 // The geometry's tables of a formula cell, (TAU) of the formulation, and the material's matrix
 // B of (MATFORM), both from ONE set of lines for the whole cell (private to frontend/formula).
 //
-// Lines are made only on the cell's in-entries (the regular lattice l_p x l_p positions on a
+// Lines are made on the cell's in-entries (the regular lattice l_p x l_p positions on a
 // piece x l_d x l_d directions of its square; a line's weight is the entry's measure over its
-// lines). Each is carried STRAIGHT through the whole cell with ALL its crossings of the
+// lines) and, for a patch state no in-entry line reaches, on that state itself (its exact
+// measure over the lattice of its fragments' centroids and its squares' directions). Each is
+// carried STRAIGHT through the whole cell with ALL its crossings of the
 // content. Every gap of the line in which light can travel (free space, or the inside of a
 // transmitting solid; never the inside of opaque matter) is ONE segment joining two states, and
 // counts for both its ends. The states: the in-entries and out-entries; of a patch side, the
@@ -35,27 +37,37 @@ namespace bolt {
 
     namespace detail {
 
-        // The destinations of one source state with the fractions tau of its measure that land
-        // there: arriving states and out-entries.
         // The FIRST MOMENT of a table value (formulation 9.2, the first-moment form): the sum over
         // the lines of the value of w (x - x_E), x the place of the line's source end on its
         // element E, x_E the mean of the places of ALL the element's lines (so the moments of all
         // its destinations and the sink sum to zero): the two axes of a patch's surface (position)
         // for a leaving state; for an in-entry also the two axes of its square (direction), in
-        // the square's own coordinates [0, 1]. An in-entry's components are 0 to 3 (position,
-        // direction); a leaving state's are the slots of the product `neighbours` (PatchSet::AXES):
-        // 0, 1 the patch's surface axes (a medium box: the cell frame's x, y), 2 a box's z, 3, 4
-        // the two axes of the direction square of a state of a side or box of squares (0 for a
-        // state that holds the whole hemisphere or the whole sphere).
+        // the face's coordinates of the squares (the whole face's [0, 1]^2, relative to the
+        // square's centre). An in-entry's components are 0 to 3 (position, direction); the
+        // position is in the face's own scaled coordinates (s |eu|, t |ev|: lengths along the
+        // face's two orthogonal axes), the frame the correction's widths and spacings are in. A
+        // leaving state's are the slots of the product `neighbours` (PatchSet::AXES): 0, 1 the
+        // patch's surface axes (a medium box: the cell frame's x, y), 2 a box's z, 3, 4 the two axes
+        // of the direction square of a state of a side or box of squares (0 for a state that holds
+        // the whole hemisphere or the whole sphere).
         constexpr std::size_t MOMENT_COMPONENTS = 5;
         using Moment = std::array<Real, MOMENT_COMPONENTS>;
 
+        // The destinations of one source state with the fractions tau of its measure that land
+        // there: arriving states and out-entries.
         struct Column {
             std::vector<int> arrive, out;
             std::vector<Real> arrive_tau, out_tau;
             // The moments of the same entries, and of the sink.
             std::vector<Moment> arrive_mom, out_mom;
             Moment sink_mom{};
+            // The mean place of ALL the element's lines (the moments before they are centred, over
+            // the weights that include the sink), and the element's own exact mean place (the
+            // piece's area centroid for an in-entry's position, the centre of its square for a
+            // direction, 0 for a leaving state: its places are taken about its centroid and its
+            // squares' centres): their difference, against the element's width, is the lines'
+            // error of the first moment (Correction::energy_residual).
+            Moment mean{}, exact_mean{};
             // The measure nu_hat of the state (every segment that leaves it, the sink's
             // included) and the part of it that ended in the sink.
             Real nu = 0.0, sink = 0.0;
@@ -79,9 +91,6 @@ namespace bolt {
             // `law_draws`: the lines the law was asked to draw (its calls of `line`).
             long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
                  law_draws = 0;
-            // The largest |sum of an element's moments| over the sum of their absolute values:
-            // the energy residual of the first-moment correction (rounding).
-            Real moment_residual = 0.0;
             // The response's mass by part: branches (lines), the wide density (the field's) and the
             // narrow density (lines), summed over the arrivals the law was asked at; their sum is the
             // law's mass at them.
@@ -89,13 +98,24 @@ namespace bolt {
             // The balance of the tables (formula_tau.cpp): the sweeps, the largest relative
             // residual of a row sum against the element's exact measure before and after, the
             // factors' range, and the elements with no line at all (no row to scale).
-            int balance_sweeps = 0;
+            // `balance_stop`: why the sweeps ended, 0 every row within rounding of its exact measure,
+            // 1 settled (a sweep moved no factor by more than the solve's own stop: the rest is the
+            // residual, an element infeasible against the lines, `balance_residual`), 2 the guard
+            // that ends a sweep that neither settles nor converges.
+            int balance_sweeps = 0, balance_stop = 0;
             Real balance_residual_weighted = 0.0;
             Real balance_residual_before = 0.0, balance_residual = 0.0, balance_factor_min = 1.0,
                  balance_factor_max = 1.0;
             long balance_unscaled_entries = 0, balance_unscaled_states = 0;
             // The uniform patch states no in-entry line reached, which made lines of their own.
             long unreached_states = 0;
+            // The weight of the lines that end in opaque matter (a closed mesh clipped by a face:
+            // the rest of the line is inside it, no gap, no state: its gaps before were booked) and
+            // that of the lines that meet no face (rounding): the first is named here, the second
+            // is booked to the sink; and the weight of the lines of a state's own measure whose
+            // direction lies below the plane of the fragment they start on (booked to the sink).
+            long matter_ends = 0, open_ends = 0;
+            Real matter_weight = 0.0, open_weight = 0.0, below_weight = 0.0;
         };
 
         // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`
