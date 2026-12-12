@@ -194,6 +194,8 @@ namespace bolt {
                             Pending one = std::move(children[k]);
                             one.line.weight =
                                 (sum / largest(one.line.weight)) * one.line.weight;
+                            // It stays a line that takes one: the chain stays one line long.
+                            one.one_line = true;
                             children.clear();
                             children.push_back(std::move(one));
                         } else {
@@ -631,6 +633,11 @@ namespace bolt {
                         const std::size_t pkey = static_cast<std::size_t>(piece) * slots + f;
                         const Real w = (x.weight.x + x.weight.y + x.weight.z) / 3.0;
                         own[static_cast<std::size_t>(x.out) * slots + f].add(sub_of[ce][k], w);
+                        // A beam with no weight (its exits all carry none) has no grid: nothing to
+                        // count.
+                        if (side[pkey] < 1) {
+                            continue;
+                        }
                         BinCount& pool = pooled[pkey];
                         const PieceGrid& grid = sub.grid(piece, side[pkey]);
                         if (pool.bin.empty()) {
