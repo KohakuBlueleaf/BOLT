@@ -435,6 +435,23 @@ namespace bolt {
         // A fragment whose plane passes within this many raster cells of a point is the point's own
         // surface, not beyond it.
         Real gather_own_plane_cells;
+        // The area lamp's direct term by the edge's position (read): a lattice line counts as usable
+        // against the receiver's plane when the cosine of its angle to the plane's normal is above this
+        // (a nearer-parallel line has no depth to the plane: the point's own distance is used).
+        Real edge_normal_usable;
+        // The straight line fitted through the boundary between lit and shadow lattice cells takes the
+        // boundary's pieces within this many lattice cells of the nearest piece.
+        Real edge_fit_radius;
+        // The fitted line is used when the pieces' variance along it is at least this (lattice cells
+        // squared: a line of three unit pieces has 2/3); else the nearest piece's own axis is the edge.
+        Real edge_fit_spread;
+        // The fitted line's normal must agree with the axis of the nearest pair of lit and shadow cells
+        // to at least this cosine, else the fit is not trusted and the axis is used.
+        Real edge_fit_agree;
+        // The neighbouring bins' linear-field fit (the march form) takes its normal equations as singular
+        // when the determinant is below this share of the trace squared (the fit then keeps the
+        // least-norm slope).
+        Real march_singular;
     };
 
     // The defaults for Real.

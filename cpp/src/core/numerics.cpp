@@ -152,6 +152,11 @@ namespace bolt {
             {"gather_beyond_depth", &Numerics::gather_beyond_depth, 1e-3},
             {"gather_blend_cells", &Numerics::gather_blend_cells, 3.0},
             {"gather_own_plane_cells", &Numerics::gather_own_plane_cells, 0.25},
+            {"edge_normal_usable", &Numerics::edge_normal_usable, 1e-3},
+            {"edge_fit_radius", &Numerics::edge_fit_radius, 2.5},
+            {"edge_fit_spread", &Numerics::edge_fit_spread, 0.5},
+            {"edge_fit_agree", &Numerics::edge_fit_agree, 0.3},
+            {"march_singular", &Numerics::march_singular, 1e-9},
         };
 
         Numerics& in_force() {

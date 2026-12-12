@@ -163,20 +163,6 @@ namespace bolt {
 
     namespace {
 
-        // A point's lattice cell counts a cell's plane as usable for the receiver when the line across
-        // it is not nearly parallel to it (the cosine); named here until it is a member of numerics().
-        constexpr Real EDGE_NORMAL_USABLE = 1e-3;
-        // The boundary between lit and shadow cells is fitted by a straight line through the boundary
-        // pieces within this many cells of its nearest piece, and the fit is used when the pieces
-        // spread by at least this variance (cells squared) along it; else the nearest piece's axis.
-        constexpr Real EDGE_FIT_RADIUS = 2.5;
-        constexpr Real EDGE_FIT_SPREAD = 0.5;
-        // The fitted line's normal must lie at least this near (cosine) the axis of the nearest pair.
-        constexpr Real EDGE_FIT_AGREE = 0.3;
-        // The normal equations of the neighbours' fit are taken as singular below this share of the
-        // trace squared (the fit then keeps the least-norm slope).
-        constexpr Real MARCH_SINGULAR = 1e-9;
-
         // The share of a triangle's area where the linear function with the values f0, f1, f2 at its
         // corners is positive (exact).
         Real positive_fraction(Real f0, Real f1, Real f2) {
@@ -782,7 +768,8 @@ namespace bolt {
         }
         const PencilMap& map = *maps_[static_cast<std::size_t>(s)][k];
         const Bin& bin = bins_[static_cast<std::size_t>(s)][k];
-        const Real first = numerics().edge_first_order;
+        const Numerics& num = numerics();
+        const Real first = num.edge_first_order;
         const Real nearest_blocker = first * sp.spacing;
         if (!(nearest_blocker > 0.0)) {
             return out;
@@ -870,7 +857,7 @@ namespace bolt {
         const Real rel_normal = dot(rel, normal);
         const auto plane_depth = [&](int x, int y) -> Real {
             const Real across_normal = dot(pv.direction(x, y), normal);
-            return std::abs(across_normal) > EDGE_NORMAL_USABLE ? rel_normal / across_normal : depth_x;
+            return std::abs(across_normal) > num.edge_normal_usable ? rel_normal / across_normal : depth_x;
         };
         const auto lit_for = [&](int x, int y) { return map.at(vw, x, y).distance >= plane_depth(x, y) - tol; };
         // The nearest boundary piece: the pair of its lit and its shadow cell, and its nearest point.
@@ -924,20 +911,20 @@ namespace bolt {
         Real ni = axis_i, nj = axis_j;
         Real across = (fi - 0.5 * (lit_x + dark_x)) * axis_i + (fj - 0.5 * (lit_y + dark_y)) * axis_j;
         {
-            const int x_lo = std::max(0, static_cast<int>(std::floor(px - EDGE_FIT_RADIUS)) - 1);
-            const int x_hi = std::min(w - 1, static_cast<int>(std::ceil(px + EDGE_FIT_RADIUS)) + 1);
-            const int y_lo = std::max(0, static_cast<int>(std::floor(py - EDGE_FIT_RADIUS)) - 1);
-            const int y_hi = std::min(h - 1, static_cast<int>(std::ceil(py + EDGE_FIT_RADIUS)) + 1);
+            const int x_lo = std::max(0, static_cast<int>(std::floor(px - num.edge_fit_radius)) - 1);
+            const int x_hi = std::min(w - 1, static_cast<int>(std::ceil(px + num.edge_fit_radius)) + 1);
+            const int y_lo = std::max(0, static_cast<int>(std::floor(py - num.edge_fit_radius)) - 1);
+            const int y_hi = std::min(h - 1, static_cast<int>(std::ceil(py + num.edge_fit_radius)) + 1);
             const auto each_piece = [&](const auto& visit) {
                 for (int y = y_lo; y <= y_hi; ++y) {
                     for (int x = x_lo; x <= x_hi; ++x) {
                         const bool here = lit_for(x, y);
                         if (x + 1 < w && lit_for(x + 1, y) != here &&
-                            std::hypot(x + 0.5 - px, static_cast<Real>(y) - py) <= EDGE_FIT_RADIUS) {
+                            std::hypot(x + 0.5 - px, static_cast<Real>(y) - py) <= num.edge_fit_radius) {
                             visit(x + 0.5, static_cast<Real>(y));
                         }
                         if (y + 1 < h && lit_for(x, y + 1) != here &&
-                            std::hypot(static_cast<Real>(x) - px, y + 0.5 - py) <= EDGE_FIT_RADIUS) {
+                            std::hypot(static_cast<Real>(x) - px, y + 0.5 - py) <= num.edge_fit_radius) {
                             visit(static_cast<Real>(x), y + 0.5);
                         }
                     }
@@ -969,8 +956,8 @@ namespace bolt {
                     fit_i = -fit_i;
                     fit_j = -fit_j;
                 }
-                if (spread >= EDGE_FIT_SPREAD &&
-                    dot(Vec2{fit_i, fit_j}, Vec2{axis_i, axis_j}) >= EDGE_FIT_AGREE * axis_length) {
+                if (spread >= num.edge_fit_spread &&
+                    dot(Vec2{fit_i, fit_j}, Vec2{axis_i, axis_j}) >= num.edge_fit_agree * axis_length) {
                     ni = fit_i;
                     nj = fit_j;
                     across = (fi - mean_i) * fit_i + (fj - mean_j) * fit_j;
@@ -1071,6 +1058,7 @@ namespace bolt {
 
     Colour LightMaps::bin_transmittance(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
                                         ReadStats* stats, BinWork& work, BinTally& tally) const {
+        const Numerics& num = numerics();
         const UnifiedCell& S = carrier_.cell(s);
         const Bin& bin = bins_[static_cast<std::size_t>(s)][k];
         const Colour t0 = centre_transmittance(s, k, e, a, xw, key, stats, work);
@@ -1181,7 +1169,7 @@ namespace bolt {
                 }
                 const Real det = mxx * myy - mxy * mxy;
                 Real gx = rx / trace, gy = ry / trace;
-                if (det > MARCH_SINGULAR * trace * trace) {
+                if (det > num.march_singular * trace * trace) {
                     gx = (myy * rx - mxy * ry) / det;
                     gy = (mxx * ry - mxy * rx) / det;
                 }
