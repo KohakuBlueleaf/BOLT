@@ -260,7 +260,7 @@ namespace bolt {
     // largest difference of the neighbouring values the row combines (for the unknowns of a
     // product or a private set: the half range of the values the row combines).
     Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a,
-                                     const FieldSolution& sol, bool one_value) const {
+                                     const FieldSolution& sol) const {
         RowRead out;
         const EntryNumbering& num = in_.scene->numbering;
         const std::size_t c = static_cast<std::size_t>(cell);
@@ -306,30 +306,17 @@ namespace bolt {
                     const std::size_t g = static_cast<std::size_t>(
                         num.private_first[c][static_cast<std::size_t>(u.set.index)] + u.index);
                     value = sol.u[g];
-                    out.noest += in_.no_estimate != nullptr && (*in_.no_estimate)[g] ? 1 : 0;
-                    out.entries += 1;
                     break;
                 }
                 case SetKind::OUT: {
                     const std::size_t g = static_cast<std::size_t>(
                         num.out_global[c][static_cast<std::size_t>(u.index)]);
                     out.field = out.field + it.weight * sol.u[g];
-                    out.noest += in_.no_estimate != nullptr && (*in_.no_estimate)[g] ? 1 : 0;
-                    out.entries += 1;
                     continue;
                 }
                 case SetKind::IN: {
                     const std::size_t j = static_cast<std::size_t>(u.index);
                     const Colour one = sol.xu[static_cast<std::size_t>(num.in_global[c][j])];
-                    out.noest += in_.no_estimate != nullptr &&
-                                         (*in_.no_estimate)[static_cast<std::size_t>(num.in_global[c][j])]
-                                     ? 1
-                                     : 0;
-                    out.entries += 1;
-                    if (one_value) {
-                        out.field = out.field + it.weight * one;
-                        continue;
-                    }
                     const Real nu = en.in_measure[j];
                     Vec2 st, sq;
                     recon_[c]->reading_line(u.index, a.point, &st, &sq);
@@ -367,29 +354,14 @@ namespace bolt {
 
     // A camera line that meets the faces of a cell with no ray part (or that gives the field
     // only): the radiance of the out-entry that holds the point and the direction back toward
-    // the camera, through the reconstruction; `scale` is the line's share and weight. The
-    // field's term (c) is the same read of the predicted error.
+    // the camera, through the reconstruction; `scale` is the line's share and weight.
     Colour Reader::face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
                              LookupTally* tally) const {
-        if (in_.bias != nullptr && in_.share != nullptr && tally != nullptr) {
-            tally->bias = tally->bias +
-                          face_value(*in_.bias, cell, face, st, w_out, scale, nullptr, true);
-            tally->share = tally->share +
-                           face_value(*in_.share, cell, face, st, w_out, scale, nullptr, true);
-            const int local = locators_[static_cast<std::size_t>(cell)]->find(face, st, w_out);
-            if (local >= 0 && in_.no_estimate != nullptr &&
-                (*in_.no_estimate)[static_cast<std::size_t>(
-                    in_.scene->numbering.out_global[static_cast<std::size_t>(cell)]
-                                                   [static_cast<std::size_t>(local)])]) {
-                tally->noest += 1;
-            }
-            tally->reads += 1;
-        }
         return face_value(*in_.solution, cell, face, st, w_out, scale, tally);
     }
 
     Colour Reader::face_value(const FieldSolution& sol, int cell, int face, Vec2 st, Vec3 w_out,
-                              Colour scale, LookupTally* tally, bool one_value) const {
+                              Colour scale, LookupTally* tally) const {
         const std::size_t c = static_cast<std::size_t>(cell);
         const int local = locators_[c]->find(face, st, w_out);
         if (local < 0) {
@@ -397,9 +369,6 @@ namespace bolt {
         }
         const CellEntries& en = in_.scene->cell_entries[c];
         const Colour one = radiance(sol.u, cell, false, local);
-        if (one_value) {
-            return scale * one;
-        }
         std::vector<Reconstruction::Term> terms;
         recon_[c]->weights(false, en.out_ref[static_cast<std::size_t>(local)].piece, st,
                            recon_[c]->square_point(face, w_out), &terms);
@@ -536,12 +505,6 @@ namespace bolt {
                             bump(st.face_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
                         } else {
                             L = L + p.share * (p.weight * radiance(in_.solution->u, cell, false, local));
-                            if (in_.bias != nullptr && in_.share != nullptr && r.tally != nullptr && !bare) {
-                                r.tally->bias = r.tally->bias +
-                                                p.share * (p.weight * radiance(in_.bias->u, cell, false, local));
-                                r.tally->share = r.tally->share +
-                                                 p.share * (p.weight * radiance(in_.share->u, cell, false, local));
-                            }
                         }
                         st.table_reads += 1;
                     }
@@ -599,16 +562,6 @@ namespace bolt {
                                             p.lref)) {
                                 L = L + p.share * (p.weight * radiance(in_.solution->xu, cell, true,
                                                                        local));
-                                if (in_.bias != nullptr && in_.share != nullptr && r.tally != nullptr && !bare) {
-                                    r.tally->bias = r.tally->bias +
-                                                    p.share * (p.weight * radiance(in_.bias->xu, cell, true, local));
-                                    r.tally->share = r.tally->share +
-                                                     p.share * (p.weight * radiance(in_.share->xu, cell, true, local));
-                                    if (in_.no_estimate != nullptr && (*in_.no_estimate)[g]) {
-                                        r.tally->noest += p.share;
-                                    }
-                                    r.tally->reads += p.share;
-                                }
                                 st.reads += 1;
                                 // The field holds mixed light only: the never-mixed light
                                 // that arrives along this line is carried on by the line as
@@ -696,16 +649,6 @@ namespace bolt {
                 rr = read_row(lookup_row, cell, a, *in_.solution);
                 if (r.tally != nullptr) {
                     r.tally->row_sum = r.tally->row_sum + p.share * rr.arrival_weight;
-                    if (rr.entries > 0) {
-                        r.tally->noest += p.share * static_cast<Real>(rr.noest) / static_cast<Real>(rr.entries);
-                        r.tally->reads += p.share;
-                    }
-                    if (in_.bias != nullptr && in_.share != nullptr) {
-                        r.tally->bias = r.tally->bias +
-                                        p.share * read_row(lookup_row, cell, a, *in_.bias, true).field;
-                        r.tally->share = r.tally->share +
-                                         p.share * read_row(lookup_row, cell, a, *in_.share, true).field;
-                    }
                 }
             } else if (r.lookup && camera_event) {
                 st.fallback_events += 1;
@@ -1021,11 +964,6 @@ namespace bolt {
         out.sumsq.assign(static_cast<std::size_t>(3 * n), 0.0);
         out.value.assign(static_cast<std::size_t>(3 * n), 0.0);
         out.carried.assign(static_cast<std::size_t>(3 * n), 0.0);
-        if (reader.has_predicted()) {
-            out.bias.assign(static_cast<std::size_t>(3 * n), 0.0);
-            out.share.assign(static_cast<std::size_t>(3 * n), 0.0);
-            out.noest.assign(static_cast<std::size_t>(n), 0.0);
-        }
 #pragma omp parallel
         {
             ReadStats local;
@@ -1039,9 +977,6 @@ namespace bolt {
                     sum = sum + c;
                     sq = sq + c * c;
                 }
-                if (!out.noest.empty()) {
-                    out.noest[static_cast<std::size_t>(p)] = tally.reads > 0.0 ? tally.noest / tally.reads : Real(0.0);
-                }
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;
                     const Real var =
@@ -1052,10 +987,6 @@ namespace bolt {
                     out.sumsq[static_cast<std::size_t>(3 * p + ch)] = sq[ch];
                     out.value[static_cast<std::size_t>(3 * p + ch)] = tally.value[ch] / samples;
                     out.carried[static_cast<std::size_t>(3 * p + ch)] = tally.carried[ch] / samples;
-                    if (!out.bias.empty()) {
-                        out.bias[static_cast<std::size_t>(3 * p + ch)] = tally.bias[ch] / samples;
-                        out.share[static_cast<std::size_t>(3 * p + ch)] = tally.share[ch] / samples;
-                    }
                     out.error[static_cast<std::size_t>(3 * p + ch)] =
                         std::sqrt(var / samples);
                 }

@@ -111,9 +111,6 @@ namespace bolt {
         Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep,
                               ReadStats* stats, LookupTally* tally) const;
 
-        // Whether the predicted bias is made (the read was given e-bar and s).
-        bool has_predicted() const { return in_.bias != nullptr && in_.share != nullptr; }
-
         // Whether a camera line that meets the cell ends on its faces: a cell with no ray part,
         // or that gives the field only (its bins are its resolution).
         bool ends_on_faces(int cell) const;
@@ -133,18 +130,16 @@ namespace bolt {
             // connection.
             Colour arrival_weight{}, ungiven_weight{};
             bool twin = false;
-            long noest = 0, entries = 0;
         };
-        // `one_value`: every in-entry is read as one value (the predicted bias and its share).
         RowRead read_row(const LookupRow& row, int cell, const Answer& a,
-                         const FieldSolution& solution, bool one_value = false) const;
+                         const FieldSolution& solution) const;
         // A camera line that ends on the faces of a cell: its out-field, through the
         // reconstruction.
         Colour face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
                          LookupTally* tally) const;
         // The same read of the out-field of a cell's face on `solution`.
         Colour face_value(const FieldSolution& solution, int cell, int face, Vec2 st, Vec3 w_out,
-                          Colour scale, LookupTally* delta_span, bool one_value = false) const;
+                          Colour scale, LookupTally* delta_span) const;
 
         Colour run(Packet p, Run& r, bool bare) const;
         // Radiance of the field at an entry: flux over the cell's measure.
@@ -178,11 +173,9 @@ namespace bolt {
         // standard error of that mean.
         std::vector<Real> mean, error;
         // Per pixel and channel: the sum over the samples of the squares of a sample (so that
-        // batches of samples combine into one standard error), the predicted bias and its share
-        // (the mean over the samples of what e-bar and s read through the same reads; empty: not
-        // made) and the entries with no estimate of the pixel's reads (a count).
-        std::vector<Real> sumsq, bias, share, value, carried;
-        std::vector<Real> noest;
+        // batches of samples combine into one standard error), and the parts of the value at camera
+        // events (the emission, the line-carried arrival; the field-carried part is the rest).
+        std::vector<Real> sumsq, value, carried;
         ReadStats stats;
     };
 

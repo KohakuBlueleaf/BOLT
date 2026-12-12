@@ -24,8 +24,6 @@
 //   batch=B          read=lines: the run's keyed shifts are batch B's; the picture is written
 //                    with its sample count and per-pixel sums of squares (read_combine averages
 //                    the batches into one reference with its standard error by pixel)
-//   pred=1|0         the predicted bias of the field ((CURV), (PRED)): a second solve once after the
-//                    loop (default 1; not made when nothing is solved)
 //   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
 //   skyd=D           the sky's lattice of parallel pencils: 2 D^2 directions (default 8; 0: its lines)
 //   lp, ld, lu       the formula kind's lattice (its regular lines and the law's numbers), the
@@ -54,7 +52,6 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/frame/frame.hpp"
-#include "bolt/backend/frame/predicted.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/pencil/compare.hpp"
 #include "bolt/backend/pencil/lookup.hpp"
@@ -151,7 +148,6 @@ int main(int argc, char** argv) {
     const int lamp_d = static_cast<int>(key("lampd", 16));
     const int rounds = static_cast<int>(key("rounds", 2000));
     const long batch = key("batch", 0);
-    const bool want_predicted = key("pred", 1) != 0;
     const std::uint64_t stream =
         static_cast<std::uint64_t>(key("stream", 11) + 7919 * batch);
     const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS : ShareSetting::ALL_FIELD;
@@ -252,9 +248,6 @@ int main(int argc, char** argv) {
         fc.builder.share = share;
         fc.solve.max_rounds = rounds;
         std::vector<Stage> stages = standard_stages(lamp);
-        if (want_predicted) {
-            stages.push_back(predicted_error_stage(fc.solve));
-        }
         frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
         std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
                     frame->cells().size(), frame->scene().numbering.entry_count, frame->seconds,
@@ -303,27 +296,6 @@ int main(int argc, char** argv) {
                             l.map.cells.empty() ? std::size_t(0) : l.map.cells[0].size());
             }
         }
-    }
-    const PredictedError* predicted_error = solved && frame->products.has(product::PREDICTED_ERROR)
-                                                ? &frame->products.get<PredictedError>(product::PREDICTED_ERROR)
-                                                : nullptr;
-    FieldSolution bias_view, share_view;
-    if (predicted_error != nullptr) {
-        bias_view = predicted_bias_view(*predicted_error);
-        share_view = predicted_share_view(*predicted_error);
-        inputs.bias = &bias_view;
-        inputs.share = &share_view;
-        inputs.no_estimate = &predicted_error->no_estimate;
-        std::printf("predicted bias (9.4, (CURV), (PRED)): curvature s on %ld in-entries (%ld with some axis that "
-                    "has not both neighbours: counted, no term for that axis; %ld with NO axis estimated) and %ld "
-                    "out-entries (%ld; %ld); "
-                    "%ld private unknowns, %ld with NO estimate (0: no axis of the cell's `neighbours` has both); sum |s| %.4e (in-entries: by position %.4e, by direction %.4e); "
-                    "e-bar = (I-T)^-1 s by the solve's own entry (%d rounds) sums to %.4e\n",
-                    predicted_error->in_entries, predicted_error->in_partial, predicted_error->in_missing,
-                    predicted_error->out_entries, predicted_error->out_partial, predicted_error->out_missing, predicted_error->private_unknowns,
-                    predicted_error->private_missing, predicted_error->s_sum, predicted_error->s_position_sum,
-                    predicted_error->s_direction_sum,
-                    predicted_error->solution.rounds, predicted_error->e_bar_sum);
     }
     ReadOptions options;
     options.e = e;
@@ -395,22 +367,7 @@ int main(int argc, char** argv) {
     }
 
 
-    // What is predicted and what is not (named, whatever the picture).
-    std::printf("predicted error, per pixel, beside the picture: the error is a FIXED bias (the field's: what the "
-                "bins cannot hold) plus the RANDOM deviation of the lines that are drawn, a centre and a width. "
-                "`bias` (signed) is the centre for a read of one value an entry: e-bar = (I-T)^-1 s read through "
-                "the same rows as the picture, s the curvature of the solved radiance (nu/12 x h^2 x the second "
-                "difference over neighbouring pieces and squares); `share` is the read's own share W s / nu (for a "
-                "reconstructed read the centre is bias - share); `noest` counts the entries and unknowns of the "
-                "pixel's rows with no estimate. (a) `span`/`delta` stay as images: the reconstruction's "
-                "first-order difference (an estimate, not a bound). The width is NOT in this run: it is the "
-                "standard deviation of R runs with `batch=` (read_stats), and the test is (Z). In-run `error` is "
-                "the standard error over %d repetitions of the parts made by lines. NOT estimated: a jump of the "
-                "light inside an entry (a shadow's edge across a piece), an entry with no neighbour along an axis, "
-                "a private unknown with no `neighbours`, the line-carried light that turned after a mirror or a "
-                "refraction (arrival=map and connect take the lamps' direct light only).\n", reps);
-
-    std::vector<Real> mean, error, span, delta, bias, read_share, noest, sumsq, part_value, part_carried, part_rows;
+    std::vector<Real> mean, error, span, delta, sumsq, part_value, part_carried, part_rows;
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
     t0 = Clock::now();
@@ -426,9 +383,6 @@ int main(int argc, char** argv) {
         part_carried = pic.carried;
         part_rows = pic.row_sum;
         delta = pic.delta;
-        bias = pic.bias;
-        read_share = pic.share;
-        noest = pic.noest;
         path = pic.path;
         first_cell = pic.cell;
         stats = pic.stats;
@@ -464,9 +418,6 @@ int main(int argc, char** argv) {
         part_carried = pic.carried;
         span.assign(mean.size(), 0.0);
         delta.assign(mean.size(), 0.0);
-        bias = pic.bias;
-        read_share = pic.share;
-        noest = pic.noest;
         stats = pic.stats;
         lines = static_cast<long>(width) * height * samples;
     }
@@ -518,48 +469,16 @@ int main(int argc, char** argv) {
         }
     }
 
-    // The files. `_bias` is the centre for a read of one value an entry; `_centre` the centre of
-    // this run's read (bias, less the share where the read is reconstructed).
+    // The files.
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
     const std::vector<std::size_t> shape2{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
     write_picture(base, width, height, mean);
     write_npy(base + "_error.npy", error, shape);
     write_picture(base + "_a", width, height, span);
     write_npy(base + "_delta.npy", delta, shape);
-    std::vector<Real> centre;
-    if (!bias.empty()) {
-        centre = bias;
-        const bool reconstructed = lookup && recon;
-        for (std::size_t k = 0; k < centre.size(); ++k) {
-            centre[k] = bias[k] - (reconstructed ? read_share[k] : Real(0.0));
-        }
-        write_npy(base + "_bias.npy", bias, shape);
-        write_npy(base + "_share.npy", read_share, shape);
-        write_npy(base + "_centre.npy", centre, shape);
-        write_npy(base + "_noest.npy", noest, shape2);
-    }
     if (!sumsq.empty()) {
         write_npy(base + "_sumsq.npy", sumsq, shape);
         std::ofstream(base + "_samples.txt") << samples << "\n";
-    }
-    write_npy(base + "_value.npy", part_value, shape);
-    write_npy(base + "_carried.npy", part_carried, shape);
-    if (!part_rows.empty()) {
-        write_npy(base + "_rowsum.npy", part_rows, shape);
-    }
-    if (lookup) {
-        std::vector<Real> cells_of(static_cast<std::size_t>(pixels));
-        for (std::size_t p = 0; p < cells_of.size(); ++p) {
-            cells_of[p] = first_cell[p];
-        }
-        write_npy(base + "_cell.npy", cells_of, shape2);
-    }
-    if (lookup) {
-        std::vector<Real> bits(static_cast<std::size_t>(pixels));
-        for (std::size_t p = 0; p < bits.size(); ++p) {
-            bits[p] = path[p];
-        }
-        write_npy(base + "_path.npy", bits, shape2);
     }
     const auto average = [&](const std::vector<Real>& v) {
         Real t = 0.0;
@@ -568,31 +487,45 @@ int main(int argc, char** argv) {
         }
         return v.empty() ? Real(0.0) : t / static_cast<Real>(v.size());
     };
-    const auto average_abs = [&](const std::vector<Real>& v) {
-        Real t = 0.0;
-        for (const Real x : v) {
-            t += std::fabs(x);
-        }
-        return v.empty() ? Real(0.0) : t / static_cast<Real>(v.size());
-    };
     {
         const Real v = average(part_value), c = average(part_carried), m = average(mean);
         std::printf("parts of the picture (means): emission %.6f, line-carried arrival %.6f, field-carried (the rest) "
                     "%.6f, total %.6f\n", v, c, m - v - c, m);
     }
-    long noest_pixels = 0;
-    for (const Real x : noest) {
-        noest_pixels += x > 0.0 ? 1 : 0;
+    // The cost of the picture, by class, as counts (docs/implementation.md 6): the frame's rows and the read's. The
+    // line SEGMENTS are the answers the read asked, the frame's segments and every connection (a segment each);
+    // `combined` adds the classes as counts (segments + geometric operations + multiply-adds).
+    ReadCost read_cost;
+    read_cost.stats = stats;
+    read_cost.primary_lines = lines;
+    read_cost.seconds = read_seconds;
+    const StageCost read_row_cost = read_row(read_cost);
+    long long seg_frame = 0, geo = 0, mad = 0, stored = 0;
+    if (solved) {
+        for (const StageCost& c : frame->costs) {
+            seg_frame += c.segments;
+            geo += c.geometric_total();
+            mad += c.multiply_adds;
+            stored += c.stored_values;
+        }
+    }
+    const long long seg_read = stats.steps + stats.bare_steps + stats.connections + stats.map_unsure;
+    mad += read_row_cost.multiply_adds;
+    const long long combined = seg_frame + seg_read + geo + mad;
+    {
+        std::ofstream cost_file(base + "_cost.txt");
+        cost_file << "segments_frame " << seg_frame << "\nsegments_read " << seg_read << "\ngeometric " << geo
+                  << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined << "\n";
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
     std::printf("picture: mean pixel %.6f -> %s.npy; (a) the reconstruction's difference: mean span %.3e (signed "
-                "delta %+.3e); in-run width (b) %.3e; predicted bias: mean |centre| %.3e, mean |share| %.3e; "
-                "pixels whose rows hold an entry with no estimate: %ld of %ld\n",
-                mean_all, base.c_str(), mean_a, average(delta), mean_b, average_abs(centre), average_abs(read_share),
-                noest_pixels, pixels);
+                "delta %+.3e); in-run width %.3e; cost: segments %lld (frame %lld, read %lld), geometric %lld, "
+                "multiply-adds %lld, combined %lld\n",
+                mean_all, base.c_str(), mean_a, average(delta), mean_b, seg_frame + seg_read, seg_frame, seg_read, geo,
+                mad, combined);
 
     // Against a reference (one run: the statistics of 9.4 need R runs, read_stats).
-    Real mean_abs = -1.0, mean_diff = 0.0, mean_resid = 0.0;
+    Real mean_abs = -1.0, mean_diff = 0.0;
     if (keys.count("ref")) {
         const std::vector<Real> ref = read_npy_f8(keys["ref"] + ".npy");
         const std::vector<Real> ref_error = read_npy_f8(keys["ref"] + "_error.npy");
@@ -602,36 +535,32 @@ int main(int argc, char** argv) {
             return 2;
         }
         std::vector<Real> diff(mean.size());
-        Real abs_sum = 0.0, sum = 0.0, resid = 0.0;
+        Real abs_sum = 0.0, sum = 0.0;
         for (std::size_t k = 0; k < mean.size(); ++k) {
             diff[k] = mean[k] - ref[k];
             abs_sum += std::fabs(diff[k]);
             sum += diff[k];
-            resid += diff[k] - (centre.empty() ? Real(0.0) : centre[k]);
         }
         mean_abs = abs_sum / static_cast<Real>(mean.size());
         mean_diff = sum / static_cast<Real>(mean.size());
-        mean_resid = resid / static_cast<Real>(mean.size());
         write_npy(base + "_diff.npy", diff, shape);
         const PictureComparison c = compare_pictures({width, height, mean, error},
                                                      {width, height, ref, ref_error}, 8);
         std::printf("against the reference %s: mean deviation %+.3e (%+.2f se; %+.3f %% of the mean %.5f), "
-                    "mean |difference| %.3e, mean (difference - centre) %+.3e; blocks of 8 x 8 beyond 3 se: "
+                    "mean |difference| %.3e; blocks of 8 x 8 beyond 3 se: "
                     "%d of %d\n",
                     keys["ref"].c_str(), c.deviation, c.z, 100.0 * c.relative, c.truth_mean, mean_abs,
-                    mean_resid, c.beyond3, c.blocks);
+                    c.beyond3, c.blocks);
     }
     // The one line of the run.
     std::printf("SUMMARY scene=%s read=%s arrival=%s recon=%d size=%dx%d lat=%d reps=%d n=%d K=%d lp=%d ld=%d "
                 "lamp=%ld lampd=%d share=%s batch=%ld frame_s=%.1f read_s=%.1f lines=%ld row_entries=%ld "
-                "mean=%.5f span=%.3e width=%.3e abs_centre=%.3e abs_share=%.3e noest_pixels=%ld",
+                "mean=%.5f span=%.3e width=%.3e segments=%lld combined=%lld",
                 name.c_str(), read.c_str(), lookup ? arrival.c_str() : "-", recon ? 1 : 0, width, height, lat,
                 reps, n, K, lp, ld, lamp_lines, lamp_d, share_name.c_str(), batch, frame_seconds, read_seconds,
-                lines, stats.row_entries, mean_all, mean_a, mean_b, average_abs(centre), average_abs(read_share),
-                noest_pixels);
+                lines, stats.row_entries, mean_all, mean_a, mean_b, seg_frame + seg_read, combined);
     if (mean_abs >= 0.0) {
-        std::printf(" ref=%s mean_abs_diff=%.3e mean_diff=%+.3e mean_diff_less_centre=%+.3e", keys["ref"].c_str(),
-                    mean_abs, mean_diff, mean_resid);
+        std::printf(" ref=%s mean_abs_diff=%.3e mean_diff=%+.3e", keys["ref"].c_str(), mean_abs, mean_diff);
     }
     std::printf("\n");
     if (solved && key("cost", 0) != 0) {

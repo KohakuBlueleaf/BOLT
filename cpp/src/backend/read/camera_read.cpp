@@ -133,11 +133,6 @@ namespace bolt {
         out.error.assign(cells, 0.0);
         out.delta.assign(cells, 0.0);
         out.span.assign(cells, 0.0);
-        if (reader.has_predicted()) {
-            out.bias.assign(cells, 0.0);
-            out.share.assign(cells, 0.0);
-            out.noest.assign(static_cast<std::size_t>(camera.width * camera.height), 0.0);
-        }
         out.path.assign(static_cast<std::size_t>(n), 0);
         out.cell.assign(static_cast<std::size_t>(n), -1);
         out.value.assign(cells, 0.0);
@@ -152,8 +147,7 @@ namespace bolt {
             for (int p = 0; p < n; ++p) {
                 const int i = p % camera.width, j = p / camera.width;
                 std::vector<Colour> by_rep(static_cast<std::size_t>(reps), Colour{});
-                Colour delta{}, span{}, bias{}, share{}, value{}, carried{}, row_sum{};
-                Real noest = 0.0, reads = 0.0;
+                Colour delta{}, span{}, value{}, carried{}, row_sum{};
                 bool random = false;
                 const long lookups = local.lookup_events, fallbacks = local.fallback_events,
                            faces = local.table_reads, walked = local.walked_from_camera;
@@ -177,10 +171,6 @@ namespace bolt {
                         value = value + t0.value;
                         carried = carried + t0.carried;
                         row_sum = row_sum + t0.row_sum;
-                        bias = bias + t0.bias;
-                        share = share + t0.share;
-                        noest += t0.noest;
-                        reads += t0.reads;
                         random = random || t0.random;
                         for (int r = 1; r < reps; ++r) {
                             if (t0.random) {
@@ -220,10 +210,6 @@ namespace bolt {
                     out.value[k] = inv * value[ch];
                     out.carried[k] = inv * carried[ch];
                     out.row_sum[k] = inv * row_sum[ch];
-                    if (!out.bias.empty()) {
-                        out.bias[k] = inv * bias[ch];
-                        out.share[k] = inv * share[ch];
-                    }
                 }
                 std::uint8_t bits = 0;
                 bits |= local.lookup_events > lookups ? LookupPicture::LOOKUP : 0;
@@ -232,9 +218,6 @@ namespace bolt {
                 bits |= local.walked_from_camera > walked ? LookupPicture::WALKED : 0;
                 bits |= random ? LookupPicture::RANDOM : 0;
                 out.path[static_cast<std::size_t>(p)] = bits;
-                if (!out.noest.empty()) {
-                    out.noest[static_cast<std::size_t>(p)] = reads > 0.0 ? noest / reads : Real(0.0);
-                }
             }
 #pragma omp critical
             {

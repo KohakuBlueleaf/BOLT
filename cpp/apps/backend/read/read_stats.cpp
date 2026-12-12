@@ -3,8 +3,7 @@
 // pixel (a pixel is the mean of its three channels).
 //   m  the mean of the R pictures, v their sample variance (R - 1 degrees of freedom),
 //   r  the reference and sigma_r its standard error,
-//   bias  the predicted centre (the mean over the runs of `_centre`: the predicted bias, less the
-//         read's share where the read is reconstructed),
+//   bias  the predicted centre (0, or the refinement's centre: `finer=`),
 //   z  = (m - r - bias) / sqrt(v / R + sigma_r^2)        and z0 the same with the bias left out.
 // If the prediction holds, z follows Student's distribution of R - 1 degrees of freedom: the
 // shares of pixels with |z| below 1, 2 and 3 are printed beside that distribution's, for z and
@@ -23,7 +22,7 @@
 // reference): the low-pass rms of the difference of the two means over the mean, and its map OUT_moves.npy:
 // structure of ours moves, the scene's does not.
 // Usage: read_stats WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]
-// (the run i is P_b<i>: P_b<i>.npy, _centre.npy, _noest.npy). Writes OUT_BASE_{z,z0,bias,diff,var}.npy
+// (the run i is P_b<i>: P_b<i>.npy, and P_b0_cell.npy for the classes of (c)). Writes OUT_BASE_{z,z0,bias,diff,var}.npy
 // (height x width), OUT_BASE_stats.txt (the table) and prints it and ONE line `STATS ...`.
 #include <algorithm>
 #include <cmath>
@@ -218,9 +217,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < R; ++i) {
         const std::string base = prefix + "_b" + std::to_string(first + i);
         const std::vector<Real> pic = read_npy_f8(base + ".npy");
-        const std::vector<Real> centre = read_npy_f8(base + "_centre.npy");
-        const std::vector<Real> ne = read_npy_f8(base + "_noest.npy");
-        if (pic.size() != 3 * pixels || centre.size() != 3 * pixels || ne.size() != pixels) {
+        if (pic.size() != 3 * pixels) {
             std::fprintf(stderr, "run %s has another size\n", base.c_str());
             return 2;
         }
@@ -228,8 +225,6 @@ int main(int argc, char** argv) {
             const double v = pixel_mean(pic, p);
             m[p] += v;
             m2[p] += v * v;
-            bias[p] += pixel_mean(centre, p);
-            noest_share[p] += ne[p];
         }
     }
     long any_noest = 0;
@@ -329,7 +324,6 @@ int main(int argc, char** argv) {
 
     std::ostringstream t;
     char line[400];
-    t << "pixels are marked 'no estimate' when at least half of their reads of the field rest on an entry or unknown with no estimate (averaged over the runs); " << any_noest << " pixels have some such read\n";
     t << "configuration " << label << ": R = " << R << " runs, " << width << " x " << height << " pixels, "
       << static_cast<long>(dof) << " degrees of freedom; the reference's standard error is in every z\n";
     std::snprintf(line, sizeof line, "%-34s %10s %10s %10s | %10s %10s %10s\n", "share of pixels with |z| below",
@@ -416,6 +410,62 @@ int main(int argc, char** argv) {
             const std::vector<double> dl = low_pass(d, width, height, sigma);
             save2("moves", dl);
             moves_rms = rms(dl) / mean_r;
+        }
+        // (c) the order: with `finer=` (pictures at bins twice as fine) the low-pass error at n and at 2n and its ratio
+        // (2 = first order, 4 = second), for all pixels, for those within `edge_px` pixels of a change of the cell met
+        // first (a part's edge: a room's corner, an object's edge; needs P_b0_cell.npy) and for the rest.
+        if (refine) {
+            std::vector<double> err2(pixels);
+            for (std::size_t p = 0; p < pixels; ++p) {
+                err2[p] = mf[p] / R2 - rf[p];
+            }
+            const std::vector<double> low2 = low_pass(err2, width, height, sigma);
+            std::vector<char> near(pixels, 0);
+            const int reach = keys.count("edge_px") ? std::atoi(keys["edge_px"].c_str()) : 3;
+            bool classes = false;
+            {
+                std::ifstream probe(prefix + "_b0_cell.npy");
+                classes = probe.good();
+            }
+            if (classes) {
+                const std::vector<Real> cell = read_npy_f8(prefix + "_b0_cell.npy");
+                for (int j = 0; j < height; ++j) {
+                    for (int i = 0; i < width; ++i) {
+                        const std::size_t p = static_cast<std::size_t>(j * width + i);
+                        for (int dj = -reach; dj <= reach && !near[p]; ++dj) {
+                            for (int di = -reach; di <= reach; ++di) {
+                                const int x = i + di, y = j + dj;
+                                if (x >= 0 && x < width && y >= 0 && y < height &&
+                                    cell[static_cast<std::size_t>(y * width + x)] != cell[p]) {
+                                    near[p] = 1;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            const auto part = [&](const std::vector<double>& v, int which) {
+                double sum = 0.0;
+                long count = 0;
+                for (std::size_t p = 0; p < pixels; ++p) {
+                    if (which == 0 || (which == 1) == (near[p] != 0)) {
+                        sum += v[p] * v[p];
+                        count += 1;
+                    }
+                }
+                return count > 0 ? std::sqrt(sum / static_cast<double>(count)) / mean_r : 0.0;
+            };
+            std::printf("ORDER %s lowpass_sigma=%g all: n %.4e 2n %.4e ratio %.2f", tag.c_str(), sigma, part(low, 0),
+                        part(low2, 0), part(low2, 0) > 0.0 ? part(low, 0) / part(low2, 0) : 0.0);
+            if (classes) {
+                std::printf(" | within %d px of a part's edge (%ld px): n %.4e 2n %.4e ratio %.2f | the rest: n %.4e 2n %.4e "
+                            "ratio %.2f",
+                            reach, static_cast<long>(std::count(near.begin(), near.end(), 1)), part(low, 1),
+                            part(low2, 1), part(low2, 1) > 0.0 ? part(low, 1) / part(low2, 1) : 0.0, part(low, 2),
+                            part(low2, 2), part(low2, 2) > 0.0 ? part(low, 2) / part(low2, 2) : 0.0);
+            }
+            std::printf("\n");
         }
         std::printf("SCALES %s lowpass_sigma=%g err_lowpass_rms=%.4e err_rest_rms=%.4e err_total_rms=%.4e (over the mean "
                     "of the reference %.5f) moves_lowpass_rms=%s%.4e\n",

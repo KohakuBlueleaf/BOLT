@@ -42,13 +42,6 @@ namespace bolt {
         // The penumbra by the edge's position (7.2): a pencil that declares a width has its hard
         // lit/shadow edge read as a linear ramp of that width; false: the hard maps.
         bool edge = true;
-        // The predicted bias (frame/predicted.hpp), read through the same rows as the picture: `bias`
-        // is e-bar (predicted_bias_view), `share` the curvature s (predicted_share_view),
-        // `no_estimate` by unknown the entries and unknowns with no estimate. Null: not made. They
-        // must outlive the read.
-        const FieldSolution* bias = nullptr;
-        const FieldSolution* share = nullptr;
-        const std::vector<char>* no_estimate = nullptr;
     };
 
 }  // namespace bolt

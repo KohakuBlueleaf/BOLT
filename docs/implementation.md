@@ -1851,9 +1851,9 @@ The default is the read by look-up (7.1); the earlier read is kept whole as **th
 fallback and the comparison)**, below it. A camera event whose answer has no row (a cell that gives
 rays only) is read by lines, and the output says which cells were read by which path.
 
-**The predicted error, beside every picture.** The error of a picture is the terms of 8.2 seen: a fixed bias
-(the field's) plus the random deviation of the lines that are drawn, so a range. The read gives, per pixel, the
-centre (a signed bias) and, with the runs of a configuration, the width; the test is statistical (formulation 9.4).
+**The error of a picture, and what is read of it.** The error of a picture is the terms of 8.2 seen: a fixed bias
+(the field's) plus the random deviation of the lines that are drawn, so a range: a centre (by refinement) and, with the runs of a
+configuration, a width; the test is statistical (formulation 9.4).
 
 - **(a) the reconstruction's own term** (an image), from the look-up's reconstruction, a FIRST-ORDER ESTIMATE and not a bound. For
   an in-entry `j` of the row (weight `w_j`) the reading line of the entry is reconstructed over the entries
@@ -1868,33 +1868,30 @@ centre (a signed bias) and, with the runs of a configuration, the width; the tes
   other keys, of the parts made by lines with a random number (a connection's lattice, the draws of a chain,
   the reader lines of an event with no row; `read=lines`: the samples' standard error). A pixel none of whose
   parts is drawn has 0.
-- **The fixed bias (formulation 9.4, (CURV), (PRED)), a signed value by pixel.** The error of a picture is a FIXED bias (what
-  the bins cannot hold) plus the RANDOM deviation of the lines that are drawn: a centre and a width. The centre comes from a stage
-  once after the loop (`predicted_error`, `backend/frame/predicted.hpp`): the curvature `s_E = nu(E)/12 x the sum over E's four axes
-  of h_E^2 x the second difference of the solved radiance` (two position axes over the neighbouring pieces of the same part, the
-  assembly's neighbours, the piece's own extent along the axis as `h`; two direction axes over the neighbouring squares of the same
-  piece), on the in-entries from `in_field`, on the out-entries from `u` (for the reads of a cell's out-field), on a cell's private
-  unknowns from its named product `neighbours` (for each private unknown and axis: the lower and the upper neighbour and the
-  spacing; none given: 0 and named); then `e-bar = (I - T)^-1 s` by the solve's own entry called with `s` as its source (on the
-  in-entries through the cells' operators, and on the private unknowns), so that `e-bar` is that solve's `in_field` and the cells'
-  callbacks make their products from `e-bar` alone. An entry that has not both neighbours along an axis gives no term for that axis
-  and is counted; an entry with no axis at all, and a private unknown with no `neighbours`, have NO estimate and the pixels whose rows
-  hold them are marked. By pixel, through the same rows as the picture: `bias = W e-bar / nu` is the centre of a read of one value an
-  entry, `read_share = W s / nu` the read's own share; for a read through the reconstruction the centre is `bias - read_share`, and
-  `read_share` stays beside it as the size of what the reconstruction has to hold. (a), the reconstruction's own first-order
-  difference, stays an image and is no longer part of a range.
+- **The fixed bias, by refinement.** The error of a picture is a FIXED bias (what the bins cannot hold) plus the RANDOM deviation of
+  the lines that are drawn: a centre and a width. The centre is estimated by refinement: the same scene at bins twice as fine,
+  `centre = f x (picture at n - picture at 2n)` with `f` = 2 (the first-order factor; 4/3 the second-order one), `read_stats finer=`.
+  (The earlier estimate from the curvature of the solved light, (CURV) and (PRED), is withdrawn: it integrated by parts as if the
+  response were smooth inside an entry and dropped the first-order term, which is the corners, the parts' edges and the jumps; its
+  stage and its pictures are removed.)
 - **The width and the test (9.4, (Z)).** The width is the standard deviation, by pixel, of R runs of one configuration with different
   `batch=` keys (the lamp's lines, the lattices' shifts, the pixel's samples); the reference has its batches and its standard error.
-  `read_stats` takes the R pictures, the reference and the predicted centre and gives by pixel `z = (m - r - bias) / sqrt(v/R + sigma_r^2)`
-  and `z0` without the bias, and for the configuration the shares of pixels with `|z|` below 1, 2 and 3 beside Student's of R - 1 degrees
-  of freedom (for all pixels, for those marked as having no estimate, and for the others), the slope and the correlation of `m - r`
-  against the bias, and the measured mean squared bias (the mean of `(m - r)^2` less the mean variance of `m - r`) beside the mean of the
-  predicted bias squared. The in-run `error` of one picture (`reps` repetitions) is that run's own width only.
+  `read_stats` gives by pixel `z = (m - r - centre) / sqrt(v/R + sigma_r^2)` and `z0` without the centre, the shares of pixels with
+  `|z|` below 1, 2 and 3 beside Student's of R - 1 degrees of freedom, and the slope and the correlation of `m - r` against the
+  centre. The in-run `error` of one picture (`reps` repetitions) is that run's own width only.
+- **The instruments of the acceptance (`read_stats`, `read_table`; each prints one line and writes its maps).** (a) THE ERROR BY
+  SCALE: `m - r` split into its Gaussian low-pass part (`lowpass=` pixels, default 4: what no filter repairs) and the rest, the rms of
+  each over the mean (`SCALES`, `_lowpass`, `_rest`). (b) WHAT MOVES WITH THE DISCRETISATION, with no reference: two pictures of the
+  same scene at slightly different discretisations (`other=`: n and n + 1, a pencil count and the next): the low-pass rms of their
+  difference over the mean (`_moves`): structure of ours moves, the scene's does not. (c) THE ORDER: the low-pass error at n and 2n
+  and its ratio (2 first order, 4 second), for the pixels within `edge_px` of a change of the cell met first (a part's edge) and the
+  rest (`ORDER`). (e) ERROR AGAINST COST BESIDE PATH TRACING (`read_table`): per picture its cost (`_cost.txt`: line segments of the
+  frame and of the read, geometric operations, multiply-adds, their combined count) and its low-pass and high-pass error against the
+  reference; path tracing is `read=lines share=rays e=0 g=1 gd=1` at 1, 4, 16 samples a pixel.
 
-The output names the classes it does NOT estimate: a jump of the light inside an entry (a shadow's edge across a piece), an entry
-with no neighbour along an axis, a private unknown with no `neighbours`, the line-carried light that turned after a mirror or a
-refraction (`map` and `connect` take the lamps' direct light; `deposit` has it). With a reference the program writes the signed
-difference.
+What the read does not see: a jump of the light inside an entry (a shadow's edge across a piece), the line-carried light that turned
+after a mirror or a refraction (`map` and `connect` take the lamps' direct light; `deposit` has it). With a reference the program writes
+the signed difference.
 
 ### The read by lines (the fallback)
 
@@ -2035,7 +2032,9 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    difference), second order there; never across parts (a real discontinuity). `recon=` is 1 (this, the default), 0 (one value an
    entry) or 2 (the edge held, for comparison). The function serves the in-entry rows, the out-field of a cell a line ends on and
    the direction squares; it does NOT serve the formula kind's rows (their reconstruction over patches is the kind's own and is
-   held at a connected surface's edge) nor a medium's boxes (the kind's). The weights are not negative, sum to one, keep a
+   held at a connected surface's edge) nor a medium's boxes (the kind's). When a cell gives the named product `slopes` (the
+   limited slope of each patch's leaving radiosity by axis, 5.5), the read of a patch will use the cell's slopes for the linear term,
+   the same slopes the solve was corrected with; the product is not on main yet, and until it is the differences above are used. The weights are not negative, sum to one, keep a
    constant a constant and read no value above the largest. The reading line of an in-entry `j` of a row is the line from the
    event's point along the centre of its direction square to the face of its piece, moved to the nearest point of the piece
    when it meets the face's plane elsewhere. A line that ends on a face reads at its own point and direction. The

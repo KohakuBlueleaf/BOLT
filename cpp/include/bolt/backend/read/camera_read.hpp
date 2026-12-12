@@ -23,12 +23,8 @@ namespace bolt {
         // random number), the signed first-order estimate `delta` of what the reconstruction
         // changes in the look-ups (the reconstructed read less the read of one value an entry),
         // `span` the weights times the largest difference of the neighbouring values the
-        // look-ups combine (not negative, a first-order estimate and not a bound); `bias` the
-        // predicted bias of the field (9.4, (PRED)) for a read of one value an entry: e-bar read
-        // through the same rows, signed; `share` the read's own share W s / nu, beside it (the
-        // centre of a reconstructed read is bias - share); both empty when the read was not given
-        // them. `noest` the share of the pixel's reads of the field that rest on an entry or unknown with no estimate (0 to 1).
-        std::vector<Real> mean, error, delta, span, bias, share, noest, value, carried, row_sum;
+        // look-ups combine (not negative, a first-order estimate and not a bound).
+        std::vector<Real> mean, error, delta, span, value, carried, row_sum;
         // Per pixel, the paths its lines took (a bit each).
         static constexpr std::uint8_t LOOKUP = 1, LINES = 2, FACES = 4, WALKED = 8, RANDOM = 16;
         std::vector<std::uint8_t> path;

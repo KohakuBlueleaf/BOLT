@@ -15,3 +15,5 @@ bolt_app(backend/read read_scene bolt_backend_read bolt_backend_pencil bolt_back
 bolt_app(backend/read read_combine bolt_io)
 
 bolt_app(backend/read read_stats bolt_io)
+
+bolt_app(backend/read read_table bolt_io)
