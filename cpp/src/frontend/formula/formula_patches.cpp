@@ -735,7 +735,6 @@ namespace bolt {
                                           : mesh_label.emplace(pc.mesh, static_cast<int>(mesh_label.size()))
                                                 .first->second);
                     exact_int(pc.mesh >= 0 && opaque.at(pc.mesh) != 0 ? 1 : 0);
-                    exact_int(pc.plane);
                     for (const Vec3& p : pc.p) {
                         length3(p, cell_scale);
                     }
