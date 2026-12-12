@@ -32,9 +32,15 @@ namespace bolt {
         // (its key and normal known). ABSORBED: the cell took the line (the back of a
         // one-sided surface, a cell with no ray part): by raster the key and normal are
         // known, by lines not (an ENDED answer carries no record). TURNED: a cell's
-        // pass that turns the line (the pencil ends there). EMITTER: an emit answer.
-        enum class Kind : std::uint8_t { NONE, SURFACE, ABSORBED, TURNED, EMITTER };
+        // pass that turns the line (the pencil ends there). EMITTER: an emit answer. UNRESOLVED: the
+        // cell ended the line by a work budget (Answer::unresolved: a line trapped in glass), which
+        // is neither an absorption nor a loss: `unresolved` holds the weight it still carried and
+        // the map counts the line (PencilCounts::unresolved_lines).
+        enum class Kind : std::uint8_t { NONE, SURFACE, ABSORBED, TURNED, EMITTER, UNRESOLVED };
         Kind kind = Kind::NONE;
+        // UNRESOLVED: the weight the line still carried when the budget ended it, a channel each
+        // (for the unit line of a map: what arrived).
+        Colour unresolved{};
         // The cell (its number in the carrier) and the cell's key of what was met
         // (Visibility::key); `key_known` says whether the key and the normal are given.
         int cell = -1;
@@ -50,8 +56,9 @@ namespace bolt {
 
     // What a map cost, by realisation (docs/implementation.md 7.2 gives the table).
     struct PencilCounts {
-        // Lattice points (lines) asked.
+        // Lattice points (lines) asked, and those the cell ended by a work budget (UNRESOLVED).
         long lattice_points = 0;
+        long unresolved_lines = 0;
         // BY LINES: the answers of cells asked (a segment of a line inside a cell), the
         // stretches through the empty space (a search for the next region), and the
         // entries into cells.

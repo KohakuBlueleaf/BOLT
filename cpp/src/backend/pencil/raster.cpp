@@ -856,6 +856,9 @@ namespace bolt {
                         }
                     }
                     local.merged_lines += local.merged_answers > before ? 1 : 0;
+                    if (best.kind == PencilHit::Kind::UNRESOLVED) {
+                        local.unresolved_lines += 1;
+                    }
                 }
 #pragma omp critical
                 total.add(local);

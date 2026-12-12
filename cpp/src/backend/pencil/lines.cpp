@@ -40,7 +40,14 @@ namespace bolt {
                     return true;
                 }
                 case Answer::Kind::ENDED:
-                    hit->kind = PencilHit::Kind::ABSORBED;
+                    // A line the cell ended by a work budget is UNRESOLVED (booked apart, as the carry
+                    // walk's and the lamp end's ledgers book it), not absorbed.
+                    if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
+                        hit->kind = PencilHit::Kind::UNRESOLVED;
+                        hit->unresolved = a.unresolved;
+                    } else {
+                        hit->kind = PencilHit::Kind::ABSORBED;
+                    }
                     hit->distance = dot(entry - o, d) + a.distance;
                     return true;
                 case Answer::Kind::EMIT:
@@ -72,6 +79,7 @@ namespace bolt {
 
     void PencilCounts::add(const PencilCounts& o) {
         lattice_points += o.lattice_points;
+        unresolved_lines += o.unresolved_lines;
         answers += o.answers;
         empty_stretches += o.empty_stretches;
         cells_crossed += o.cells_crossed;
@@ -284,6 +292,9 @@ namespace bolt {
                         carrier, o, d, start, key, &local,
                         lamp_end ? &walked[w][static_cast<std::size_t>(p)] : nullptr, lamp_end);
                     local.lattice_points += 1;
+                    if (map.hits[w][static_cast<std::size_t>(p)].kind == PencilHit::Kind::UNRESOLVED) {
+                        local.unresolved_lines += 1;
+                    }
                 }
 #pragma omp critical
                 total.add(local);

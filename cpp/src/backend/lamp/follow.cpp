@@ -1345,6 +1345,9 @@ namespace bolt {
                             break;
                         }
                         if (!tally_) {
+                            // Light laid on an in-entry of a cell with no ray part: no cell's answer
+                            // writes it, and it has no incident light (a side of squares, whose
+                            // arrival is by direction, Receiver::add_incident).
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
                             touch(unknowns_ + g);
                             buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;

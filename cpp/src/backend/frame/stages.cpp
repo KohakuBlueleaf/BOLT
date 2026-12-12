@@ -72,6 +72,9 @@ namespace bolt {
                              text(", %ld walked from the origin", side.ledger.pencil_fallbacks) +
                              text("; lattice cells whose lines turn: %ld laid over quads, %ld splits, %ld laid as points",
                                   side.ledger.quads, side.ledger.quad_splits, side.ledger.quad_points);
+                if (m.unresolved_lines > 0) {
+                    cost.note += text("; map lines ended by a work budget (unresolved): %ld", m.unresolved_lines);
+                }
                 if (used.pencil_first == PencilFirst::RASTER) {
                     // The map by raster: geometric operations, no line.
                     cost.geometric = {

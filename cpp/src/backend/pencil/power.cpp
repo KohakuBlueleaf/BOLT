@@ -36,6 +36,7 @@ namespace bolt {
                             break;
                         case PencilHit::Kind::TURNED:
                         case PencilHit::Kind::EMITTER:
+                        case PencilHit::Kind::UNRESOLVED:
                             out.other[h.cell] += p;
                             break;
                     }
