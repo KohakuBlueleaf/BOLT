@@ -62,6 +62,12 @@ namespace bolt {
         // Where the face lies inside the cell's own opaque content, as convex polygons
         // in (s, t) (empty: nothing blocks).
         ConvexSet blocked;
+        // The in-plane footprint: where the cell's own content has a surface lying in this
+        // face's plane, on the cell's side of it, as convex polygons in (s, t) with disjoint
+        // interiors (empty: none). It does not block (a surface in the plane is content at
+        // distance 0); it divides the face's open support into contact classes
+        // (docs/implementation.md 3, open support, M1).
+        ConvexSet footprint;
 
         // The outward unit normal, and the face's frame (the unit vectors of eu and ev
         // and the normal): the frame of its direction squares.

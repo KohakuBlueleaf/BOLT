@@ -891,6 +891,28 @@ namespace bolt {
                 "field only: what a ray part would add (the cell's own test) against "
                 "the premise's bound"));
         }
+
+        // The in-plane footprint of every face lies in the face's polygon: the area of
+        // what lies outside, relative to the face's polygon.
+        {
+            Real outside = 0.0;
+            for (const FaceGeometry& f : cell.geometry.faces) {
+                if (f.footprint.empty()) {
+                    continue;
+                }
+                const Real whole = area(ConvexSet{f.polygon});
+                if (!(whole > 0.0)) {
+                    outside = std::numeric_limits<Real>::infinity();
+                    continue;
+                }
+                outside = std::max(
+                    outside, area(minus(f.footprint, ConvexSet{f.polygon})) / whole);
+            }
+            report.rows.push_back(
+                row("footprint", outside <= tol, outside, tol,
+                    "the area of a face's in-plane footprint outside the face's polygon, "
+                    "relative to the polygon"));
+        }
         return report;
     }
 
