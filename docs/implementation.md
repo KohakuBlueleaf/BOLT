@@ -237,6 +237,16 @@ plane (exact polygons from slicing the meshes), taken on the side of the cell th
 A surface that lies in the plane does not block: it is content at distance 0 (section 2).
 The open support of a part is the part minus its blocked set.
 
+**Contact classes.** A surface that lies in the plane does not block, but it is not nothing:
+light that reaches the face where such a surface lies meets it at distance 0, and light that
+reaches the face where none lies crosses. So each cell gives, for each face, its **in-plane
+footprint**: the exact polygons of its own content's surfaces that lie in the face's plane
+(within the coplanarity threshold of ownership, section 2) on the cell's side of it. The
+footprints of the part's two cells (of its one cell, for an exposed part) divide the open
+support into **contact classes**: neither footprint, the first cell's only, the second's only,
+both. They are the part's, the same from both sides. Nothing is dropped: every class keeps its
+pieces and entries (whether a surface lets light through, glass on a board, is the operator's).
+
 **Bins.** A face's position bins are its **pieces**; a piece is a place of the face over which
 the cell's operator and the light that crosses it are held as one number. Three rules say what
 a piece is (they hold for every cell, whatever it is made of), and three say how a cell sizes
@@ -245,10 +255,11 @@ its pieces (each cell by its own count, nothing of the scene's).
 ### Mandatory rules: what a piece is
 
 **M1. A piece is one connected component of one grid cell of its cell's face with one part's
-open support.** So a piece is never larger than the face, never spans two parts (two
-neighbours), and never spans two pieces of surface that do not touch: a bin that held both
-would hand the light of one place to another that it cannot reach, a leak that no stage after
-the interface can undo. Grid cells are clipped by the face's polygon like by any part; two
+open support and ONE contact class.** So a piece is never larger than the face, never spans two
+parts (two neighbours), never spans two pieces of surface that do not touch, and never spans
+two places that differ by what lies in the plane (a box's bottom on a floor and the open ring
+around it): a bin that held both would hand the light of one place to another that it cannot
+reach, a leak that no stage after the interface can undo. Grid cells are clipped by the face's polygon like by any part; two
 polygons of a grid cell's share belong to one piece when they share an edge of positive
 length. A piece whose area is below `1e-12` of its grid cell's area does not exist; its area
 belongs to no entry and is reported.
@@ -521,7 +532,8 @@ as a whole keeps both and is only solved again, and one operator may be placed m
 the outward normal and the face's own two axes) and the cell's own bins on every face: its
 position grid (the counts of section 3), its one count `K` of direction squares
 (a cell's, not a face's), and its **blocked set** (where the face lies inside the cell's own opaque content: only the
-cell can know). The back end's assembly (section 3: what touches what, the cut along the
+cell can know) and its **in-plane footprint** (where the cell's own content has a surface in
+the face's plane, on the cell's side: section 3, contact classes). The back end's assembly (section 3: what touches what, the cut along the
 planes of touching cells, the connected pieces) uses these and the placements and nothing
 else, and gives each cell back its **entries**: its final pieces a face, grouped (the
 direction squares of one piece, in or out, are one **group**), numbered in the cell's own
@@ -916,7 +928,8 @@ One region of a scene, the triangles it owns (ownership, 2) and their materials;
 produces the unified cell. The cell's frame is the world translated to the region's centre
 (a rigid placement: a region moved as a whole is only solved again); its geometry is the
 region's faces (the rectangle and polygon of each face, its own axes, the grid of section 3
-by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-section).
+by the cell's `n` and its `K`, the blocked set of the closed meshes' cross-section, and the in-plane footprint: the
+owned pieces that lie in a face).
 
 - **The tracing** (private to the kind: a tree over the pieces that lie in no face). A line
   that enters by a face at a point a surface lying in that face holds meets its front at
