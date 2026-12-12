@@ -381,6 +381,17 @@ namespace bolt {
                                  tau.in_mixed.empty() ? 0.0 : double(*std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
                                  double(tau.unrepresented_no_patch), double(tau.unrepresented_no_square),
                                  tau.report.c_str());
+                    // The material's lobes of this cell: by material and lobe index, per unit of arrival weight.
+                    for (const auto& [key, acc] : tau.by_lobe) {
+                        const Material& m = scene->materials[static_cast<std::size_t>(key / 16)];
+                        std::fprintf(stderr,
+                                     "  material %d (rho %.2f %.2f %.2f, metallic %.2f, roughness %.2f%s) lobe line %d: arrival weight %.3e; per unit: "
+                                     "budget %.5f, raw mean %.5f, stored %.5f, dropped %.5f, loss %.5f\n",
+                                     key / 16, double(m.rho.x), double(m.rho.y), double(m.rho.z), double(m.metallic), double(m.roughness),
+                                     m.coat.present() ? ", coat" : "", key % 16, double(acc.weight),
+                                     double(acc.budget / acc.weight), double(acc.raw / acc.weight), double(acc.stored / acc.weight),
+                                     double(acc.dropped / acc.weight), double(acc.loss / acc.weight));
+                    }
                 }
                 if (counts.order > 0) {
                     correction = std::make_shared<const detail::Correction>(tau, *set, *entries, lines.geometry);

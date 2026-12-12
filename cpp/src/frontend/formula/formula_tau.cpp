@@ -116,6 +116,7 @@ namespace bolt {
                 // The material's accounts over the arrivals whose lobes all have budgets: the arrival
                 // weight, the lattice's excess and shortfall against the budgets, the quadrature
                 // loss, the largest sum of branches and budgets, and the first fault of the response's tests.
+                std::map<int, LobeAccounts> by_lobe;
                 Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
                 Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
                      response_top = 0.0;
@@ -806,6 +807,18 @@ namespace bolt {
                                                std::to_string(expected_whole.x) + " with the table's: a response with full support must not depend on the shift";
                         }
                     }
+                    // By material and lobe (printed under breport): the arrival weight and, per unit of it, the
+                    // budget, the draws' raw mean, what was stored, the dropped flux and the loss.
+                    for (const LobeReport& lobe_report : r.lobes) {
+                        LobeAccounts& acc = c.by_lobe[pc.material * 16 + std::min(lobe_report.line, 15)];
+                        const auto mean3 = [](Colour v) { return (v.x + v.y + v.z) / 3.0; };
+                        acc.weight += w;
+                        acc.budget += w * mean3(lobe_report.budget);
+                        acc.raw += w * mean3(lobe_report.raw_mean);
+                        acc.stored += w * mean3(lobe_report.stored);
+                        acc.dropped += w * mean3(lobe_report.dropped);
+                        acc.loss += w * mean3(lobe_report.loss);
+                    }
                     c.material_weight += w;
                     c.material_excess += w * mean_excess;
                     c.material_shortfall += w * mean_shortfall;
@@ -1284,6 +1297,15 @@ namespace bolt {
                 tau.open_weight += c.open_weight;
                 tau.below_weight += c.below_weight;
                 tau.material_weight += c.material_weight;
+                for (const auto& [key, acc] : c.by_lobe) {
+                    LobeAccounts& total = tau.by_lobe[key];
+                    total.weight += acc.weight;
+                    total.budget += acc.budget;
+                    total.raw += acc.raw;
+                    total.stored += acc.stored;
+                    total.dropped += acc.dropped;
+                    total.loss += acc.loss;
+                }
                 tau.unrepresented_no_patch += c.unrepresented_no_patch;
                 tau.unrepresented_no_square += c.unrepresented_no_square;
                 tau.material_excess += c.material_excess;

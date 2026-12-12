@@ -71,8 +71,15 @@ namespace bolt {
         // the quadrature, both signs, per channel summed over the lobes: not light); `loss`, the
         // budget no draw could carry; and what is not budget is the absorbed flux, 1 minus the
         // branches and the budgets.
+        // One lobe's accounts (a channel each): its budget, the mean of the draws' raw weights, the total
+        // stored, the flux the law drops, the budget no draw carried.
+        struct LobeReport {
+            int line = -1;
+            Colour budget{}, raw_mean{}, stored{}, dropped{}, loss{};
+        };
         struct Response {
             std::vector<LawLine> branches, density, narrow;
+            std::vector<LobeReport> lobes;
             // The budgets of the known lobes and the weights of the branches, summed (a channel each),
             // the quadrature loss, the excess and the shortfall of the raw estimates, the flux the law
         // drops itself (draws on the other side of the geometric surface: absorbed); false when some

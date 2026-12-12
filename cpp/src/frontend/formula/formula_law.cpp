@@ -41,7 +41,7 @@ namespace bolt {
             // What a lobe's lattice of draws is stored with (formula_law.hpp, THE BUDGETS).
             struct LobeAccount {
                 bool known = false;
-                Colour budget{}, loss{}, excess{}, shortfall{}, dropped{};
+                Colour budget{}, loss{}, excess{}, shortfall{}, dropped{}, raw_mean{}, stored{};
             };
 
             std::vector<Colour> stored_weights(const std::vector<LineDraw>& draws, const LobeBudgetFn* lobe,
@@ -104,6 +104,12 @@ namespace bolt {
                     stored[k] = Colour{draws[k].weight.x * scale[0], draws[k].weight.y * scale[1],
                                        draws[k].weight.z * scale[2]};
                 }
+                account->raw_mean = Colour{t[0] / n, t[1] / n, t[2] / n};
+                Colour sum_stored{};
+                for (std::size_t k = 0; k < count; ++k) {
+                    sum_stored = sum_stored + stored[k];
+                }
+                account->stored = sum_stored;
                 account->loss = Colour{loss[0], loss[1], loss[2]};
                 account->dropped = Colour{dropped[0], dropped[1], dropped[2]};
                 account->excess = Colour{excess[0], excess[1], excess[2]};
@@ -243,6 +249,7 @@ namespace bolt {
                     r.excess = r.excess + account.excess;
                     r.shortfall = r.shortfall + account.shortfall;
                     r.dropped = r.dropped + account.dropped;
+                    r.lobes.push_back({i, account.budget, account.raw_mean, account.stored, account.dropped, account.loss});
                 } else {
                     r.all_known = false;
                 }

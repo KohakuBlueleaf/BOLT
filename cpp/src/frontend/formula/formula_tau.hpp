@@ -26,6 +26,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,6 +81,12 @@ namespace bolt {
             Moment loss_mom{};
         };
 
+        // The material's accounts of one lobe, in arrival weight: the weight, and the weighted sums of the
+        // budget, the draws' raw mean, the stored total, the flux the law drops, the budget no draw carried.
+        struct LobeAccounts {
+            Real weight = 0.0, budget = 0.0, raw = 0.0, stored = 0.0, dropped = 0.0, loss = 0.0;
+        };
+
         struct Tau {
             // By in-entry: S_x (arrive, arrive_tau) and E_x (out, out_tau); by leaving state:
             // S_z and E_z.
@@ -130,6 +137,8 @@ namespace bolt {
             // Of the material loss the part (in arrival weight) of the lines that leave to a side with no
             // patch at their point, and of those that fall in no square of their patch.
             Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
+            // By material * 16 + the lobe's line index (printed under breport).
+            std::map<int, LobeAccounts> by_lobe;
             Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
                  response_top = 0.0;
             // By in-entry, the largest channel of what the cell hands over as MIXED (the wide share
