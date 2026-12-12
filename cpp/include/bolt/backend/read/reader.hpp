@@ -97,6 +97,9 @@ namespace bolt {
         GatherDetect gather_detect = GatherDetect::MAP;
         int gather_m = 2;
         int gather_k = 4, gather_cells = 0, nodes = 0;
+        // The form of an area lamp's direct term at an event the weight is pushed through (the sum
+        // over the lamp's own face bins, lights.hpp DirectForm; the keys `dform` and `dm`).
+        DirectOptions direct;
         long gather_max_fragments = 40000000;
         // The run's key of the random numbers.
         std::uint64_t stream = 0;
@@ -174,6 +177,8 @@ namespace bolt {
         std::size_t patch_count() const { return patches_.size(); }
         bool gather_active() const { return field_ != nullptr && field_->usable(); }
         const ReadStats& gather_stats() const { return build_stats_; }
+        // What the direct term's forms counted so far (all threads).
+        DirectCounts direct_counts() const { return lights_.direct_counts(); }
         std::size_t gather_nodes() const { return field_ ? field_->nodes().size() : 0; }
         int gather_cells() const { return field_ ? field_->cells_a_side() : 0; }
 

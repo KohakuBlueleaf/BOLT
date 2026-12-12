@@ -209,7 +209,7 @@ namespace bolt {
     Reader::Reader(const Carrier& carrier, const ReadInputs& inputs,
                    const ReadOptions& options)
         : carrier_(carrier), in_(inputs), options_(options), connector_(carrier),
-          lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split) {
+          lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split, options.direct) {
         if (!in_.scene || !in_.solution) {
             throw std::invalid_argument("read: the scene and the solution are given");
         }
