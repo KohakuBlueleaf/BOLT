@@ -48,7 +48,7 @@ line says what the folder holds, from its headers.
 | `geometry` | polygons in a plane (clip, intersect, area, point in polygon), a plane with its own coordinates, convex regions, rays against regions, an index over regions, the slice of closed meshes by a plane |
 | `io` | arrays and pictures written to files and read back (`.npy`, `.ppm`) |
 | `material` | the laws of the materials as pure functions: the glTF model's law (GGX), the smooth dielectric, the clear coat, the normal map, opacity, shading normals, and the homogeneous medium |
-| `scene` | the scene as every stage sees it (surfaces, materials, regions, the camera), the lamps and the sky, the glTF/JSON/PNG/JPEG readers, textures, and the scenes themselves (`scenes`, the scene kit, the toy scenes) |
+| `scene` | the scene as every stage sees it (surfaces, materials, regions, the camera), the lamps and the sky, textures, and the scenes themselves. `include/bolt/scene/` holds its public headers; `src/scene/` holds the flat files (`named_scenes`: the one place that knows every name; the toy scenes; the regions, the lamp and material rules, the walk cut, `transform_scene`) and four sub-folders: `rooms/` (the scenes of `scenes.hpp`, a family a file: basic, lamp, shaped-region, sharp, fog, rough, glass, fault-page, shading and grid rooms, and their registry), `kit/` (the scene kit: its builder `kit.hpp`, its scenes by family, the reading room, the arcade and the workshop, and the glTF writer the kit uses), `gltf/` (the glTF loader by stage: the node transforms, the materials, the lights and the camera, the geometry, the load; the document, the JSON reader and the regions file) and `image/` (the PNG and JPEG decoders, inflate, the PNG writer) |
 | `unified` | the unified cell (the boundary type): abilities, callbacks, declaration, geometry, entries, field part, ray part, ray share, source, storage, legality, and the framework's builder of a field part |
 | `frontend/handmade` | the hand-written unified cells (operators written by formulas on a box) and the arrangements of them, so that the back end can be tested before any kind exists; they are not kinds of the front end |
 | `frontend/triangles` | the cell contract (ray form) and the kind of cell made of triangles: ownership, blocked set, footprint, primitive tests, a scene as unified cells |
@@ -190,7 +190,7 @@ With `read=lines` the stem has no arrival (`room_lines`), and `room_lines_sumsq.
 to a reference picture `BASE.npy` is written as `..._diff.npy`.
 
 **Turning the picture into a PNG.** The tree has no program that writes a PNG from a result: its
-only PNG writer (`src/scene/png_write.cpp`) is used by the scene kit to make texture files. The
+only PNG writer (`src/scene/image/png_write.cpp`) is used by the scene kit to make texture files. The
 `.ppm` is a standard binary PPM that common image tools open and convert; the `.npy` can be read
 with NumPy.
 
@@ -276,8 +276,8 @@ with `arrangement=1`) take the arrangement names listed in
 `room_product`, `room_zero_field`, `room_twice`, `room_moved`, `room_mixed_gives`,
 `room_gallery`, `slab_point`, `slab_env`).
 
-The comment of each scene is the code's own (`include/bolt/scene/scenes.hpp`,
-`src/scene/kit_scenes.cpp`, `src/scene/kit_complex.cpp`, `src/scene/toy_scenes.cpp`); where the
+The comment of each scene is the code's own (`include/bolt/scene/scenes.hpp` and the files of `src/scene/rooms/`,
+`src/scene/kit/` and `src/scene/toy_scenes.cpp`); where the
 code has none, the row says so and gives what the builder makes.
 
 **`scenes` (`scene/scenes.hpp`; docs/implementation.md section 10, built in code; every surface lies in a region)**

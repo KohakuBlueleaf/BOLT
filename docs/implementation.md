@@ -2891,7 +2891,7 @@ an emitting box standing on the floor; a room open to a constant environment wit
 ### 10.1 The scene kit's scenes
 
 Scenes of the kit's own descriptions (sizes, colours, lamps and cameras as data), cut as the
-kit cuts and made of this repository's parts (`scene/kit_scenes.cpp`): a wall, floor or ceiling
+kit cuts and made of this repository's parts (`scene/kit/`): a wall, floor or ceiling
 is a slab, a closed box that is its own box region; a wall with an opening is cut into slabs
 around it; an object is in the box round it grown by 2 cm on every side but its bottom
 (standing) or on every side (floating); a lamp is a rectangle 2 mm under the ceiling in a 2 cm
@@ -2912,7 +2912,7 @@ read by the reader (1.2), so that what the reader fills is what the scene holds:
 of alphaMode MASK in front of a ball, its texture an ellipse with a vein and alpha 0 outside),
 opacity_pane (a BLEND pane, alpha 0.4, in front of the trio), coat_ball (a red base under a
 coat of factor 1, a blue base under a coat whose factor is a checker texture), normal_plate (a
-plate with a normal map of tiles and a TANGENT attribute, and a second without tangents). The goal's four complex scenes (`scene/kit_complex.cpp`, `kit_props.cpp`: the shapes are this
+plate with a normal map of tiles and a TANGENT attribute, and a second without tangents). The goal's four complex scenes (`scene/kit/kit_reading_room.cpp`, `kit_arcade.cpp`, `kit_workshop.cpp`, `kit_props.cpp`: the shapes are this
 repository's own, written from the sizes and profiles of the kit's descriptions, the textures its
 own patterns with the kit's colours and scales; a textured material's picture is divided by its
 largest value a channel and the base colour factor is that value, so that the albedo bound is the
@@ -2940,7 +2940,7 @@ blog_phen_spheres. A glass body that rests on a surface in the plane of one of i
 settled case (2) of 13.2: its reference shows what the law gives there (a resting plate is dark).
 The thin-walled glass of mat_glass_thin (a sheet of no thickness: one interface pair, the line
 goes on straight) is an open sheet, which 13.2 refuses until it has its own law. The fault page's
-second group, in `scene/scenes.cpp`: glint_ball (a rough metal ball
+second group, in `scene/rooms/fault_page_rooms.cpp`: glint_ball (a rough metal ball
 under a small lamp over a diffuse floor), mirror_patch (a mirror throwing a patch of light onto
 a diffuse wall, a screen keeping the lamp's own light off it) and colour_balls_wall (coloured
 diffuse balls 5 cm from a wall). A name
