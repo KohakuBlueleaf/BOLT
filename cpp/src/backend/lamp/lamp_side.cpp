@@ -40,6 +40,7 @@ namespace bolt {
         line_draws += o.line_draws;
         pencil_points += o.pencil_points;
         pencil_fallbacks += o.pencil_fallbacks;
+        crossings += o.crossings;
         quads += o.quads;
         quad_splits += o.quad_splits;
         quad_points += o.quad_points;
@@ -57,6 +58,7 @@ namespace bolt {
         line_draws += o.line_draws;
         pencil_points += o.pencil_points;
         pencil_fallbacks += o.pencil_fallbacks;
+        crossings += o.crossings;
         quads += o.quads;
         quad_splits += o.quad_splits;
         quad_points += o.quad_points;

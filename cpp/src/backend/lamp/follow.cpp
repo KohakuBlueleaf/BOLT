@@ -920,7 +920,7 @@ namespace bolt {
             // The whole power is the cell's, as the corners carried it (what the turns took off
             // is booked): none is made at a caustic, the quad says only where.
             ledger_.emitted = ledger_.emitted + power;
-            ledger_.lines += 1;
+            ledger_.lines += static_cast<long>(k) * k;  // the sub-lines walked below, one each
             ledger_.pencil_points += 1;
             ledger_.absorbed = ledger_.absorbed + (power - arriving);
             const Real share = 1.0 / static_cast<Real>(k * k);
@@ -1022,6 +1022,7 @@ namespace bolt {
                     continue;
                 }
                 const EntryNumbering& n = scene_.numbering;
+                ledger_.crossings += 1;
                 cross(c->entering ? n.in_global[static_cast<std::size_t>(c->cell)]
                                                 [static_cast<std::size_t>(entry)]
                                   : n.out_global[static_cast<std::size_t>(c->cell)]

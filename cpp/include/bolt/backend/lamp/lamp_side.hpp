@@ -144,10 +144,13 @@ namespace bolt {
         long drawn = 0;
         // The lines drawn at events (`line(h, i, u)`: the cost table's draws).
         long line_draws = 0;
-        // The lattice points of a pencil whose first segment a map gave (counted in
-        // `lines` too), and those whose cell the line was not found to enter (walked from
-        // the origin instead).
+        // The lattice points of a pencil whose first segment a map gave, and those whose cell the
+        // line was not found to enter (walked from the origin instead). A point laid over a quad is
+        // k x k lines in `lines` (the sub-lines that were walked), one here.
         long pencil_points = 0, pencil_fallbacks = 0;
+        // The crossings of the first segments by the map's faces that were laid (a crossing an
+        // entry the line passed as a ray).
+        long crossings = 0;
         // The cell-to-cell steps of the lines and what finding them cost (the channels).
         ChannelCounts channel;
 

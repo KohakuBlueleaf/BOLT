@@ -76,10 +76,12 @@ namespace bolt {
         std::vector<int> cross_start, cross_entry;
         std::vector<Colour> cross_weight;
 
-        // The values stored (rows, and the two vectors by entry) and the multiply-adds of
+        // The values stored (a value a colour or an index: both compressed copies of the rows, by row
+        // and by column, the two vectors by entry, and the rays' crossings) and the multiply-adds of
         // one application (a value, a channel).
         long stored() const {
-            return static_cast<long>(row_out.size()) + static_cast<long>(kept.size() * 2);
+            return static_cast<long>(row_out.size() + col_in.size() + kept.size() + lost.size() +
+                                     cross_entry.size());
         }
         long multiply_adds() const { return static_cast<long>(row_out.size()); }
         bool chosen(std::size_t cell) const {
