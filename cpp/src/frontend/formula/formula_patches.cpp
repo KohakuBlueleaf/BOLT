@@ -299,9 +299,8 @@ namespace bolt {
                 for (const int fi : p.fragments) {
                     const Piece& pc = pieces[static_cast<std::size_t>(fragments_[static_cast<std::size_t>(fi)].piece)];
                     const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
-                    p.uniform = p.uniform && !m.mirror && !m.gltf && !(m.transmission > 0.0) &&
-                                !m.opacity.partial() && !m.coat.present() && !m.normal.present() &&
-                                !scene.triangles[static_cast<std::size_t>(pc.triangle)].smooth();
+                    p.uniform = p.uniform &&
+                                uniform_surface(scene, m, scene.triangles[static_cast<std::size_t>(pc.triangle)]);
                 }
                 p.rho = (1.0 / p.area) * rho;
                 const Material& mat = scene.materials[static_cast<std::size_t>(p.material)];
@@ -570,6 +569,22 @@ namespace bolt {
                 }
             }
             return -1;
+        }
+
+        bool PatchSet::uniform_surface(const Scene&, const Material& m, const Triangle& triangle) {
+            return !m.mirror && !m.gltf && !(m.transmission > 0.0) && !m.opacity.partial() &&
+                   !m.coat.present() && !m.normal.present() && !triangle.smooth();
+        }
+
+        void PatchSet::in_face_polygons(int entry_piece, std::vector<Polygon>* out) const {
+            out->clear();
+            const auto it = by_piece_.find(entry_piece);
+            if (it == by_piece_.end()) {
+                return;
+            }
+            for (const int f : it->second) {
+                out->push_back(fragments_[static_cast<std::size_t>(f)].st);
+            }
         }
 
         int PatchSet::in_face_piece(int entry_piece, Vec2 st) const {

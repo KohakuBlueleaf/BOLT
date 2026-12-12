@@ -102,6 +102,12 @@ namespace bolt {
             };
             void segment_boxes(Vec3 o, Vec3 d, Real length, std::vector<BoxPiece>* out) const;
 
+            // Whether a surface of this material on this triangle is a uniform side (its whole
+            // response, and so its leaving light, uniform in direction: a plain Lambert surface or
+            // emitter), as a patch of it is.
+            static bool uniform_surface(const Scene& scene, const Material& material,
+                                        const Triangle& triangle);
+
             int count() const { return static_cast<int>(patches_.size()); }
             const Patch& patch(int p) const { return patches_[static_cast<std::size_t>(p)]; }
             const std::vector<Patch>& patches() const { return patches_; }
@@ -139,6 +145,9 @@ namespace bolt {
             // The patch of the front side of the surface lying in a face that holds the point
             // `st` of the entry piece `entry_piece`; -1 where the piece holds no surface there.
             int in_face_patch(int entry_piece, Vec2 st) const;
+            // The polygons (in the face's coordinates) of the fragments of the surfaces lying in
+            // the face that the entry piece holds; none where there are none.
+            void in_face_polygons(int entry_piece, std::vector<Polygon>* out) const;
             // The same, the fragment's piece (the surface's triangle), or -1.
             int in_face_piece(int entry_piece, Vec2 st) const;
 

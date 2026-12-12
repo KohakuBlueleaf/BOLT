@@ -41,14 +41,14 @@ namespace bolt {
             // The lattice of a piece of a face: each polygon fanned into triangles, each triangle
             // its own lattice by the area-preserving map, its count in proportion to its share of
             // the piece's area and never less than one.
-            std::vector<Position2> piece_positions(const EntryPiece& pc, const FaceGeometry& face,
+            std::vector<Position2> piece_positions(const ConvexSet& polygons, const FaceGeometry& face,
                                                    int l_p) {
                 Real total = 0.0;
-                for (const Polygon& poly : pc.polygons) {
+                for (const Polygon& poly : polygons) {
                     total += area(poly);
                 }
                 std::vector<Position2> out;
-                for (const Polygon& poly : pc.polygons) {
+                for (const Polygon& poly : polygons) {
                     for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
                         const Real at = 0.5 * std::abs(cross(poly[i] - poly[0], poly[i + 1] - poly[0]));
                         if (!(at > 0.0)) {
@@ -161,8 +161,26 @@ namespace bolt {
 #pragma omp parallel for schedule(dynamic, 4)
             for (long p = 0; p < static_cast<long>(entries.pieces.size()); ++p) {
                 const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
+                // The piece's integral is taken over the parts the content cuts it into: every
+                // surface lying in the face is a part of its own (its polygon in the piece) and
+                // the rest of the piece is the others, each its own lattice (the integrand
+                // changes at their borders), so that every patch of the piece has lines.
+                ConvexSet parts = pc.polygons;
+                std::vector<Polygon> holes;
+                patches.in_face_polygons(static_cast<int>(p), &holes);
+                if (!holes.empty()) {
+                    parts.clear();
+                    for (const Polygon& poly : pc.polygons) {
+                        for (Polygon& rest : minus_polygons(poly, holes)) {
+                            parts.push_back(std::move(rest));
+                        }
+                    }
+                    for (Polygon& hole : holes) {
+                        parts.push_back(std::move(hole));
+                    }
+                }
                 piece_lattice[static_cast<std::size_t>(p)] =
-                    piece_positions(pc, geometry.faces[static_cast<std::size_t>(pc.face)], l_p);
+                    piece_positions(parts, geometry.faces[static_cast<std::size_t>(pc.face)], l_p);
             }
 
             // The reverse states of the faces.
