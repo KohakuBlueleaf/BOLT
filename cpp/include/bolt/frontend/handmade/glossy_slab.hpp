@@ -9,10 +9,11 @@ namespace bolt {
     // A glossy slab: the face `face` carries a surface with a Lambert part of
     // albedo rho_d and a narrow lobe of albedo rho_s about the mirror direction (rho_d
     // + rho_s < 1, per channel). The lobe is the reciprocal BRDF f(wi, wo) = rho_s (e +
-    // 1) / (2 pi) (r . wo)^e / sqrt(cos_i cos_o) for r . wo > 0 and wo above the
+    // 1) / (2 pi) (r . wo)^e / max(cos_i, cos_o) for r . wo > 0 and wo above the
     // surface (r the mirror direction of wi; f is symmetric in wi, wo), sampled
     // exactly: wo about r with density (e + 1) / (2 pi) cos^e, weight f cos_o / density
-    // = rho_s sqrt(cos_o / cos_i) (0 for a wo below the surface). ONE event with both
+    // = rho_s min(1, cos_o / cos_i) (0 for a wo below the surface): at most rho_s
+    // however grazing wi is, so the lobe's albedo never exceeds rho_s. ONE event with both
     // parts: the row is the Lambert part's (as the diffuse slab's), n = 1 line, the
     // lobe's (i = 0), and line(h, 1, u) the Lambert cosine draw with weight rho_d. The
     // cell gives BOTH: its field part is the bin average of everything that leaves, so

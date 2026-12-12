@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "diffuse_surface.hpp"
 
@@ -48,8 +49,8 @@ namespace bolt {
                              Colour rho_s, Real e, const FieldBuildCounts& passage) {
         std::shared_ptr<const Box> box;
         HandmadeCell h = shell(half, n, K, face, &box);
-        h.cell.declaration.content =
-            content_id(7, *box, rho_d + rho_s, e + 7.0 * (rho_d.x + 3.0 * rho_d.y));
+        h.cell.declaration.content = content_id(
+            7, *box, {rho_d.x, rho_d.y, rho_d.z, rho_s.x, rho_s.y, rho_s.z, e});
         h.cell.declaration.gives = Gives::BOTH;
         RayPart r;
         r.answer = [box, rho_d](const Line& line, Receiver& row) {
@@ -105,9 +106,13 @@ namespace bolt {
             d.direction =
                 (sa * std::cos(phi)) * f.t1 + (sa * std::sin(phi)) * f.t2 + ca * rr;
             d.density = (e + 1.0) / (2.0 * PI) * std::pow(ca, e);
+            // The weight f cos_o / density of the reciprocal lobe f = rho_s (e + 1) / (2 pi)
+            // (r . wo)^e / max(cos_i, cos_o): rho_s min(1, cos_o / cos_i), at most rho_s
+            // however grazing the incoming direction (no division by cos_i where it is
+            // not the larger), so a column never carries more than rho_s.
             const Real co = dot(d.direction, m), ci = -dot(ev.d, m);
             if (co > 0.0) {
-                d.weight = std::sqrt(co / ci) * rho_s;
+                d.weight = (ci > co ? co / ci : Real(1.0)) * rho_s;
             }
             return d;
         };
@@ -159,11 +164,20 @@ namespace bolt {
             };
             const BuiltFieldPart built = build_field_part(twin, en, passage);
             // KEPT: the lobe and the free passage as the builder made them; MIXED: the
-            // Lambert part of the surface's columns in closed form (the twin has none).
-            const SparseBlock& kept =
-                std::get<SparseBlock>(built.part.blocks[0].payload);
-            const SparseBlock& mixed =
-                std::get<SparseBlock>(built.part.blocks[1].payload);
+            // Lambert part of the surface's columns in closed form (the twin has none: the
+            // builder follows the lines with the row discarded, and the twin's Lambert line
+            // has weight 0). The blocks are taken by their arrival, not by their place.
+            const SparseBlock* kept_block = nullptr;
+            const SparseBlock* mixed_block = nullptr;
+            for (const Block& blk : built.part.blocks) {
+                (blk.arrival == Arrival::KEPT ? kept_block : mixed_block) =
+                    &std::get<SparseBlock>(blk.payload);
+            }
+            if (!kept_block || !mixed_block) {
+                throw std::logic_error("glossy slab: the builder gave no kept or no mixed block");
+            }
+            const SparseBlock& kept = *kept_block;
+            const SparseBlock& mixed = *mixed_block;
             std::vector<int> mrows = mixed.rows, mcols = mixed.cols;
             std::vector<Colour> mvals = mixed.vals;
             const int KK = box->geometry.K * box->geometry.K;
