@@ -209,6 +209,9 @@ namespace bolt {
             if (cell.source.present() && !cell.source.toward && !field_carried(c)) {
                 connectable_ = false;
             }
+            if (cell.source.present() && field_carried(c)) {
+                deposit_clean_ = false;
+            }
         }
     }
 
@@ -280,7 +283,7 @@ namespace bolt {
                     value = found->second[static_cast<std::size_t>(u.index)];
                     if (name == ARRIVAL_FIELD) {
                         const auto twin = sol.products[c].find(ARRIVAL_LINES);
-                        if (twin != sol.products[c].end()) {
+                        if (twin != sol.products[c].end() && deposit_clean_) {
                             // Where the cell says it gives the line-carried arrival of the state
                             // (`arrival_lines_given`; absent: everywhere); the rest is the read's.
                             const auto given = sol.products[c].find(ARRIVAL_LINES_GIVEN);

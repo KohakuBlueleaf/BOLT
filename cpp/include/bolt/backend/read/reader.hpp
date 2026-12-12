@@ -163,6 +163,10 @@ namespace bolt {
         // Every source of the scene can be connected to: only then may a line read (the
         // emission it does not count beyond a read is taken by a connection).
         bool connectable_ = true;
+        // The deposit (`arrival_lines`) holds what the lamp end laid for the cells' private unknowns, a
+        // field-carried source's laid light included (it is in the in-field already): it is read only
+        // where no source is field-carried (9.3: every arrival is in exactly one carrier).
+        bool deposit_clean_ = true;
     };
 
     struct ReadPicture {
