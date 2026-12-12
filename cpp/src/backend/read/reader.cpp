@@ -778,6 +778,9 @@ namespace bolt {
                     const Real ou = uniform(p, PURPOSE_POINTS + 2 * k),
                                ov = uniform(p, PURPOSE_POINTS + 2 * k + 1);
                     const bool skip = skip_mapped && lights_.mapped(connector_.sources()[k]);
+                    if (skip) {
+                        continue;  // a source that has a map: its light is the map's, whole
+                    }
                     Colour sum{};
                     for (int b = 0; b < gd; ++b) {
                         for (int aa = 0; aa < gd; ++aa) {
@@ -819,7 +822,12 @@ namespace bolt {
                     }
                     return d;
                 };
-                if (mode == ArrivalMode::DEPOSIT && rr.twin) {
+                // At the end of a pushed line the event's line-carried arrival is under the
+                // integral of the event the line left: the landed light the solve holds on the
+                // patches is read (no map look-up, no line); the maps' resolution is for the
+                // camera's own point.
+                const bool under_integral = pushing && p.pushes > 0;
+                if ((mode == ArrivalMode::DEPOSIT || under_integral) && rr.twin) {
                     carried = deposit();
                     st.arrival_deposit += 1;
                 } else if (mode == ArrivalMode::MAP && all_mapped) {
