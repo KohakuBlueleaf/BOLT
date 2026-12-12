@@ -275,6 +275,8 @@ namespace bolt {
                 const OpCount nc = static_cast<OpCount>(solution.coarse_unknowns);
                 loop.matrices = {{"the cells' blocks", blocks, applications, 2 * blocks},
                                  {"G", g, applications, g},
+                                 {"G on the private unknowns (the landed flux, once after the loop)", 0, 0,
+                                  solution.relation_landed_count},
                                  {"the transport (hand-over and table)", transport, applications, transport},
                                  {"the unknowns", unknowns, applications, 0},
                                  {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0},

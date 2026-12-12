@@ -47,7 +47,7 @@ namespace bolt {
             const Medium* medium = nullptr;
             std::shared_ptr<const detail::SphereSquares> sphere;
             // The indices of the products in the cell's product names.
-            int product_field = 0, product_lines = 1;
+            int product_field = 0, product_lines = 1, product_landed = 4;
 
             // Makes the operator on `entries` (the cell is bound to them from now on).
             void make(const CellEntries& given) {
@@ -249,7 +249,8 @@ namespace bolt {
         arrival.when = CallbackWhen::AFTER_SOLVE;
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
                          CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED};
-        arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given", "neighbours"};
+        arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given", "neighbours",
+                            "leaving_landed"};
         arrival.run = [state](CellVectors& v) {
             if (!state->made || !state->patches) {
                 throw std::logic_error("formula cell: the arrival before its operator");
@@ -296,6 +297,20 @@ namespace bolt {
                                    rho.z > 0.0 ? inv_area * b.z / rho.z : Real(0.0)}
                           : Colour{};
             }
+            // The flux the relation landed on the leaving states of a side of squares is LEAVING
+            // light (after the law): no arrival is recoverable from it. As radiance (the flux of the
+            // state over the patch's area and the square's projected solid angle, held at one value
+            // a square) it is the product `leaving_landed`, by leaving unknown, 0 on a uniform side
+            // (whose landed light is in `arrival_field`); a row event on a side of squares reads it.
+            std::vector<Colour> leaving_landed(landed.size());
+            const Real unit = static_cast<Real>(state->patches->square_count()) / PI;
+            for (int a = 0; a < t.arriving; ++a) {
+                if (t.uniform[static_cast<std::size_t>(a)] == 0) {
+                    const std::size_t l = static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)]);
+                    leaving_landed[l] = (unit / t.area[static_cast<std::size_t>(a)]) * landed[l];
+                }
+            }
+            (*v.products)["leaving_landed"] = std::move(leaving_landed);
             std::vector<Colour> neighbours;
             state->patches->neighbour_table(&neighbours);
             (*v.products)["neighbours"] = std::move(neighbours);
@@ -309,6 +324,8 @@ namespace bolt {
             std::find(names.begin(), names.end(), "arrival_field") - names.begin());
         state->product_lines = static_cast<int>(
             std::find(names.begin(), names.end(), "arrival_lines") - names.begin());
+        state->product_landed = static_cast<int>(
+            std::find(names.begin(), names.end(), "leaving_landed") - names.begin());
 
         // The ray part: the triangle kind's. The BRANCHES of an event's response (its lines whose
         // direction does not depend on the law's numbers) go on as lines; the part with a density
@@ -443,6 +460,18 @@ namespace bolt {
             a.lines = static_cast<int>(detail::split_law(base, a.handle, n).branches.size());
             const Real unit = static_cast<Real>(patches.square_count()) / PI;
             std::vector<std::pair<int, Real>> support;
+            if (!light) {
+                // The light the relation landed on this side's leaving states, toward the line's
+                // origin: the leaving state of the square the reversed line leaves in, through the
+                // same reconstruction over the neighbouring patches (a read of one value a square).
+                patches.reconstruction(p, a.point, &support);
+                for (const auto& [r, w] : support) {
+                    const int s = patches.patch(r).uniform ? -1 : patches.leaving_state(r, -1.0 * line.direction);
+                    if (s >= 0) {
+                        row.add({{SetKind::PRODUCT, st.product_landed}, s}, w * carried);
+                    }
+                }
+            }
             for (const detail::LawLine& d : response.density) {
                 const int out_side = dot(d.direction, pc.frame.m) >= 0.0 ? 1 : -1;
                 const int q = out_side == side ? p : patches.find(piece, out_side, a.point, -1);
