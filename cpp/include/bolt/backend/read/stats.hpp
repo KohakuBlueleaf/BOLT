@@ -62,6 +62,12 @@ namespace bolt {
         // say its density (taken by lines).
         long gather_raster_cells = 0, gather_fragments = 0, gather_answers = 0, gather_marked = 0,
              gather_events = 0, gather_lookups = 0, gather_fallback_lines = 0, gather_unknown = 0;
+        // The gather at nodes on the visible patches (ReadOptions::nodes): nodes made (SPACE: each holds
+        // the light of the next fragment along every direction of the lattice), the look-ups of the
+        // fragments made for them, the pixels' events that took their gather by interpolation between the
+        // nodes of their patch, and the events that could not (no patch, or a node of the cell is outside
+        // the patch: they gather at their own point).
+        long gather_nodes_made = 0, gather_node_lookups = 0, gather_node_events = 0, gather_node_misses = 0;
         // By cell: the events read by look-up, the events read by lines, the camera lines that
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
@@ -119,6 +125,10 @@ namespace bolt {
             gather_lookups += o.gather_lookups;
             gather_fallback_lines += o.gather_fallback_lines;
             gather_unknown += o.gather_unknown;
+            gather_nodes_made += o.gather_nodes_made;
+            gather_node_lookups += o.gather_node_lookups;
+            gather_node_events += o.gather_node_events;
+            gather_node_misses += o.gather_node_misses;
             add_to(lookup_by_cell, o.lookup_by_cell);
             add_to(fallback_by_cell, o.fallback_by_cell);
             add_to(face_by_cell, o.face_by_cell);

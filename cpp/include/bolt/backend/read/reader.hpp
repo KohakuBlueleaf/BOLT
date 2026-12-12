@@ -7,8 +7,11 @@
 // read knows the cells only as unified cells: no scene, no kind, no albedo.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -142,6 +145,13 @@ namespace bolt {
         // Called once after the solve and before the render; a reader that has not built it reads by
         // lines. What it did is in gather_stats().
         void build_gather(const CarryCamera& camera);
+        // The visible patches of the gather at nodes (ReadOptions::nodes >= 1; after build_gather): the
+        // connected sets of coplanar lent triangles of one cell, seen from the camera or not, each with its
+        // own coordinates. The tables of nodes are made lazily, once a patch, by the first event that meets
+        // it; they hold the fragments' light per direction and do not depend on the camera (the rasters'
+        // cell, `gather_cells`, must be fixed for them to survive a camera move).
+        void build_patches();
+        std::size_t patch_count() const { return patches_.size(); }
         bool gather_active() const { return field_ != nullptr && field_->usable(); }
         const ReadStats& gather_stats() const { return build_stats_; }
         std::size_t gather_nodes() const { return field_ ? field_->nodes().size() : 0; }
@@ -184,6 +194,35 @@ namespace bolt {
         // event the fragment is (pass 1: emission, landed light, the row times the solution; pass k > 1:
         // emission, landed light, the gather over the pass before). `marked`: the event is not terminal.
         Colour fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats, bool* marked) const;
+
+        // A patch: the coplanar triangles of one cell joined across shared edges (at least two), with the
+        // frame (origin, unit axes eu, ev, normal) and the rectangle [u0, u1] x [v0, v1] of its corners in it.
+        struct Patch {
+            int cell = -1;
+            Vec3 origin{}, eu{}, ev{}, normal{};
+            Real u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
+            std::vector<std::array<Vec3, 3>> triangles;
+        };
+        // A patch's nodes: an m x m lattice over the rectangle (corners included); a node outside the
+        // patch's triangles is dropped (`valid` 0). By node and direction of the lattice: the light of the
+        // next fragment beyond the node, or `fallback` where that fragment is not a terminal or none.
+        struct NodeTable {
+            std::once_flag once;
+            int m = 0;
+            std::vector<char> valid, fallback;
+            std::vector<Colour> light;
+        };
+        // The gather at the nodes of the event's patch, interpolated bilinearly in the patch's coordinates
+        // (with the pixel's own density weights per direction). False: no patch or a node missing, the event
+        // gathers at its own point.
+        bool gather_at_nodes(const Packet& p, Run& r, int cell, const Answer& a, Vec3 xw, bool took_maps,
+                             Colour* sum) const;
+        void make_nodes(const Patch& patch, NodeTable& table, int m, ReadStats* stats) const;
+        // The weights of the cell's field-law line toward every direction of the lattice (the same as the
+        // gather's): 0 unknown, 1 known (`w` filled), 2 known and the line carries nothing.
+        int law_weights(const UnifiedCell& c, const Answer& a, std::vector<Colour>* w) const;
+        // The light of the next fragment beyond `x` along direction k, false where a line must be followed.
+        bool fragment_beyond(int k, Vec3 x, Colour* light) const;
         // Radiance of the field at an entry: flux over the cell's measure.
         Colour radiance(const std::vector<Colour>& field, int cell, bool in,
                         int local) const;
@@ -211,6 +250,10 @@ namespace bolt {
         // them counted.
         std::unique_ptr<GatherField> field_;
         ReadStats build_stats_;
+        // The patches of the gather at nodes, by (cell, triangle key), and their tables of nodes.
+        std::vector<Patch> patches_;
+        std::unordered_map<std::uint64_t, int> patch_of_;
+        mutable std::vector<std::unique_ptr<NodeTable>> tables_;
     };
 
     struct ReadPicture {

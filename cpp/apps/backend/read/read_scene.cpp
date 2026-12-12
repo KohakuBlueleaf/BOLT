@@ -136,8 +136,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "gather is raster or lines\n");
         return 2;
     }
-    if (key("nodes", 0) != 0) {
-        std::fprintf(stderr, "nodes=M (the gather's points on a visible patch) is not written: nodes=0\n");
+    if (key("nodes", 0) < 0 || key("nodes", 0) == 1) {
+        std::fprintf(stderr, "nodes is 0 (every pixel's own point) or M >= 2 (an M x M lattice on each patch)\n");
         return 2;
     }
     if ((read != "lookup" && read != "lines") ||
@@ -362,7 +362,7 @@ int main(int argc, char** argv) {
     options.gather = gather_name == "raster" ? GatherMode::RASTER : GatherMode::LINES;
     options.gather_k = static_cast<int>(key("gk", 4));
     options.gather_cells = static_cast<int>(key("gr", 0));
-    options.nodes = 0;
+    options.nodes = static_cast<int>(key("nodes", 0));
     options.max_events = events;
     options.max_steps = steps;
     options.stream = stream;
@@ -613,6 +613,10 @@ int main(int argc, char** argv) {
                   << "\ngather_events " << stats.gather_events << "\ngather_lookups " << stats.gather_lookups
                   << "\ngather_fallback_lines " << stats.gather_fallback_lines
                   << "\ngather_unknown " << stats.gather_unknown
+                  << "\ngather_nodes_made " << stats.gather_nodes_made
+                  << "\ngather_node_lookups " << stats.gather_node_lookups
+                  << "\ngather_node_events " << stats.gather_node_events
+                  << "\ngather_node_misses " << stats.gather_node_misses
                   << "\nmap_lookups " << stats.map_asked << "\npixels " << pixels << "\nframe_seconds " << frame_seconds
                   << "\nread_seconds " << read_seconds << "\n";
     }
@@ -624,13 +628,18 @@ int main(int argc, char** argv) {
         const ReadStats& gs = reader.gather_stats();
         std::printf("gather: SPACE: lattice of %zu directions, rasters %lld cells (%d a side), %lld fragments, "
                     "%lld fragment answers (%lld marked, not terminals); PIXEL: %.1f events gathered, %.1f look-ups, "
-                    "%.2f fall-back lines a pixel; %lld events whose cell could not say its density\n",
+                    "%.2f fall-back lines a pixel; %lld events whose cell could not say its density; NODES: SPACE %lld "
+                    "made (%lld look-ups) on %zu patches, PIXEL %.2f interpolations a pixel, %lld events with no nodes\n",
                     reader.gather_nodes(), static_cast<long long>(gs.gather_raster_cells), reader.gather_cells(),
                     static_cast<long long>(gs.gather_fragments), static_cast<long long>(gs.gather_answers),
                     static_cast<long long>(gs.gather_marked), static_cast<double>(stats.gather_events) / pixels,
                     static_cast<double>(stats.gather_lookups) / pixels,
                     static_cast<double>(stats.gather_fallback_lines) / pixels,
-                    static_cast<long long>(stats.gather_unknown));
+                    static_cast<long long>(stats.gather_unknown),
+                    static_cast<long long>(stats.gather_nodes_made),
+                    static_cast<long long>(stats.gather_node_lookups), reader.patch_count(),
+                    static_cast<double>(stats.gather_node_events) / pixels,
+                    static_cast<long long>(stats.gather_node_misses));
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
     std::printf("picture: mean pixel %.6f -> %s.npy; (a) the reconstruction's difference: mean span %.3e (signed "

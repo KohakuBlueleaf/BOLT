@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <numeric>
 #include <stdexcept>
+#include <utility>
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
@@ -998,6 +1001,12 @@ namespace bolt {
             if (!r.fragment && r.lookup && pushing && !bare && options_.gather == GatherMode::RASTER &&
                 field_ != nullptr && field_->usable()) {
                 Colour sum{};
+                // At nodes on the event's patch where the key asks for them and the patch has them; else at
+                // the pixel's own point.
+                if (options_.nodes > 0 && gather_at_nodes(p, r, cell, a, xw, took_maps, &sum)) {
+                    L = L + p.share * sum;
+                    return L;
+                }
                 if (gather(p, r, cell, a, xw, took_maps, &sum)) {
                     L = L + p.share * sum;
                     return L;
@@ -1164,6 +1173,368 @@ namespace bolt {
         return true;
     }
 
+
+    // The light of the next fragment beyond the point x along direction k of the lattice, taken as the gather
+    // takes it (the reference cell's layer, the neighbours' within the depth test); false where the node's
+    // line must be followed by lines (the reference fragment is marked, or nothing lies beyond).
+    bool Reader::fragment_beyond(int k, Vec3 x, Colour* light) const {
+        GatherBeyond beyond;
+        if (!field_->beyond(k, x, &beyond)) {
+            return false;
+        }
+        const std::vector<GatherFragment>& frags = field_->fragments(k);
+        int ref = 0;
+        for (int t = 1; t < beyond.count; ++t) {
+            if (beyond.weight[t] > beyond.weight[ref]) {
+                ref = t;
+            }
+        }
+        if (frags[static_cast<std::size_t>(beyond.index[ref])].marked) {
+            return false;
+        }
+        Colour sum{};
+        Real used = 0.0;
+        for (int t = 0; t < beyond.count; ++t) {
+            const GatherFragment& g = frags[static_cast<std::size_t>(beyond.index[t])];
+            if (g.marked) {
+                continue;
+            }
+            sum = sum + beyond.weight[t] * g.light;
+            used += beyond.weight[t];
+        }
+        if (!(used > 0.0)) {
+            return false;
+        }
+        *light = (1.0 / used) * sum;
+        return true;
+    }
+
+    // The weights w_c(x, d) of the gather (see Reader::gather): the cell's field-law density toward each
+    // direction of the lattice times its solid angle, scaled so that their sum is the line's mass.
+    int Reader::law_weights(const UnifiedCell& c, const Answer& a, std::vector<Colour>* w) const {
+        if (!c.rays.density || !c.rays.line || field_ == nullptr) {
+            return 0;
+        }
+        const std::vector<DirectionNode>& nodes = field_->nodes();
+        const int n = a.lines;
+        constexpr int M = 4;
+        Colour mass{};
+        for (int b = 0; b < M; ++b) {
+            for (int aa = 0; aa < M; ++aa) {
+                const Vec2 u{static_cast<Real>((aa + 0.5) / M), static_cast<Real>((b + 0.5) / M)};
+                mass = mass + c.rays.line(a.handle, n, u).weight;
+            }
+        }
+        mass = (1.0 / static_cast<Real>(M * M)) * mass;
+        w->assign(nodes.size(), Colour{});
+        Colour total{};
+        for (std::size_t k = 0; k < nodes.size(); ++k) {
+            const LawDensity d =
+                c.rays.density(a.handle, c.placement.to_local_direction(nodes[k].direction));
+            if (!d.known) {
+                return 0;
+            }
+            (*w)[k] = nodes[k].solid_angle * d.value;
+            total = total + (*w)[k];
+        }
+        if (!(largest(mass) > 0.0)) {
+            return 2;
+        }
+        if (!(largest(total) > 0.0)) {
+            return 0;
+        }
+        for (std::size_t k = 0; k < nodes.size(); ++k) {
+            (*w)[k] = ratio(mass * (*w)[k], total);
+        }
+        return 1;
+    }
+
+    // The patches the gather at nodes works on (docs/implementation.md 7.1.1 D): the lent triangles of a
+    // cell, joined across the edges they share (equal corners to a millionth of the scene's radius) when
+    // they lie in one plane with one orientation; a patch has at least two triangles (a lone triangle
+    // gathers at the pixel's own point). Its frame: the first triangle's first edge, the plane's normal.
+    void Reader::build_patches() {
+        patches_.clear();
+        patch_of_.clear();
+        tables_.clear();
+        if (options_.nodes < 1 || field_ == nullptr) {
+            return;
+        }
+        struct Tri {
+            std::array<Vec3, 3> p;
+            int cell = -1;
+            std::uint64_t key = 0;
+            Vec3 n{};
+            int v[3] = {0, 0, 0};
+        };
+        std::vector<Tri> tris;
+        const Real q = std::max(static_cast<Real>(1e-6) * field_->radius(), static_cast<Real>(1e-12));
+        std::map<std::array<long long, 3>, int> vertex_id;
+        const auto vertex = [&](Vec3 pt) {
+            const std::array<long long, 3> k{std::llround(pt.x / q), std::llround(pt.y / q),
+                                             std::llround(pt.z / q)};
+            const auto it = vertex_id.find(k);
+            if (it != vertex_id.end()) {
+                return it->second;
+            }
+            const int id = static_cast<int>(vertex_id.size());
+            vertex_id.emplace(k, id);
+            return id;
+        };
+        for (int c = 0; c < carrier_.count(); ++c) {
+            const UnifiedCell& cell = carrier_.cell(c);
+            if (!cell.abilities.has(Ability::LENDS_TRIANGLES)) {
+                continue;
+            }
+            for (const LentTriangle& lt : cell.abilities.triangles) {
+                Tri t;
+                for (int k = 0; k < 3; ++k) {
+                    t.p[static_cast<std::size_t>(k)] =
+                        cell.placement.to_world(lt.p[static_cast<std::size_t>(k)]);
+                    t.v[k] = vertex(t.p[static_cast<std::size_t>(k)]);
+                }
+                const Vec3 n = cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
+                if (!(length(n) > 0.0)) {
+                    continue;
+                }
+                t.n = (1.0 / length(n)) * n;
+                t.cell = c;
+                t.key = lt.key;
+                tris.push_back(t);
+            }
+        }
+        std::vector<int> parent(tris.size());
+        std::iota(parent.begin(), parent.end(), 0);
+        const auto root = [&](int i) {
+            while (parent[static_cast<std::size_t>(i)] != i) {
+                parent[static_cast<std::size_t>(i)] =
+                    parent[static_cast<std::size_t>(parent[static_cast<std::size_t>(i)])];
+                i = parent[static_cast<std::size_t>(i)];
+            }
+            return i;
+        };
+        const Real plane_tol = static_cast<Real>(1e-5) * field_->radius();
+        std::map<std::pair<int, int>, int> edge_first;
+        for (std::size_t i = 0; i < tris.size(); ++i) {
+            for (int k = 0; k < 3; ++k) {
+                int a = tris[i].v[k], b = tris[i].v[(k + 1) % 3];
+                if (a > b) {
+                    std::swap(a, b);
+                }
+                const auto it = edge_first.find({a, b});
+                if (it == edge_first.end()) {
+                    edge_first.emplace(std::make_pair(a, b), static_cast<int>(i));
+                    continue;
+                }
+                const Tri& o = tris[static_cast<std::size_t>(it->second)];
+                if (o.cell == tris[i].cell && dot(o.n, tris[i].n) > 1.0 - 1e-6 &&
+                    std::fabs(dot(o.n, tris[i].p[0] - o.p[0])) <= plane_tol) {
+                    parent[static_cast<std::size_t>(root(static_cast<int>(i)))] = root(it->second);
+                }
+            }
+        }
+        std::map<int, int> index_of_root;
+        std::vector<std::vector<int>> members;
+        for (std::size_t i = 0; i < tris.size(); ++i) {
+            const int rt = root(static_cast<int>(i));
+            const auto it = index_of_root.find(rt);
+            if (it == index_of_root.end()) {
+                index_of_root.emplace(rt, static_cast<int>(members.size()));
+                members.push_back({static_cast<int>(i)});
+            } else {
+                members[static_cast<std::size_t>(it->second)].push_back(static_cast<int>(i));
+            }
+        }
+        for (const std::vector<int>& group : members) {
+            if (group.size() < 2) {
+                continue;
+            }
+            const Tri& first = tris[static_cast<std::size_t>(group[0])];
+            Patch patch;
+            patch.cell = first.cell;
+            patch.origin = first.p[0];
+            patch.normal = first.n;
+            patch.eu = normalize(first.p[1] - first.p[0]);
+            patch.ev = cross(patch.normal, patch.eu);
+            Real u0 = std::numeric_limits<Real>::infinity(), u1 = -u0, v0 = u0, v1 = -u0;
+            for (const int i : group) {
+                const Tri& t = tris[static_cast<std::size_t>(i)];
+                patch.triangles.push_back(t.p);
+                for (const Vec3& pt : t.p) {
+                    const Real u = dot(pt - patch.origin, patch.eu), v = dot(pt - patch.origin, patch.ev);
+                    u0 = std::min(u0, u);
+                    u1 = std::max(u1, u);
+                    v0 = std::min(v0, v);
+                    v1 = std::max(v1, v);
+                }
+            }
+            patch.u0 = u0;
+            patch.u1 = u1;
+            patch.v0 = v0;
+            patch.v1 = v1;
+            const int index = static_cast<int>(patches_.size());
+            for (const int i : group) {
+                const Tri& t = tris[static_cast<std::size_t>(i)];
+                patch_of_[(static_cast<std::uint64_t>(t.cell) << 40) ^ t.key] = index;
+            }
+            patches_.push_back(std::move(patch));
+            tables_.push_back(std::make_unique<NodeTable>());
+        }
+    }
+
+    // The table of nodes of a patch (made once, by the first event that meets it): an m x m lattice over the
+    // patch's rectangle, corners included; a node that lies outside the patch's triangles is DROPPED (an
+    // event whose interpolation needs it gathers at its own point). At each valid node, for every direction of
+    // the lattice, the light of the next fragment beyond the node, or the flag that its line is to be followed.
+    void Reader::make_nodes(const Patch& patch, NodeTable& table, int m, ReadStats* stats) const {
+        const std::size_t nd = field_->nodes().size();
+        const std::size_t count = static_cast<std::size_t>(m) * static_cast<std::size_t>(m);
+        table.m = m;
+        table.valid.assign(count, 0);
+        table.fallback.assign(count * nd, 0);
+        table.light.assign(count * nd, Colour{});
+        for (int j = 0; j < m; ++j) {
+            for (int i = 0; i < m; ++i) {
+                const Real u = patch.u0 + (patch.u1 - patch.u0) * static_cast<Real>(i) / static_cast<Real>(m - 1);
+                const Real v = patch.v0 + (patch.v1 - patch.v0) * static_cast<Real>(j) / static_cast<Real>(m - 1);
+                const Vec3 point = patch.origin + u * patch.eu + v * patch.ev;
+                bool inside = false;
+                for (const std::array<Vec3, 3>& t : patch.triangles) {
+                    const Vec3 e1 = t[1] - t[0], e2 = t[2] - t[0], e3 = point - t[0];
+                    const Real d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2);
+                    const Real d31 = dot(e3, e1), d32 = dot(e3, e2);
+                    const Real det = d11 * d22 - d12 * d12;
+                    if (!(det > 0.0)) {
+                        continue;
+                    }
+                    const Real b1 = (d22 * d31 - d12 * d32) / det, b2 = (d11 * d32 - d12 * d31) / det;
+                    const Real eps = static_cast<Real>(1e-9);
+                    if (b1 >= -eps && b2 >= -eps && b1 + b2 <= 1.0 + eps) {
+                        inside = true;
+                        break;
+                    }
+                }
+                if (!inside) {
+                    continue;
+                }
+                const std::size_t node = static_cast<std::size_t>(j) * static_cast<std::size_t>(m) +
+                                         static_cast<std::size_t>(i);
+                table.valid[node] = 1;
+                for (std::size_t k = 0; k < nd; ++k) {
+                    Colour light{};
+                    if (fragment_beyond(static_cast<int>(k), point, &light)) {
+                        table.light[node * nd + k] = light;
+                    } else {
+                        table.fallback[node * nd + k] = 1;
+                    }
+                }
+                stats->gather_nodes_made += 1;
+                stats->gather_node_lookups += static_cast<long>(nd);
+            }
+        }
+    }
+
+    // The gather of a pixel's event by interpolation between the nodes of its patch (D): the event's own
+    // weights w_c(x, d) toward every direction of the lattice (the cell's density at the pixel's own point,
+    // so a law that depends on the view direction is applied by the pixel) times the light each direction
+    // has at the node, interpolated bilinearly in the patch's coordinates between the four nodes around the
+    // event; a direction whose light a node holds as `fallback` is followed by a line from the event.
+    bool Reader::gather_at_nodes(const Packet& p, Run& r, int cell, const Answer& a, Vec3 xw, bool took_maps,
+                                 Colour* sum) const {
+        if (patches_.empty() || field_ == nullptr) {
+            return false;
+        }
+        const auto found = patch_of_.find((static_cast<std::uint64_t>(cell) << 40) ^ a.visibility.key);
+        if (found == patch_of_.end()) {
+            r.stats->gather_node_misses += 1;
+            return false;
+        }
+        const Patch& patch = patches_[static_cast<std::size_t>(found->second)];
+        NodeTable& table = *tables_[static_cast<std::size_t>(found->second)];
+        const int m = std::max(options_.nodes, 2);
+        ReadStats* stats = r.stats;
+        std::call_once(table.once, [&]() { make_nodes(patch, table, m, stats); });
+        const Real du = patch.u1 - patch.u0, dv = patch.v1 - patch.v0;
+        if (!(du > 0.0) || !(dv > 0.0)) {
+            r.stats->gather_node_misses += 1;
+            return false;
+        }
+        const Real fu = std::clamp(dot(xw - patch.origin, patch.eu) - patch.u0, static_cast<Real>(0.0), du) / du *
+                        static_cast<Real>(m - 1);
+        const Real fv = std::clamp(dot(xw - patch.origin, patch.ev) - patch.v0, static_cast<Real>(0.0), dv) / dv *
+                        static_cast<Real>(m - 1);
+        const int i0 = std::min(static_cast<int>(std::floor(fu)), m - 2);
+        const int j0 = std::min(static_cast<int>(std::floor(fv)), m - 2);
+        const Real tx = fu - static_cast<Real>(i0), ty = fv - static_cast<Real>(j0);
+        std::size_t node[4];
+        Real weight[4];
+        for (int dj = 0; dj < 2; ++dj) {
+            for (int di = 0; di < 2; ++di) {
+                const int slot = 2 * dj + di;
+                node[slot] = static_cast<std::size_t>(j0 + dj) * static_cast<std::size_t>(m) +
+                             static_cast<std::size_t>(i0 + di);
+                weight[slot] = (di == 0 ? 1.0 - tx : tx) * (dj == 0 ? 1.0 - ty : ty);
+                if (weight[slot] > 0.0 && !table.valid[node[slot]]) {
+                    r.stats->gather_node_misses += 1;
+                    return false;
+                }
+            }
+        }
+        const UnifiedCell& c = carrier_.cell(cell);
+        std::vector<Colour> w;
+        const int known = law_weights(c, a, &w);
+        if (known == 0) {
+            return false;
+        }
+        *sum = Colour{};
+        r.stats->gather_events += 1;
+        r.stats->gather_node_events += 1;
+        if (known == 2) {
+            return true;
+        }
+        const std::vector<DirectionNode>& dirs = field_->nodes();
+        const std::size_t nd = dirs.size();
+        for (std::size_t k = 0; k < nd; ++k) {
+            if (!(largest(w[k]) > 0.0)) {
+                continue;
+            }
+            r.stats->gather_lookups += 1;
+            Colour light{};
+            bool follow = false;
+            for (int slot = 0; slot < 4; ++slot) {
+                if (!(weight[slot] > 0.0)) {
+                    continue;
+                }
+                if (table.fallback[node[slot] * nd + k] != 0) {
+                    follow = true;
+                    break;
+                }
+                light = light + weight[slot] * table.light[node[slot] * nd + k];
+            }
+            if (!follow) {
+                *sum = *sum + (p.weight * w[k]) * light;
+                continue;
+            }
+            Packet child = p;
+            child.at = Packet::At::LEAVE;
+            child.point = xw;
+            child.direction = dirs[k].direction;
+            child.handle = a.handle;
+            child.weight = p.weight * w[k];
+            child.connected = static_cast<bool>(c.rays.kernel);
+            child.reader = true;
+            child.fragment_root = false;
+            child.pushes = p.pushes + 1;
+            child.mapped_taken = took_maps;
+            child.origin_weight = p.weight;
+            child.since = 0.0;
+            child.key = mix64(p.key ^ (KEY_LATTICE * (1 + static_cast<std::uint64_t>(k))));
+            r.stack.push_back(child);
+            r.stats->gather_fallback_lines += 1;
+        }
+        return true;
+    }
+
     Colour Reader::fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats,
                                   bool* marked) const {
         const GatherFragment& fragment = field_->fragments(node)[static_cast<std::size_t>(index)];
@@ -1266,6 +1637,7 @@ namespace bolt {
             }
             field_->commit_pass();
         }
+        build_patches();
     }
 
     Colour Reader::sample(const CarryCamera& camera, int i, int j, int s,

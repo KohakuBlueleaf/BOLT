@@ -2378,8 +2378,22 @@ its density, taken by lines); the segments of the wide part are zero by construc
 **The reference realisation** (`gather=lines`): at the camera's integrating event a `g x g` lattice of the event's own field-law
 draws, each followed by the carrier to its next event, where the row is read (look-up) and the landed light taken by `deposit`.
 
-**Not realised**: `nodes=M` (the gather evaluated on a lattice of points of a visible patch and interpolated to the pixels with the
-read's reconstruction) is not written; `nodes=0`, every pixel's own point, is the only value.
+**D. The gather at nodes on the visible patches** (`nodes=M`, `ReadOptions::nodes`; 0, the default, keeps every pixel's own
+point): a PATCH is a connected set of at least two coplanar lent triangles of one cell with one orientation (joined across the
+edges they share; `Reader::build_patches`), with its own frame (origin, two unit axes in its plane, the normal) and the rectangle
+of its corners in it. At the first event that meets a patch a table of nodes is made, once (`std::call_once`; `Reader::make_nodes`):
+an `M x M` lattice over the rectangle, corners included, in the patch's own coordinates; a node outside the patch's triangles is
+DROPPED (an event whose interpolation needs it gathers at its own point, counted). A node stores, for every direction of the
+lattice (`N_d` values a node), the light of the next fragment beyond the node along it (the gather's `beyond`), or the flag that
+that line is followed by lines. A pixel's integrating event on the patch takes the cell's weights `w_c(x, d)` at ITS OWN point (the
+cell's `density`, so a law that depends on the view direction is applied by the pixel; for a diffuse surface they sum to the law
+at the pixel) and the light of each direction interpolated bilinearly in the patch's coordinates between the four nodes around it
+(never across the patch's border: the nodes of a patch are its own); a direction flagged at one of the four is followed by one line
+from the event. The maps' narrow light (pencils) stays at the pixel's own point. The patch is the interior surface's own unit
+(coplanar triangles), not the Reconstruction's face pieces (the camera's events are on interior surfaces, whose rows are not on
+those pieces), so the Reconstruction's neighbour relation is not used. The tables depend on the solution and on the fragments, not on
+the camera: with `gr` fixed they survive a camera move (the patches too). Cost: `gather_nodes_made`, `gather_node_lookups` (SPACE),
+`gather_node_events` (pixel interpolations), `gather_node_misses` (events that gathered at their own point).
 
 ### 7.2 A pencil of regular lines: its visibility, once, for all the cells that lend triangles
 
