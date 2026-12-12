@@ -25,6 +25,8 @@
 //   pred=1|0         the field's term (c) of the predicted error: a second solve once after the
 //                    loop (default 1; not made when nothing is solved)
 //   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
+//   field_sources=1  a source that has both forms is laid in its field form (no lamp line is
+//                    drawn for it), as solve_truth's key of the same name (default 0)
 //   n, K, hm, s, lp, ld, lamp, lampd, rounds, events, steps, stream: as render_scene
 #include <algorithm>
 #include <chrono>
@@ -234,6 +236,7 @@ int main(int argc, char** argv) {
         lamp.max_events = events;
         lamp.max_steps = steps;
         lamp.sequence_length = 4;
+        lamp.field_sources = key("field_sources", 0) != 0;
         lamp.stream = stream;
         lamp.share = share;
         FrameCounts fc;
