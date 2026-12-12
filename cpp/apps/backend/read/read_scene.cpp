@@ -516,6 +516,7 @@ int main(int argc, char** argv) {
     ReadCost read_cost;
     read_cost.stats = stats;
     read_cost.primary_lines = lines;
+    read_cost.pixels = static_cast<long>(width) * height;
     read_cost.seconds = read_seconds;
     const StageCost read_row_cost = read_row(read_cost);
     long long seg_frame = 0, geo = 0, mad = 0, stored = 0;
@@ -581,6 +582,10 @@ int main(int argc, char** argv) {
         std::printf(" ref=%s mean_abs_diff=%.3e mean_diff=%+.3e", keys["ref"].c_str(), mean_abs, mean_diff);
     }
     std::printf("\n");
+    if (solved) {
+        // The cost of every frame by class, with the read (docs/implementation.md 6).
+        print_cost_classes(stdout, *frame, &read_cost);
+    }
     if (solved && key("cost", 0) != 0) {
         print_cost_table(stdout, *frame);
     }

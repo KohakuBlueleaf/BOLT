@@ -14,6 +14,8 @@ namespace bolt {
     struct ReadCost {
         ReadStats stats;
         long primary_lines = 0;
+        // The pixels of the picture (what the PER PIXEL rows of the class table grow with).
+        long pixels = 0;
         Real seconds = 0.0;
     };
 
@@ -33,5 +35,16 @@ namespace bolt {
     // class and, when given, the read and the totals with it.
     void print_cost_table(std::FILE* out, const FrameResult& frame,
                           const ReadCost* read = nullptr);
+
+    // Prints the cost of a frame by CLASS, each class in a column of its own (docs/implementation.md
+    // 6, the cost table): raster cells, vector operations (the geometric units), events, drawn
+    // samples, matrix multiply-adds, line segments (SPACE: made once for the scene; PIXEL: a pixel's),
+    // look-ups (SPACE, PIXEL) and the values stored; a row a stage, marked FIXED or PER PIXEL and
+    // CACHEABLE or not; the combined equivalent in vector operations with its conversion; the four
+    // sums (fixed or per pixel x cacheable or not); and the last line, the frame's line segments
+    // against path tracing's for the same picture at one sample a pixel (the pixels x the mean events a
+    // pixel the reader counted x 2: a chain segment and a connection an event). `read` null: the
+    // stages of the frame only.
+    void print_cost_classes(std::FILE* out, const FrameResult& frame, const ReadCost* read = nullptr);
 
 }  // namespace bolt

@@ -2,6 +2,7 @@
 
 #include <cinttypes>
 #include <string>
+#include <vector>
 
 namespace bolt {
 
@@ -156,6 +157,152 @@ namespace bolt {
             print_totals(out, "with the read", totals);
         }
         std::fprintf(out, "total of the frame %.2f s\n", frame.seconds);
+    }
+
+    namespace {
+
+        // The conversion of every class to ONE vector operation (a fused multiply-add on a
+        // three-vector, six flops): a raster cell (the edge functions of a lattice point) 2, a
+        // geometric unit (a plane, face or polygon test) 3, an event 33, a drawn sample 17, a
+        // matrix multiply-add of a colour 1, a line segment (a cell's answer) 170, a look-up of a
+        // value 1. The numbers are written beside the table.
+        constexpr OpCount W_RASTER = 2, W_VECTOR = 3, W_EVENT = 33, W_DRAW = 17, W_MADD = 1,
+                          W_SEGMENT = 170, W_LOOKUP = 1;
+
+        struct ClassRow {
+            std::string name;
+            OpCount raster = 0, vector = 0, events = 0, draws = 0, madds = 0;
+            OpCount segments_space = 0, segments_pixel = 0, lookups_space = 0, lookups_pixel = 0;
+            OpCount stored = 0;
+            bool per_pixel = false, cacheable = true;
+
+            OpCount combined() const {
+                return W_RASTER * raster + W_VECTOR * vector + W_EVENT * events + W_DRAW * draws +
+                       W_MADD * madds + W_SEGMENT * (segments_space + segments_pixel) +
+                       W_LOOKUP * (lookups_space + lookups_pixel);
+            }
+        };
+
+        // A stage of the frame as a row: its lattice points tested are raster cells, its other
+        // geometric units vector operations, its segments SPACE segments. Every stage before the read
+        // is FIXED; it is CACHEABLE while the scene and the lamps stand (all of them: none reads the
+        // camera).
+        ClassRow row_of_stage(const StageCost& c) {
+            ClassRow r;
+            r.name = c.name;
+            OpCount raster = 0;
+            for (const NamedCount& g : c.geometric) {
+                if (g.name.find("lattice points tested") != std::string::npos) {
+                    raster += g.count;
+                }
+            }
+            r.raster = raster;
+            r.vector = c.geometric_total() - raster;
+            r.events = c.events;
+            r.draws = c.draws;
+            r.madds = c.multiply_adds;
+            r.segments_space = c.segments;
+            r.stored = c.stored_values;
+            return r;
+        }
+
+        void print_class_row(std::FILE* out, const ClassRow& r) {
+            std::fprintf(out,
+                         "%-26s %-9s %-9s %12" PRId64 " %14" PRId64 " %11" PRId64 " %11" PRId64 " %14" PRId64
+                         " %13" PRId64 " %13" PRId64 " %11" PRId64 " %11" PRId64 " %13" PRId64 " %16" PRId64 "\n",
+                         r.name.c_str(), r.per_pixel ? "PER PIXEL" : "FIXED", r.cacheable ? "cacheable" : "not",
+                         r.raster, r.vector, r.events, r.draws, r.madds, r.segments_space, r.segments_pixel,
+                         r.lookups_space, r.lookups_pixel, r.stored, r.combined());
+        }
+
+    }  // namespace
+
+    void print_cost_classes(std::FILE* out, const FrameResult& frame, const ReadCost* read) {
+        std::vector<ClassRow> rows;
+        for (const StageCost& c : frame.costs) {
+            rows.push_back(row_of_stage(c));
+        }
+        if (read) {
+            const ReadStats& s = read->stats;
+            // The read's four rows, all PER PIXEL and not cacheable (they read the camera): its raster
+            // (the camera's pencil: a lattice point a pixel), its events and the lines drawn at them,
+            // its look-ups (the field's reads and the lamps' maps' answers; the row entries are
+            // matrix multiply-adds), its lines (the answers asked: the segments of the pixel).
+            ClassRow raster;
+            raster.name = "read: camera raster";
+            raster.raster = read->primary_lines;
+            ClassRow events;
+            events.name = "read: events";
+            events.events = s.camera_events + s.reader_events;
+            events.draws = s.lattice_lines + s.reader_events;
+            ClassRow lookups;
+            lookups.name = "read: look-ups";
+            lookups.lookups_pixel = s.reads + s.table_reads + s.row_reads + s.map_asked;
+            lookups.madds = s.row_entries;
+            ClassRow lines;
+            lines.name = "read: lines";
+            lines.segments_pixel = s.steps;
+            for (ClassRow* r : {&raster, &events, &lookups, &lines}) {
+                r->per_pixel = true;
+                r->cacheable = false;
+                rows.push_back(*r);
+            }
+        }
+        std::fprintf(out,
+                     "COST BY CLASS (each class apart; a segment is a cell's answer to a line; SPACE segments are made once for the "
+                     "scene, PIXEL segments grow with the pixels)\n");
+        std::fprintf(out,
+                     "%-26s %-9s %-9s %12s %14s %11s %11s %14s %13s %13s %11s %11s %13s %16s\n", "stage", "grows with",
+                     "frames", "raster cells", "vector ops", "events", "drawn", "mult-adds", "segments SPACE",
+                     "segments PIXEL", "look-ups SP", "look-ups PX", "stored values", "combined (vec ops)");
+        OpCount sums[2][2] = {{0, 0}, {0, 0}};
+        ClassRow total;
+        total.name = "TOTAL";
+        for (const ClassRow& r : rows) {
+            print_class_row(out, r);
+            sums[r.per_pixel ? 1 : 0][r.cacheable ? 0 : 1] += r.combined();
+            total.raster += r.raster;
+            total.vector += r.vector;
+            total.events += r.events;
+            total.draws += r.draws;
+            total.madds += r.madds;
+            total.segments_space += r.segments_space;
+            total.segments_pixel += r.segments_pixel;
+            total.lookups_space += r.lookups_space;
+            total.lookups_pixel += r.lookups_pixel;
+            total.stored += r.stored;
+        }
+        total.per_pixel = false;
+        print_class_row(out, total);
+        std::fprintf(out,
+                     "conversion to one vector operation (a multiply-add on a three-vector): raster cell %" PRId64
+                     ", vector operation (a geometric unit) %" PRId64 ", event %" PRId64 ", drawn sample %" PRId64
+                     ", matrix multiply-add %" PRId64 ", line segment %" PRId64 ", look-up %" PRId64
+                     "; stored values are memory and are not added\n",
+                     W_RASTER, W_VECTOR, W_EVENT, W_DRAW, W_MADD, W_SEGMENT, W_LOOKUP);
+        std::fprintf(out, "SUMS in vector operations: %-10s %16s %16s\n", "", "cacheable", "not cacheable");
+        std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "FIXED", sums[0][0], sums[0][1]);
+        std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "PER PIXEL", sums[1][0],
+                     sums[1][1]);
+        // The last line: the frame's segments against path tracing's at one sample a pixel for the
+        // same picture, with the mean events a pixel of the walks the reader made.
+        const OpCount frame_segments = total.segments_space + total.segments_pixel;
+        if (read && read->pixels > 0) {
+            const ReadStats& s = read->stats;
+            const OpCount events = s.camera_events + s.reader_events + s.lookup_events + s.fallback_events;
+            const Real mean_events = static_cast<Real>(events) / static_cast<Real>(read->pixels);
+            const Real path_segments = 2.0 * mean_events * static_cast<Real>(read->pixels);
+            std::fprintf(out,
+                         "AGAINST PATH TRACING at 1 sample a pixel: %ld pixels x %.3f mean events a pixel (the reader's own count: "
+                         "%" PRId64 " events) x 2 (a chain segment and a connection an event) = %.0f segments; the frame: %" PRId64
+                         " SPACE + %" PRId64 " PIXEL = %" PRId64 " segments%s\n",
+                         read->pixels, mean_events, events, path_segments, total.segments_space, total.segments_pixel,
+                         frame_segments,
+                         events == 0 ? " (the read counted no events: read=lines share=rays e=0 gives the walk's mean chain)"
+                                     : "");
+        } else {
+            std::fprintf(out, "AGAINST PATH TRACING: no read given: the frame's segments %" PRId64 "\n", frame_segments);
+        }
     }
 
 }  // namespace bolt
