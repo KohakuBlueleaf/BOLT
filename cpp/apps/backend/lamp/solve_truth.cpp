@@ -1,21 +1,49 @@
 // The solve against lamp particles on a scene, with no read-out (docs/implementation.md 6,
 // 8, 9): nothing is judged through a picture. The frame runs without a read (assembly,
-// binding, the lamp end, the loop, the differences); the particle tally follows the same
-// cells by rays alone; ONE TABLE of rows, each independent of the others:
-//   (a) THE LAMP END: S against the tally's first exit (the first exit from the cell of a
-//       particle's first field-law line);
-//   (b) EACH CELL'S OPERATOR ALONE: the tally's own mixed in-flux of a cell put through
-//       that cell's bound field part, plus the tally's own first exit of that cell, against
-//       the tally's mixed out-flux of that cell (no solve, no other cell);
-//   (c) THE TRANSPORT ALONE: the tally's mixed out-flux put through the hand-over and the
-//       empty space's table against the tally's mixed in-flux;
-//   (d) THE WHOLE SOLVE: u at the out-entries and xu at the in-entries against the tally's
-//       mixed flux;
+// binding, the lamp end, the loop, the corrections, the differences); the particle tally
+// follows the same cells by rays alone; ONE TABLE of rows, each independent of the others.
+// The model of a row is what the solve's own parts give from the TALLY'S numbers (the tally's
+// numbers are the items' truth, its error the row's noise); x_in is the tally's FIELD in-flux
+// on the in-entries, `first` its FIELD first exit by out-entry, `after` its FIELD out-flux. The
+// unknowns are the entries then the cells' private unknowns (the formula kind's patch sides);
+// S, G and H lie on any unknown, the tally counts on entries only, so every model below is
+// carried to the out-entries by the cell's own blocks:
+//   (a) THE LAMP END: S against the tally's first exit. The first exit is the exit from the
+//       cell of a particle's first field-law line, counted as the FIELD part of that exit
+//       ((1 - r) of the particle, the part S stands for: 6.6, 8); the part r that goes on as
+//       lines is not in it, so H (a private unknown's lines) is NOT applied. Model by out-entry:
+//       S on the out-entry + the cell alone solved with S as its source: private p = S_priv +
+//       F_pp p (the cell's blocks, no other cell, no G, no H), then out = S_out + F_op p with the
+//       private -> out blocks of a chosen cell scaled by exit_scale (1 - r_o), as the loop
+//       applies them. The items are selected by this model, not by S on the entries; the second
+//       stream's model is the same made from the second lamp end's S;
+//   (b) EACH CELL'S OPERATOR ALONE: the cell's operator is out = (blocks, private -> out scaled
+//       by exit_scale) x + G x_in + H z, applied by `apply` with the frame's relation (the chosen
+//       cells' KEPT blocks left out, G added) at x = (the tally's in-flux on the in-entries, the
+//       private unknowns at their fixed point with the relation); the model by out-entry is that
+//       out value + the tally's own first exit of the entry (no solve, no other cell's unknown:
+//       the relation's lines that cross cells land where the relation says, as they do in the
+//       loop). The second stream's model is made with a second relation (the lines of the
+//       relation drawn with another stream from the same builder exits), not a copy;
+//   (c) THE TRANSPORT ALONE: the tally's FIELD out-flux put through the hand-over and the empty
+//       space's table, + the lamp's light laid on the in-entries of the cells with no ray part,
+//       + the relation's landed rows on the in-entries (G applied to the tally's in-flux: the
+//       light a chosen cell sent on as lines that landed on an in-entry, which the tally's
+//       in-field holds), against the tally's FIELD in-flux;
+//   (d) THE WHOLE SOLVE: u at the out-entries and in_field (xu + laid in) at the in-entries
+//       against the tally's FIELD flux; the second stream is a second lamp end (the frame's
+//       channels, its own pencils {}, another stream), a second relation and a second solve made
+//       as the frame's (the corrections included: `order`);
+//   (t) THE TOTAL: u (or in_field) + the lamp's crossings + the relation's crossings of the
+//       solved sources, against every crossing of the tally (no label);
 //   (e) the ledgers: the lamp end's, the solve's, the tally's.
+// A row that holds no item prints "holds no item" for that level and no ratio. The first lamp
+// end's maps (the frame's product LIGHT_MAPS) are released before the second lamp end is made:
+// no row reads them, and two lamp ends' maps are never held at once.
 // Every row by face, by piece and by entry: the flux-weighted systematic deviation (the
 // relative deviation of the model from the tally less the tally's own error, in rms, each
 // item weighted by its flux), the tally's mean error beside it, the rms of z, and the
-// faces that carry most of the squared deviation. The items held are those the field says
+// faces that carry most of the squared deviation. The items held are those the model says
 // the particles reach often enough (the model's own value times the particles per unit
 // power at least `minhits`: the choice carries none of the tally's noise). Under a row, m: the
 // sum over its faces of the face's share of the flux times its relative deviation (the share of
@@ -23,6 +51,11 @@
 // of out-flux also m_stay: the same sum with each face counted by the part of its flux that the
 // transport lands on a face (the sink's flux is out of the shares: the measure of a scene that
 // sends most of its light to the sink).
+// The decomposition (decomp, on by default) holds u - (b) = F'(in_field - x_in) + (model (a) -
+// first exit) on the out-entries: F' is the cells' blocks without the chosen cells' KEPT blocks
+// plus G, applied once to the in-entries' difference by the cell's `apply_from_cell` (the
+// private unknowns' response to that difference and H's landing are not in `landing`: they are
+// the closure's remainder); a target or a source piece whose tally flux is 0 is skipped.
 //
 // Usage: solve_truth [--numerics=FILE] SCENE [key=value ...]
 //   SCENE: a name in extra_scenes() of solve_truth_scenes.hpp (a kind's own scenes: one entry
@@ -66,6 +99,7 @@
 #include <utility>
 #include <vector>
 
+#include "bolt/backend/frame/correction.hpp"
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/lamp/kept_relation.hpp"
@@ -320,11 +354,17 @@ namespace {
         std::printf("  %-34s", r.name.c_str());
         for (int k = 0; k < 3; ++k) {
             const Stat& s = r.level[order[k]];
+            if (s.n == 0) {
+                std::printf(" | %s: holds no item", names[k]);
+                continue;
+            }
             std::printf(" | %s %5d: w%.4f (raw %.4f) err %.4f z %5.2f >3 %4d ratio %.4f", names[k],
                         s.n, s.wsys(), s.raw(), s.mean_err(), s.rmsz(), s.beyond3, s.ratio());
         }
         std::printf("\n");
-        {
+        if (r.faces.empty()) {
+            std::printf("    m: the row holds no face\n");
+        } else {
             // The fraction of the scene's light the solve puts in the wrong face: the sum over
             // the faces of the face's share of the flux times its relative deviation, and the
             // tally's standard error counted the same way.
@@ -709,7 +749,18 @@ int main(int argc, char** argv) {
         lamp2.lines_a_entry = declared_lines_a_entry(carrier, scene, ops.built);
     }
     lamp2.stream = stream + 77;
-    const LampSide side2 = lamp_side(carrier, scene, lamp2, {}, nullptr, &ops.spread, &ops.fine);
+    // The first lamp end's maps (the frame's product LIGHT_MAPS: the pencils' crossing lists) are
+    // read by no row: they are released before the second lamp end is made, so that two lamp
+    // ends' maps are never held at once (the crossings, S and laid_in the rows need stay).
+    if (frame.products.has(product::LIGHT_MAPS)) {
+        std::vector<LampSide::LightMap>().swap(
+            frame.products.get<std::vector<LampSide::LightMap>>(product::LIGHT_MAPS));
+    }
+    // The second lamp end as the frame makes the first: the lamp stage's own pencils (none: the
+    // standard stages hold {}) and the frame's channels (no second Channels object).
+    LampSide side2 = lamp_side(carrier, scene, lamp2, {}, &frame.products.get<Channels>(product::CHANNELS),
+                               &ops.spread, &ops.fine);
+    std::vector<LampSide::LightMap>().swap(side2.light_maps);
 
     // The cells whose unmixed light goes by lines, as the frame took them (the tally's classes
     // and row (b) use the same).
@@ -722,11 +773,25 @@ int main(int argc, char** argv) {
     }
     std::printf("\n");
     const EntryRelation* frame_relation = &frame.products.get<EntryRelation>(product::KEPT_RELATION);
-    // The relation is made from the builder's own exits (one walk): another stream of it would
-    // need another build; the rows take off the lamp end's scatter only.
-    const EntryRelation& relation2 = *frame_relation;
-    const FieldSolution sol2 =
-        solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2);
+    // The relation again with another stream (the frame's counts of its stage, the lines of the
+    // relation drawn by other numbers from the same builder exits): the second stream of rows (b)
+    // and (d) takes off the scatter of the lamp end's lines and of the relation's lines.
+    KeptCounts lines2;
+    lines2.l_p = fc.builder.l_p;
+    lines2.l_d = fc.builder.l_d;
+    lines2.max_events = fc.builder.max_events;
+    lines2.max_steps = 64 * fc.builder.max_events;
+    lines2.stream = fc.builder.stream + 2000 + 77;
+    lines2.share = fc.builder.share;
+    const EntryRelation relation2 = exit_relation(carrier, scene, ops, chosen, lines2, nullptr,
+                                                  &frame.products.get<Channels>(product::CHANNELS));
+    // The second solve as the frame's: the solve, then its corrections when the frame's is corrected.
+    FieldSolution sol2 = solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2);
+    if (fc.order > 0) {
+        StageCost correction2;
+        sol2 = corrected_solution(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2,
+                                  std::move(sol2), fc.order, &correction2);
+    }
 
     // The tally, with the blocks.
     t0 = Clock::now();
@@ -758,7 +823,7 @@ int main(int argc, char** argv) {
 
     // Entry vectors (the channels' mean: the three channels are the same particles).
     std::vector<Real> after(entries), after_err(entries), first(entries), first_err(entries),
-        u(entries), xu(entries), s_vec(entries), u2(entries), xu2(entries), s2_vec(entries);
+        u(entries), xu(entries), s_vec(entries), u2(entries), xu2(entries);
     for (std::size_t e = 0; e < entries; ++e) {
         after[e] = mean3(tally.field.mean[e]);
         after_err[e] = mean3(tally.field.error[e]);
@@ -769,7 +834,6 @@ int main(int argc, char** argv) {
         s_vec[e] = mean3(S[e]);
         u2[e] = mean3(sol2.u[e]);
         xu2[e] = mean3(sol2.in_field[e]);
-        s2_vec[e] = mean3(side2.S[e]);
     }
     std::vector<Real> b_after(blocks.size()), b_after_err(blocks.size()), b_first(blocks.size()),
         b_first_err(blocks.size());
@@ -780,66 +844,119 @@ int main(int argc, char** argv) {
         b_first_err[j] = mean3(tally.block_first_exit.error[j]);
     }
 
-    // (b) each cell's operator alone: F of the tally's in-flux plus the tally's first exit.
+    // (a) THE LAMP END: the model by out-entry of S on any unknown. S lies on the unknowns a cell's
+    // row names (the formula kind's rows name its private unknowns), the tally counts the first exit
+    // on the out-entries: the model is S on the out-entry + the cell alone solved with S as its
+    // source (p = S_priv + F_pp p by the cells' blocks, no G, no H; then out = S_out + F_op p, a
+    // chosen cell's private -> out blocks scaled by exit_scale: the field part (1 - r) of the exit
+    // that the tally's first exit holds). `source` is S by unknown.
+    const auto first_exit_model = [&](const std::vector<Colour>& source) {
+        std::vector<Real> model(entries, 0.0);
+        std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count), Colour{}), y;
+        for (int g = num.entry_count; g < num.unknown_count; ++g) {
+            x[static_cast<std::size_t>(g)] = source[static_cast<std::size_t>(g)];
+        }
+        Real change = 1.0;
+        for (int it = 0; it < 2000 && change > numerics().solve_stop; ++it) {
+            y = apply_blocks(ops, scene, x, FORMAT_ALL, frame_relation);
+            Real diff = 0.0, total_priv = 0.0;
+            for (int g = num.entry_count; g < num.unknown_count; ++g) {
+                const std::size_t k = static_cast<std::size_t>(g);
+                const Colour next = source[k] + y[k];
+                const Colour d = next - x[k];
+                diff += std::fabs(d.x) + std::fabs(d.y) + std::fabs(d.z);
+                total_priv += std::fabs(next.x) + std::fabs(next.y) + std::fabs(next.z);
+                x[k] = next;
+            }
+            change = total_priv > 0.0 ? diff / total_priv : 0.0;
+        }
+        y = apply_blocks(ops, scene, x, FORMAT_ALL, frame_relation);
+        for (std::size_t e = 0; e < entries; ++e) {
+            if (num.side_of[e] == SIDE_OUT) {
+                model[e] = mean3(source[e]) + mean3(y[e]);
+            }
+        }
+        return model;
+    };
+    const std::vector<Real> model_a = first_exit_model(S);
+    const std::vector<Real> model_a2 = first_exit_model(side2.S);
+    {
+        Real on_out = 0.0, on_in = 0.0, on_private = 0.0, modelled = 0.0, first_out = 0.0;
+        for (std::size_t g = 0; g < S.size(); ++g) {
+            const Real v = mean3(S[g]);
+            if (g >= entries) {
+                on_private += v;
+            } else if (num.side_of[g] == SIDE_OUT) {
+                on_out += v;
+            } else {
+                on_in += v;
+            }
+        }
+        for (std::size_t e = 0; e < entries; ++e) {
+            if (num.side_of[e] == SIDE_OUT) {
+                modelled += model_a[e];
+                first_out += first[e];
+            }
+        }
+        std::printf("(a) S lies on out-entries %.6g, in-entries %.6g, private unknowns %.6g; the cell alone solved with S as its "
+                    "source puts %.6g on the out-entries, the tally's first exit is %.6g\n",
+                    on_out, on_in, on_private, modelled, first_out);
+    }
+
+    // (b) each cell's operator alone: out = (blocks, private -> out scaled by exit_scale) x + G x_in + H z
+    // on the tally's in-flux (the sources are the tally's FIELD in-flux on the in-entries; the
+    // private unknowns at their fixed point with the relation), plus the tally's own first exit.
     std::vector<Colour> x_in(static_cast<std::size_t>(num.unknown_count), Colour{});
     for (std::size_t e = 0; e < entries; ++e) {
         if (num.side_of[e] == SIDE_IN) {
             x_in[e] = tally.field.mean[e];
         }
     }
-    // A cell's operator is (MATFORM): for a cell with private unknowns its blocks are applied to
-    // their fixed point for the cell alone (the private unknowns solved with the tally's in-flux
-    // and no other cell: no block reads another cell's unknowns), then the out-entries are read.
-    std::vector<Colour> f_of_in = apply(ops, scene, x_in), f_of_in2;
-    if (num.unknown_count > num.entry_count) {
-        int iterations = 0;
+    // `apply` with the relation is F' (the chosen cells' KEPT blocks left out, G and H added, the
+    // private -> out blocks scaled): the private unknowns are iterated to their fixed point with it
+    // (the places of x on the out-entries are not read), the out-entries read at the end.
+    const auto operator_alone = [&](const EntryRelation& rel, int* iterations, Real* last_change) {
+        std::vector<Colour> x = x_in, y;
+        int it = 0;
         Real change = 1.0;
-        std::vector<Colour> x_now = x_in;
-        for (; iterations < 2000 && change > numerics().solve_stop; ++iterations) {
+        for (; it < 2000 && change > numerics().solve_stop; ++it) {
+            y = apply(ops, scene, x, FORMAT_ALL, &rel);
+            Real diff = 0.0, total_priv = 0.0;
             for (int g = num.entry_count; g < num.unknown_count; ++g) {
-                x_now[static_cast<std::size_t>(g)] = f_of_in[static_cast<std::size_t>(g)];
-            }
-            std::vector<Colour> next = apply(ops, scene, x_now);
-            Real diff = 0.0, total = 0.0;
-            for (int g = num.entry_count; g < num.unknown_count; ++g) {
-                const Colour d = next[static_cast<std::size_t>(g)] - f_of_in[static_cast<std::size_t>(g)];
+                const std::size_t k = static_cast<std::size_t>(g);
+                const Colour d = y[k] - x[k];
                 diff += std::fabs(d.x) + std::fabs(d.y) + std::fabs(d.z);
-                const Colour v = next[static_cast<std::size_t>(g)];
-                total += std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z);
+                total_priv += std::fabs(y[k].x) + std::fabs(y[k].y) + std::fabs(y[k].z);
+                x[k] = y[k];
             }
-            change = total > 0.0 ? diff / total : 0.0;
-            f_of_in = std::move(next);
+            change = total_priv > 0.0 ? diff / total_priv : 0.0;
         }
-        std::printf("(b) the cells' private unknowns solved with each cell alone, on the tally's in-flux: %d "
-                    "iterations, last relative change %.3g%s\n",
-                    iterations, static_cast<double>(change),
-                    change > numerics().solve_stop ? " (NOT converged: row (b) gives no number for such a cell)" : "");
+        y = apply(ops, scene, x, FORMAT_ALL, &rel);
+        *iterations = it;
+        *last_change = change;
+        return y;
+    };
+    int private_iterations = 0;
+    Real private_change = 0.0;
+    const std::vector<Colour> f_of_in = operator_alone(*frame_relation, &private_iterations, &private_change);
+    int private_iterations2 = 0;
+    Real private_change2 = 0.0;
+    const std::vector<Colour> f_of_in2 = operator_alone(relation2, &private_iterations2, &private_change2);
+    if (num.unknown_count > num.entry_count) {
+        std::printf("(b) the cells' private unknowns solved with each cell's operator on the tally's in-flux, the relation "
+                    "applied: %d iterations, last relative change %.3g%s; with the second relation %d iterations\n",
+                    private_iterations, static_cast<double>(private_change),
+                    private_change > numerics().solve_stop ? " (NOT converged: row (b) gives no number for such a cell)" : "",
+                    private_iterations2);
     }
-    EntryRelation G;
-    {
-        // The chosen cells' unmixed light by lines: F without their KEPT blocks, and G (the
-        // frame's relation; another stream's for the scatter).
-        const EntryRelation K = relation_from_kept_blocks(ops, scene, chosen);
-        std::vector<Colour> kx(static_cast<std::size_t>(num.unknown_count), Colour{});
-        apply_relation(K, x_in, kx);
-        G = *frame_relation;
-        std::vector<Colour> gx(static_cast<std::size_t>(num.unknown_count), Colour{}),
-            gx2(static_cast<std::size_t>(num.unknown_count), Colour{});
-        apply_relation(G, x_in, gx);
-        apply_relation(relation2, x_in, gx2);
-        f_of_in2 = f_of_in;
-        for (std::size_t e = 0; e < f_of_in.size(); ++e) {
-            f_of_in2[e] = f_of_in[e] - kx[e] + gx2[e];
-            f_of_in[e] = f_of_in[e] - kx[e] + gx[e];
-        }
-        std::printf("relation G: %ld lines, %ld answers, %zu values (the chosen cells' own KEPT blocks in bins: %zu values)\n",
-                    G.made.lines, G.made.answers, G.row_out.size(), K.row_out.size());
-    }
+    const EntryRelation& G = *frame_relation;
+    std::printf("relation G: %ld lines, %ld answers, %zu values; the second stream's: %ld lines, %zu values\n",
+                G.made.lines, G.made.answers, G.row_out.size(), relation2.made.lines, relation2.row_out.size());
     std::vector<Real> cell_pred(entries, 0.0), cell_pred2(entries, 0.0);
     for (std::size_t e = 0; e < entries; ++e) {
         if (num.side_of[e] == SIDE_OUT) {
             cell_pred[e] = mean3(f_of_in[e]) + first[e];
-            cell_pred2[e] = (f_of_in2.empty() ? mean3(f_of_in[e]) : mean3(f_of_in2[e])) + first[e];
+            cell_pred2[e] = mean3(f_of_in2[e]) + first[e];
         }
     }
     // (c) the transport alone: the hand-over and the table on the tally's out-flux.
@@ -866,6 +983,21 @@ int main(int argc, char** argv) {
         if (num.side_of[e] == SIDE_IN) {
             transport[e] += mean3(laid_in[e]);
         }
+    }
+    {
+        // The light a chosen cell sent on as lines that LANDED on an in-entry (the relation's rows whose
+        // landing place is an in-entry): the tally's in-field holds it, so the model gets it, from G applied
+        // to the tally's in-flux.
+        std::vector<Colour> landed(static_cast<std::size_t>(num.unknown_count), Colour{});
+        apply_relation(*frame_relation, x_in, landed);
+        Real landed_sum = 0.0;
+        for (std::size_t e = 0; e < entries; ++e) {
+            if (num.side_of[e] == SIDE_IN) {
+                transport[e] += mean3(landed[e]);
+                landed_sum += mean3(landed[e]);
+            }
+        }
+        std::printf("(c) the relation's rows landed on in-entries, added to the transport's model: %.6g\n", landed_sum);
     }
     // By out-entry, the share of its light that lands on an in-entry (the rest is the sink's).
     std::vector<Real> stays(entries, 0.0);
@@ -900,7 +1032,7 @@ int main(int argc, char** argv) {
             return x;
         };
         apply_crossings(*frame_relation, sources_of(sol), rel_cross);
-        apply_crossings(*frame_relation, sources_of(sol2), rel_cross2);
+        apply_crossings(relation2, sources_of(sol2), rel_cross2);
         for (std::size_t e = 0; e < entries; ++e) {
             const bool out = num.side_of[e] == SIDE_OUT;
             lamp_cross_m[e] = mean3(lamp_cross[e]);
@@ -1093,7 +1225,7 @@ int main(int argc, char** argv) {
     rd_in.name = "(d) solve: in-field (xu + laid in), in-flux";
     rt_out.name = "(t) TOTAL, field + rays: out-flux";
     rt_in.name = "(t) TOTAL, field + rays: in-flux";
-    accumulate(&ra, {&s_vec, &first, &first_err, &s_vec, &s2_vec, &b_first, &b_first_err, true, &stays}, scene,
+    accumulate(&ra, {&model_a, &first, &first_err, &model_a, &model_a2, &b_first, &b_first_err, true, &stays}, scene,
                blocks, min_hits, hit_scale);
     accumulate(&rb, {&cell_pred, &after, &after_err, &u, &cell_pred2, &b_after, &b_after_err, true, &stays}, scene,
                blocks, min_hits, hit_scale);
@@ -1636,7 +1768,7 @@ int main(int argc, char** argv) {
     // WHERE ROW (d) COMES FROM, by one decomposition that presumes nothing. With F' = F without
     // the chosen cells' KEPT blocks plus G, the solve holds u_out = F'(in_field) + S and row (b)
     // holds F'(x_in) + first_exit, so on the out-entries
-    //     u - (b) = F'(in_field - x_in) + (S - first_exit),
+    //     u - (b) = F'(in_field - x_in) + (model (a) - first_exit),
     // x_in being the tally's FIELD in-flux. D = in_field - x_in is cut by the in-entries of one
     // face (then of one piece) at a time, and what F' D_f lands on a target face is printed.
     if (key("decomp", 1) != 0) {
@@ -1760,11 +1892,15 @@ int main(int argc, char** argv) {
         std::printf("  (%zu in-faces applied, %.1f s)\n", in_faces.size(), seconds_since(t0));
         for (const std::size_t k : targets) {
             const EntryBlock& tb = blocks[out_blocks[k]];
+            if (!(b_after[out_blocks[k]] > 0.0)) {
+                std::printf("\n  TARGET out-face (%d,%d): skipped, the tally holds no flux there\n", tb.cell, tb.face);
+                continue;
+            }
             Real mu = 0.0, cp = 0.0, sm = 0.0, fi = 0.0;
             for (const int e : tb.entries) {
                 mu += u[static_cast<std::size_t>(e)];
                 cp += cell_pred[static_cast<std::size_t>(e)];
-                sm += s_vec[static_cast<std::size_t>(e)] - first[static_cast<std::size_t>(e)];
+                sm += model_a[static_cast<std::size_t>(e)] - first[static_cast<std::size_t>(e)];
             }
             const Real tally_out = b_after[out_blocks[k]], err = b_after_err[out_blocks[k]];
             Real sum_parts = 0.0;
@@ -1800,7 +1936,8 @@ int main(int argc, char** argv) {
                 std::vector<std::vector<Real>> pl;
                 std::vector<std::size_t> pj;
                 for (std::size_t j = 0; j < blocks.size(); ++j) {
-                    if (blocks[j].kind == 3 && blocks[j].cell == sb.cell && blocks[j].face == sb.face) {
+                    if (blocks[j].kind == 3 && blocks[j].cell == sb.cell && blocks[j].face == sb.face &&
+                        b_after[j] > 0.0) {
                         pj.push_back(j);
                         pl.push_back(landing(blocks[j].entries, blocks[j].cell));
                         pc.push_back({std::fabs(pl.back()[k]), pj.size() - 1});

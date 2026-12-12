@@ -2570,7 +2570,7 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   counted where they cross faces: flux by entry, apart for "no surface event yet" and "at
   least one". The lamp end `S` (the particles' first exit after a surface event, by out-entry),
   `u` and `xu` are held against these counts entry by entry, with the counts' own standard
-  errors. `S` must hold within the noise at every `n` and `K`: its lines blur nothing.
+  errors. `S` must hold within the noise at every `n` and `K`: its lines blur nothing. S lies on the unknowns a cell's row names (the formula kind's rows name its private unknowns), the particles count a first exit on the out-entries: the model of that comparison is S on the out-entry plus the cell alone solved with S as its source (its blocks, the private -> out blocks of a chosen cell scaled by its exit share, no other cell), and a cell's operator alone is held with the relation applied on every unknown, the private ones included.
   The particles' sources are drawn in proportion to their power: an emitter's triangle by its
   area times the channels' sum of its emission (the tracer's own source table), a point uniform
   on it, so that every lamp particle is born carrying one constant flux, `pi P / count` in the
