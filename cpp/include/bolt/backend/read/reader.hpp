@@ -39,6 +39,7 @@ namespace bolt {
     // line-carried irradiance, the same unknowns.
     constexpr const char* ARRIVAL_FIELD = "arrival_field";
     constexpr const char* ARRIVAL_LINES = "arrival_lines";
+    constexpr const char* ARRIVAL_LINES_GIVEN = "arrival_lines_given";
 
     // The counts and the choices of a read: no default but e.
     struct ReadOptions {
@@ -123,6 +124,11 @@ namespace bolt {
         // those of `arrival_field`, the line-carried one beside it), and its predicted size.
         struct RowRead {
             Colour field{}, lines{}, delta{}, span{};
+            // The weight of the row on `arrival_field` entries, and the part of it on entries whose
+            // line-carried arrival the cell does not give (`arrival_lines_given` is 0: a side of
+            // squares): the read takes that part of the line-carried arrival by the map or by
+            // connection.
+            Colour arrival_weight{}, ungiven_weight{};
             bool twin = false;
             long noest = 0, entries = 0;
         };
@@ -168,7 +174,7 @@ namespace bolt {
         // batches of samples combine into one standard error), the predicted bias and its share
         // (the mean over the samples of what e-bar and s read through the same reads; empty: not
         // made) and the entries with no estimate of the pixel's reads (a count).
-        std::vector<Real> sumsq, bias, share;
+        std::vector<Real> sumsq, bias, share, value, carried;
         std::vector<Real> noest;
         ReadStats stats;
     };

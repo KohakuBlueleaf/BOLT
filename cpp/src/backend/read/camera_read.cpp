@@ -140,6 +140,9 @@ namespace bolt {
         }
         out.path.assign(static_cast<std::size_t>(n), 0);
         out.cell.assign(static_cast<std::size_t>(n), -1);
+        out.value.assign(cells, 0.0);
+        out.carried.assign(cells, 0.0);
+        out.row_sum.assign(cells, 0.0);
         const int sub = lattice * lattice;
 #pragma omp parallel
         {
@@ -149,7 +152,7 @@ namespace bolt {
             for (int p = 0; p < n; ++p) {
                 const int i = p % camera.width, j = p / camera.width;
                 std::vector<Colour> by_rep(static_cast<std::size_t>(reps), Colour{});
-                Colour delta{}, span{}, bias{}, share{};
+                Colour delta{}, span{}, bias{}, share{}, value{}, carried{}, row_sum{};
                 Real noest = 0.0, reads = 0.0;
                 bool random = false;
                 const long lookups = local.lookup_events, fallbacks = local.fallback_events,
@@ -171,6 +174,9 @@ namespace bolt {
                         by_rep[0] = by_rep[0] + v0;
                         delta = delta + t0.delta;
                         span = span + t0.span;
+                        value = value + t0.value;
+                        carried = carried + t0.carried;
+                        row_sum = row_sum + t0.row_sum;
                         bias = bias + t0.bias;
                         share = share + t0.share;
                         noest += t0.noest;
@@ -211,6 +217,9 @@ namespace bolt {
                     out.error[k] = se;
                     out.delta[k] = inv * delta[ch];
                     out.span[k] = inv * span[ch];
+                    out.value[k] = inv * value[ch];
+                    out.carried[k] = inv * carried[ch];
+                    out.row_sum[k] = inv * row_sum[ch];
                     if (!out.bias.empty()) {
                         out.bias[k] = inv * bias[ch];
                         out.share[k] = inv * share[ch];

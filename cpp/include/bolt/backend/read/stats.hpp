@@ -116,6 +116,10 @@ namespace bolt {
         // through the same rows; `share` the read's own share W s / nu; and the number of entries
         // and unknowns of the rows that have no estimate.
         Colour bias{}, share{};
+        // The parts of the value at camera events (for locating a deficit): the emission the answers
+        // gave and the line-carried arrival (connections, maps, the deposit); what is left of the
+        // pixel is the field-carried part.
+        Colour value{}, carried{}, row_sum{};
         // The weight of the reads that rest on an entry or unknown with no estimate, and the weight
         // of all reads of the field (their ratio is the pixel's share of reads with no estimate).
         Real noest = 0.0, reads = 0.0;

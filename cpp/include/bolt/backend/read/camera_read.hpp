@@ -28,7 +28,7 @@ namespace bolt {
         // through the same rows, signed; `share` the read's own share W s / nu, beside it (the
         // centre of a reconstructed read is bias - share); both empty when the read was not given
         // them. `noest` the share of the pixel's reads of the field that rest on an entry or unknown with no estimate (0 to 1).
-        std::vector<Real> mean, error, delta, span, bias, share, noest;
+        std::vector<Real> mean, error, delta, span, bias, share, noest, value, carried, row_sum;
         // Per pixel, the paths its lines took (a bit each).
         static constexpr std::uint8_t LOOKUP = 1, LINES = 2, FACES = 4, WALKED = 8, RANDOM = 16;
         std::vector<std::uint8_t> path;

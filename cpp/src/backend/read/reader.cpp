@@ -281,8 +281,19 @@ namespace bolt {
                     if (name == ARRIVAL_FIELD) {
                         const auto twin = sol.products[c].find(ARRIVAL_LINES);
                         if (twin != sol.products[c].end()) {
-                            out.lines = out.lines +
-                                        it.weight * twin->second[static_cast<std::size_t>(u.index)];
+                            // Where the cell says it gives the line-carried arrival of the state
+                            // (`arrival_lines_given`; absent: everywhere); the rest is the read's.
+                            const auto given = sol.products[c].find(ARRIVAL_LINES_GIVEN);
+                            const bool is_given =
+                                given == sol.products[c].end() ||
+                                given->second[static_cast<std::size_t>(u.index)].x > 0.5;
+                            out.arrival_weight = out.arrival_weight + it.weight;
+                            if (is_given) {
+                                out.lines = out.lines +
+                                            it.weight * twin->second[static_cast<std::size_t>(u.index)];
+                            } else {
+                                out.ungiven_weight = out.ungiven_weight + it.weight;
+                            }
                             out.twin = true;
                         }
                     }
@@ -667,6 +678,9 @@ namespace bolt {
             const Vec3 xw = c.placement.to_world(a.point);
             if (a.value && counted(p, cell)) {
                 L = L + p.share * *a.value;
+                if (camera_event && r.tally != nullptr && !bare) {
+                    r.tally->value = r.tally->value + p.share * *a.value;
+                }
             }
             // A camera event whose answer has a row, in the read by look-up: the row stands for
             // the event's field part (no lattice of lines is drawn), the line-carried arrival at
@@ -676,6 +690,7 @@ namespace bolt {
             if (lookup_event) {
                 rr = read_row(lookup_row, cell, a, *in_.solution);
                 if (r.tally != nullptr) {
+                    r.tally->row_sum = r.tally->row_sum + p.share * rr.arrival_weight;
                     if (rr.entries > 0) {
                         r.tally->noest += p.share * static_cast<Real>(rr.noest) / static_cast<Real>(rr.entries);
                         r.tally->reads += p.share;
@@ -725,14 +740,33 @@ namespace bolt {
                 }
                 const ArrivalMode mode = options_.arrival;
                 Colour carried{};
+                // The line-carried arrival the deposit holds is read where the cell gives it; the part of
+                // the row on states it does not give (a side of squares) is the event's line-carried
+                // arrival by the maps and the connections, in the share of the row's weight it holds.
+                const auto deposit = [&]() {
+                    Colour d = rr.lines;
+                    const Colour f = ratio(rr.ungiven_weight, rr.arrival_weight);
+                    if (largest(f) > 0.0) {
+                        Colour exact{};
+                        if (!lights_.mapped_cells().empty()) {
+                            exact = lights_.direct(cell, a, xw, p.weight, p.key, &st);
+                        }
+                        exact = exact + p.weight * connect_lattice(!lights_.mapped_cells().empty());
+                        if (r.tally != nullptr && n_sources > 0) {
+                            r.tally->random = true;
+                        }
+                        d = d + f * exact;
+                    }
+                    return d;
+                };
                 if (mode == ArrivalMode::DEPOSIT && rr.twin) {
-                    carried = rr.lines;
+                    carried = deposit();
                     st.arrival_deposit += 1;
                 } else if (mode == ArrivalMode::MAP && all_mapped) {
                     carried = lights_.direct(cell, a, xw, p.weight, p.key, &st);
                     st.arrival_map += 1;
                 } else if (mode == ArrivalMode::MAP && rr.twin) {
-                    carried = rr.lines;
+                    carried = deposit();
                     st.arrival_deposit += 1;
                 } else {
                     if (mode == ArrivalMode::MAP && !lights_.mapped_cells().empty()) {
@@ -747,6 +781,9 @@ namespace bolt {
                     }
                 }
                 L = L + p.share * carried;
+                if (r.tally != nullptr) {
+                    r.tally->carried = r.tally->carried + p.share * carried;
+                }
             } else if (camera_event) {
                 // (An event with no row in the read by look-up takes the direct light of the
                 // sources that have a map by the map too: the same light as their connection.)
@@ -758,6 +795,9 @@ namespace bolt {
                     st.arrival_map += 1;
                 }
                 L = L + p.share * (p.weight * Dp);
+                if (r.tally != nullptr && !bare) {
+                    r.tally->carried = r.tally->carried + p.share * (p.weight * Dp);
+                }
             } else {
                 for (std::size_t k = 0; k < n_sources; ++k) {
                     const std::uint64_t purpose = PURPOSE_CONNECTION + 2 * k;
@@ -974,6 +1014,8 @@ namespace bolt {
         out.mean.assign(static_cast<std::size_t>(3 * n), 0.0);
         out.error.assign(static_cast<std::size_t>(3 * n), 0.0);
         out.sumsq.assign(static_cast<std::size_t>(3 * n), 0.0);
+        out.value.assign(static_cast<std::size_t>(3 * n), 0.0);
+        out.carried.assign(static_cast<std::size_t>(3 * n), 0.0);
         if (reader.has_predicted()) {
             out.bias.assign(static_cast<std::size_t>(3 * n), 0.0);
             out.share.assign(static_cast<std::size_t>(3 * n), 0.0);
@@ -1003,6 +1045,8 @@ namespace bolt {
                                     : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
                     out.sumsq[static_cast<std::size_t>(3 * p + ch)] = sq[ch];
+                    out.value[static_cast<std::size_t>(3 * p + ch)] = tally.value[ch] / samples;
+                    out.carried[static_cast<std::size_t>(3 * p + ch)] = tally.carried[ch] / samples;
                     if (!out.bias.empty()) {
                         out.bias[static_cast<std::size_t>(3 * p + ch)] = tally.bias[ch] / samples;
                         out.share[static_cast<std::size_t>(3 * p + ch)] = tally.share[ch] / samples;

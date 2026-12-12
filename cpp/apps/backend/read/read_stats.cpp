@@ -12,6 +12,10 @@
 // others; the slope and the correlation of (m - r) against the bias; the measured mean squared
 // bias (the mean of (m - r)^2 less the mean of the variance of (m - r)) beside the mean of the
 // predicted bias squared.
+// With `finer=P2 finer_count=R2 [f=2]` the centre is the refinement's, in the place of the pictures' `_centre`:
+// centre = f x (m - m2), m2 the mean of R2 runs of P2 (the same scene and size at bins twice as fine);
+// f = 2 is the first-order factor (the bias halves with the bins), 4/3 the second-order one (it falls by
+// four): the statistics are printed for both. m2's own variance is added to the pixel's variance by f^2 v2 / R2.
 // Usage: read_stats WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]
 // (the run i is P_b<i>: P_b<i>.npy, _centre.npy, _noest.npy). Writes OUT_BASE_{z,z0,bias,diff,var}.npy
 // (height x width), OUT_BASE_stats.txt (the table) and prints it and ONE line `STATS ...`.
@@ -178,6 +182,22 @@ int main(int argc, char** argv) {
         noest[p] = noest_share[p] / R >= 0.5 ? 1 : 0;
         any_noest += noest_share[p] > 0.0 ? 1 : 0;
     }
+    // The finer runs.
+    const bool refine = keys.count("finer") && keys.count("finer_count");
+    const int R2 = refine ? std::atoi(keys["finer_count"].c_str()) : 0;
+    std::vector<double> mf(pixels, 0.0), mf2(pixels, 0.0);
+    for (int i = 0; refine && i < R2; ++i) {
+        const std::vector<Real> pic = read_npy_f8(keys["finer"] + "_b" + std::to_string(i) + ".npy");
+        if (pic.size() != 3 * pixels) {
+            std::fprintf(stderr, "a finer run has another size\n");
+            return 2;
+        }
+        for (std::size_t p = 0; p < pixels; ++p) {
+            const double v = pixel_mean(pic, p);
+            mf[p] += v;
+            mf2[p] += v * v;
+        }
+    }
     const std::vector<Real> ref = read_npy_f8(keys["ref"] + ".npy");
     const std::vector<Real> ref_error = read_npy_f8(keys["ref"] + "_error.npy");
     if (ref.size() != 3 * pixels || ref_error.size() != 3 * pixels) {
@@ -185,6 +205,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     const double dof = R - 1;
+    // One analysis: the centre is the runs' `_centre` (f < 0) or f x (m - m_finer).
+    const auto analyse = [&](const std::string& suffix, const std::string& label, double f) {
     std::vector<double> z(pixels), z0(pixels), diff(pixels), var(pixels), width_run(pixels), bias_mean(pixels);
     Shares all_z, all_z0, no_z, no_z0, est_z, est_z0;
     double mean_sq_diff = 0.0, mean_var = 0.0, mean_bias_sq = 0.0, mean_sq_diff_est = 0.0, mean_var_est = 0.0,
@@ -196,12 +218,19 @@ int main(int argc, char** argv) {
         const double r = pixel_mean(ref, p);
         const double sr2 = (ref_error[3 * p] * ref_error[3 * p] + ref_error[3 * p + 1] * ref_error[3 * p + 1] +
                             ref_error[3 * p + 2] * ref_error[3 * p + 2]) / 9.0;
-        const double b = bias[p] / R;
-        const double var_diff = v / R + sr2;
         const double d = mean - r;
+        double b = bias[p] / R, var_diff = v / R + sr2;
+        const double s0 = std::sqrt(v / R + sr2);
+        if (f >= 0.0) {
+            // d - b = (1 - f) m + f m_finer - r: its variance.
+            const double mean_f = mf[p] / R2;
+            const double vf = std::max(0.0, (mf2[p] - R2 * mean_f * mean_f) / std::max(1, R2 - 1));
+            b = f * (mean - mean_f);
+            var_diff = (1.0 - f) * (1.0 - f) * v / R + f * f * vf / R2 + sr2;
+        }
         const double s = std::sqrt(var_diff);
         z[p] = s > 0.0 ? (d - b) / s : 0.0;
-        z0[p] = s > 0.0 ? d / s : 0.0;
+        z0[p] = s0 > 0.0 ? d / s0 : 0.0;
         diff[p] = d;
         var[p] = v;
         bias_mean[p] = b;
@@ -237,16 +266,16 @@ int main(int argc, char** argv) {
         std::vector<Real> r(v.begin(), v.end());
         write_npy(out + "_" + name + ".npy", r, shape);
     };
-    save("z", z);
-    save("z0", z0);
-    save("bias", bias_mean);
-    save("diff", diff);
-    save("var", var);
+    save(("z" + suffix).c_str(), z);
+    save(("z0" + suffix).c_str(), z0);
+    save(("bias" + suffix).c_str(), bias_mean);
+    save(("diff" + suffix).c_str(), diff);
+    save(("var" + suffix).c_str(), var);
 
     std::ostringstream t;
     char line[400];
     t << "pixels are marked 'no estimate' when at least half of their reads of the field rest on an entry or unknown with no estimate (averaged over the runs); " << any_noest << " pixels have some such read\n";
-    t << "configuration " << tag << ": R = " << R << " runs, " << width << " x " << height << " pixels, "
+    t << "configuration " << label << ": R = " << R << " runs, " << width << " x " << height << " pixels, "
       << static_cast<long>(dof) << " degrees of freedom; the reference's standard error is in every z\n";
     std::snprintf(line, sizeof line, "%-34s %10s %10s %10s | %10s %10s %10s\n", "share of pixels with |z| below",
                   "1", "2", "3", "t(1)", "t(2)", "t(3)");
@@ -277,12 +306,19 @@ int main(int argc, char** argv) {
                   mean_bias / n);
     t << line;
     std::printf("%s", t.str().c_str());
-    std::ofstream(out + "_stats.txt") << t.str();
+    std::ofstream(out + suffix + "_stats.txt") << t.str();
     std::printf("STATS %s R=%d dof=%d inside1=%.4f(t %.4f) inside2=%.4f(t %.4f) inside3=%.4f(t %.4f) "
                 "z0_inside1=%.4f z0_inside2=%.4f z0_inside3=%.4f slope=%.3f corr=%.3f msb_measured=%.4e "
                 "msb_predicted=%.4e noest_pixels=%ld\n",
-                tag.c_str(), R, static_cast<int>(dof), all_z.share(1), student_inside(dof, 1.0), all_z.share(2),
+                label.c_str(), R, static_cast<int>(dof), all_z.share(1), student_inside(dof, 1.0), all_z.share(2),
                 student_inside(dof, 2.0), all_z.share(3), student_inside(dof, 3.0), all_z0.share(1),
                 all_z0.share(2), all_z0.share(3), f_all.slope, f_all.correlation, measured, predicted, no_z.n);
+    };
+    if (refine) {
+        analyse("_f2", tag + " refinement f=2", 2.0);
+        analyse("_f43", tag + " refinement f=4/3", 4.0 / 3.0);
+    } else {
+        analyse("", tag, -1.0);
+    }
     return 0;
 }

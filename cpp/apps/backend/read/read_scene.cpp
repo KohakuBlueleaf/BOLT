@@ -56,6 +56,7 @@
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/io/npy.hpp"
@@ -329,7 +330,55 @@ int main(int argc, char** argv) {
             return "cell " + std::to_string(c);
         }
         return c < region_count ? scene->regions[c].name : std::string("empty space");
-    };
+    };    if (solved && key("diag", 0) != 0 && frame->products.has(product::KEPT_RELATION)) {
+        // Where the light that lands as a row on a private unknown of a cell comes from the relation G
+        // (formulation 9.1: field light that a cell's answer keeps on lines, then written in a row), by
+        // cell: its flux, against the flux the cell's private unknowns leave.
+        const EntryRelation& relation = frame->products.get<EntryRelation>(product::KEPT_RELATION);
+        const FieldSolution& sol = frame->solution();
+        const EntryNumbering& num = frame->scene().numbering;
+        std::vector<Colour> landed(static_cast<std::size_t>(num.unknown_count), Colour{});
+        for (int in = 0; in < relation.entries; ++in) {
+            for (int k = relation.row_start[static_cast<std::size_t>(in)];
+                 k < relation.row_start[static_cast<std::size_t>(in) + 1]; ++k) {
+                const std::size_t out = static_cast<std::size_t>(relation.row_out[static_cast<std::size_t>(k)]);
+                landed[out] = landed[out] + relation.row_weight[static_cast<std::size_t>(k)] *
+                                                sol.xu[static_cast<std::size_t>(in)];
+            }
+        }
+        std::printf("the relation G lands on private unknowns (cell: flux landed on its private unknowns / flux its "
+                    "private unknowns leave; and on out-entries):\n");
+        for (std::size_t c = 0; c < frame->cells().size(); ++c) {
+            Colour on_private{}, leaves{}, on_entries{};
+            if (c < num.private_first.size()) {
+                for (std::size_t set = 0; set < frame->cells()[c].field.sets.size(); ++set) {
+                    for (int i = 0; i < frame->cells()[c].field.sets[set].count; ++i) {
+                        const std::size_t g = static_cast<std::size_t>(num.private_first[c][set] + i);
+                        on_private = on_private + landed[g];
+                        leaves = leaves + sol.u[g];
+                    }
+                }
+            }
+            for (const int g : num.out_global[c]) {
+                on_entries = on_entries + landed[static_cast<std::size_t>(g)];
+            }
+            const Real a = on_private.x + on_private.y + on_private.z, b = leaves.x + leaves.y + leaves.z;
+            // The surface the cell's content shows: its largest face (a slab's inner side), in the world.
+            Real face_area = 0.0;
+            for (std::size_t f = 0; f < frame->cells()[c].geometry.faces.size(); ++f) {
+                face_area = std::max(face_area, area(frame->cells()[c].geometry.faces[f].polygon) *
+                                                    frame->cells()[c].geometry.faces[f].scale());
+            }
+            if (b > 0.0 || a > 0.0) {
+                std::printf("  cell %zu (%s): %.5g / %.5g = %.4f; on out-entries %.5g; largest face %.4g, so landed "
+                            "as radiance (flux / (pi area), mean of the channels) %.4e\n",
+                            c, cell_name(c).c_str(), a, b, b > 0.0 ? a / b : 0.0,
+                            on_entries.x + on_entries.y + on_entries.z, face_area,
+                            face_area > 0.0 ? a / 3.0 / (PI * face_area) : 0.0);
+            }
+        }
+    }
+
 
     // What is predicted and what is not (named, whatever the picture).
     std::printf("predicted error, per pixel, beside the picture: the error is a FIXED bias (the field's: what the "
@@ -346,7 +395,7 @@ int main(int argc, char** argv) {
                 "a private unknown with no `neighbours`, the line-carried light that turned after a mirror or a "
                 "refraction (arrival=map and connect take the lamps' direct light only).\n", reps);
 
-    std::vector<Real> mean, error, span, delta, bias, read_share, noest, sumsq;
+    std::vector<Real> mean, error, span, delta, bias, read_share, noest, sumsq, part_value, part_carried, part_rows;
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
     t0 = Clock::now();
@@ -358,6 +407,9 @@ int main(int argc, char** argv) {
         mean = pic.mean;
         error = pic.error;
         span = pic.span;
+        part_value = pic.value;
+        part_carried = pic.carried;
+        part_rows = pic.row_sum;
         delta = pic.delta;
         bias = pic.bias;
         read_share = pic.share;
@@ -393,6 +445,8 @@ int main(int argc, char** argv) {
         mean = pic.mean;
         error = pic.error;
         sumsq = pic.sumsq;
+        part_value = pic.value;
+        part_carried = pic.carried;
         span.assign(mean.size(), 0.0);
         delta.assign(mean.size(), 0.0);
         bias = pic.bias;
@@ -473,6 +527,18 @@ int main(int argc, char** argv) {
         write_npy(base + "_sumsq.npy", sumsq, shape);
         std::ofstream(base + "_samples.txt") << samples << "\n";
     }
+    write_npy(base + "_value.npy", part_value, shape);
+    write_npy(base + "_carried.npy", part_carried, shape);
+    if (!part_rows.empty()) {
+        write_npy(base + "_rowsum.npy", part_rows, shape);
+    }
+    if (lookup) {
+        std::vector<Real> cells_of(static_cast<std::size_t>(pixels));
+        for (std::size_t p = 0; p < cells_of.size(); ++p) {
+            cells_of[p] = first_cell[p];
+        }
+        write_npy(base + "_cell.npy", cells_of, shape2);
+    }
     if (lookup) {
         std::vector<Real> bits(static_cast<std::size_t>(pixels));
         for (std::size_t p = 0; p < bits.size(); ++p) {
@@ -494,6 +560,11 @@ int main(int argc, char** argv) {
         }
         return v.empty() ? Real(0.0) : t / static_cast<Real>(v.size());
     };
+    {
+        const Real v = average(part_value), c = average(part_carried), m = average(mean);
+        std::printf("parts of the picture (means): emission %.6f, line-carried arrival %.6f, field-carried (the rest) "
+                    "%.6f, total %.6f\n", v, c, m - v - c, m);
+    }
     long noest_pixels = 0;
     for (const Real x : noest) {
         noest_pixels += x > 0.0 ? 1 : 0;
