@@ -571,14 +571,20 @@ value of the empty space, in both forms of the same light:
   `d` is the quality parameter of the sky's shadows, default 8: 128 pencils, that many hard
   shadows laid over one another; `skyd` in the programs, `EmptySpace::sky_pencils`; 0: lines).
   Each node is ONE PARALLEL pencil (`SourcePencil`, the lines along the reverse of the node's
-  central direction across the disc that holds the scene) whose strength, the irradiance across its
-  lines, is the sky's radiance averaged over the node (a 4 x 4 lattice of midpoints uniform in
-  solid angle) times the node's solid angle; the pencils together hold the sky's whole power into
-  the scene (`pi R^2` times the integral of the radiance over the sphere), no part of it is a
-  line (no `emit_rest`). Their maps are the lamp end's rasters and the read looks them up at a
+  direction of the node's domain, `m / |m|`, across the disc that holds the scene) whose strength, the
+  irradiance across its lines, is the sky's radiance averaged over the node (a 4 x 4 lattice of
+  midpoints uniform in solid angle) times `|m|`, where `m = integral of omega dOmega` over the node's
+  own domain, EXACT in closed form (`m_z = (phi_1 - phi_0)(z_t^2 - z_b^2)/2`, `m_x = R (sin phi_1 - sin phi_0)`,
+  `m_y = R (cos phi_0 - cos phi_1)`, `R` the integral of `sqrt(1 - z^2)` over the slab): the irradiance
+  on any plane of normal `n` that the node's domain does not cross is `L n . m`, exact, where `L Omega`
+  with the centre's cosine is biased (a cosine integral is the midpoint sum of two concave functions). A
+  node whose domain crosses a receiving plane's horizon is not exact for that plane (its pencil gives
+  `L max(0, n . m)`, the flux being `L integral of max(0, n . omega) dOmega`: the error is of the
+  nodes the horizon cuts, about `d` of the `2 d^2`); no part of the sky is a
+  line (no `emit_rest`). No scale is applied after: the strengths are integrals over a measure. Their maps are the lamp end's rasters and the read looks them up at a
   row event (`arrival=map`): the direct shadow of each direction is exact by point; what is
-  quadrature is the sky's directions (a node's centre stands for its directions: the cosine and the
-  visibility are taken at the centre). Each node declares its width (`sqrt(2 pi / d^2)`) for the penumbra's ramp (7.2), and the nodes' strengths are scaled to hold the sky's exact integral. A sky with a sun or a lamp beside it keeps its own pencils or
+  quadrature is the sky's directions (a node's exact moment stands for its directions: the visibility is
+  taken at the node's mean direction and the sky's radiance by its 4 x 4 mean). Each node declares its width (`sqrt(2 pi / d^2)`) for the penumbra's ramp (7.2), and the node's weight is its exact moment `|m|` (above), no number made to sum to a total. A sky with a sun or a lamp beside it keeps its own pencils or
   lines per source part. With lines (`d = 0`) the lamp end draws random lines from the environment,
   each walked to its first surface event and on through that cell to its out-entry, where it joins
   `S`; a drawn line leaves a deviation at the resolution of the patches it is deposited on

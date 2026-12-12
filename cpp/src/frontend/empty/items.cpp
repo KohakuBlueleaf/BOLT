@@ -261,25 +261,37 @@ namespace bolt {
                 Real cos_half_, solid_;
             };
 
-            // The sky as a regular lattice of parallel pencils: the sphere of directions cut into
-            // d slabs equal in z by 2 d equal azimuths (2 d^2 nodes, each of the solid angle
-            // 2 pi / d^2: a lattice uniform in solid angle). A node's pencil runs along the
-            // reverse of its central direction (the light travels from the sky), its strength
-            // (the irradiance across the lines) the sky's radiance averaged over the node (a 4 x 4
-            // lattice of midpoints of the node in (z, azimuth), uniform in solid angle) times the
-            // node's solid angle, so the pencils together hold the sky's whole power into the
-            // scene: pi R^2 times the integral of the radiance over the sphere.
-            // `total` is the exact integral of the radiance over the sphere: the nodes' strengths are
-            // scaled, a channel each, so that they hold it exactly (the 4 x 4 samples of a node
-            // would otherwise mis-integrate a map whose texels are not aligned with the node).
+            // The sky as a regular lattice of parallel pencils (docs/implementation.md 4.1, 6.6): 2 d^2
+            // directions over the sphere, equal in solid angle (d bands equal in z, 2 d equal azimuths,
+            // each node 2 pi / d^2). A node stands for its own DOMAIN, and what it carries are the
+            // EXACT moments of that domain: its solid angle Omega and the integral of the direction
+            // vector m = integral of omega dOmega, in closed form in the lattice's own parameters
+            // (z from z_b to z_t, azimuth from phi_0 to phi_1: m_z = (phi_1 - phi_0) (z_t^2 - z_b^2) / 2,
+            // m_x = R (sin phi_1 - sin phi_0), m_y = R (cos phi_0 - cos phi_1), R = integral of
+            // sqrt(1 - z^2) dz over [z_b, z_t]). The node's pencil has the direction m / |m| (its lines
+            // travel along the reverse) and the strength L |m|, L the sky's mean over the node (the
+            // 4 x 4 midpoints of the node's own parameters): the irradiance on ANY plane of normal n
+            // that the domain does not cross is L n . m, exact, where the strength L Omega with the
+            // centre's cosine is biased (the integral of a cosine is the midpoint sum of two concave
+            // functions). No scale is applied afterwards: the nodes' strengths are integrals over the
+            // measure, not a number made to sum to a total. A node whose domain CROSSES a receiving
+            // plane's horizon (a plane of normal n with n . omega changing sign inside the node) is
+            // not exact for that plane: its pencil gives L max(0, n . m) where the flux is
+            // L integral of max(0, n . omega) dOmega; the error is of the order of the nodes the
+            // horizon cuts (about d of 2 d^2), by the size of a node's cosine range.
             template <typename Seen>
-            void sky_lattice(const Sphere& scene, int d, Colour total, Seen seen,
-                             std::vector<SourcePencil>* out) {
-                const std::size_t first = out->size();
+            void sky_lattice(const Sphere& scene, int d, Seen seen, std::vector<SourcePencil>* out) {
                 constexpr int SUB = 4;
                 const Real omega = 2.0 * PI / static_cast<Real>(d * d);
+                // The integral of sqrt(1 - z^2) from 0 to z, |z| <= 1.
+                const auto chord = [](Real z) {
+                    return 0.5 * (z * std::sqrt(std::max<Real>(0.0, 1.0 - z * z)) + std::asin(std::clamp<Real>(z, -1.0, 1.0)));
+                };
                 for (int i = 0; i < d; ++i) {
+                    const Real z_top = 1.0 - 2.0 * i / d, z_bottom = 1.0 - 2.0 * (i + 1) / d;
+                    const Real band = chord(z_top) - chord(z_bottom);
                     for (int j = 0; j < 2 * d; ++j) {
+                        const Real phi0 = PI * j / d, phi1 = PI * (j + 1) / d;
                         Colour mean{};
                         for (int b = 0; b < SUB; ++b) {
                             for (int a = 0; a < SUB; ++a) {
@@ -290,32 +302,21 @@ namespace bolt {
                             }
                         }
                         mean = (1.0 / static_cast<Real>(SUB * SUB)) * mean;
-                        const Real zc = 1.0 - 2.0 * (i + 0.5) / d, pc = PI * (j + 0.5) / d;
-                        const Real rc = std::sqrt(std::max<Real>(0.0, 1.0 - zc * zc));
+                        // The exact moment of the node's domain.
+                        const Vec3 moment{band * (std::sin(phi1) - std::sin(phi0)),
+                                          band * (std::cos(phi0) - std::cos(phi1)),
+                                          (phi1 - phi0) * 0.5 * (z_top * z_top - z_bottom * z_bottom)};
+                        const Real size = length(moment);
                         SourcePencil p;
                         p.shape = SourcePencil::Shape::PARALLEL;
-                        p.axis = -1.0 * Vec3{rc * std::cos(pc), rc * std::sin(pc), zc};
-                        p.strength = omega * mean;
+                        p.axis = (-1.0 / size) * moment;
+                        p.strength = size * mean;
                         p.centre = scene.centre;
                         p.radius = scene.radius;
                         p.width = std::sqrt(omega);
                         p.power = (PI * scene.radius * scene.radius) * p.strength;
                         out->push_back(std::move(p));
                     }
-                }
-                Colour held{};
-                for (std::size_t k = first; k < out->size(); ++k) {
-                    held = held + (*out)[k].strength;
-                }
-                const auto factor = [](Real exact, Real got) {
-                    return exact > 0.0 && got > 0.0 ? exact / got : Real(1.0);
-                };
-                const Colour scale{factor(total.x, held.x), factor(total.y, held.y),
-                                   factor(total.z, held.z)};
-                for (std::size_t k = first; k < out->size(); ++k) {
-                    SourcePencil& p = (*out)[k];
-                    p.strength = {p.strength.x * scale.x, p.strength.y * scale.y, p.strength.z * scale.z};
-                    p.power = (PI * scene.radius * scene.radius) * p.strength;
                 }
             }
 
@@ -351,7 +352,7 @@ namespace bolt {
                     if (sky_d < 1) {
                         return false;
                     }
-                    sky_lattice(scene_, sky_d, (4.0 * PI) * s_.radiance, [this](Vec3 d) { return seen(d); }, out);
+                    sky_lattice(scene_, sky_d, [this](Vec3 d) { return seen(d); }, out);
                     return true;
                 }
 
@@ -396,7 +397,7 @@ namespace bolt {
                     if (sky_d < 1) {
                         return false;
                     }
-                    sky_lattice(scene_, sky_d, map_.integral(), [this](Vec3 d) { return seen(d); }, out);
+                    sky_lattice(scene_, sky_d, [this](Vec3 d) { return seen(d); }, out);
                     return true;
                 }
 
