@@ -74,7 +74,9 @@ as close to it as its planes allow, and a host's own cells are whatever convex s
   faces and the axes it always had), a prism over a convex polygon, a box with corners or
   edges cut by planes.
 - Regions have disjoint interiors and touch where two faces lie in one plane with opposite
-  normals, as before; ownership clips by the region's planes, as before; a cell's ray form
+  normals, as before; two regions whose interiors intersect in a positive volume are refused
+  where ownership is made, with an error that names both (two intersecting volumes are not a
+  legal framing: every surface point has one owner, and the first of two is never taken); ownership clips by the region's planes, as before; a cell's ray form
   enters and leaves by the region's planes, and the contract's questions do not change.
 - A box given as a box is the same region as before: every product of a scene of boxes is
   unchanged, to the bit where the path is the same. It keeps the axes it always had, and on

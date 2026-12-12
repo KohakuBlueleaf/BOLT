@@ -45,8 +45,13 @@ namespace bolt {
     // surface given twice, section 2).
     void refuse_invalid(const Scene& scene);
 
+    // Refuses a scene with two regions whose interiors intersect in a positive volume
+    // (std::invalid_argument naming both): every surface point has one owner, and two
+    // intersecting volumes are not a legal framing. Regions that touch in a face are legal.
+    void refuse_overlapping_regions(const Scene& scene);
+
     // The pieces of every triangle in every region, by exact clipping with the region's
-    // planes. A two-sided surface lying in a face's plane is two one-sided surfaces: the
+    // planes (after refuse_overlapping_regions). A two-sided surface lying in a face's plane is two one-sided surfaces: the
     // cell each side looks out of owns that side (a piece whose corners are turned over
     // where it is the back), after the clipping to the region.
     Ownership own_scene(const Scene& scene);

@@ -28,6 +28,7 @@ namespace bolt {
             {"shading_bend_cosine", &Numerics::shading_bend_cosine, 1e-2},
             {"shading_raise_height", &Numerics::shading_raise_height, 1e-2},
             {"shading_raise_fraction", &Numerics::shading_raise_fraction, 0.9},
+            {"region_overlap_volume", &Numerics::region_overlap_volume, 1e-12},
             {"region_unit_length", &Numerics::region_unit_length, 1e-12},
             {"region_axes_orthogonal", &Numerics::region_axes_orthogonal, 1e-12},
             {"region_corner_determinant", &Numerics::region_corner_determinant, 1e-12},

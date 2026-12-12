@@ -210,7 +210,119 @@ namespace bolt {
         }
     }
 
+    void refuse_overlapping_regions(const Scene& s) {
+        const std::size_t count = s.regions.size();
+        // Each region as the planes of its faces (outward normal n, offset d = n . point), its
+        // scale and the box of its corners.
+        struct Planes {
+            std::vector<Vec3> n;
+            std::vector<Real> d;
+            Real scale = 0.0;
+            Vec3 lo{}, hi{};
+        };
+        std::vector<Planes> all(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const Region& r = s.regions[i];
+            Planes& pl = all[i];
+            pl.scale = region_scale(r);
+            bool first = true;
+            for (int f = 0; f < r.face_count(); ++f) {
+                const Region::Plane plane = r.plane(f);
+                pl.n.push_back(plane.normal);
+                pl.d.push_back(dot(plane.normal, plane.point));
+                for (const Vec3& v : r.polygon(f)) {
+                    pl.lo = first ? v : Vec3{std::min(pl.lo.x, v.x), std::min(pl.lo.y, v.y),
+                                             std::min(pl.lo.z, v.z)};
+                    pl.hi = first ? v : Vec3{std::max(pl.hi.x, v.x), std::max(pl.hi.y, v.y),
+                                             std::max(pl.hi.z, v.z)};
+                    first = false;
+                }
+            }
+        }
+        for (std::size_t a = 0; a < count; ++a) {
+            for (std::size_t b = a + 1; b < count; ++b) {
+                const Planes& A = all[a];
+                const Planes& B = all[b];
+                const Real scale = std::max(A.scale, B.scale);
+                const Real on = numerics().region_corner_distance * scale;
+                // Boxes of the corners that do not overlap by more than rounding: no volume.
+                if (!(A.lo.x < B.hi.x - on && B.lo.x < A.hi.x - on && A.lo.y < B.hi.y - on &&
+                      B.lo.y < A.hi.y - on && A.lo.z < B.hi.z - on && B.lo.z < A.hi.z - on)) {
+                    continue;
+                }
+                // The intersection of two convex regions is the convex polyhedron of all the
+                // planes: its corners are the points where three planes meet and every plane
+                // holds (to rounding). It has a positive volume iff its corners span space.
+                std::vector<Vec3> n = A.n;
+                std::vector<Real> d = A.d;
+                n.insert(n.end(), B.n.begin(), B.n.end());
+                d.insert(d.end(), B.d.begin(), B.d.end());
+                std::vector<Vec3> corners;
+                for (std::size_t i = 0; i < n.size(); ++i) {
+                    for (std::size_t j = i + 1; j < n.size(); ++j) {
+                        const Vec3 nij = cross(n[i], n[j]);
+                        for (std::size_t k = j + 1; k < n.size(); ++k) {
+                            const Real det = dot(n[k], nij);
+                            if (!(std::abs(det) > numerics().region_corner_determinant)) {
+                                continue;
+                            }
+                            const Vec3 x = (1.0 / det) * (d[i] * cross(n[j], n[k]) +
+                                                          d[j] * cross(n[k], n[i]) +
+                                                          d[k] * nij);
+                            bool holds = true;
+                            for (std::size_t p = 0; p < n.size() && holds; ++p) {
+                                holds = dot(n[p], x) - d[p] <= on;
+                            }
+                            if (holds) {
+                                corners.push_back(x);
+                            }
+                        }
+                    }
+                }
+                if (corners.size() < 4) {
+                    continue;
+                }
+                // The largest tetrahedron the corners make, by the farthest corner from the
+                // first, the farthest from that line, then the farthest from that plane.
+                const Vec3 p0 = corners[0];
+                Vec3 p1 = p0, p2 = p0;
+                Real best = 0.0;
+                for (const Vec3& c : corners) {
+                    if (length(c - p0) > best) {
+                        best = length(c - p0);
+                        p1 = c;
+                    }
+                }
+                best = 0.0;
+                for (const Vec3& c : corners) {
+                    const Real v = length(cross(p1 - p0, c - p0));
+                    if (v > best) {
+                        best = v;
+                        p2 = c;
+                    }
+                }
+                Real volume = 0.0;
+                for (const Vec3& c : corners) {
+                    volume = std::max(volume,
+                                      std::abs(dot(c - p0, cross(p1 - p0, p2 - p0))) / 6.0);
+                }
+                const Real small = std::min(A.scale, B.scale);
+                if (volume > numerics().region_overlap_volume * small * small * small) {
+                    const auto named = [&](std::size_t i) {
+                        return "region " + std::to_string(i) + " (" + s.regions[i].name + ")";
+                    };
+                    throw std::invalid_argument(
+                        "scene " + s.name + ": " + named(a) + " and " + named(b) +
+                        " overlap in a positive volume: two intersecting volumes are not a "
+                        "legal framing (every surface point has one owner); regions may "
+                        "touch in a face");
+                }
+            }
+        }
+    }
+
     Ownership own_scene(const Scene& s) {
+        refuse_overlapping_regions(s);
         refuse_invalid(s);
         guard::CellScope scope;
         const std::vector<int> plane = plane_groups(s);

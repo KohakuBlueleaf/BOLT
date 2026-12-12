@@ -43,6 +43,10 @@ namespace bolt {
         // above (in (0, 1): a reflection of a viewer at the horizon is not asked higher
         // than the viewer).
         Real shading_raise_fraction;
+        // Two regions overlap (ownership refuses the scene): the volume of their
+        // intersection, relative to the cube of the smaller region's scale, is above this
+        // (a touching face has none).
+        Real region_overlap_volume;
         // A region plane's normal and u count as unit vectors (|length - 1|
         // at most this).
         Real region_unit_length;
