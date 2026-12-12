@@ -126,8 +126,10 @@ namespace bolt {
                                                    static_cast<std::uint64_t>(batch + 1)));
                 lamp_detail::Follower follower(carrier, scene, locators, channels, lc, &arrays);
                 follower.set_chosen(counts.by_lines.empty() ? nullptr : &counts.by_lines);
+                // Standalone tallies have no builder table. A null table asks
+                // the follower for the setting's no-beam share, not a row lookup.
                 follower.set_labels(counts.share,
-                                    &counts.cell_share,
+                                    counts.cell_share.r.empty() ? nullptr : &counts.cell_share,
                                     &counts.lamp_share);
                 follower.set_landing(landing.get(), counts.fine);
                 follower.set_source_carriers(&counts.source_carriers);

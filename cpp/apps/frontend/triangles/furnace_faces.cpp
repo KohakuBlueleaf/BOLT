@@ -247,6 +247,10 @@ int main(int argc, char** argv) {
                 mean3(tally.ledger.lost), mean3(tally.ledger.unresolved),
                 tally.ledger.unresolved_lines);
 
+    if (faces.empty()) {
+        std::printf("faces held 0: no transmitting or medium region; face statistics unavailable\n");
+        return 0;
+    }
     // The flux across each face against its measure (the furnace's value), a channel each
     // but reported in the mean; z in the tally's standard errors.
     struct Row {
