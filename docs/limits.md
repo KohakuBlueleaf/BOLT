@@ -18,6 +18,14 @@ makes where it is met, or a statement of `implementation.md` (section 12 lists t
 - **Cutting found scenes.** A scene comes with its regions; cutting a found scene into cells is not part of
   the algorithm.
 
+- **A parallel source's lines.** The aim: the flux that every receiving face bin gets from a parallel source
+  approaches the integral of the bin's projected measure, independent of any common rotation of the source's
+  lattice. The first version only turns the lattice's two axes by a fixed irrational slope (`transport_binding.md`),
+  which decorrelates a finite lattice from aligned thin strips and guarantees neither isotropy nor cover. The
+  two forms that do not rest on an angle are not built: the beam cut against each bin's first visible support
+  and shared by the measure of the intersection; and, where no geometry is lent, a uniformly random phase and
+  azimuth per beam, which is invariant under rotation in distribution.
+
 ## Refused at load (glTF)
 
 Sparse accessors, morph targets, vertex colours, skins, a required extension that is not read, a textured

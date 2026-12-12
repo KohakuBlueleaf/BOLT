@@ -75,12 +75,12 @@ with its `.regions` file beside it, that you give the path of; the other sevente
 
 One row a picture of the gallery: the picture against the reference (the mean of the picture over the
 mean of the reference, and the error of blocks of 8 x 8 pixels as a share of the reference's mean) and
-the line segments the run made a pixel, beside the segments a pixel of one batch of the reference. The
+the line segments the run made a pixel, beside the segments a pixel of path tracing at one sample. The
 table is made by `tools/results_table.py` from a run folder and a reference folder; the same table, with
 the method, is in [`docs/results.md`](docs/results.md).
 
 <!-- BEGIN results -->
-| picture | mean against the reference | block error | traced segments a pixel | the reference path tracer's segments a pixel |
+| picture | mean against the reference | block error | traced segments a pixel | the reference path tracer's segments a pixel a sample |
 | --- | --- | --- | --- | --- |
 | blog_mirror | | | | |
 | blog_spheres | | | | |
@@ -104,9 +104,9 @@ the method, is in [`docs/results.md`](docs/results.md).
 
 *The rows are filled by `tools/results_table.py` from the first version's final run.*
 
-The reference is made by the same program with every operator traced by lines (`read_scene read=lines
-share=rays e=0`: path tracing under the cell contract), many batches with independent random streams
-averaged by `read_combine`, with the standard error of each pixel.
+The reference is the cell-free path tracer (`render_control`, which traces the scene's own triangles and
+materials with no cell): many batches with independent random streams, added by `read_combine` into one
+picture with the standard error of each pixel.
 
 ## Layout
 

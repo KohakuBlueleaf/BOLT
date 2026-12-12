@@ -28,6 +28,11 @@ Every stage writes its product under a name into one registry (`cpp/include/bolt
 and a later stage looks it up; the specification of each stage is a section of `implementation.md`: the
 interface 3, the empty space 4, the unified cell 5, the solve 6, the read 7.
 
+Four short specifications refine single places, by the stage they belong to. Solve and the lamp side:
+`field_in.md` (a relation line that lands on an in-entry) and `transport_binding.md` (binding and
+transporting fields, the launch ledger, the parallel source's lattice). Read: `coverage.md` (the finite
+coverage of the parallel gather) and `furnace.md` (the direct term of a finite bin).
+
 ## The questions of the cell contract and who answers them
 
 A unified cell answers eight questions (`cpp/include/bolt/unified/unified_cell.hpp`): where it is
