@@ -79,6 +79,10 @@ namespace bolt {
         // nodes of their patch, and the events that could not (no patch, or a node of the cell is outside
         // the patch: they gather at their own point).
         long gather_nodes_made = 0, gather_node_lookups = 0, gather_node_events = 0, gather_node_misses = 0;
+        // The forms of the gather (GatherForm): nodes cut (found by the detector, or shared by their edge),
+        // nodes the form could not decide (given to lines), the lines sent inside cut nodes, and the look-ups
+        // of the finer lattice's rasters.
+        long gather_cut = 0, gather_undecided = 0, gather_sub_lines = 0, gather_fine_lookups = 0;
         // By cell: the events read by look-up, the events read by lines, the camera lines that
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
@@ -141,6 +145,10 @@ namespace bolt {
             gather_lookups += o.gather_lookups;
             gather_fallback_lines += o.gather_fallback_lines;
             gather_unknown += o.gather_unknown;
+            gather_cut += o.gather_cut;
+            gather_undecided += o.gather_undecided;
+            gather_sub_lines += o.gather_sub_lines;
+            gather_fine_lookups += o.gather_fine_lookups;
             gather_nodes_made += o.gather_nodes_made;
             gather_node_lookups += o.gather_node_lookups;
             gather_node_events += o.gather_node_events;

@@ -1055,32 +1055,16 @@ namespace bolt {
             return true;
         }
         const std::vector<DirectionNode>& nodes = field_->nodes();
-        for (std::size_t k = 0; k < nodes.size(); ++k) {
-            if (!(largest(w[k]) > 0.0)) {
-                continue;
-            }
-            r.stats->gather_lookups += 1;
-            Colour light{};
-            const int state = fragment_beyond(static_cast<int>(k), xw, &light);
-            if (state == 0) {
-                *sum = *sum + (p.weight * w[k]) * light;
-                continue;
-            }
-            if (state == 2) {
-                // The node's line leaves the scene: its light is the environment's radiance toward the
-                // node where the event's own source term has not taken that source, nothing otherwise;
-                // no line is followed.
-                *sum = *sum + (p.weight * w[k]) * escape_[k];
-                continue;
-            }
-            // The line of this node lands on a fragment that is not a terminal (a branch or a narrow lobe's
-            // line goes on from it): it is followed by one line from the event, the reference realisation.
+        const std::size_t nd = nodes.size();
+        // A line from the event along `direction` with the weight `weight`, carried to its next event by the
+        // read's own code (the reference realisation, one line of the lattice).
+        const auto line_from = [&](Vec3 direction, Colour weight, std::uint64_t key) {
             Packet child = p;
             child.at = Packet::At::LEAVE;
             child.point = xw;
-            child.direction = nodes[k].direction;
+            child.direction = direction;
             child.handle = a.handle;
-            child.weight = p.weight * w[k];
+            child.weight = weight;
             child.connected = static_cast<bool>(c.rays.kernel);
             child.reader = true;
             child.fragment_root = false;
@@ -1088,9 +1072,157 @@ namespace bolt {
             child.mapped_taken = took_maps;
             child.origin_weight = p.weight;
             child.since = 0.0;
-            child.key = mix64(p.key ^ (KEY_LATTICE * (1 + static_cast<std::uint64_t>(k))));
+            child.key = key;
             r.stack.push_back(child);
-            r.stats->gather_fallback_lines += 1;
+        };
+        // The value of every node along its centre: 0 landed (`light`), 1 a marked fragment (a line), 2 the line
+        // leaves the scene (`light` the environment's), -1 no weight.
+        std::vector<Colour> light(nd);
+        std::vector<int> state(nd, -1);
+        Colour gathered{};
+        for (std::size_t k = 0; k < nd; ++k) {
+            if (!(largest(w[k]) > 0.0)) {
+                continue;
+            }
+            r.stats->gather_lookups += 1;
+            state[k] = fragment_beyond(static_cast<int>(k), xw, &light[k]);
+            if (state[k] == 2) {
+                light[k] = escape_[k];
+            }
+            if (state[k] != 1) {
+                gathered = gathered + (p.weight * w[k]) * light[k];
+            }
+        }
+        // The form (gform): which nodes are cut by an edge, and what replaces their centre's value.
+        const GatherForm form = options_.gather_form;
+        std::vector<char> cut(nd, 0);  // 1: refined by the form (LEVELS' children, LINES' lines); 2: SHARE's undecided
+        if (form != GatherForm::POINT) {
+            for (std::size_t k = 0; k < nd; ++k) {
+                if (state[k] != 0) {
+                    continue;
+                }
+                const Real width = std::sqrt(nodes[k].solid_angle);
+                GatherExposure exposure;
+                if (form == GatherForm::SHARE || options_.gather_detect == GatherDetect::MAP) {
+                    field_->exposure(static_cast<int>(k), xw, width, &exposure);
+                }
+                if (form == GatherForm::SHARE) {
+                    if (exposure.state == GatherExposure::State::SHARED &&
+                        !field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(exposure.far)].marked) {
+                        // One straight edge in the node: the share of the node on each side.
+                        const GatherFragment& across =
+                            field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(exposure.far)];
+                        light[k] = exposure.share * light[k] + (1.0 - exposure.share) * across.light;
+                        r.stats->gather_cut += 1;
+                    } else if (exposure.state != GatherExposure::State::NONE) {
+                        cut[k] = 2;
+                        r.stats->gather_undecided += 1;
+                    }
+                    continue;
+                }
+                bool is_cut = false;
+                if (options_.gather_detect == GatherDetect::MAP) {
+                    is_cut = exposure.state != GatherExposure::State::NONE;
+                } else {
+                    // The read's inequality: the node differs from a neighbouring one by more than e times the
+                    // event's gathered sum (the node's own share of the sum against it).
+                    for (const int j : neighbours_[k]) {
+                        if (state[static_cast<std::size_t>(j)] != 0) {
+                            continue;
+                        }
+                        const Colour difference = channel_abs(light[k] - light[static_cast<std::size_t>(j)]);
+                        if (largest(p.weight * w[k]) * largest(difference) > options_.e * largest(gathered)) {
+                            is_cut = true;
+                            break;
+                        }
+                    }
+                }
+                if (is_cut) {
+                    cut[k] = 1;
+                    r.stats->gather_cut += 1;
+                }
+            }
+        }
+        const int gk = options_.gather_k;
+        for (std::size_t k = 0; k < nd; ++k) {
+            if (state[k] < 0) {
+                continue;
+            }
+            const std::uint64_t key = mix64(p.key ^ (KEY_LATTICE * (1 + static_cast<std::uint64_t>(k))));
+            if (state[k] == 2) {
+                // The node's line leaves the scene: its light is the environment's radiance toward the node where
+                // the event's own source term has not taken that source, nothing otherwise; no line is followed.
+                *sum = *sum + (p.weight * w[k]) * light[k];
+                continue;
+            }
+            if (state[k] == 1) {
+                // The line lands on a fragment that is not a terminal (a branch or a narrow lobe's line goes on
+                // from it): one line from the event.
+                line_from(nodes[k].direction, p.weight * w[k], key);
+                r.stats->gather_fallback_lines += 1;
+                continue;
+            }
+            if (cut[k] == 0) {
+                *sum = *sum + (p.weight * w[k]) * light[k];
+                continue;
+            }
+            if (cut[k] == 1 && form == GatherForm::LEVELS && fine_ != nullptr && gk >= 1) {
+                // The four children of the lattice of twice the side, each by its own raster, the node's weight
+                // shared among them by their own density times solid angle.
+                const int fine_k = 2 * gk;
+                const int face = static_cast<int>(k) / (gk * gk), rest = static_cast<int>(k) % (gk * gk);
+                const int ci = rest % gk, cj = rest / gk;
+                int child[4];
+                Colour measure[4];
+                Colour total{};
+                bool known_children = true;
+                for (int q = 0; q < 4 && known_children; ++q) {
+                    const int fi = 2 * ci + q % 2, fj = 2 * cj + q / 2;
+                    child[q] = face * fine_k * fine_k + fj * fine_k + fi;
+                    const DirectionNode& fn = fine_->nodes()[static_cast<std::size_t>(child[q])];
+                    const LawDensity d = c.rays.density(a.handle, c.placement.to_local_direction(fn.direction));
+                    known_children = d.known;
+                    measure[q] = fn.solid_angle * d.value;
+                    total = total + measure[q];
+                }
+                if (known_children && largest(total) > 0.0) {
+                    for (int q = 0; q < 4; ++q) {
+                        const Colour wq = ratio(w[k] * measure[q], total);
+                        if (!(largest(wq) > 0.0)) {
+                            continue;
+                        }
+                        r.stats->gather_fine_lookups += 1;
+                        Colour lq{};
+                        const std::size_t fq = static_cast<std::size_t>(child[q]);
+                        const int sq = fragment_beyond_in(*fine_, child[q], xw, &lq);
+                        if (sq == 0) {
+                            *sum = *sum + (p.weight * wq) * lq;
+                        } else if (sq == 2) {
+                            *sum = *sum + (p.weight * wq) * escape_fine_[fq];
+                        } else {
+                            line_from(fine_->nodes()[fq].direction, p.weight * wq, mix64(key ^ (fq + 1)));
+                            r.stats->gather_fallback_lines += 1;
+                        }
+                    }
+                    continue;
+                }
+            }
+            // LINES (and SHARE's undecided nodes, and LEVELS where the finer lattice is not there): gather_m x
+            // gather_m regular lines inside the node's solid angle, each with the share 1 / m^2 of the node's
+            // weight, each carried to its next event.
+            const int m = std::max(options_.gather_m, 1);
+            const int face = static_cast<int>(k) / (gk * gk), rest = static_cast<int>(k) % (gk * gk);
+            const PencilView& view = cube_.views[static_cast<std::size_t>(face)];
+            for (int sb = 0; sb < m; ++sb) {
+                for (int sa = 0; sa < m; ++sa) {
+                    const Real ia = static_cast<Real>(rest % gk) - 0.5 + (sa + 0.5) / m;
+                    const Real ib = static_cast<Real>(rest / gk) - 0.5 + (sb + 0.5) / m;
+                    const Vec3 direction = view.direction(view.coord_a(ia), view.coord_b(ib));
+                    line_from(direction, (1.0 / static_cast<Real>(m * m)) * (p.weight * w[k]),
+                              mix64(key ^ static_cast<std::uint64_t>(1 + sa + m * sb)));
+                    r.stats->gather_sub_lines += 1;
+                }
+            }
         }
         return true;
     }
@@ -1099,12 +1231,12 @@ namespace bolt {
     // takes it (the reference cell's layer, the neighbours' within the depth test). 0: the light is given; 1:
     // the node's line must be followed by lines (the reference fragment is marked: not an integrating event);
     // 2: nothing lies beyond (the line leaves the scene).
-    int Reader::fragment_beyond(int k, Vec3 x, Colour* light) const {
+    int Reader::fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light) const {
         GatherBeyond beyond;
-        if (!field_->beyond(k, x, &beyond)) {
+        if (!f.beyond(k, x, &beyond)) {
             return 2;
         }
-        const std::vector<GatherFragment>& frags = field_->fragments(k);
+        const std::vector<GatherFragment>& frags = f.fragments(k);
         int ref = 0;
         for (int t = 1; t < beyond.count; ++t) {
             if (beyond.weight[t] > beyond.weight[ref]) {
@@ -1129,6 +1261,10 @@ namespace bolt {
         }
         *light = (1.0 / used) * sum;
         return 0;
+    }
+
+    int Reader::fragment_beyond(int k, Vec3 x, Colour* light) const {
+        return fragment_beyond_in(*field_, k, x, light);
     }
 
     // The weights w_c(x, d) of the gather (see Reader::gather): the cell's field-law density toward each
@@ -1461,10 +1597,10 @@ namespace bolt {
         return true;
     }
 
-    Colour Reader::fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats, bool* marked,
-                                  bool* missed) const {
-        const GatherFragment& fragment = field_->fragments(node)[static_cast<std::size_t>(index)];
-        const Vec3 d = field_->nodes()[static_cast<std::size_t>(node)].direction;
+    Colour Reader::fragment_light(const GatherField& f, int node, long index, Vec3 point, int pass, ReadStats* stats,
+                                  bool* marked, bool* missed) const {
+        const GatherFragment& fragment = f.fragments(node)[static_cast<std::size_t>(index)];
+        const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
         const UnifiedCell& cell = carrier_.cell(fragment.cell);
         Run r;
         r.stats = stats;
@@ -1493,7 +1629,7 @@ namespace bolt {
         // cell's interior is asked from a point a little before it, inside the region.
         const Vec3 local = cell.placement.to_local(point);
         const Vec3 local_d = cell.placement.to_local_direction(d);
-        const Real tolerance = numerics().gather_in_face * field_->radius();
+        const Real tolerance = numerics().gather_in_face * f.radius();
         int in_face = -1;
         for (std::size_t f = 0; f < cell.geometry.faces.size() && in_face < 0; ++f) {
             const FaceGeometry& face = cell.geometry.faces[f];
@@ -1509,7 +1645,7 @@ namespace bolt {
             p.point = point;
         } else {
             p.at = Packet::At::INSIDE;
-            p.point = point - (numerics().gather_start_back * field_->radius()) * d;
+            p.point = point - (numerics().gather_start_back * f.radius()) * d;
         }
         r.stack.push_back(p);
         Colour L{};
@@ -1521,6 +1657,69 @@ namespace bolt {
         *marked = r.marked;
         *missed = r.missed;
         return (r.marked || r.missed) ? Colour{} : L;
+    }
+
+    // The light of a node whose line leaves the scene: the environment's radiance toward the node where no source
+    // term takes that source (a source with no `toward`), else nothing.
+    std::vector<Colour> Reader::escape_of(const GatherField& f) const {
+        std::vector<Colour> out(f.nodes().size(), Colour{});
+        if (empty_ >= 0 && carrier_.cell(empty_).rays.present() && carrier_.cell(empty_).source.present() &&
+            !carrier_.cell(empty_).source.toward) {
+            const UnifiedCell& em = carrier_.cell(empty_);
+            for (std::size_t k = 0; k < out.size(); ++k) {
+                const Vec3 d = f.nodes()[k].direction;
+                Line line;
+                line.start = Line::Start::INSIDE;
+                line.carries = Line::Carries::RADIANCE;
+                line.weight = Colour{1.0, 1.0, 1.0};
+                line.origin = em.placement.to_local(f.centre() + (static_cast<Real>(2.0) * f.radius()) * d);
+                line.direction = em.placement.to_local_direction(d);
+                Discard none;
+                const Answer answer = em.rays.answer(line, none);
+                if (answer.kind == Answer::Kind::EMIT) {
+                    out[k] = answer.radiance;
+                }
+            }
+        }
+        return out;
+    }
+
+    // One pass over the fragments of `f`: pass 1 the light of the solution, pass k + 1 the gather over the pass
+    // before (the values go to `next`; GatherField::commit_pass makes them the current ones).
+    void Reader::build_pass(GatherField& f, int pass) {
+        const int node_count = static_cast<int>(f.nodes().size());
+        const int side = f.cells_a_side();
+#pragma omp parallel
+        {
+            ReadStats local;
+#pragma omp for schedule(dynamic, 1)
+            for (int k = 0; k < node_count; ++k) {
+                std::vector<GatherFragment>& frags = f.fragments(k);
+                const PencilView& v = f.view(k);
+                const Vec3 d = f.nodes()[static_cast<std::size_t>(k)].direction;
+                for (long cell = 0; cell < static_cast<long>(side) * side; ++cell) {
+                    const int i = static_cast<int>(cell % side), j = static_cast<int>(cell / side);
+                    const Vec3 start = v.start(v.coord_a(i), v.coord_b(j));
+                    for (long g = f.first_of(k, cell); g < f.first_of(k, cell + 1); ++g) {
+                        GatherFragment& fragment = frags[static_cast<std::size_t>(g)];
+                        if (fragment.absorbs || (pass > 1 && fragment.marked)) {
+                            fragment.next = Colour{};
+                            continue;
+                        }
+                        bool marked = false, missed = false;
+                        fragment.next = fragment_light(f, k, g, start + fragment.depth * d, pass, &local, &marked, &missed);
+                        local.gather_answers += 1;
+                        local.gather_missed += missed ? 1 : 0;
+                        if (pass == 1) {
+                            fragment.marked = marked;
+                            local.gather_marked += marked ? 1 : 0;
+                        }
+                    }
+                }
+            }
+#pragma omp critical
+            build_stats_.add(local);
+        }
     }
 
     // The gather's lattice of directions, the layered rasters and the light of every fragment, made once
@@ -1553,64 +1752,45 @@ namespace bolt {
             field_.reset();
             return;
         }
-        // The light of a node whose line leaves the scene: the environment's radiance toward the node where
-        // no source term takes that source (a source with no `toward`), else nothing.
-        escape_.assign(field_->nodes().size(), Colour{});
-        if (empty_ >= 0 && carrier_.cell(empty_).rays.present() && carrier_.cell(empty_).source.present() &&
-            !carrier_.cell(empty_).source.toward) {
-            const UnifiedCell& em = carrier_.cell(empty_);
-            for (std::size_t k = 0; k < escape_.size(); ++k) {
-                const Vec3 d = field_->nodes()[k].direction;
-                Line out;
-                out.start = Line::Start::INSIDE;
-                out.carries = Line::Carries::RADIANCE;
-                out.weight = Colour{1.0, 1.0, 1.0};
-                out.origin = em.placement.to_local(field_->centre() + (static_cast<Real>(2.0) * field_->radius()) * d);
-                out.direction = em.placement.to_local_direction(d);
-                Discard none;
-                const Answer answer = em.rays.answer(out, none);
-                if (answer.kind == Answer::Kind::EMIT) {
-                    escape_[k] = answer.radiance;
+        escape_ = escape_of(*field_);
+        cube_ = cube_pencil(Vec3{0.0, 0.0, 0.0}, options_.gather_k);
+        // The forms of the gather that need more than the lattice (gform): LEVELS the rasters of the lattice of
+        // twice the side (gone when its fragments do not fit), VALUE-detected forms the neighbours of each node.
+        fine_.reset();
+        escape_fine_.clear();
+        if (options_.gather_form == GatherForm::LEVELS) {
+            fine_ = std::make_unique<GatherField>(carrier_, direction_lattice(2 * options_.gather_k), cells,
+                                                  options_.gather_max_fragments);
+            if (!fine_->usable()) {
+                fine_.reset();
+            } else {
+                escape_fine_ = escape_of(*fine_);
+            }
+        }
+        neighbours_.assign(field_->nodes().size(), {});
+        if (options_.gather_form != GatherForm::POINT && options_.gather_detect == GatherDetect::VALUE) {
+            const std::vector<DirectionNode>& nodes = field_->nodes();
+            for (std::size_t k = 0; k < nodes.size(); ++k) {
+                const Real reach = std::cos(static_cast<Real>(1.5) * std::sqrt(nodes[k].solid_angle));
+                for (std::size_t j = 0; j < nodes.size(); ++j) {
+                    if (j != k && dot(nodes[k].direction, nodes[j].direction) > reach) {
+                        neighbours_[k].push_back(static_cast<int>(j));
+                    }
                 }
             }
         }
-        build_stats_.gather_raster_cells = field_->raster_cells();
-        build_stats_.gather_fragments = field_->fragment_count();
-        const int node_count = static_cast<int>(field_->nodes().size());
-        const int side = field_->cells_a_side();
+        build_stats_.gather_raster_cells = field_->raster_cells() + (fine_ ? fine_->raster_cells() : 0);
+        build_stats_.gather_fragments = field_->fragment_count() + (fine_ ? fine_->fragment_count() : 0);
         for (int pass = 1; pass <= options_.push; ++pass) {
-#pragma omp parallel
-            {
-                ReadStats local;
-#pragma omp for schedule(dynamic, 1)
-                for (int k = 0; k < node_count; ++k) {
-                    std::vector<GatherFragment>& frags = field_->fragments(k);
-                    const PencilView& v = field_->view(k);
-                    const Vec3 d = field_->nodes()[static_cast<std::size_t>(k)].direction;
-                    for (long cell = 0; cell < static_cast<long>(side) * side; ++cell) {
-                        const int i = static_cast<int>(cell % side), j = static_cast<int>(cell / side);
-                        const Vec3 start = v.start(v.coord_a(i), v.coord_b(j));
-                        for (long f = field_->first_of(k, cell); f < field_->first_of(k, cell + 1); ++f) {
-                            GatherFragment& g = frags[static_cast<std::size_t>(f)];
-                            if (g.absorbs || (pass > 1 && g.marked)) {
-                                g.next = Colour{};
-                                continue;
-                            }
-                            bool marked = false, missed = false;
-                            g.next = fragment_light(k, f, start + g.depth * d, pass, &local, &marked, &missed);
-                            local.gather_answers += 1;
-                            local.gather_missed += missed ? 1 : 0;
-                            if (pass == 1) {
-                                g.marked = marked;
-                                local.gather_marked += marked ? 1 : 0;
-                            }
-                        }
-                    }
-                }
-#pragma omp critical
-                build_stats_.add(local);
+            // The coarse and the finer field in step: both gather over the pass before.
+            build_pass(*field_, pass);
+            if (fine_) {
+                build_pass(*fine_, pass);
             }
             field_->commit_pass();
+            if (fine_) {
+                fine_->commit_pass();
+            }
         }
         build_patches();
     }

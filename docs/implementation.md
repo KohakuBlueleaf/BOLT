@@ -2379,6 +2379,29 @@ of it (never across a silhouette); a node that lands on a marked fragment is fol
 (`gather_fallback_lines`); a node whose line leaves the scene is followed by none: its light is the environment's radiance toward
 the node where no source term of the event takes that source (a source with no `toward`), nothing otherwise.
 
+**The forms of the gather (`gform`, each tested separately; the default is `point`).** The gather is `E(x) = sum_d w_d B(y_d, d)`;
+a node stands for a solid angle `4 pi / N` and takes the value along its centre. Where a silhouette edge of a nearer object (the two
+sides differ by `dB`) crosses a node, the true value is `f B_near + (1 - f) B_far`, `f` the node's share on the near side, and the
+centre's side is wrong by `w K dB (f - [the centre's side])`: a step along the object's projection along `d`, so `N` overlapping
+outlines of height contrast x cos x 4 / N (7.9, 2.1, 0.87 % at 24, 96, 384 nodes). The forms:
+`point` the node's centre. `share` (the node's EXPOSED SHARE): in the node's raster the first fragment beyond the point in the cell
+nearest the point's line and in its eight neighbours; a neighbour whose first fragment is not one surface with it (a depth apart by
+more than `gather_blend_cells` cells, or none) is a change, its edge at the middle between the two cells' centres, at the distance
+`s` from the point's projection (positive on the centre's side) and the depth `D` across it; a turn of the direction by `delta` inside
+the node moves the edge by `D delta` relative to the point, so the node's share on the centre's side is
+`f = clamp(1/2 + s / (D h), 0, 1)`, `h = sqrt(solid angle)`, and its value `f B(centre's fragment) + (1 - f) B(the fragment across)`
+(`GatherField::exposure`; nothing is kept beyond the rasters). Exact for one straight edge in the node; two changes of different
+directions inside it (the node is covered when `s < D h / 2`), a change into nothing, or a marked fragment across: UNDECIDED, given to
+`lines`. `levels`: the rasters of the lattice of twice the side are built too (SPACE, in step with the coarse ones: both gather over
+the pass before); a node that is cut is replaced by its four children, each by its own raster, the node's weight shared among them by
+their own density times solid angle; the finer look-ups only for cut nodes (counted). `lines`: a cut node sends `gm x gm` regular lines
+inside its solid angle (by the direction cube's view), each with the weight `w / gm^2`, each carried to its next event as `gather=lines`.
+`gdetect` finds a node cut for `levels` and `lines`: `map` geometrically (the same exposure test: the first fragment beyond the point
+in this cell and its neighbours' are not one surface at one depth) and `value` by the read's inequality (the node differs from a
+neighbouring node, one within one and a half node widths, by more than `e` times the event's gathered sum). `share` uses neither. The
+forms act at the pixel's own point (`nodes=0`); the nodes of `nodes=M` keep the centre's value. The statistics line prints, a pixel:
+nodes cut, nodes undecided, sub-lines sent, finer look-ups.
+
 **E. The expansion count** is a number of passes over the fragments: `B_1` the answer on the solution, `B_{k+1}` the fragment's
 emission and landed light plus the gather of its own point over `B_k` (the same maps, `Reader::build_gather`); the camera reads
 `B_push`. A line that a fragment takes by lines (a marked next fragment) reads the solution at its end, whatever the pass.

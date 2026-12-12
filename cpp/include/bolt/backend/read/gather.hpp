@@ -58,6 +58,15 @@ namespace bolt {
         Real weight[4]{};
     };
 
+    // What the raster says of a node at a point (GatherField::exposure): NONE no change of the first fragment inside
+    // the node, SHARED one straight edge inside it (the share of the node on the centre's fragment's side is
+    // `share`, the fragment across is `far`), UNDECIDED more than one edge, or an edge into nothing.
+    struct GatherExposure {
+        enum class State { NONE, SHARED, UNDECIDED } state = State::NONE;
+        long far = -1;
+        Real share = 1.0;
+    };
+
     class GatherField {
     public:
         // The rasters of the lent triangles of `carrier`'s cells for every node, `cells` raster
@@ -97,6 +106,10 @@ namespace bolt {
         // the line leaves the scene there (or the raster has nothing beyond).
         bool beyond(int node, Vec3 x, GatherBeyond* out) const;
 
+        // The exposure of node k at the world point x, `width` the node's angular width (the square root of its
+        // solid angle); false: the raster has nothing beyond the point in its nearest cell.
+        bool exposure(int node, Vec3 x, Real width, GatherExposure* out) const;
+
         // Makes the passes' values the current ones (light = next).
         void commit_pass();
 
@@ -108,6 +121,7 @@ namespace bolt {
             std::vector<GatherFragment> fragments;
         };
         void rasterise(int node);
+        long first_in_cell(int node, int i, int j, Vec3 x, Real depth_x, bool has_want, Real want) const;
 
         std::vector<DirectionNode> nodes_;
         int cells_ = 0;

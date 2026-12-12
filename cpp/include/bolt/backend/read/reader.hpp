@@ -45,6 +45,21 @@ namespace bolt {
     // a direction (gather.hpp).
     enum class GatherMode { LINES, RASTER };
 
+    // The form of the gather's sum over the direction nodes (implementation 7.1.1), each a value of the key
+    // `gform`, tested separately: POINT a node stands for the value along its centre (the form of the first
+    // write); SHARE a node cut by one edge of a nearer object takes the share of its solid angle on each side
+    // (exact for one straight edge); LEVELS a cut node is replaced by its four children of the lattice of twice
+    // the side, each by its own raster; LINES a cut node sends `gather_m` x `gather_m` regular lines inside its
+    // solid angle, each carried to its next event. A node SHARE cannot decide (two edges, a change into
+    // nothing, a marked fragment across) goes to LINES.
+    enum class GatherForm { POINT, SHARE, LEVELS, LINES };
+
+    // How a node is found cut (LEVELS and LINES): MAP geometrically (in the node's raster the first fragment
+    // beyond the point and its neighbours' are not one surface at one depth: the test of the lamp's maps for a
+    // lattice cell that cannot be decided); VALUE by the read's inequality (the node's value differs from a
+    // neighbouring node's by more than `e` times the event's gathered sum).
+    enum class GatherDetect { MAP, VALUE };
+
     // The names of the two products of a cell that carry the arrival at its patches (the
     // contract of a kind that computes its operator by the formula): the field-carried and the
     // line-carried irradiance, the same unknowns.
@@ -78,6 +93,9 @@ namespace bolt {
         // the gather is evaluated at, 0: every pixel's own point, m: a lattice of m x m points on a
         // visible patch, interpolated to the pixels (the value of an event is made once and shared).
         GatherMode gather = GatherMode::LINES;
+        GatherForm gather_form = GatherForm::POINT;
+        GatherDetect gather_detect = GatherDetect::MAP;
+        int gather_m = 2;
         int gather_k = 4, gather_cells = 0, nodes = 0;
         long gather_max_fragments = 40000000;
         // The run's key of the random numbers.
@@ -194,8 +212,8 @@ namespace bolt {
         // emission, landed light, the gather over the pass before). `marked`: the event is not terminal.
         // `missed`: the run did not return an event at the fragment's own surface (counted and reported,
         // never followed on).
-        Colour fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats, bool* marked,
-                              bool* missed) const;
+        Colour fragment_light(const GatherField& f, int node, long index, Vec3 point, int pass, ReadStats* stats,
+                              bool* marked, bool* missed) const;
 
         // A patch: the coplanar triangles of one cell joined across shared edges (at least two), with the
         // frame (origin, unit axes eu, ev, normal) and the rectangle [u0, u1] x [v0, v1] of its corners in it.
@@ -227,6 +245,13 @@ namespace bolt {
         // 0: the light of the fragment beyond; 1: the next fragment is not a terminal (the node's line is
         // followed by lines); 2: nothing lies beyond (the line leaves the scene: `escape_`, no line).
         int fragment_beyond(int k, Vec3 x, Colour* light) const;
+        // The same on the field `f` (the coarse lattice or the finer one of the form LEVELS).
+        int fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light) const;
+        // The radiance of the environment toward each direction of `f` where no event's source term takes it.
+        std::vector<Colour> escape_of(const GatherField& f) const;
+        // The passes over the fragments of `f` (one pass at a time: build_gather runs the coarse and the finer
+        // field in step, so that a pass gathers over the pass before in both).
+        void build_pass(GatherField& f, int pass);
         // Radiance of the field at an entry: flux over the cell's measure.
         Colour radiance(const std::vector<Colour>& field, int cell, bool in,
                         int local) const;
@@ -249,6 +274,14 @@ namespace bolt {
         // term of an event takes that source (a source with no `toward`), else 0: the light of a node whose
         // line leaves the scene.
         std::vector<Colour> escape_;
+        // The form LEVELS: the lattice of twice the side, its escape light; and by node of the coarse
+        // lattice, the nodes within one and a half node widths (the detector VALUE compares with them).
+        std::unique_ptr<GatherField> fine_;
+        std::vector<Colour> escape_fine_;
+        std::vector<std::vector<int>> neighbours_;
+        // The six views of the direction cube of the lattice (the node k = face * gk^2 + j * gk + i is the
+        // cell (i, j) of view `face`): the lines inside a cut node are placed by them.
+        Pencil cube_;
         // The gather's lattice of directions and rasters (built by build_gather), and what building
         // them counted.
         std::unique_ptr<GatherField> field_;
