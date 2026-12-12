@@ -73,7 +73,7 @@ line says what the folder holds, from its headers.
 | `backend/frame` | the back end's frame and its one entry: unified cells to the solved field, each other operation a stage once before or once after the loop; the registry of named products, the cost by stage, the deferred correction |
 | `backend/pencil` | a pencil of regular lines (the camera's, a light's) and its visibility map, by lines and by raster of the lent triangles, and the look-up in it |
 | `earlier/read` | the reference path tracer: the control (path tracing over all surfaces), the traced estimator through the cells, the light particles and their count by entry, the stored reference of a scene, the caustic's truth |
-| `apps/common` | what the programs share: the launcher (`--dtype`) and `read_setup.hpp` (the key table of the read programs) |
+| `apps/common` | what the programs share: the launcher (`--dtype`); the read programs' keys (`read_keys.hpp`: the key table, the parsing and the refusals) and frame (`read_frame.hpp`: the scene cut into cells, solved once, the read's inputs and options); the toy scenes' expected lines (`toy_expected.hpp`); the stage log (`progress.hpp`); the `cam=` key (`camera_key.hpp`) |
 
 A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
 module, one a stage, `checks/<path>/` its checks, one program an identity (`checks/common/` and
@@ -95,7 +95,7 @@ the base, the front end's kinds, the back end's stages, then the reference path 
 marks the programs of `earlier/read` (`earlier`) and those outside `earlier/` that use it
 (`uses earlier`). The usage is the line the program prints when it is given the wrong arguments;
 `%s` is the program's name. The programs that take `key=value` pairs and name a "key table"
-share the keys of `apps/common/read_setup.hpp` (below).
+share the keys of `apps/common/read_keys.hpp` (below).
 
 | program | area | what it does | usage | chain |
 | --- | --- | --- | --- | --- |
@@ -198,7 +198,7 @@ only PNG writer (`src/scene/png_write.cpp`) is used by the scene kit to make tex
 with NumPy.
 
 **The keys of `read_scene` (`read_bench` shares them).** The table is the one in
-`apps/common/read_setup.hpp` (`key_table`), as it stands there: the parser, the refusal of an
+`apps/common/read_keys.hpp` (`key_table`), as it stands there: the parser, the refusal of an
 unknown key, the usage and the keys printed on the `SUMMARY` line all read it. The type is `i`
 integer, `r` real, `w` word; the default is the text the parser takes when the key is not given.
 An unknown key, an integer key that is not an integer, a word that is not one of its choices and a

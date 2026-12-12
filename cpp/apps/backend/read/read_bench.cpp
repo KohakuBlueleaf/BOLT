@@ -10,7 +10,7 @@
 // A SETTING is a comma list of read keys (`gform=share,gk=4`); the other keys of the command line are common to
 // all settings (they are the base the setting is put on). A key of the frame (the scene's cut, the lamp end, the
 // builder, the walks' counts) is one value for the whole run and is refused in a setting. The keys, their
-// defaults and the refusals are read_scene's (apps/common/read_setup.hpp). Only the read by look-up is benched.
+// defaults and the refusals are read_scene's (apps/common/read_keys.hpp). Only the read by look-up is benched.
 // Files, in the out folder: <scene>_bench<tag>_ref.npy, and for the setting number i (from 1)
 // <scene>_bench<tag>_<i>.npy (the picture) and _<i>_diff.npy (the picture less the reference, signed, whole
 // picture), and <scene>_bench<tag>_table.txt (the table that is printed at the end).
@@ -34,7 +34,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 
-#include "../../common/read_setup.hpp"
+#include "../../common/read_frame.hpp"
 
 using namespace bolt;
 using namespace bolt::setup;

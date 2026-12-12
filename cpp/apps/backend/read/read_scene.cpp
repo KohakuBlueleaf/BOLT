@@ -4,7 +4,7 @@
 // emission term of a pushed event by the lamp end's maps or connections) or by lines (the earlier read),
 // with beside the picture the size each class of its error is predicted to have, per pixel.
 // Usage: read_scene [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]
-// Keys: the table in apps/common/read_setup.hpp (key_table) is the one list: the parser, the refusal of an unknown key, the usage
+// Keys: the table in apps/common/read_keys.hpp (key_table) is the one list: the parser, the refusal of an unknown key, the usage
 // text and the keys printed on the `counts:` and the SUMMARY lines all read it, each key with its default as
 // parsed. An unknown key, an integer key that is not an integer and a key with no effect in the chosen read are
 // refused. `read_scene` with no argument prints the usage.
@@ -45,7 +45,7 @@
 #include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
-#include "../../common/read_setup.hpp"
+#include "../../common/read_frame.hpp"
 
 using namespace bolt;
 using namespace bolt::setup;
