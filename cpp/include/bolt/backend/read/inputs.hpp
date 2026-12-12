@@ -31,10 +31,10 @@ namespace bolt {
         // line and landed on it (the lamp side's channels, 6.6); empty: not given. Used
         // only by the short cut (ReadOptions::skip_ray_only).
         std::vector<Real> never_mixed_landed;
-        // By cell: 1 where the cell's source light is in the FIELD carrier (the lamp side
-        // says it, 6.6; the read is given it and never derives it); empty: every source
-        // is in the RAYS carrier. For a FIELD-carried source no connection is made, and a
-        // line that has read the field counts none of its emission.
+        // By cell: 1 where the cell's source light is in the FIELD carrier (the lamp side says it,
+        // 6.6). The read no longer looks at it: the solved field holds all the light and an event the
+        // weight is pushed through takes every source's emission term itself (7.1). Kept for the
+        // checks that still set it.
         std::vector<char> source_in_field;
         // The lamp end's light maps, in the order it made them (the k-th map of a cell is its
         // k-th declared pencil's); empty: none, every source is connected to.

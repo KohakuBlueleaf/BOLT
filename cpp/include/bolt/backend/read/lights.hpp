@@ -23,17 +23,15 @@ namespace bolt {
     class LightMaps {
     public:
         // `maps` are the lamp end's light maps in the order it made them (the k-th of a cell
-        // is the k-th of that cell's `source.pencils`); `field_carried` is by cell the
-        // carrier of the source (1: the field's: nothing is connected to it). A cell is
-        // MAPPED when it has pencils, is not field-carried and every one of its pencils has a
-        // map of the shape it declares (a point or a spot a perspective one, a directional
-        // a parallel one).
+        // is the k-th of that cell's `source.pencils`). A cell is MAPPED when it has pencils and
+        // every one of its pencils has a map of the shape it declares (a point or a spot a
+        // perspective one, a directional a parallel one).
         // `edge`: a PARALLEL pencil that declares a width is read with its edge as a ramp (the map
         // gives, once, the distance of each lattice cell to the nearest change of what the lines
         // through it first meet).
         // `patch_split`: the per-patch list (ReadInputs::patch_split; 0: none).
-        LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps,
-                  const std::vector<char>& field_carried, bool edge = true, int patch_split = 0);
+        LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge = true,
+                  int patch_split = 0);
 
         bool mapped(int cell) const {
             return static_cast<std::size_t>(cell) < mapped_.size() && mapped_[static_cast<std::size_t>(cell)];

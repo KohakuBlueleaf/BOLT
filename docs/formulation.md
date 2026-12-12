@@ -576,8 +576,8 @@ The pixel is \(\langle\psi,y^{\ast}\rangle\) with \(y^{\ast}=u_R+u_F\). The read
 
 - \(s\): the source the line sees. \(RHy\): the cell turns the camera's line into lines; the same question goes to the next cell.
 - \(FHu_F\): the line ends on a row of weights and reads the FIELD-carried arrival: a look-up, weights times the solution.
-- \(FHu_R\): the same row reads the LINE-carried arrival, in the line form: a regular source's visibility map, the deposit the lamp end already made kept by where it arrived, or a connection from the camera's side. These are quadratures of one integral.
-Every arrival is in exactly one carrier, so the last two terms have no gap and no double count. This replaces the classes by the number of smoothing events of (ACCT).
+- The sources' emission term: the solved field holds ALL the light (the sources' first flight too), so an event whose arrival is read from the field takes nothing else; an event the weight is pushed through (9.3.1) takes the emission term itself, in the line form: a regular source's visibility map, or a connection from the event's side. These are quadratures of one integral.
+Every arrival is in exactly one term, so there is no gap and no double count. This replaces the classes by the number of smoothing events of (ACCT).
 The look-up errs by (COV) with the row's weights in the place of \(k\): the covariance, inside each entry, of the reader's weights with the light. Reading through a reconstruction, a convex combination of the values of neighbouring entries of one part (non-negative weights that sum to one, in position and in direction), keeps a constant a constant and never reads above the largest value; it changes the representation term of the read only.
 
 **9.3.1 The read as a functional of the light, and its expansion [exact; the count of the expansion is a knob].**

@@ -14,10 +14,9 @@ namespace bolt {
 
     class Connector {
     public:
-        // `field_carried`: by cell, 1 where the cell's source light is in the FIELD carrier
-        // (6.6: its light is laid in the bins from its emission): no connection is made
-        // to it. Empty: none.
-        Connector(const Carrier& carrier, const std::vector<char>& field_carried);
+        // Every source cell that has `toward` can be connected to (the solved field holds all the
+        // light: the read does not ask which carrier a source's light is in).
+        explicit Connector(const Carrier& carrier);
 
         // The cells that have a source with `toward`, in the order of the carrier.
         const std::vector<int>& sources() const { return sources_; }

@@ -45,11 +45,16 @@ namespace bolt {
         // The read by look-up (7.1): events of camera lines whose answer had a row and were read
         // by it (and the entries of those rows), events with no row that took the read by lines,
         // by the carrier of the line-carried arrival (the lamp end's maps looked up, the
-        // deposit, connections); camera lines that had no first meeting from the camera's map
+        // connections); camera lines that had no first meeting from the camera's map
         // and were walked from the camera; lines the sharp chains went on as; the maps' answers
         // (asked, seen, hidden, not sure and resolved by a line of the general path).
         long lookup_events = 0, fallback_events = 0, row_entries = 0;
-        long arrival_map = 0, arrival_deposit = 0, arrival_connect = 0;
+        long arrival_map = 0, arrival_connect = 0;
+        // What the read could not read and did not say before: rows of answers that are not an event
+        // (a medium's in-scatter along a segment) taken, row items whose product the solution does not
+        // hold, camera or reader lines that reached a cell with no ray part at a point no out-entry holds,
+        // and fragments whose run did not return an event at their own surface (never followed on).
+        long segment_rows = 0, row_item_missing = 0, face_unheld = 0, gather_missed = 0;
         long walked_from_camera = 0, chain_lines = 0;
         long map_asked = 0, map_seen = 0, map_hidden = 0, map_unsure = 0;
         // The per-patch list (7.2): the (event, pencil) pairs answered by the list of the receiver's
@@ -108,7 +113,10 @@ namespace bolt {
             fallback_events += o.fallback_events;
             row_entries += o.row_entries;
             arrival_map += o.arrival_map;
-            arrival_deposit += o.arrival_deposit;
+            segment_rows += o.segment_rows;
+            row_item_missing += o.row_item_missing;
+            face_unheld += o.face_unheld;
+            gather_missed += o.gather_missed;
             arrival_connect += o.arrival_connect;
             walked_from_camera += o.walked_from_camera;
             chain_lines += o.chain_lines;
@@ -150,7 +158,7 @@ namespace bolt {
     struct LookupTally {
         Colour delta{}, span{};
         // The parts of the value at camera events (for locating a deficit): the emission the answers
-        // gave and the line-carried arrival (connections, maps, the deposit); what is left of the
+        // gave and the sources' emission term at pushed events (connections, maps); what is left of the
         // pixel is the field-carried part.
         Colour value{}, carried{}, row_sum{};
         bool random = false;

@@ -15,12 +15,12 @@ namespace bolt {
 
     }  // namespace
 
-    Connector::Connector(const Carrier& carrier, const std::vector<char>& field_carried)
-        : carrier_(carrier) {
+    Connector::Connector(const Carrier& carrier) : carrier_(carrier) {
+        // Every source that can be connected to: the solved field holds the light, and a pushed event
+        // takes its sources' emission term itself (formulation 9.3.1), whatever carrier the source's
+        // light is in.
         for (int c = 0; c < carrier.count(); ++c) {
-            const bool field = static_cast<std::size_t>(c) < field_carried.size() &&
-                               field_carried[static_cast<std::size_t>(c)];
-            if (carrier.cell(c).source.toward && !field) {
+            if (carrier.cell(c).source.toward) {
                 sources_.push_back(c);
             }
         }

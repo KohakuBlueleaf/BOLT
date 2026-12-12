@@ -1183,7 +1183,7 @@ of the square (`m`, `form_side`, an argument of the kind), which sums to `4 pi j
 `check_emitter_cells`). `legal()` holds the form to the lines' tally (`source_forms`). The lamp
 side's ledger by the lines: emitted = the power to rounding; by the field form: emitted = the
 form's own sum to rounding (`check_emitter_pictures`). A source's light is in one carrier (rays or
-field; 6.6): a field-carried source is not connected to by the read.
+field; 6.6); the read takes every source with `toward` at an event the weight is pushed through, whatever carrier its light is in (7.1).
 
 **The formula kind** (`frontend/formula`, 5.5). The triangle kind's cell, for every surface material it has and every region without a medium, with its field part given by the formula (EXT-SYS), (MATFORM): the patches' leaving light as the cell's private unknowns, the four tables and the material's matrix from one set of lines made on the in-entries, the cell's answers writing the density part of a response as a row and keeping its branches as lines. The scenes' builder gives it to every region it accepts (5.5).
 
@@ -1751,7 +1751,7 @@ as lines and one for light that arrives as field, and a split of its source:
 
 Any splits are exact, and the framework holds no event and no kind of event.
 
-A LAMP IS A LIGHTING CELL THAT EMITS, with no rule of its own, and the sources enter the solve in the form they have. An area lamp (a surface or volume emitter: its face bins emit field) and the sky (the object beyond the sink: the radiance a line that leaves the scene finds) have a FIELD form, and it is their light: the right-hand side `b` on the exits where they emit, laid once by the lamp side as `S` (an emitter's vectors on its own out-entries; the sky, in the one place `lay_sky` in `lamp_side.cpp`, as `L(q) nu(i) sink(rev(i))` on the in-entry `i` of every exposed part, from the assembly's table, with `L(q)` the sky's mean over the direction square). The lamp side lays NOTHING else for them in the default: no emitter point, no pilot refinement of a count, no hemisphere pencil, no lattice of the sky's parallel pencils, no doubling of a lattice by its boundary share. A source narrower than a direction square (a point light, a spot, a directional light, a sun) has a RAY form only and is ONE pencil, one raster (7.2), whose lattice has the rule's count `N` times the source's share of the power (6.6, the count follows the scene); nothing lower-bounds it. A cell whose two forms are two PARTS of its light (the sky beside a sun in the empty space: `Declaration::source` PARTS) has both carriers, each its own light: the field part is laid as `S`, the ray part is lines and pencils, and the cell's ray form (`toward_rays`) is the narrow sources alone. Every exit is field and rays at once, like every exit (5.2): the ray share of a source's exit is the relation's. No light is counted twice because each light has exactly ONE entry into the solve: its field form or its ray form (a source with both forms is carried by the field form, the cell may ask for its rays, and a cell of two parts says which light is which); the read looks up the maps of the pencils of a field-carried source for the direct term at a pixel's event and never counts it again (the lamp's emission term is the read's and the solved field's is the arrival, 7.1). The pencils of the field form (an area lamp's bin: one pencil at the centroid of each emitting piece, the lamp's own bins being the unit; the sky's lattice of parallel pencils, `SourcePencil::in_field`) are the READ's and live on its side: a stage of its own (`read_maps_stage`, product `light_maps`) makes their maps once by raster, and joins them with the lamp end's own maps (product `lamp_maps`) in the order of each cell's pencils. THE COMPARISON SETTING (`lamp=rays`, `LampCounts::field_sources` = SOURCES_RAYS, the frontends' `sources_as_rays`, `EmitterPointCounts::pilot`) moves every source to its pencils and lines as the earlier lamp end did: emitter points refined by their pilot, hemisphere pencils with the lattice's lower bound from the pieces' size and its doubling by the boundary share, the sky's lattice drawn by the lamp end; it is for comparison, never the default. The read neither connects to a field-carried source nor counts its emission. A source with no field form (a point, a spot, a directional light) keeps its lines. Eliminating the lines
+A LAMP IS A LIGHTING CELL THAT EMITS, with no rule of its own, and the sources enter the solve in the form they have. An area lamp (a surface or volume emitter: its face bins emit field) and the sky (the object beyond the sink: the radiance a line that leaves the scene finds) have a FIELD form, and it is their light: the right-hand side `b` on the exits where they emit, laid once by the lamp side as `S` (an emitter's vectors on its own out-entries; the sky, in the one place `lay_sky` in `lamp_side.cpp`, as `L(q) nu(i) sink(rev(i))` on the in-entry `i` of every exposed part, from the assembly's table, with `L(q)` the sky's mean over the direction square). The lamp side lays NOTHING else for them in the default: no emitter point, no pilot refinement of a count, no hemisphere pencil, no lattice of the sky's parallel pencils, no doubling of a lattice by its boundary share. A source narrower than a direction square (a point light, a spot, a directional light, a sun) has a RAY form only and is ONE pencil, one raster (7.2), whose lattice has the rule's count `N` times the source's share of the power (6.6, the count follows the scene); nothing lower-bounds it. A cell whose two forms are two PARTS of its light (the sky beside a sun in the empty space: `Declaration::source` PARTS) has both carriers, each its own light: the field part is laid as `S`, the ray part is lines and pencils, and the cell's ray form (`toward_rays`) is the narrow sources alone. Every exit is field and rays at once, like every exit (5.2): the ray share of a source's exit is the relation's. No light is counted twice because each light has exactly ONE entry into the solve: its field form or its ray form (a source with both forms is carried by the field form, the cell may ask for its rays, and a cell of two parts says which light is which); the read looks up the maps of the pencils of a field-carried source for the direct term at a pixel's event and never counts it again (the lamp's emission term is the read's and the solved field's is the arrival, 7.1). The pencils of the field form (an area lamp's bin: one pencil at the centroid of each emitting piece, the lamp's own bins being the unit; the sky's lattice of parallel pencils, `SourcePencil::in_field`) are the READ's and live on its side: a stage of its own (`read_maps_stage`, product `light_maps`) makes their maps once by raster, and joins them with the lamp end's own maps (product `lamp_maps`) in the order of each cell's pencils. THE COMPARISON SETTING (`lamp=rays`, `LampCounts::field_sources` = SOURCES_RAYS, the frontends' `sources_as_rays`, `EmitterPointCounts::pilot`) moves every source to its pencils and lines as the earlier lamp end did: emitter points refined by their pilot, hemisphere pencils with the lattice's lower bound from the pieces' size and its doubling by the boundary share, the sky's lattice drawn by the lamp end; it is for comparison, never the default. The read neither connects to a field-carried source nor counts its emission. A source with no field form (a point, a spot, a directional light) keeps its lines. Eliminating the lines The read holds the sources' light in the field from their emission: the arrival of a source at an event that is read from the field is the field's, and an event the weight is pushed through takes the sources' emission term itself (7.1 item 3).
 gives the solve's equation, `u_F = A u_F + b`:
 
     A = (F2 + F1 H (I - R1 H)^-1 R2) H,        b = s_F + F1 H (I - R1 H)^-1 s_R          (ELIM)
@@ -1996,7 +1996,7 @@ missed and none is counted twice:
 | `s` | the emission the answer gives (`value`, or an `EMIT`) | the cell; the read adds it by the classical rule (a line that is connected and meets a source with `toward` counts none) |
 | `R H y` | each line the answer gives goes on as a line (a mirror, a refraction, a pass that turns): the existing walk | the cell's `line(h, i, u)`; the read follows it as a camera line |
 | `F H u_F` | the FIELD-carried arrival: the row's weights times the solution (a look-up) | the cell writes the row; the read multiplies it by the solved field (`xu` at an in-entry through the reconstruction, `u` at the out-entry of a face the line ends on, a named product or a private unknown as the cell wrote it) |
-| `F H u_R` | the LINE-carried arrival, in the line form, by `arrival=`: `map` (a source that declares a pencil: the lamp end's visibility map looked up at the row's point, exact edges, no line), `deposit` (the row read on the cell's product `arrival_lines`, the deposit the lamp end made, kept by where it arrived), `connect` (connections from the camera's side) | the lamp end's maps (`product::LIGHT_MAPS`), the cell's product, or the read's own connections |
+| the sources' emission term at a PUSHED event | by `arrival=`: `map` (a source that declares a pencil: the lamp end's visibility map looked up at the event's point, exact edges, no line), `connect` (connections from the camera's side), a source with no `toward` by the lines; nothing at an event whose arrival is read from the solved field, which holds all the light | the lamp end's maps (`product::LIGHT_MAPS`) or the read's own connections |
 
 The default is the read by look-up (7.1); the earlier read is kept whole as **the read by lines (the
 fallback and the comparison)**, below it. A camera event whose answer has no row (a cell that gives
@@ -2040,8 +2040,8 @@ configuration, a width; the test is statistical (formulation 9.4).
   frame and of the read, geometric operations, multiply-adds, their combined count) and its low-pass and high-pass error against the
   reference; path tracing is `read=lines share=rays e=0 g=1 gd=1` at 1, 4, 16 samples a pixel.
 
-What the read does not see: a jump of the light inside an entry (a shadow's edge across a piece), the line-carried light that turned
-after a mirror or a refraction (`map` and `connect` take the lamps' direct light; `deposit` has it). With a reference the program writes
+What the read does not see: a jump of the light inside an entry (a shadow's edge across a piece), the light that turned
+after a mirror or a refraction (`map` and `connect` take the lamps' direct light; the field holds the rest). With a reference the program writes
 the signed difference.
 
 ### The read by lines (the fallback)
@@ -2157,18 +2157,27 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    The read by look-up asks every cell with `Line::rows` true (5.1): a cell whose row stands for what a line does at
    random (a medium's collisions) answers the camera's line with no draw, the weight `e^{-sigma_t L}` and the collided
    part in the row; the read by lines asks with it false and is given the collisions as lines.
-3. **The line-carried arrival at a row (`arrival=`), one integral three ways.** `map` (the default) for every source cell all
-   of whose pencils have a light map: at the event, the kernel toward the source (`kernel`), the source's declared strength
-   and law (`Source::pencils`; the same irradiance `toward` gives a delta source), and the map's SEEN or HIDDEN at the event's
-   point (`visible_exact`: a point the map is not sure of is resolved by one line of the general path, so the answer is exact);
-   no line. A source with no pencil (an area emitter, a sky) falls to `deposit` where the cell gives
-   `arrival_lines` beside the `arrival_field` of its row (then the whole deposit, pencil sources too, is read once: the deposit
-   holds every source), else to `connect` for those sources (the existing connections: a lattice of `gd x gd` points a source
-   by a keyed offset, the event's kernel, the segment's `transmit`; a source that no line reaches and that the maps take is left
-   out of it). `deposit` reads the row on `arrival_lines`; `connect` uses connections for every source.
-   The light the relation landed on a side of squares is leaving light, read as a row item on the kind's product
-   `leaving_landed` (5.5): the landed radiance of the square the line leaves in, ONE VALUE A SQUARE (first order in
-   direction); the read evaluates it as any named product's item (no line of its own).
+3. **The sources' emission term at an event the weight is pushed through (`arrival=`).** The solved field holds ALL the light,
+   the sources' first flight too (an area lamp and the sky as field; a point, a spot, a directional light by their rows of the
+   lamp end). An event whose arrival is READ from the field (the camera's event at `push=0`, a fragment of the first pass of the
+   gather, the end of a pushed line) takes nothing besides the row times the solution: no map, no connection, no deposit. An
+   event the weight is PUSHED through (formulation 9.3.1, (PUSH): the camera's event at `push >= 1`, a fragment of a later pass,
+   a reader's event on a pushed line) takes the emission term itself: `map` (the default) for every source cell all of whose
+   pencils have a light map: the kernel toward the source (`kernel`), the source's declared strength and law (`Source::pencils`),
+   and the map's SEEN or HIDDEN at the event's point (`visible_exact`: a point the map is not sure of is resolved by one line of
+   the general path, so the answer is exact); no line. Every other source that has `toward` is taken by connections (a lattice of
+   `gd x gd` points a source at the camera's event, one point at a reader's event, by a keyed offset, the event's kernel, the
+   segment's `transmit`); `connect` takes every source so. A source with no `toward` is taken by the lines: its emission is
+   counted where a line meets it (`Reader::counted`: not when the line left an event that took the sources and has not been
+   turned since; a turning pass clears that, with `mapped_taken`). The light the relation landed on a side of squares is leaving
+   light, read as a row item on the kind's product `leaving_landed` (5.5): ONE VALUE A SQUARE; the read evaluates it as any named
+   product's item.
+   **The row of an answer that is not an event** (a medium's in-scatter along the segment a line crosses: formulation 9.5, "the
+   read"): the rows of PASS, EMIT and ENDED answers are read like an event's (row times the solution, `segment_rows`), along the
+   camera's segment, along every reader line and along a pushed line; at an event the weight is pushed through, the first
+   `Answer::segment_row_items` items of its row are the segment's and are read, the rest is the event's own and is not. The push
+   through the collisions of the medium on the camera's own segment is not realised: the in-scatter is read from the field (the
+   `k = 0` form) at the boxes the segment crosses.
 4. **The reconstruction (9.3), with linear precision.** The value of a field at a reading line is
    `u(x) = sum_q phi_q(x) (u_q + g_q . (x - c_q))`, `phi_q = psi_q / sum psi`, over the entry's piece and the pieces of the same
    part near it (its neighbours and theirs, `CellEntries::neighbours`, and across a part's border
@@ -2191,7 +2200,7 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    value for ANY named product's unknowns, so the kind's `slopes` product, with the weights `phi_r (x - c_r)`, is read by the same row) nor a
    medium's boxes (the kind's). The reconstruction changes the read's own term only.
 5. **No random number of the pencil.** In the default path the lines walked a pixel are the chains' (the lines an answer gives),
-   the connections of a source with no map and no deposit, and, for an event with no row, the fallback's lattice; the output
+   the connections of a source with no map, and, for an event with no row, the fallback's lattice; the output
    counts each, per pixel, beside the row entries a pixel.
 
 **The read by lines on unified cells (the fallback, `read=lines`; its mathematics as before).**
@@ -2332,9 +2341,12 @@ surface fragment is kept, sorted by depth in each raster cell (a fragment: depth
 triangle's plane, whether it is the back of a one-sided surface, which absorbs). The raster has `gr` cells a side; by default
 the cell is the footprint of the median pixel (the camera's angular pixel at the distance of the scene's centre), between 64 and
 256 cells (the rule is scale free). The solved light `B(y, d)` leaving a fragment toward the line is made ONCE a fragment
-(`Reader::build_gather`, `fragment_light`): the read's own answer at an event, the cell asked from a point just before the
-fragment along the node (`Line::Start::INSIDE`): emission where the line counts it, the landed light (`deposit`), and the row
-times the solution. A fragment whose event lets a line go on (a branch of a mirror or glass, a narrow lobe's line) is not
+(`Reader::build_gather`, `fragment_light`): the read's own answer at an event. A fragment of a surface lying in a face of its
+cell (a wall of a slab room, a face of a tight box) is asked as a line that ENTERS the cell through that face at the fragment's
+own point (1.1), never from a point outside the region; a fragment in the cell's interior from a point a little before it along
+the node, inside the region (`numerics`: `gather_start_back`, `gather_in_face`). A run whose first answer is not an event at the
+fragment's own surface (its key) is counted (`gather_missed`) and not followed on. The fragment's light: emission where the line counts it and the row
+times the solution (the field holds all the light; nothing else is added). A fragment whose event lets a line go on (a branch of a mirror or glass, a narrow lobe's line) is not
 integrating: it is MARKED, not a terminal.
 
 **C. The gather at a point** (`Reader::gather`): at a camera event that is integrating (a line that has only been turned has
@@ -2345,9 +2357,10 @@ the cell cannot say, and then the event takes its lines: no refusal), normalised
 (the mean weight of its draws over a regular 4 x 4 lattice of its numbers) exactly. The formula kind answers from its kernel
 where the wide density part of the event is the field-law line alone. The fragment beyond `x` (`GatherField::beyond`): in the
 raster cell nearest the point's line, the first fragment whose plane is not the point's own and whose depth exceeds the point's;
-neighbouring cells (bilinear weights) contribute their fragment of the same layer only when its depth is within three raster cells
-of it (never across a silhouette); a node that lands on a marked fragment or on nothing is followed by one line from the event
-(`gather_fallback_lines`).
+neighbouring cells (bilinear weights) contribute their fragment of the same layer only when its depth is within `gather_blend_cells` raster cells
+of it (never across a silhouette); a node that lands on a marked fragment is followed by one line from the event
+(`gather_fallback_lines`); a node whose line leaves the scene is followed by none: its light is the environment's radiance toward
+the node where no source term of the event takes that source (a source with no `toward`), nothing otherwise.
 
 **E. The expansion count** is a number of passes over the fragments: `B_1` the answer on the solution, `B_{k+1}` the fragment's
 emission and landed light plus the gather of its own point over `B_k` (the same maps, `Reader::build_gather`); the camera reads
@@ -2363,7 +2376,7 @@ its density, taken by lines); the segments of the wide part are zero by construc
 `segments_read`).
 
 **The reference realisation** (`gather=lines`): at the camera's integrating event a `g x g` lattice of the event's own field-law
-draws, each followed by the carrier to its next event, where the row is read (look-up) and the landed light taken by `deposit`.
+draws, each followed by the carrier to its next event, where the row is read (look-up).
 
 **D. The gather at nodes on the visible patches** (`nodes=M`, `ReadOptions::nodes`; 0, the default, keeps every pixel's own
 point): a PATCH is a connected set of at least two coplanar lent triangles of one cell with one orientation (joined across the

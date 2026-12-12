@@ -67,7 +67,7 @@ namespace bolt::setup {
             {"out", 'w', BOLT_OUT_DIR, "where the files go"},
             {"tag", 'w', "", "added to the file names"},
             {"read", 'w', "lookup", "lookup | lines: the read"},
-            {"arrival", 'w', "map", "map | deposit | connect: the line-carried arrival at a row (read=lookup)"},
+            {"arrival", 'w', "map", "map | connect: how a pushed event takes the sources (read=lookup)"},
             {"push", 'i', lookup_read ? "1" : "0",
              "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
             {"gather", 'w', "raster",
@@ -269,10 +269,10 @@ namespace bolt::setup {
             return false;
         }
         if ((read != "lookup" && read != "lines") ||
-            (arrival != "map" && arrival != "deposit" && arrival != "connect") ||
+            (arrival != "map" && arrival != "connect") ||
             (cammap != "raster" && cammap != "lines") ||
             (share != "rays" && share != "field" && share != "needed")) {
-            std::fprintf(err, "read is lookup or lines; arrival map, deposit or connect; cammap "
+            std::fprintf(err, "read is lookup or lines; arrival map or connect; cammap "
                               "raster or lines; share needed, field or rays\n");
             return false;
         }
@@ -555,9 +555,7 @@ namespace bolt::setup {
         options.max_events = rf.events;
         options.max_steps = rf.steps;
         options.stream = rf.stream;
-        options.arrival = arrival == "map"       ? ArrivalMode::MAP
-                          : arrival == "deposit" ? ArrivalMode::DEPOSIT
-                                                 : ArrivalMode::CONNECT;
+        options.arrival = arrival == "map" ? ArrivalMode::MAP : ArrivalMode::CONNECT;
         options.reconstruct = recon_value != 0;
         options.edge = recon_value == 2 ? Reconstruction::EdgeMode::HELD : Reconstruction::EdgeMode::EXTRAPOLATED;
         options.skip_ray_only = false;

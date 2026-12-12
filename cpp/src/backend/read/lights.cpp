@@ -6,11 +6,12 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace bolt {
 
-    LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps,
-                         const std::vector<char>& field_carried, bool edge, int patch_split)
+    LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge,
+                         int patch_split)
         : carrier_(carrier),
           maps_(static_cast<std::size_t>(carrier.count())),
           edges_(static_cast<std::size_t>(carrier.count())),
@@ -26,8 +27,7 @@ namespace bolt {
         for (int c = 0; c < carrier.count(); ++c) {
             const std::size_t i = static_cast<std::size_t>(c);
             const UnifiedCell& cell = carrier.cell(c);
-            const bool field = i < field_carried.size() && field_carried[i];
-            if (field || cell.source.pencils.empty() ||
+            if (cell.source.pencils.empty() ||
                 maps_[i].size() != cell.source.pencils.size()) {
                 continue;
             }
@@ -60,6 +60,10 @@ namespace bolt {
                         f.width = v.width;
                         f.height = v.height;
                         const int w = f.width, h = f.height;
+                        // The distance field holds offsets in 16 bits: a lattice wider than that cannot be held.
+                        if (w >= 16000 || h >= 16000) {
+                            throw std::invalid_argument("light map: a lattice side of 16000 or more");
+                        }
                         const std::size_t n = static_cast<std::size_t>(w) * h;
                         const std::int16_t far = 16000;
                         f.dx.assign(n, far);

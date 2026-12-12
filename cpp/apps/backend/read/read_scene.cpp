@@ -1,7 +1,7 @@
 // The read of a scene by carriers (docs/implementation.md 7, 7.1): the scene by name (the kit's
 // or the scenes' of scene/scenes.hpp) is cut into cells by the front end, the frame solves the
 // field, and the camera is read by look-up (the camera's pencil, rows, the reconstruction, the
-// arrival by the lamp end's maps, the deposit or connections) or by lines (the earlier read),
+// emission term of a pushed event by the lamp end's maps or connections) or by lines (the earlier read),
 // with beside the picture the size each class of its error is predicted to have, per pixel.
 // Usage: read_scene [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]
 // Keys: the table in apps/common/read_setup.hpp (key_table) is the one list: the parser, the refusal of an unknown key, the usage
@@ -253,10 +253,14 @@ int main(int argc, char** argv) {
         std::printf("  the look-ups the map was not sure of, by reason: %s\n", why.c_str());
     }
     std::printf("  arrival at rows: by the lamp end's maps %ld events (%ld look-ups: seen %ld hidden %ld, "
-                "%ld not sure and resolved by a line), by the deposit %ld, by connections %ld events "
+                "%ld not sure and resolved by a line), by connections %ld events "
                 "(%ld connections, %ld blocked)\n",
                 stats.arrival_map, stats.map_asked, stats.map_seen, stats.map_hidden, stats.map_unsure,
-                stats.arrival_deposit, stats.arrival_connect, stats.connections, stats.blocked);
+                stats.arrival_connect, stats.connections, stats.blocked);
+    std::printf("  not read, counted: rows of segments read %ld, row items with no product %ld, faces no out-entry "
+                "holds %ld, fragments with no event at their surface %ld\n",
+                stats.segment_rows, stats.row_item_missing, stats.face_unheld,
+                reader.gather_stats().gather_missed);
     if (stats.patch_lit + stats.patch_shadow + stats.patch_mixed > 0) {
         std::printf("  per-patch list: (event, pencil) pairs answered by it: wholly lit %ld, wholly in shadow %ld; "
                     "looked up (a change across the patch or no list) %ld; the lists' own probes %ld look-ups\n",

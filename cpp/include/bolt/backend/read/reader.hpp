@@ -32,11 +32,12 @@ namespace bolt {
     // unknowns or products, or any row where `bare_rows` is set).
     enum class ReadMode { LINES, ROW };
 
-    // How the line-carried arrival at a row is taken (formulation 9.3, the three realisations of
-    // one integral): MAP the lamp end's visibility map looked up at the row's point (a source
-    // that declares a pencil); DEPOSIT the row read on the line-carried deposit the lamp end made
-    // (a cell's product `arrival_lines`); CONNECT connections from the camera's side.
-    enum class ArrivalMode { MAP, DEPOSIT, CONNECT };
+    // How an event the weight is PUSHED through takes the sources' emission term (formulation 9.3.1: the
+    // solved field holds all the light, so an event whose arrival is read from it takes nothing more):
+    // MAP the lamp end's visibility map looked up at the event's point for a source that has maps, a
+    // connection from the event for the others; CONNECT a connection for every source (the reference).
+    // A source with no `toward` is taken by the lines (its emission is counted where a line meets it).
+    enum class ArrivalMode { MAP, CONNECT };
 
     // How a camera event's field part is gathered in the expanded read (ReadOptions::push >= 1):
     // by the cell's own lines (the reference realisation: a lattice of draws, each carried to its
@@ -162,19 +163,16 @@ namespace bolt {
         struct Run;
         class RowSum;
         class LookupRow;
-        // What a row read gave: the field-carried arrival (and, where the row's unknowns are
-        // those of `arrival_field`, the line-carried one beside it), and its predicted size.
+        // What a row read gave: the arrival read from the solved field, and its predicted size.
         struct RowRead {
-            Colour field{}, lines{}, delta{}, span{};
-            // The weight of the row on `arrival_field` entries, and the part of it on entries whose
-            // line-carried arrival the cell does not give (`arrival_lines_given` is 0: a side of
-            // squares): the read takes that part of the line-carried arrival by the map or by
-            // connection.
-            Colour arrival_weight{}, ungiven_weight{};
-            bool twin = false;
+            Colour field{}, delta{}, span{};
+            // The weight of the row on `arrival_field` entries.
+            Colour arrival_weight{};
         };
+        // `stats` takes the counts of what the row could not read (an item whose product the solution
+        // does not hold).
         RowRead read_row(const LookupRow& row, int cell, const Answer& a,
-                         const FieldSolution& solution) const;
+                         const FieldSolution& solution, ReadStats* stats) const;
         // A camera line that ends on the faces of a cell: its out-field, through the
         // reconstruction.
         Colour face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
@@ -193,7 +191,10 @@ namespace bolt {
         // The light that leaves fragment `index` of node `node` toward the line: the read's answer at the
         // event the fragment is (pass 1: emission, landed light, the row times the solution; pass k > 1:
         // emission, landed light, the gather over the pass before). `marked`: the event is not terminal.
-        Colour fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats, bool* marked) const;
+        // `missed`: the run did not return an event at the fragment's own surface (counted and reported,
+        // never followed on).
+        Colour fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats, bool* marked,
+                              bool* missed) const;
 
         // A patch: the coplanar triangles of one cell joined across shared edges (at least two), with the
         // frame (origin, unit axes eu, ev, normal) and the rectangle [u0, u1] x [v0, v1] of its corners in it.
@@ -222,12 +223,13 @@ namespace bolt {
         // gather's): 0 unknown, 1 known (`w` filled), 2 known and the line carries nothing.
         int law_weights(const UnifiedCell& c, const Answer& a, std::vector<Colour>* w) const;
         // The light of the next fragment beyond `x` along direction k, false where a line must be followed.
-        bool fragment_beyond(int k, Vec3 x, Colour* light) const;
+        // 0: the light of the fragment beyond; 1: the next fragment is not a terminal (the node's line is
+        // followed by lines); 2: nothing lies beyond (the line leaves the scene: `escape_`, no line).
+        int fragment_beyond(int k, Vec3 x, Colour* light) const;
         // Radiance of the field at an entry: flux over the cell's measure.
         Colour radiance(const std::vector<Colour>& field, int cell, bool in,
                         int local) const;
         bool counted(const Packet& p, int cell) const;
-        bool field_carried(int cell) const;
 
         const Carrier& carrier_;
         ReadInputs in_;
@@ -242,10 +244,10 @@ namespace bolt {
         // Every source of the scene can be connected to: only then may a line read (the
         // emission it does not count beyond a read is taken by a connection).
         bool connectable_ = true;
-        // The deposit (`arrival_lines`) holds what the lamp end laid for the cells' private unknowns, a
-        // field-carried source's laid light included (it is in the in-field already): it is read only
-        // where no source is field-carried (9.3: every arrival is in exactly one carrier).
-        bool deposit_clean_ = true;
+        // By direction of the gather's lattice: the radiance of the environment toward it where no source
+        // term of an event takes that source (a source with no `toward`), else 0: the light of a node whose
+        // line leaves the scene.
+        std::vector<Colour> escape_;
         // The gather's lattice of directions and rasters (built by build_gather), and what building
         // them counted.
         std::unique_ptr<GatherField> field_;
