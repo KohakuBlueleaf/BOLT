@@ -23,11 +23,15 @@
 #include "bolt/io/npy.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    if (!bolt::setup::take_arguments(argc, argv, {"NAME WIDTH HEIGHT SAMPLES", 4, {}}, nullptr)) {
+        return 2;
+    }
     if (argc != 5) {
         std::fprintf(stderr, "usage: %s NAME WIDTH HEIGHT SAMPLES\n", argv[0]);
         return 2;

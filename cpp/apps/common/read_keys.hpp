@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "arguments.hpp"
 #include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
@@ -119,6 +120,15 @@ namespace bolt::setup {
         };
     }
 
+    // The names of the keys (what a program that takes the table's keys gives take_arguments).
+    inline std::vector<std::string> key_names() {
+        std::vector<std::string> names;
+        for (const KeyInfo& k : key_table(true)) {
+            names.push_back(k.name);
+        }
+        return names;
+    }
+
     // Keys that change only what is printed or where it goes, not the picture or the counts.
     inline bool result_free(const std::string& k) {
         return k == "out" || k == "tag" || k == "ref" || k == "cost" || k == "diag" || k == "compare";
@@ -153,7 +163,7 @@ namespace bolt::setup {
     }
 
     inline void print_usage(std::FILE* out, const char* program, const char* arguments, const std::vector<KeyInfo>& table) {
-        std::fprintf(out, "usage: %s [--numerics=FILE] %s [key=value ...]\nkeys (default as parsed):\n", program, arguments);
+        std::fprintf(out, "usage: %s [--dtype=fp64|fp32] [--numerics=FILE] %s [key=value ...]\nkeys (default as parsed):\n", program, arguments);
         for (const KeyInfo& k : table) {
             std::fprintf(out, "  %s=%s  %s\n", k.name.c_str(), k.value.c_str(), k.doc.c_str());
         }
@@ -240,7 +250,11 @@ namespace bolt::setup {
             long iv = 0;
             Real rv = 0.0;
             if (found == nullptr) {
-                std::fprintf(err, "unknown key '%s'\n", given.first.c_str());
+                std::vector<std::string> names;
+                for (const KeyInfo& i : rk.table) {
+                    names.push_back(i.name);
+                }
+                std::fprintf(err, "%s\n", unknown_key_sentence(given.first, names).c_str());
                 print_usage(err, program, arguments, rk.table);
                 return false;
             }

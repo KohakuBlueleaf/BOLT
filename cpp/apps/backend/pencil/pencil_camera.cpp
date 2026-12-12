@@ -23,7 +23,11 @@ using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const PencilArgs args(argc, argv);
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [tag=...]", 3, {"glass", "tag"}}, &taken)) {
+        return 2;
+    }
+    const PencilArgs args(taken);
     if (args.positional.size() != 3) {
         std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT [glass=1] [tag=NAME]\n",
                      argv[0]);

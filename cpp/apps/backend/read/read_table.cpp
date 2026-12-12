@@ -17,6 +17,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 #include "../../common/accum.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -71,19 +72,17 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    std::vector<std::string> positional, pictures;
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...", 2, {"ref", "lowpass", "pic"}}, &taken)) {
+        return 2;
+    }
+    std::vector<std::string> positional = taken.positional, pictures;
     std::map<std::string, std::string> keys;
-    for (int k = 1; k < argc; ++k) {
-        const char* eq = std::strchr(argv[k], '=');
-        if (eq && std::strncmp(argv[k], "--", 2) != 0) {
-            const std::string key(argv[k], static_cast<std::size_t>(eq - argv[k]));
-            if (key == "pic") {
-                pictures.push_back(eq + 1);
-            } else {
-                keys[key] = eq + 1;
-            }
-        } else if (std::strncmp(argv[k], "--", 2) != 0) {
-            positional.push_back(argv[k]);
+    for (const auto& given : taken.given) {
+        if (given.first == "pic") {
+            pictures.push_back(given.second);
+        } else {
+            keys[given.first] = given.second;
         }
     }
     if (positional.size() != 2 || !keys.count("ref") || pictures.empty()) {

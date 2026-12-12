@@ -46,6 +46,7 @@
 #include "bolt/io/npy.hpp"
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -65,16 +66,12 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    std::vector<std::string> positional;
-    std::map<std::string, std::string> keys;
-    for (int k = 1; k < argc; ++k) {
-        const char* eq = std::strchr(argv[k], '=');
-        if (eq) {
-            keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] = eq + 1;
-        } else {
-            positional.push_back(argv[k]);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] [key=value ...]", 6, {"bev", "bkey", "chan", "eshare", "events", "fieldsrc", "gd", "hm", "K", "lamp", "ld", "lkey", "lp", "lside", "n", "rounds", "s", "skip", "steps", "tag", "truth", "truthfile"}}, &taken)) {
+        return 2;
     }
+    std::vector<std::string> positional = taken.positional;
+    std::map<std::string, std::string> keys = taken.keys;
     if (positional.size() < 3 || positional.size() > 6) {
         std::fprintf(stderr,
                      "usage: %s ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] "

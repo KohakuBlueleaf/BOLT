@@ -15,11 +15,15 @@
 #include "bolt/core/numerics.hpp"
 #include "common/chain_run.hpp"
 #include "frontend/empty/empty_scenes.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    if (!bolt::setup::take_arguments(argc, argv, {"LAYOUT SOURCES WIDTH HEIGHT [key=value ...]", 4, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
+        return 2;
+    }
     const chain_run::Options o = chain_run::parse(argc, argv);
     if (o.positional.size() != 4) {
         std::fprintf(stderr, "usage: %s LAYOUT SOURCES WIDTH HEIGHT [key=value ...]\n",

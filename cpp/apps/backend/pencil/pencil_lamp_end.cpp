@@ -42,7 +42,11 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const PencilArgs args(argc, argv);
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]", 3, {"glass", "size", "tag", "light", "pos", "dir", "outer"}}, &taken)) {
+        return 2;
+    }
+    const PencilArgs args(taken);
     if (args.positional.size() != 3) {
         std::fprintf(
             stderr,

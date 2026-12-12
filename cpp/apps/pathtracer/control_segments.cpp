@@ -11,6 +11,7 @@
 #include "bolt/pathtracer/control.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "../common/camera_key.hpp"
+#include "../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -42,6 +43,9 @@ namespace {
 }  // namespace
 
 static int run(int argc, char** argv) {
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT SAMPLES [cam=...]", 4, {"cam"}, {}, false}, nullptr)) {
+        return 2;
+    }
     const std::string camera_key = take_camera_key(argc, argv);
     if (argc != 5) {
         std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT SAMPLES\n", argv[0]);

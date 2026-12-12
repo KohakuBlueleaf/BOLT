@@ -14,6 +14,7 @@
 
 #include "bolt/backend/pencil/visibility_map.hpp"
 #include "bolt/core/keyed.hpp"
+#include "../../common/arguments.hpp"
 #include "../../common/camera_key.hpp"
 #include "bolt/io/npy.hpp"
 
@@ -23,20 +24,9 @@ namespace bolt {
         std::vector<std::string> positional;
         std::map<std::string, std::string> keys;
 
-        PencilArgs(int argc, char** argv) {
-            for (int k = 1; k < argc; ++k) {
-                const char* eq = std::strchr(argv[k], '=');
-                if (std::strncmp(argv[k], "--", 2) == 0) {
-                    continue;
-                }
-                if (eq != nullptr) {
-                    keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] =
-                        eq + 1;
-                } else {
-                    positional.push_back(argv[k]);
-                }
-            }
-        }
+        // The arguments as the shared reader (common/arguments.hpp) took them.
+        explicit PencilArgs(const setup::Arguments& taken)
+            : positional(taken.positional), keys(taken.keys) {}
         int count(const std::string& key, int fallback) const {
             const auto it = keys.find(key);
             return it == keys.end() ? fallback : std::atoi(it->second.c_str());

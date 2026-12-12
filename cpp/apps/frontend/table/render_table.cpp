@@ -18,11 +18,15 @@
 #include "bolt/frontend/table/table_cell.hpp"
 #include "common/chain_run.hpp"
 #include "frontend/table/table_room.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT [table_only] [key=value ...]", 3, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
+        return 2;
+    }
     const chain_run::Options o = chain_run::parse(argc, argv);
     const bool table_only = o.positional.size() == 3 && o.positional[2] == "table_only";
     if (o.positional.size() != 2 && !table_only) {

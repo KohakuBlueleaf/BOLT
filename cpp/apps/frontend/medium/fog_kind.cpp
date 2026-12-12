@@ -35,6 +35,7 @@
 #include "bolt/pathtracer/control.hpp"
 #include "bolt/io/npy.hpp"
 #include "common/fog_room.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -140,16 +141,12 @@ namespace {
 static int run(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     numerics_from_args(argc, argv);
-    std::vector<std::string> positional;
-    std::map<std::string, std::string> keys;
-    for (int k = 1; k < argc; ++k) {
-        const char* eq = std::strchr(argv[k], '=');
-        if (eq) {
-            keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] = eq + 1;
-        } else {
-            positional.push_back(argv[k]);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT SAMPLES [key=value ...]", 3, {"K", "albedo", "emax", "events", "g", "lines", "n", "nofog", "sigma", "tag", "truth"}}, &taken)) {
+        return 2;
     }
+    std::vector<std::string> positional = taken.positional;
+    std::map<std::string, std::string> keys = taken.keys;
     if (positional.size() != 3) {
         std::fprintf(stderr, "usage: %s WIDTH HEIGHT SAMPLES [key=value ...]\n", argv[0]);
         return 2;

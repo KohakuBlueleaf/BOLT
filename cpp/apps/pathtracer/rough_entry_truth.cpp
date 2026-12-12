@@ -62,6 +62,7 @@
 #include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -473,20 +474,12 @@ namespace {
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    std::vector<std::string> positional;
-    std::map<std::string, std::string> keys;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        const std::size_t eq = a.find('=');
-        if (a.rfind("--", 0) == 0) {
-            continue;
-        }
-        if (eq == std::string::npos) {
-            positional.push_back(a);
-        } else {
-            keys[a.substr(0, eq)] = a.substr(eq + 1);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"K", "batches", "draws", "entries", "first", "hm", "lamp_only", "n", "per_batch", "rays", "roughness", "s"}}, &taken)) {
+        return 2;
     }
+    std::vector<std::string> positional = taken.positional;
+    std::map<std::string, std::string> keys = taken.keys;
     if (positional.empty()) {
         std::printf("usage: rough_entry_truth SCENE [key=value ...]\n");
         return 2;

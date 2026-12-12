@@ -121,6 +121,7 @@
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "solve_truth_scenes.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -468,16 +469,12 @@ namespace {
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    std::vector<std::string> positional;
-    std::map<std::string, std::string> keys;
-    for (int k = 1; k < argc; ++k) {
-        const char* eq = std::strchr(argv[k], '=');
-        if (eq && std::strncmp(argv[k], "--", 2) != 0) {
-            keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] = eq + 1;
-        } else if (std::strncmp(argv[k], "--", 2) != 0) {
-            positional.push_back(argv[k]);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"K", "arrangement", "batches", "cells", "decomp", "deposit", "dump", "ejoin", "emax", "ep", "events", "faces", "faces_all", "fine", "fourblocks", "handon", "hm", "kind", "lamp", "lampcol", "lampd", "ld", "list", "lp", "lu", "minhits", "n", "names", "operator", "order", "outs", "particles", "pencil", "receivers", "rounds", "s", "share", "skyd", "sources", "steps", "storage", "stream", "targets", "tol", "top"}}, &taken)) {
+        return 2;
     }
+    std::vector<std::string> positional = taken.positional;
+    std::map<std::string, std::string> keys = taken.keys;
     if (keys.count("list")) {
         // The names the program takes besides scene/scenes.hpp's and the hand-written
         // arrangements' (arrangement=1): a kind's own scenes and the kit's.

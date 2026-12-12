@@ -9,11 +9,15 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/interface/files.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE n K [m] [OUT]", 5, {}}, nullptr)) {
+        return 2;
+    }
     if (argc < 4) {
         std::fprintf(stderr, "usage: interface_dump SCENE n K [m] [OUT]\n");
         return 2;

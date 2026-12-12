@@ -43,6 +43,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 #include "../../common/accum.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -276,16 +277,12 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    std::vector<std::string> positional;
-    std::map<std::string, std::string> keys;
-    for (int k = 1; k < argc; ++k) {
-        const char* eq = std::strchr(argv[k], '=');
-        if (eq && std::strncmp(argv[k], "--", 2) != 0) {
-            keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] = eq + 1;
-        } else if (std::strncmp(argv[k], "--", 2) != 0) {
-            positional.push_back(argv[k]);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]", 3, {"band", "cols", "count", "edge_px", "finer", "finer_count", "first", "lowpass", "other", "other_count", "prefix", "ref", "tag"}}, &taken)) {
+        return 2;
     }
+    std::vector<std::string> positional = taken.positional;
+    std::map<std::string, std::string> keys = taken.keys;
     if (positional.size() != 3 || !keys.count("prefix") || !keys.count("count") || !keys.count("ref")) {
         std::fprintf(stderr, "usage: %s WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]\n",
                      argv[0]);

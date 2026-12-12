@@ -15,11 +15,15 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/empty/files.hpp"
 #include "bolt/backend/interface/files.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE n K [OUT [s [c]]]", 6, {}}, nullptr)) {
+        return 2;
+    }
     if (argc < 4) {
         std::fprintf(stderr, "usage: empty_table SCENE n K [OUT [s [c]]]\n");
         return 2;

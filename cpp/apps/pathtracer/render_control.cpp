@@ -32,6 +32,7 @@
 #include "bolt/pathtracer/control.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "../common/camera_key.hpp"
+#include "../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -85,6 +86,9 @@ namespace {
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    if (!bolt::setup::take_arguments(argc, argv, {"[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1] [cam=...]", 6, {"cam"}, {"progress", "batch", "events", "first-sample"}}, nullptr)) {
+        return 2;
+    }
     // --progress=SECONDS is taken out of the arguments (30 s if not given).
     Real every = 30.0;
     int kept = 1;

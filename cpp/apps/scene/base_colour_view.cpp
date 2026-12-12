@@ -12,10 +12,14 @@
 #include "bolt/io/npy.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "../common/arguments.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT", 3, {}, {}, false}, nullptr)) {
+        return 2;
+    }
     if (argc != 4) {
         std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT\n", argv[0]);
         return 2;

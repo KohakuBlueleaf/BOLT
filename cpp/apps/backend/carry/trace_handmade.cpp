@@ -15,11 +15,15 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/io/npy.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    if (!bolt::setup::take_arguments(argc, argv, {"NAME WIDTH HEIGHT SAMPLES [N K]", 6, {}}, nullptr)) {
+        return 2;
+    }
     if (argc != 5 && argc != 7) {
         std::fprintf(stderr, "usage: %s NAME WIDTH HEIGHT SAMPLES [N K]\n", argv[0]);
         return 2;

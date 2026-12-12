@@ -35,22 +35,18 @@
 #include "bolt/pathtracer/particles.hpp"
 #include "bolt/pathtracer/reference_scene.hpp"
 #include "bolt/pathtracer/reference_store.hpp"
+#include "../common/arguments.hpp"
 
 using namespace bolt;
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    std::vector<std::string> positional;
-    std::map<std::string, std::string> keys;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        const std::size_t eq = a.find('=');
-        if (eq == std::string::npos) {
-            positional.push_back(a);
-        } else {
-            keys[a.substr(0, eq)] = a.substr(eq + 1);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE OUT [particles=N] [batches=B] [first=F] [key=value ...]", 2, {"batches", "budget", "first", "max_bytes", "particles", "read"}}, &taken)) {
+        return 2;
     }
+    std::vector<std::string> positional = taken.positional;
+    std::map<std::string, std::string> keys = taken.keys;
     if (positional.size() != 2) {
         std::fprintf(stderr,
                      "usage: %s [--numerics=FILE] SCENE OUT [particles=N] [batches=B] "

@@ -17,17 +17,17 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    std::vector<std::string> names;
-    for (int k = 1; k < argc; ++k) {
-        if (std::string(argv[k]).rfind("--", 0) != 0) {
-            names.push_back(argv[k]);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]", 1000000, {}}, &taken)) {
+        return 2;
     }
+    const std::vector<std::string>& names = taken.positional;
     if (names.size() < 4) {
         std::fprintf(stderr, "usage: %s WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]\n", argv[0]);
         return 2;

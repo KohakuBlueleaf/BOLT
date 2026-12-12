@@ -52,6 +52,7 @@
 #include "common/triangle_scenes.hpp"
 #include "bolt/unified/build_field.hpp"
 #include "bolt/unified/legal.hpp"
+#include "../../common/arguments.hpp"
 
 using namespace bolt;
 
@@ -264,19 +265,12 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    std::vector<std::string> positional;
-    std::map<std::string, std::string> keys;
-    for (int k = 1; k < argc; ++k) {
-        if (std::strncmp(argv[k], "--", 2) == 0) {
-            continue;
-        }
-        const char* eq = std::strchr(argv[k], '=');
-        if (eq) {
-            keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] = eq + 1;
-        } else {
-            positional.push_back(argv[k]);
-        }
+    bolt::setup::Arguments taken;
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"events", "finer", "height", "hm", "K", "kind", "ld", "lp", "lu", "n", "only", "recheck", "s", "se", "width"}}, &taken)) {
+        return 2;
     }
+    std::vector<std::string> positional = taken.positional;
+    std::map<std::string, std::string> keys = taken.keys;
     if (positional.size() != 1) {
         std::fprintf(stderr, "usage: %s SCENE [key=value ...]\n", argv[0]);
         return 2;
