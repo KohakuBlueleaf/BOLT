@@ -102,7 +102,7 @@ namespace bolt::setup {
             {"out", 'w', BOLT_OUT_DIR, "where the files go"},
             {"tag", 'w', "", "added to the file names"},
             {"read", 'w', "lookup", "lookup | lines: the read"},
-            {"arrival", 'w', "map", "map | connect: how a pushed event takes the sources (read=lookup)"},
+            {"arrival", 'w', reader.arrival == ArrivalMode::MAP ? "map" : "connect", "map | connect: how a pushed event takes the sources (read=lookup)"},
             {"push", 'i', lookup_read ? text_of(reader.push) : "0",
              "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
             {"gather", 'w', "raster",

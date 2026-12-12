@@ -166,23 +166,37 @@ namespace bolt {
         // its face at z = -2) at a right-angle corner, a third layer (blue 0.1, 0.1, 0.8) 0.1 behind B's back,
         // and a sun along -z (irradiance E): grazing on the floor (no direct light there), normal on B, so
         // L_B = rho_B E / pi. The floor point at distance s from the corner receives, by the first bounce, the
-        // irradiance pi L_B F(s), F(s) = (1 - s / sqrt(s^2 + H^2)) / 2 (the 2-D view factor of an unbounded wall
-        // of height H), so its radiance is rho_F L_B F(s) plus the later bounces (a few percent, which only
+        // irradiance pi L_B F(s), F(s) the view factor of the FINITE wall (half width W = 20, height H = 4) on the
+        // centre line (corner_view_factor: the unbounded wall's (1 - s / sqrt(s^2 + H^2)) / 2 is its W -> infinity
+        // limit and is not used), so its radiance is rho_F L_B F(s) plus the later bounces (a few percent, which only
         // add B's colour); a gather that saw the layer behind would have a blue part, one that saw nothing
-        // would have none. THE REST OF THE BOUNCES has a bound: a point of the wall sees the floor in at most
+        // would have none. The layer is shadowed from the sun by the wall, so it has an emission of its own, blue
+        // (0, 0, 0.4), that no light of the scene changes: a read of the wrong layer is told by its colour. THIS
+        // FIRST-BOUNCE VALUE CANNOT TEST THE MULTIPLY-REFLECTED CORNER MODE (the light that goes wall - floor -
+        // wall ...): it is the first bounce and a bound on the rest, nothing more. THE REST OF THE BOUNCES has a bound: a point of the wall sees the floor in at most
         // half its hemisphere, a point of the floor the wall in at most half, so the wall's radiance is at most
         // L_B1 / (1 - rho_B rho_F / 4) (L_B <= L_B1 + rho_B / 2 max L_F, max L_F <= rho_F / 2 max L_B), and the
         // floor's radiance lies between the first bounce and the first bounce over (1 - rho_B rho_F / 4): 1.163
         // of it in red, 1.018 in green and blue. Both ends are printed: the comparison's tolerance is that band.
         constexpr Real CORNER_E = 3.0, CORNER_H = 4.0;
         constexpr Real CORNER_FLOOR = 0.7, CORNER_B[3] = {0.8, 0.1, 0.1};
-        Real corner_view_factor(Real s) { return 0.5 * (1.0 - s / std::sqrt(s * s + CORNER_H * CORNER_H)); }
+        constexpr Real CORNER_W = 20.0;  // the wall's and floor's half width
+        // The first-bounce factor of the FINITE wall (half width W, height H) for the floor point on the centre
+        // line x = 0 at distance s from the corner: the integral over the wall (x in [-W, W], y in [0, H]) of
+        // s y / [pi (s^2 + x^2 + y^2)^2] dx dy (cos at the floor s... the cosines are y / r on the floor point's
+        // normal and s / r on the wall's, over pi r^2). Integrating over y first, then x, gives, with q =
+        // sqrt(s^2 + H^2): F = [atan(W / s) - (s / q) atan(W / q)] / pi. (0.49374 at s = .05, 0.43788 at .5, 0.27598
+        // at 2; W to infinity gives the 2-D value (1 - s / q) / 2.)
+        Real corner_view_factor(Real s) {
+            const Real q = std::sqrt(s * s + CORNER_H * CORNER_H);
+            return (std::atan(CORNER_W / s) - s / q * std::atan(CORNER_W / q)) / PI;
+        }
         Scene toy_corner_layers(int w, int h) {
             Kit k("toy_corner_layers");
             k.slab("floor", {-20.0, -0.1, -2.0}, {20.0, 0.0, 2.0}, k.diffuse({CORNER_FLOOR, CORNER_FLOOR, CORNER_FLOOR}));
             k.slab("wall", {-20.0, 0.0, -2.1}, {20.0, CORNER_H, -2.0},
                    k.diffuse({CORNER_B[0], CORNER_B[1], CORNER_B[2]}));
-            k.slab("layer", {-20.0, 0.0, -2.3}, {20.0, CORNER_H, -2.2}, k.diffuse({0.1, 0.1, 0.8}));
+            k.slab("layer", {-20.0, 0.0, -2.3}, {20.0, CORNER_H, -2.2}, lambert(k, {0.1, 0.1, 0.8}, {0.0, 0.0, 0.4}));
             k.scene.directionals.push_back({{0.0, 0.0, -1.0}, {CORNER_E, CORNER_E, CORNER_E}, 0.0});
             k.camera({0.0, 1.5, 3.0}, {0.0, 0.3, -2.0}, 45.0, w, h);
             return k.scene;
@@ -450,7 +464,7 @@ namespace bolt {
                     const Real first = CORNER_FLOOR * L_B * corner_view_factor(s);
                     const std::string at = std::string(channel[c]) + ", s = " + std::to_string(s).substr(0, 4);
                     out.push_back({"floor radiance, first bounce (lower end), " + at, first,
-                                   "rho_F L_B (1 - s / sqrt(s^2 + H^2)) / 2; the layer behind must add nothing"});
+                                   "rho_F L_B F(s), F = [atan(W / s) - (s / q) atan(W / q)] / pi, q = sqrt(s^2 + H^2), the finite wall; the layer behind must add nothing"});
                     out.push_back({"floor radiance, all bounces (upper end), " + at,
                                    first / (1.0 - CORNER_B[c] * CORNER_FLOOR / 4.0),
                                    "first bounce / (1 - rho_B rho_F / 4): the wall and the floor each see the other in "

@@ -591,7 +591,7 @@ value of the empty space, in both forms of the same light:
   each walked to its first surface event and on through that cell to its out-entry, where it joins
   `S`; a drawn line leaves a deviation at the resolution of the patches it is deposited on
   (low-frequency blotches over every surface the sky lights).
-- **Its field form**, the cheap option (`field_sources=1` or the declaration `SourceAsks::FIELD`),
+- **Its field form**, the cheap option (the declaration `SourceAsks::FIELD`; there is no program key for it: `sources=split` is the default and `sources=rays` the comparison),
   the empty table's (section 4): the environment declares it as
   `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the
   empty space is an environment; its light is laid on the in-entries of the exposed sides as
