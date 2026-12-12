@@ -126,7 +126,7 @@ namespace bolt {
                 Colour se{};
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real var =
-                        std::max(0.0, sq_[static_cast<std::size_t>(k)][0][e][ch] / B -
+                        std::max(Real(0), sq_[static_cast<std::size_t>(k)][0][e][ch] / B -
                                           m[ch] * m[ch]) *
                         B / (B - 1.0);
                     (ch == 0 ? se.x : ch == 1 ? se.y : se.z) = std::sqrt(var / B);
