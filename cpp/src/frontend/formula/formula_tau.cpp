@@ -764,7 +764,7 @@ namespace bolt {
                         r *= scale[static_cast<std::size_t>(s)];
                         row[static_cast<std::size_t>(s)] = r;
                         if (r > 0.0 && exact[static_cast<std::size_t>(s)] > 0.0) {
-                            worst = std::max(worst, std::abs(r / exact[static_cast<std::size_t>(s)] - 1.0));
+                            worst = std::max(worst, Real(std::abs(r / exact[static_cast<std::size_t>(s)] - 1.0)));
                         }
                     }
                     return worst;
