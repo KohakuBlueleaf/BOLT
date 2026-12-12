@@ -2363,7 +2363,7 @@ face of the direction cube (`gk`, default 4: 96 nodes), each with its exact soli
 every pixel, so the lines of one node are parallel.
 
 **B. One layered parallel raster a direction** (`GatherField`): the triangles the cells lend (a region's cells that lend and
-pass unchanged what they do not meet; any other content, a medium among it, makes the field unusable and the read goes by lines)
+pass unchanged what they do not meet, or hold a medium: its boxes are the gather's nodes, see the medium below; any other content makes the field unusable and the read goes by lines)
 are rasterised along the node's direction over the square of half side the scene's radius (edge functions, one tie rule); EVERY
 surface fragment is kept, sorted by depth in each raster cell (a fragment: depth, the lending cell, its key of the triangle, the
 triangle's plane, whether it is the back of a one-sided surface, which absorbs). The raster has `gr` cells a side; by default
