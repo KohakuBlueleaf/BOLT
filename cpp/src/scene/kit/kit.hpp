@@ -476,7 +476,7 @@ namespace bolt {
             return sum / norm;
         }
 
-        // A vector from numbers computed in double (a Real brace would narrow).
+        // A vector from three numbers of any floating type (a brace of Reals would narrow them).
         inline Vec3 vec(Real x, Real y, Real z) {
             return {x, y, z};
         }
