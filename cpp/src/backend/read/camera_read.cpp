@@ -150,7 +150,7 @@ namespace bolt {
                 const int i = p % camera.width, j = p / camera.width;
                 std::vector<Colour> by_rep(static_cast<std::size_t>(reps), Colour{});
                 Colour delta{}, span{}, bias{}, share{};
-                long noest = 0;
+                Real noest = 0.0, reads = 0.0;
                 bool random = false;
                 const long lookups = local.lookup_events, fallbacks = local.fallback_events,
                            faces = local.table_reads, walked = local.walked_from_camera;
@@ -174,6 +174,7 @@ namespace bolt {
                         bias = bias + t0.bias;
                         share = share + t0.share;
                         noest += t0.noest;
+                        reads += t0.reads;
                         random = random || t0.random;
                         for (int r = 1; r < reps; ++r) {
                             if (t0.random) {
@@ -223,7 +224,7 @@ namespace bolt {
                 bits |= random ? LookupPicture::RANDOM : 0;
                 out.path[static_cast<std::size_t>(p)] = bits;
                 if (!out.noest.empty()) {
-                    out.noest[static_cast<std::size_t>(p)] = static_cast<Real>(noest);
+                    out.noest[static_cast<std::size_t>(p)] = reads > 0.0 ? noest / reads : Real(0.0);
                 }
             }
 #pragma omp critical

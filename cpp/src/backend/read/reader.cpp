@@ -293,6 +293,7 @@ namespace bolt {
                         num.private_first[c][static_cast<std::size_t>(u.set.index)] + u.index);
                     value = sol.u[g];
                     out.noest += in_.no_estimate != nullptr && (*in_.no_estimate)[g] ? 1 : 0;
+                    out.entries += 1;
                     break;
                 }
                 case SetKind::OUT: {
@@ -300,6 +301,7 @@ namespace bolt {
                         num.out_global[c][static_cast<std::size_t>(u.index)]);
                     out.field = out.field + it.weight * sol.u[g];
                     out.noest += in_.no_estimate != nullptr && (*in_.no_estimate)[g] ? 1 : 0;
+                    out.entries += 1;
                     continue;
                 }
                 case SetKind::IN: {
@@ -309,6 +311,7 @@ namespace bolt {
                                          (*in_.no_estimate)[static_cast<std::size_t>(num.in_global[c][j])]
                                      ? 1
                                      : 0;
+                    out.entries += 1;
                     if (one_value) {
                         out.field = out.field + it.weight * one;
                         continue;
@@ -365,6 +368,7 @@ namespace bolt {
                                                    [static_cast<std::size_t>(local)])]) {
                 tally->noest += 1;
             }
+            tally->reads += 1;
         }
         return face_value(*in_.solution, cell, face, st, w_out, scale, tally);
     }
@@ -585,8 +589,9 @@ namespace bolt {
                                     r.tally->share = r.tally->share +
                                                      p.share * (p.weight * radiance(in_.share->xu, cell, true, local));
                                     if (in_.no_estimate != nullptr && (*in_.no_estimate)[g]) {
-                                        r.tally->noest += 1;
+                                        r.tally->noest += p.share;
                                     }
+                                    r.tally->reads += p.share;
                                 }
                                 st.reads += 1;
                                 // The field holds mixed light only: the never-mixed light
@@ -671,7 +676,10 @@ namespace bolt {
             if (lookup_event) {
                 rr = read_row(lookup_row, cell, a, *in_.solution);
                 if (r.tally != nullptr) {
-                    r.tally->noest += rr.noest;
+                    if (rr.entries > 0) {
+                        r.tally->noest += p.share * static_cast<Real>(rr.noest) / static_cast<Real>(rr.entries);
+                        r.tally->reads += p.share;
+                    }
                     if (in_.bias != nullptr && in_.share != nullptr) {
                         r.tally->bias = r.tally->bias +
                                         p.share * read_row(lookup_row, cell, a, *in_.bias, true).field;
@@ -985,7 +993,7 @@ namespace bolt {
                     sq = sq + c * c;
                 }
                 if (!out.noest.empty()) {
-                    out.noest[static_cast<std::size_t>(p)] = static_cast<Real>(tally.noest);
+                    out.noest[static_cast<std::size_t>(p)] = tally.reads > 0.0 ? tally.noest / tally.reads : Real(0.0);
                 }
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;

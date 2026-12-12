@@ -124,7 +124,7 @@ namespace bolt {
         struct RowRead {
             Colour field{}, lines{}, delta{}, span{};
             bool twin = false;
-            long noest = 0;
+            long noest = 0, entries = 0;
         };
         // `one_value`: every in-entry is read as one value (the predicted bias and its share).
         RowRead read_row(const LookupRow& row, int cell, const Answer& a,

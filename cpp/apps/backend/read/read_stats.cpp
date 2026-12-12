@@ -154,6 +154,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::vector<double> m(pixels, 0.0), m2(pixels, 0.0), bias(pixels, 0.0);
+    std::vector<double> noest_share(pixels, 0.0);
     std::vector<char> noest(pixels, 0);
     for (int i = 0; i < R; ++i) {
         const std::string base = prefix + "_b" + std::to_string(first + i);
@@ -169,8 +170,13 @@ int main(int argc, char** argv) {
             m[p] += v;
             m2[p] += v * v;
             bias[p] += pixel_mean(centre, p);
-            noest[p] = noest[p] || ne[p] > 0.0 ? 1 : 0;
+            noest_share[p] += ne[p];
         }
+    }
+    long any_noest = 0;
+    for (std::size_t p = 0; p < pixels; ++p) {
+        noest[p] = noest_share[p] / R >= 0.5 ? 1 : 0;
+        any_noest += noest_share[p] > 0.0 ? 1 : 0;
     }
     const std::vector<Real> ref = read_npy_f8(keys["ref"] + ".npy");
     const std::vector<Real> ref_error = read_npy_f8(keys["ref"] + "_error.npy");
@@ -239,6 +245,7 @@ int main(int argc, char** argv) {
 
     std::ostringstream t;
     char line[400];
+    t << "pixels are marked 'no estimate' when at least half of their reads of the field rest on an entry or unknown with no estimate (averaged over the runs); " << any_noest << " pixels have some such read\n";
     t << "configuration " << tag << ": R = " << R << " runs, " << width << " x " << height << " pixels, "
       << static_cast<long>(dof) << " degrees of freedom; the reference's standard error is in every z\n";
     std::snprintf(line, sizeof line, "%-34s %10s %10s %10s | %10s %10s %10s\n", "share of pixels with |z| below",
