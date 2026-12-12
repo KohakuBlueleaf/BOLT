@@ -295,6 +295,7 @@ namespace bolt {
             // sends on itself; G's output is booked as it is made (the unmixed light
             // that left a chosen cell by lines, less what never landed).
             const std::vector<Colour> y = apply_blocks(ops, scene, xtot, FORMAT_ALL, relation);
+            l.correction = options.correction;
             l.S = sum_of(S);
             l.laid_in = sum_of(laid_in);
             for (std::size_t c = 0; c < cells.size(); ++c) {
@@ -408,7 +409,10 @@ namespace bolt {
                 fs.block_rf = mean(l.S) + laid + landed;
                 fs.block_rr = crossings;
             }
-            l.residual = l.S + l.laid_in - l.absorbed - l.cut - l.lost_in_cell - l.taken -
+            // S and laid_in hold the correction's light; the residual is taken against the sources WITHOUT it,
+            // so that a correction that makes or takes energy (its moments do not add to zero over all
+            // its targets, the sink included) shows as the residual, not as put-in light.
+            l.residual = l.S + l.laid_in - l.correction - l.absorbed - l.cut - l.lost_in_cell - l.taken -
                          l.sink - l.lost_in_transport - l.lost_by_lines;
         }
 

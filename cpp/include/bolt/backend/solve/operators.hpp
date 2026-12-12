@@ -38,8 +38,10 @@ namespace bolt {
         // point iterated until its largest change is below the smallest noise of the direct
         // estimates (`spread_sweeps` sweeps); on an out-entry, the neighbour's in-entries' s2_eff
         // by the hand-over, weighted by what lands there, or the empty space's table's own
-        // spread where the part is exposed (what the table's receivers hand on is not added);
-        // 0 where the neighbour states none (a cell made by `express`).
+        // spread where the part is exposed PLUS what the receivers the table lands that out-entry's
+        // light on hand on (the same weight x b_pos^2 x s2_eff, summed over the in-entries of the
+        // table's column: the code adds it, in the same fixed point); 0 where the neighbour states
+        // none (a cell made by `express`).
         std::vector<Real> spread;
         // By global in-entry: the direct s2 (the cell's own lines); 0 on out-entries.
         std::vector<Real> spread_direct;

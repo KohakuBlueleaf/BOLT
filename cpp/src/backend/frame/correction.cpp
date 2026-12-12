@@ -91,6 +91,15 @@ namespace bolt {
             SolveOptions with_dark = options;
             with_dark.dark = &dark_k;
             with_dark.initial = &start;
+            // What this correction laid, a channel each (the ledger books it as its own line).
+            Colour laid_colour{};
+            for (std::size_t g = 0; g < source.size(); ++g) {
+                laid_colour = laid_colour + (source[g] - S[g]);
+                if (g < laid.size()) {
+                    laid_colour = laid_colour + (laid[g] - laid_in[g]);
+                }
+            }
+            with_dark.correction = laid_colour;
             solution = solve(cells, ops, scene, source, laid, with_dark, relation);
             multiply_adds += solution.blocks_multiply_adds * solution.rounds;
             rounds += solution.rounds;

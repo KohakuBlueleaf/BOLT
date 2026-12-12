@@ -449,7 +449,7 @@ namespace bolt {
             counts.on_begin("assembly");
         }
         auto t0 = Clock::now();
-        AssembledScene scene = assemble(bound, counts.handover_m, counts.table_s);
+        AssembledScene scene = assemble(bound, counts.handover_m, counts.table_s, counts.table_c);
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
         if (counts.on_begin) {
             counts.on_begin("builder");

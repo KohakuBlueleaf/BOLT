@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/frame/stage.hpp"
 #include "bolt/backend/lamp/emitter_points.hpp"
 #include "bolt/backend/solve/solve.hpp"
@@ -33,6 +34,8 @@ namespace bolt {
     // walks' events), 64 times that for the segments and its stream plus 2000.
     struct FrameCounts {
         int handover_m = 0, table_s = 0;
+        // The empty space's table's tolerance c (relative to the receiving piece; assemble.hpp).
+        Real table_c = EMPTY_TABLE_C_DEFAULT;
         FieldBuildCounts builder;
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;

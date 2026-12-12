@@ -38,6 +38,9 @@ namespace bolt {
         // The start of the iteration (by unknown, N places; null: u = b): a corrected solve starts from
         // the solution it corrects, not from its right-hand side.
         const std::vector<Colour>* initial = nullptr;
+        // The sum of what the correction laid in this solve's sources (S and laid_in together, a
+        // channel each): the ledger books it as `correction`, apart from S and laid_in.
+        Colour correction{};
     };
 
     // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|
