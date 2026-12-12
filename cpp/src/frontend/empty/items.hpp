@@ -36,6 +36,9 @@ namespace bolt {
             virtual Colour seen(Vec3) const { return {}; }
             virtual Real density(Vec3) const { return 0.0; }
             virtual bool at_sink() const { return false; }
+            // Whether it is an environment: a boundary value of the empty space whose field
+            // form is the table's sink (Source::sky).
+            virtual bool environment() const { return false; }
             // Whether its lines are a pencil, and then the pencil.
             virtual bool pencil(SourcePencil*) const { return false; }
         };

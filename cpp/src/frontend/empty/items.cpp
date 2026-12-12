@@ -288,6 +288,7 @@ namespace bolt {
                 Colour seen(Vec3) const override { return s_.radiance; }
                 Real density(Vec3) const override { return 1.0 / (4.0 * PI); }
                 bool at_sink() const override { return true; }
+                bool environment() const override { return true; }
 
             private:
                 ConstantEnvironment s_;
@@ -325,6 +326,7 @@ namespace bolt {
                 Colour seen(Vec3 d) const override { return map_.radiance(d); }
                 Real density(Vec3 d) const override { return map_.density(d); }
                 bool at_sink() const override { return true; }
+                bool environment() const override { return true; }
 
             private:
                 EnvironmentMap map_;

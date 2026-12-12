@@ -8,6 +8,7 @@
 #include <string>
 
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/squares.hpp"
 #include "follow.hpp"
 
 namespace bolt {
@@ -125,6 +126,52 @@ namespace bolt {
             return static_cast<std::size_t>(g);
         }
 
+
+        // The sky's field form (Source::sky, docs/implementation.md 4.1, 6.6): the flux a sky of
+        // radiance L sends into the in-entry i of an exposed side, the integral over its piece and
+        // its square of L V_inf cos, V_inf the line from the point against the direction reaching
+        // infinity. The empty space's table holds it: the lines of the out-entry rev(i) (the same
+        // piece, the reversed square) that leave to infinity are its `sink`, so the flux is
+        // L(q) nu(i) sink(rev(i)), with L(q) the sky's mean over the directions of the square the
+        // line leaves along (a lattice of SKY_LATTICE x SKY_LATTICE midpoints of the square, the
+        // concentric map being uniform in the square). It is laid on the in-entry, as the light of
+        // a field-carried source that enters a cell by a face is; no line is drawn.
+        constexpr int SKY_LATTICE = 8;
+
+        void lay_sky(const UnifiedCell& cell, const AssembledScene& scene, LampSide* out) {
+            const Interface& itf = scene.faces;
+            const Real weight = 1.0 / static_cast<Real>(SKY_LATTICE * SKY_LATTICE);
+            for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
+                const PositionPiece& piece = itf.pieces[p];
+                if (itf.parts[static_cast<std::size_t>(piece.part)].shared) {
+                    continue;
+                }
+                const int K = itf.K_of(piece.cell);
+                const Frame frame = itf.regions[static_cast<std::size_t>(piece.cell)].frame(piece.face);
+                for (int q = 0; q < K * K; ++q) {
+                    const int rev = reversed_square(q, K);
+                    const int in = itf.entry(static_cast<int>(p), SIDE_IN, q);
+                    const Real share =
+                        scene.table.sink[static_cast<std::size_t>(itf.entry(static_cast<int>(p), SIDE_OUT, rev))];
+                    if (!(share > 0.0)) {
+                        continue;
+                    }
+                    Colour mean{};
+                    for (int j = 0; j < SKY_LATTICE; ++j) {
+                        for (int i = 0; i < SKY_LATTICE; ++i) {
+                            const Vec2 u{Real((rev % K + (i + 0.5) / SKY_LATTICE) / K),
+                                         Real((rev / K + (j + 0.5) / SKY_LATTICE) / K)};
+                            mean = mean + cell.source.sky(face_square_direction(frame, u, true));
+                        }
+                    }
+                    const Colour flux = (itf.measure(in) * share * weight) * mean;
+                    const std::size_t g = static_cast<std::size_t>(in);
+                    out->laid_in[g] = out->laid_in[g] + flux;
+                    out->ledger.laid_in = out->ledger.laid_in + flux;
+                    out->ledger.emitted = out->ledger.emitted + flux;
+                }
+            }
+        }
 
         Real channel_mean(Colour c) {
             return (c.x + c.y + c.z) / 3.0;
@@ -279,6 +326,9 @@ namespace bolt {
                     }
                     out.ledger.emitted = out.ledger.emitted + v.values[i];
                 }
+            }
+            if (cell.source.sky) {
+                lay_sky(cell, scene, &out);
             }
         }
 

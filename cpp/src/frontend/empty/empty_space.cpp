@@ -154,6 +154,24 @@ namespace bolt {
         if (items.empty()) {
             return c;
         }
+        // The field form of a space whose every source is an environment: the radiance found
+        // along d, which the lamp side lays by the table's sink (Source::sky). A space with
+        // another source (a point, a spot, a directional light) has no field form for it, so
+        // it keeps the lines of all its sources.
+        bool only_environments = true;
+        for (const auto& item : items) {
+            only_environments = only_environments && item->environment();
+        }
+        if (only_environments) {
+            c.source.sky = [items](Vec3 d) {
+                Colour seen{};
+                for (const auto& item : items) {
+                    seen = seen + item->seen(d);
+                }
+                return seen;
+            };
+            c.abilities.set(Ability::SOURCE_FIELD);
+        }
         // The lamp side's lines: the source by the place number u.x against the powers'
         // cumulative (so each source gets lines in proportion to its power, stratified
         // with the lattice), u.x then rescaled inside the source's share. Every line

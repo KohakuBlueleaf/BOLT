@@ -30,7 +30,8 @@ namespace bolt {
         }  // namespace
 
         bool field_form(const UnifiedCell& cell) {
-            return cell.abilities.has(Ability::SOURCE_FIELD) && !cell.source.field.empty();
+            return cell.abilities.has(Ability::SOURCE_FIELD) &&
+                   (!cell.source.field.empty() || static_cast<bool>(cell.source.sky));
         }
 
         std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,

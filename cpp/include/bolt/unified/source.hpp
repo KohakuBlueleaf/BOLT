@@ -81,6 +81,14 @@ namespace bolt {
         // Ray part: the source toward the point x, u the number pair that places the
         // draw.
         std::function<SourceToward(Vec3 x, Vec2 u)> toward;
+        // The sources that are the boundary value of the empty space (an environment: the
+        // object beyond the face at infinity), as ONE function: the radiance a line that leaves
+        // the scene along the unit direction d finds. Declared by the empty space when all its
+        // sources are such. Its field form is the empty space's table's (docs/implementation.md
+        // 4, 4.1): the flux a sky of radiance L(q) sends into the in-entry i of an exposed side
+        // is L(q) nu(i) sink(rev(i)); the lamp side lays it there when the cell's source is
+        // carried by the field, and draws no line for it.
+        std::function<Colour(Vec3 d)> sky;
         // The bounds.
         SourceBounds bounds;
         // The parts of the source that are pencils, and, for the part of it that is not a
@@ -97,7 +105,7 @@ namespace bolt {
         int analytic_count = 0;
 
         // A cell with no source is legal.
-        bool present() const { return !field.empty() || emit || toward; }
+        bool present() const { return !field.empty() || emit || toward || sky; }
     };
 
 }  // namespace bolt

@@ -515,6 +515,16 @@ directions by which a direction square is covered.
   cells that a boundary cuts, by at most their weight. Between parallel faces the part maps onto
   squares and `s` changes nothing.
 
+**What the table also gives: the sky's field form.** The share of an out-entry whose lines leave
+to infinity is its `sink`. The flux a sky of radiance `L` sends into the in-entry `i` (a piece
+`p` of an exposed side, a direction square `q`) is `integral over p and q of L V_inf cos`, `V_inf`
+the line from the point against the direction reaching infinity, and the lines of the out-entry
+`rev(i)` (the same piece, the reversed square) that reach infinity are exactly those: so
+`flux(i) = L(q) nu(i) sink(rev(i))`, `L(q)` the sky's radiance averaged over the directions of the
+square `rev(i)`. It is exact up to the table's quadrature (the `sink` is a sum of landed shares
+and carries their error, section 4's bound); the `lost` share of `rev(i)` is light that meets a
+face with no entry, never sky, and is not counted. No line is drawn for it.
+
 The table has two identities. The columns: `sum_in G + sink + lost = 1` for every out-entry,
 exact by construction (the nodes' weights sum to 1 and each node's shares sum to 1 with its
 `lost`). The rows: light of one radiance leaving every out-entry of a closed scene arrives as
@@ -552,10 +562,18 @@ value of the empty space, in both forms of the same light:
 - **Ray form.** A line that goes to the sink brings `L_env` back along itself. A path of the
   control or of the traced estimator that reaches the sink adds its weight times `L_env`, in
   both forms of the direct light (the environment is found by the walk, never sampled).
-- **Its lamp end**, like a lamp's (section 6): lines from the environment, a lattice of
-  directions on the sphere by positions on a disc that covers the scene, each walked to its
+- **Its lamp end**, like a lamp's (section 6), by lines: lines from the environment, a lattice
+  of directions on the sphere by positions on a disc that covers the scene, each walked to its
   first surface event and on through that cell to its out-entry, where it joins `S`. No bin
-  carries the environment's unreflected light.
+  carries the environment's unreflected light. A drawn line leaves a deviation at the
+  resolution of the patches it is deposited on (low-frequency blotches over every surface the sky
+  lights).
+- **Its field form**, the empty table's (section 4): the environment declares it as
+  `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the
+  empty space is an environment; its light is laid on the in-entries of the exposed sides as
+  `L(q) nu(i) sink(rev(i))` (6.6). No line is drawn for it, and there is no drawn-line
+  deviation: the light is a function of the entry alone. The camera's direct view of the sky
+  and the sink's answer are unchanged.
 - **The read.** The environment's direct light at a read has no next-event estimate: every
   line of the read's lattice is followed as a line to its first surface event or to the
   sink, and adds `L_env` when it reaches the sink, whether or not the field was read on its
@@ -1562,7 +1580,17 @@ as lines and one for light that arrives as field, and a split of its source:
 
     u_R = R1 H u_R + R2 H u_F + s_R,        u_F = F1 H u_R + F2 H u_F + s_F          (TWO)
 
-Any splits are exact, and the framework holds no event and no kind of event. Eliminating the lines
+Any splits are exact, and the framework holds no event and no kind of event.
+
+The sky (the environment of 4.1) is a source in the FIELD carrier when the empty space declares
+`Source::sky` and the cell's source is carried by the field (the key `field_sources`, or the
+cell's own declaration): the lamp side, in the one place where it lays a field-carried source
+(`lay_sky` in `lamp_side.cpp`), adds `L(q) nu(i) sink(rev(i))` to `laid_in` of every in-entry `i`
+of an exposed part, from the assembly's table, and draws no line for the sky. The read then
+neither connects to it nor counts a line-carried arrival of it: the arrival of the sky at a row is
+the field's (the arrival modes `map` or `connect`; `deposit` takes the lamp end's `laid_in` as
+the lines' arrival and would count the sky twice). A space with a source that has no field form
+(a point, a spot, a directional light) keeps the lines of all its sources. Eliminating the lines
 gives the solve's equation, `u_F = A u_F + b`:
 
     A = (F2 + F1 H (I - R1 H)^-1 R2) H,        b = s_F + F1 H (I - R1 H)^-1 s_R          (ELIM)
