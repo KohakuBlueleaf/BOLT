@@ -2328,6 +2328,59 @@ slabs with a constant in-field `L0` and no source, where every pixel is `rho L0`
 `e = inf` and at `e = 0.02` and the rule refuses what it should; the row on a product against
 the lines' read; a cell with no ray part; the rule's own numbers.
 
+### 7.1.1 The expanded read and its gather (`push`, `gather`)
+
+The read by look-up is expanded `push` times (formulation 9.3.1, (PUSH)); the default of `read_scene` is `push=1`,
+`gather=raster`. `push=0` is the row of the camera's own event (the raster alone); `gather=lines` is the reference
+realisation (below). `ReadOptions::push`, `gather`, `gather_k`, `gather_cells`, `gather_max_fragments`, `nodes`.
+
+**A. The lattice of directions** (`direction_lattice`, `backend/read/gather.hpp`): the nodes of a `K_r x K_r` lattice on each
+face of the direction cube (`gk`, default 4: 96 nodes), each with its exact solid angle (the sum is 4 pi). The same nodes for
+every pixel, so the lines of one node are parallel.
+
+**B. One layered parallel raster a direction** (`GatherField`): the triangles the cells lend (a region's cells that lend and
+pass unchanged what they do not meet; any other content, a medium among it, makes the field unusable and the read goes by lines)
+are rasterised along the node's direction over the square of half side the scene's radius (edge functions, one tie rule); EVERY
+surface fragment is kept, sorted by depth in each raster cell (a fragment: depth, the lending cell, its key of the triangle, the
+triangle's plane, whether it is the back of a one-sided surface, which absorbs). The raster has `gr` cells a side; by default
+the cell is the footprint of the median pixel (the camera's angular pixel at the distance of the scene's centre), between 64 and
+256 cells (the rule is scale free). The solved light `B(y, d)` leaving a fragment toward the line is made ONCE a fragment
+(`Reader::build_gather`, `fragment_light`): the read's own answer at an event, the cell asked from a point just before the
+fragment along the node (`Line::Start::INSIDE`): emission where the line counts it, the landed light (`deposit`), and the row
+times the solution. A fragment whose event lets a line go on (a branch of a mirror or glass, a narrow lobe's line) is not
+integrating: it is MARKED, not a terminal.
+
+**C. The gather at a point** (`Reader::gather`): at a camera event that is integrating (a line that has only been turned has
+not pushed: the chain goes on until one), the sum over the nodes of `w_c(x, d) B(next fragment beyond x along d)`. The weight
+`w_c` is the cell's private answer: the contract's question `RayPart::density(handle, direction)` (`LawDensity`: the field-law
+line's density toward the direction times the weight the line carries there, per unit arriving weight; `known` false where
+the cell cannot say, and then the event takes its lines: no refusal), normalised so the lattice's weights sum to the line's mass
+(the mean weight of its draws over a regular 4 x 4 lattice of its numbers) exactly. The formula kind answers from its kernel
+where the wide density part of the event is the field-law line alone. The fragment beyond `x` (`GatherField::beyond`): in the
+raster cell nearest the point's line, the first fragment whose plane is not the point's own and whose depth exceeds the point's;
+neighbouring cells (bilinear weights) contribute their fragment of the same layer only when its depth is within three raster cells
+of it (never across a silhouette); a node that lands on a marked fragment or on nothing is followed by one line from the event
+(`gather_fallback_lines`).
+
+**E. The expansion count** is a number of passes over the fragments: `B_1` the answer on the solution, `B_{k+1}` the fragment's
+emission and landed light plus the gather of its own point over `B_k` (the same maps, `Reader::build_gather`); the camera reads
+`B_push`. A line that a fragment takes by lines (a marked next fragment) reads the solution at its end, whatever the pass.
+
+**F. Chain lines** (a mirror, glass, a narrow lobe) stay lines until their first integrating event; there the same gather applies
+(the event's point, the same rasters).
+
+**G. The cost**, in the cost file and on the `gather:` line of `read_scene`, SPACE against PIXEL: SPACE `gather_raster_cells`
+(nodes x cells), `gather_fragments`, `gather_answers` (rows read once a fragment), `gather_marked`; PIXEL `gather_events`,
+`gather_lookups` (one a node in the event's hemisphere), `gather_fallback_lines`, `gather_unknown` (events whose cell could not say
+its density, taken by lines); the segments of the wide part are zero by construction (the fallback lines' segments are in
+`segments_read`).
+
+**The reference realisation** (`gather=lines`): at the camera's integrating event a `g x g` lattice of the event's own field-law
+draws, each followed by the carrier to its next event, where the row is read (look-up) and the landed light taken by `deposit`.
+
+**Not realised**: `nodes=M` (the gather evaluated on a lattice of points of a visible patch and interpolated to the pixels with the
+read's reconstruction) is not written; `nodes=0`, every pixel's own point, is the only value.
+
 ### 7.2 A pencil of regular lines: its visibility, once, for all the cells that lend triangles
 
 A line asked alone is "where does this line go?", and the walk (5.1, carry) answers it by going from cell to cell. A **pencil** is a whole set of REGULAR lines that share one origin (a point light, a spot, the camera) or one direction (a directional light), laid on a regular lattice. Its visibility is not many independent questions: it is ONE MAP from the lattice to what each line meets first, and for the cells whose content is triangles it can be made at once, by rasterisation. The result is a picture that is kept and looked up (an identity and a distance a lattice point), its error is the lattice's resolution (never noise) and its cost is known before it runs (triangles times the lattice points they cover). This is what the ability `LENDS_TRIANGLES` (5.1) is for: a cell whose content is triangles lends them with their pose and their keys, and the short cut across its boundary is this map; the general path (the walk) stays, and every use of the map has the identity below against it.
