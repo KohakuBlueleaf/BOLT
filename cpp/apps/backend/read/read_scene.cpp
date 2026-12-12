@@ -257,10 +257,9 @@ int main(int argc, char** argv) {
         std::printf("  the look-ups the map was not sure of, by reason: %s\n", why.c_str());
     }
     std::printf("  arrival at rows: by the lamp end's maps %ld events (%ld look-ups: seen %ld hidden %ld, "
-                "%ld not sure and resolved by a line), by connections %ld events "
-                "(%ld connections, %ld blocked)\n",
+                "%ld not sure and resolved by a line), by connections %ld made (%ld blocked)\n",
                 stats.arrival_map, stats.map_asked, stats.map_seen, stats.map_hidden, stats.map_unsure,
-                stats.arrival_connect, stats.connections, stats.blocked);
+                stats.connections, stats.blocked);
     std::printf("  not read, counted: rows of segments read %ld, row items with no product %ld, faces no out-entry "
                 "holds %ld, fragments with no event at their surface %ld; lines ended on a cell with no ray part %ld; "
                 "medium boxes: made %ld (SPACE), stored values read %ld (PIXEL), node lines of boxes on a marked fragment %ld\n",

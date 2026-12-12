@@ -50,13 +50,13 @@ namespace bolt {
         // this number times what the line would have found (the unresolved weight is not light).
         Colour unresolved_weight{};
         // The read by look-up (7.1): events of camera lines whose answer had a row and were read
-        // by it (and the entries of those rows), events with no row that took the read by lines,
-        // by the carrier of the line-carried arrival (the lamp end's maps looked up, the
-        // connections); camera lines that had no first meeting from the camera's map
+        // by it (and the entries of those rows), events with no row that took the read by lines;
+        // events that took the sources' emission term by the lamp end's maps (`arrival_map`, counted at the
+        // look-up wherever the event is); camera lines that had no first meeting from the camera's map
         // and were walked from the camera; lines the sharp chains went on as; the maps' answers
         // (asked, seen, hidden, not sure and resolved by a line of the general path).
         long lookup_events = 0, fallback_events = 0, row_entries = 0;
-        long arrival_map = 0, arrival_connect = 0;
+        long arrival_map = 0;
         // What the read could not read and did not say before: rows of answers that are not an event
         // (a medium's in-scatter along a segment) taken, row items whose product the solution does not
         // hold, camera or reader lines that reached a cell with no ray part at a point no out-entry holds,
@@ -141,7 +141,6 @@ namespace bolt {
             face_unheld += o.face_unheld;
             field_only_ends += o.field_only_ends;
             gather_missed += o.gather_missed;
-            arrival_connect += o.arrival_connect;
             walked_from_camera += o.walked_from_camera;
             chain_lines += o.chain_lines;
             map_asked += o.map_asked;

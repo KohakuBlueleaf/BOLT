@@ -32,7 +32,13 @@ namespace bolt {
         for (int c = 0; c < carrier.count(); ++c) {
             const std::size_t i = static_cast<std::size_t>(c);
             const UnifiedCell& cell = carrier.cell(c);
-            if (cell.source.pencils.empty() ||
+            // A source with a REST (the part of an emitter that is no pencil: `emit_rest`, `rest_power`) has light the
+            // maps do not carry, and no connection could be made for the rest alone: every light of a source is
+            // taken once, so such a cell is not mapped; its connection is the cell's own `toward` (the whole source).
+            const bool has_rest = static_cast<bool>(cell.source.emit_rest) &&
+                                  (cell.source.rest_power.x > 0.0 || cell.source.rest_power.y > 0.0 ||
+                                   cell.source.rest_power.z > 0.0);
+            if (has_rest || cell.source.pencils.empty() ||
                 maps_[i].size() != cell.source.pencils.size()) {
                 continue;
             }
@@ -1232,6 +1238,11 @@ namespace bolt {
         Colour total{};
         if (!E.rays.kernel) {
             return total;
+        }
+        // One event took the sources' emission term by the maps (counted here, wherever the event is: a camera's, a
+        // reader's, a fragment's, a box's).
+        if (stats != nullptr) {
+            stats->arrival_map += 1;
         }
         const bool formed = direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH ||
                             direct_.form == DirectForm::LINES;

@@ -2280,8 +2280,16 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    circular definition). The raster realisation takes the boxes crossed along the node's direction from the medium's regular boxes
    directly, through the cell's row for the segment (`RayPart::medium_row`, the same function that writes the row of an answer: the
    cell's walk over its box lattice, with its phase function), the lines realisation gets them from the cell's answer as before
-   (`segment_row_items`). The gather is usable with a cell that holds a medium (its triangles are lent). NOT realised: the forms of
-   `gform` other than `point` take the medium's in-scatter only on the centre's value, not on their finer or sub-lines.
+   (`segment_row_items`). The gather is usable with a cell that holds a medium (its triangles are lent). EVERY landing of every form
+   (the node's centre, `share`'s fragment across, a `levels` child, a patch's node of `nodes=M`) is given its WHOLE value along ITS OWN
+   segment by one function (`Reader::landing_value`, and `escape_value` for a node that leaves the scene): the fragment's light, the
+   emission the fragment left out put back where the event has no kernel (nothing connects from it: an area lamp's, and an environment
+   that has `toward`), the transmittance of the cells crossed and the in-scatter of the boxes crossed. **What a box is read from, one
+   rule:** the passes over the fragments (the fragments' own runs and the in-scatter along a node's line) read a box's SOLVED value (the
+   `k = 0` read: the stored gathers of the boxes are made from the fragments, after the passes, so a pass cannot read them); the
+   camera's side (its pushed events and the lines that go on from them) reads the box's STORED gather. **A source with a rest** (the part
+   of an emitter that is no pencil, `Source::emit_rest`, `rest_power`) is not MAPPED: the maps carry the pencils only, so such a cell is
+   taken by its own connection (the whole source), and every light of a source is taken once.
 4. **The reconstruction (9.3), with linear precision.** The value of a field at a reading line is
    `u(x) = sum_q phi_q(x) (u_q + g_q . (x - c_q))`, `phi_q = psi_q / sum psi`, over the entry's piece and the pieces of the same
    part near it (its neighbours and theirs, `CellEntries::neighbours`, and across a part's border

@@ -219,7 +219,8 @@ namespace bolt {
         if (options.g < 1 || options.g_direct < 1 || options.max_events < 1 ||
             options.max_steps < 1) {
             throw std::invalid_argument(
-                "read: g, g_direct, max_events and max_steps are counts of 1 or more");
+                "read: g, g_direct, max_events and max_steps are counts of 1 or more (the last two are the scene's: "
+                "the cut of its largest albedo, not a default of the reader)");
         }
         const AssembledScene& scene = *in_.scene;
         if (scene.cell_entries.size() != static_cast<std::size_t>(carrier.count())) {
@@ -625,7 +626,7 @@ namespace bolt {
             // an event's, a segment that ends, is turned or passes alike.
             const auto read_segment_row = [&]() {
                 if (r.lookup && !bare && !lookup_row.items.empty()) {
-                    L = L + p.share * read_row(lookup_row, cell, a, *in_.solution, &st, p.direction).field;
+                    L = L + p.share * read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, !r.fragment).field;
                     st.segment_rows += 1;
                 }
             };
@@ -692,9 +693,9 @@ namespace bolt {
                                 L = L + p.share * (p.weight * radiance(in_.solution->xu, cell, true,
                                                                        local));
                                 st.reads += 1;
-                                // The field holds mixed light only: the never-mixed light
-                                // that arrives along this line is carried on by the line as
-                                // a ray-only line (unless the lamp side's channels say no
+                                // The CLASSICAL lines read (the sources as rays): the field holds mixed light
+                                // only, so the never-mixed light that arrives along this line is carried on
+                                // by the line as a ray-only line (unless the lamp side's channels say no
                                 // such light lands on this entry: the short cut).
                                 if (options_.skip_ray_only &&
                                     !in_.never_mixed_landed.empty() &&
@@ -823,7 +824,7 @@ namespace bolt {
             const bool lookup_event = reads_here && !lookup_row.items.empty();
             RowRead rr;
             if (lookup_event) {
-                rr = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction);
+                rr = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, !r.fragment);
                 if (r.tally != nullptr) {
                     r.tally->row_sum = r.tally->row_sum + p.share * rr.arrival_weight;
                 }
@@ -843,7 +844,7 @@ namespace bolt {
                 const std::size_t count = std::min(static_cast<std::size_t>(a.segment_row_items), lookup_row.items.size());
                 segment.items.assign(lookup_row.items.begin(),
                                      lookup_row.items.begin() + static_cast<std::ptrdiff_t>(count));
-                L = L + p.share * read_row(segment, cell, a, *in_.solution, &st, p.direction).field;
+                L = L + p.share * read_row(segment, cell, a, *in_.solution, &st, p.direction, !r.fragment).field;
                 st.segment_rows += 1;
             }
             // The direct light by connection: a lattice of points a source at a camera
@@ -895,7 +896,6 @@ namespace bolt {
                 }
                 if (maps) {
                     Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st);
-                    st.arrival_map += 1;
                 }
                 L = L + p.share * (p.weight * Dp);
                 if (r.tally != nullptr && !bare) {
@@ -1078,10 +1078,21 @@ namespace bolt {
                 lref = Dp + (1.0 / (static_cast<Real>(g) * g)) * sum;
                 // The reader's own light's lines are lines of the read: their answers, empty stretches and
                 // connections are kept (the bare run's counts go into the run's).
-                r.stats->bare_steps += r.scratch.steps;
-                r.stats->empty_stretches += r.scratch.empty_stretches;
-                r.stats->connections += r.scratch.connections;
-                r.stats->blocked += r.scratch.blocked;
+                // The bare lines are lines of the read: the counts they made are the run's (their answers as
+                // `bare_steps`, so that the answers of the picture and of the reader's own light stay apart),
+                // the weight of the lines their cells ended by a budget and the reads they could not make included.
+                const ReadStats& bare_counts = r.scratch;
+                r.stats->bare_steps += bare_counts.steps;
+                r.stats->empty_stretches += bare_counts.empty_stretches;
+                r.stats->connections += bare_counts.connections;
+                r.stats->blocked += bare_counts.blocked;
+                r.stats->unresolved_lines += bare_counts.unresolved_lines;
+                r.stats->unresolved_weight = r.stats->unresolved_weight + bare_counts.unresolved_weight;
+                r.stats->field_only_ends += bare_counts.field_only_ends;
+                r.stats->face_unheld += bare_counts.face_unheld;
+                r.stats->row_item_missing += bare_counts.row_item_missing;
+                r.stats->segment_rows += bare_counts.segment_rows;
+                r.stats->arrival_map += bare_counts.arrival_map;
                 r.scratch = ReadStats{};
             }
             for (Packet& q : lines) {
@@ -1147,26 +1158,14 @@ namespace bolt {
             long reference = -1;
             Colour left_out{};
             state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self, &left_out);
-            if (state[k] == 0 && !c.rays.kernel) {
-                // Nothing connects from this event, so no map or connection took the emission of the sources the
-                // fragment left out: it is counted here, once.
-                light[k] = light[k] + left_out;
-            }
-            if (state[k] == 0 && has_medium_) {
-                // The line crosses a medium: the fragment's light is attenuated by the cells crossed, and each box
-                // crossed adds its in-scatter, its row weight times the box's SOLVED value (never a stored gather).
-                const GatherFragment& hit = field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(reference)];
-                const Vec3 y = field_->point(static_cast<int>(k), reference);
-                light[k] = node_transmittance(cell, xw, nodes[k].direction, y, hit.cell, mix64(p.key ^ (k + 1))) * light[k] +
-                           line_in_scatter(xw, nodes[k].direction, length(y - xw), r.stats);
-            }
-            if (state[k] == 2) {
-                light[k] = escape_[k];
-                if (has_medium_) {
-                    const Vec3 y = xw + (static_cast<Real>(2.0) * field_->radius()) * nodes[k].direction;
-                    light[k] = node_transmittance(cell, xw, nodes[k].direction, y, -1, mix64(p.key ^ (k + 1))) * light[k] +
-                               line_in_scatter(xw, nodes[k].direction, length(y - xw), r.stats);
-                }
+            // The landing's whole value along its segment (the emission an event with no kernel must count, the
+            // medium's transmittance and in-scatter), once.
+            if (state[k] == 0) {
+                light[k] = landing_value(*field_, cell, xw, static_cast<int>(k), reference, light[k], left_out,
+                                         mix64(p.key ^ (k + 1)), r.stats);
+            } else if (state[k] == 2) {
+                light[k] = escape_value(*field_, cell, xw, static_cast<int>(k), escape_, escape_left_,
+                                        mix64(p.key ^ (k + 1)), r.stats);
             }
             if (state[k] != 1) {
                 gathered = gathered + (p.weight * w[k]) * light[k];
@@ -1191,7 +1190,11 @@ namespace bolt {
                         // One straight edge in the node: the share of the node on each side.
                         const GatherFragment& across =
                             field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(exposure.far)];
-                        light[k] = exposure.share * light[k] + (1.0 - exposure.share) * across.light;
+                        // The fragment across is read as the centre's is: its whole value along its own segment.
+                        const Colour across_light =
+                            landing_value(*field_, cell, xw, static_cast<int>(k), exposure.far, across.light, across.emitted,
+                                          mix64(p.key ^ (k + 1) ^ 0x5bd1e995ULL), r.stats);
+                        light[k] = exposure.share * light[k] + (1.0 - exposure.share) * across_light;
                         r.stats->gather_cut += 1;
                     } else if (exposure.state != GatherExposure::State::NONE) {
                         cut[k] = 2;
@@ -1271,13 +1274,20 @@ namespace bolt {
                             continue;
                         }
                         r.stats->gather_fine_lookups += 1;
-                        Colour lq{};
+                        Colour lq{}, lq_left{};
+                        long child_reference = -1;
                         const std::size_t fq = static_cast<std::size_t>(child[q]);
-                        const int sq = fragment_beyond_in(*fine_, child[q], xw, &lq, nullptr, self);
+                        const int sq = fragment_beyond_in(*fine_, child[q], xw, &lq, &child_reference, self, &lq_left);
+                        const std::uint64_t child_key = mix64(key ^ (fq + 1) ^ 0x27d4eb2fULL);
                         if (sq == 0) {
-                            *sum = *sum + (p.weight * wq) * lq;
+                            // Each finer landing has its OWN segment: its whole value, not the coarse node's.
+                            *sum = *sum + (p.weight * wq) *
+                                              landing_value(*fine_, cell, xw, child[q], child_reference, lq, lq_left,
+                                                            child_key, r.stats);
                         } else if (sq == 2) {
-                            *sum = *sum + (p.weight * wq) * escape_fine_[fq];
+                            *sum = *sum + (p.weight * wq) *
+                                              escape_value(*fine_, cell, xw, child[q], escape_fine_, escape_fine_left_,
+                                                           child_key, r.stats);
                         } else {
                             line_from(fine_->nodes()[fq].direction, p.weight * wq, mix64(key ^ (fq + 1)));
                             r.stats->gather_fallback_lines += 1;
@@ -1366,6 +1376,40 @@ namespace bolt {
 
     int Reader::fragment_beyond(int k, Vec3 x, Colour* light, const GatherSelf& self) const {
         return fragment_beyond_in(*field_, k, x, light, nullptr, self);
+    }
+
+    Colour Reader::landing_value(const GatherField& f, int cell, Vec3 x, int node, long reference, Colour light,
+                                 Colour left_out, std::uint64_t key, ReadStats* stats) const {
+        if (!carrier_.cell(cell).rays.kernel) {
+            // Nothing connects from this event, so no map or connection took the emission of the sources the
+            // fragment left out: it is counted here, once.
+            light = light + left_out;
+        }
+        if (has_medium_) {
+            // The line crosses a medium: the fragment's light is attenuated by the cells crossed, and each box crossed
+            // adds its in-scatter, its row weight times the box's SOLVED value (never a stored gather).
+            const GatherFragment& hit = f.fragments(node)[static_cast<std::size_t>(reference)];
+            const Vec3 y = f.point(node, reference);
+            const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
+            light = node_transmittance(cell, x, d, y, hit.cell, key) * light + line_in_scatter(x, d, length(y - x), stats);
+        }
+        return light;
+    }
+
+    Colour Reader::escape_value(const GatherField& f, int cell, Vec3 x, int node, const std::vector<Colour>& counted,
+                                const std::vector<Colour>& left, std::uint64_t key, ReadStats* stats) const {
+        Colour light = counted[static_cast<std::size_t>(node)];
+        if (!carrier_.cell(cell).rays.kernel) {
+            // An environment that has `toward` is taken by the event's connection; nothing connects from this event,
+            // so its radiance is counted here, once.
+            light = light + left[static_cast<std::size_t>(node)];
+        }
+        if (has_medium_) {
+            const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
+            const Vec3 y = x + (static_cast<Real>(2.0) * f.radius()) * d;
+            light = node_transmittance(cell, x, d, y, -1, key) * light + line_in_scatter(x, d, length(y - x), stats);
+        }
+        return light;
     }
 
     // The weights w_c(x, d) of the gather (see Reader::gather): the cell's field-law density toward each
@@ -1536,7 +1580,7 @@ namespace bolt {
             const int index = static_cast<int>(patches_.size());
             for (const int i : group) {
                 const Tri& t = tris[static_cast<std::size_t>(i)];
-                patch_of_[(static_cast<std::uint64_t>(t.cell) << 40) ^ t.key] = index;
+                patch_of_[{t.cell, t.key}] = index;
             }
             patches_.push_back(std::move(patch));
             tables_.push_back(std::make_unique<NodeTable>());
@@ -1582,13 +1626,20 @@ namespace bolt {
                                          static_cast<std::size_t>(i);
                 table.valid[node] = 1;
                 for (std::size_t k = 0; k < nd; ++k) {
-                    Colour light{};
-                    const int state = fragment_beyond(static_cast<int>(k), point, &light, GatherSelf{patch.cell, 0, &patch.keys});
+                    Colour light{}, left_out{};
+                    long reference = -1;
+                    const std::uint64_t node_key = mix64(0x2545f4914f6cdd1dULL ^ (node << 8) ^ k);
+                    const int state = fragment_beyond_in(*field_, static_cast<int>(k), point, &light, &reference,
+                                                         GatherSelf{patch.cell, 0, &patch.keys}, &left_out);
                     if (state == 0) {
-                        table.light[node * nd + k] = light;
+                        // The landing's whole value along its segment (emission left out where the cell has no kernel,
+                        // the medium's transmittance and in-scatter): one function for every form.
+                        table.light[node * nd + k] = landing_value(*field_, patch.cell, point, static_cast<int>(k),
+                                                                   reference, light, left_out, node_key, stats);
                     } else if (state == 2) {
                         // The line leaves the scene: the environment's radiance toward the node, no line.
-                        table.light[node * nd + k] = escape_[k];
+                        table.light[node * nd + k] = escape_value(*field_, patch.cell, point, static_cast<int>(k),
+                                                                  escape_, escape_left_, node_key, stats);
                     } else {
                         table.fallback[node * nd + k] = 1;
                     }
@@ -1609,7 +1660,7 @@ namespace bolt {
         if (patches_.empty() || field_ == nullptr) {
             return false;
         }
-        const auto found = patch_of_.find((static_cast<std::uint64_t>(cell) << 40) ^ a.visibility.key);
+        const auto found = patch_of_.find({cell, a.visibility.key});
         if (found == patch_of_.end()) {
             r.stats->gather_node_misses += 1;
             return false;
@@ -1928,12 +1979,14 @@ namespace bolt {
 
     // The light of a node whose line leaves the scene: the environment's radiance toward the node where no source
     // term takes that source (a source with no `toward`), else nothing.
-    std::vector<Colour> Reader::escape_of(const GatherField& f) const {
-        std::vector<Colour> out(f.nodes().size(), Colour{});
-        if (empty_ >= 0 && carrier_.cell(empty_).rays.present() && carrier_.cell(empty_).source.present() &&
-            !carrier_.cell(empty_).source.toward) {
+    Reader::Escape Reader::escape_of(const GatherField& f) const {
+        Escape out;
+        out.counted.assign(f.nodes().size(), Colour{});
+        out.left_out.assign(f.nodes().size(), Colour{});
+        if (empty_ >= 0 && carrier_.cell(empty_).rays.present() && carrier_.cell(empty_).source.present()) {
             const UnifiedCell& em = carrier_.cell(empty_);
-            for (std::size_t k = 0; k < out.size(); ++k) {
+            const bool taken = static_cast<bool>(em.source.toward);
+            for (std::size_t k = 0; k < out.counted.size(); ++k) {
                 const Vec3 d = f.nodes()[k].direction;
                 Line line;
                 line.start = Line::Start::INSIDE;
@@ -1944,7 +1997,7 @@ namespace bolt {
                 Discard none;
                 const Answer answer = em.rays.answer(line, none);
                 if (answer.kind == Answer::Kind::EMIT) {
-                    out[k] = answer.radiance;
+                    (taken ? out.left_out : out.counted)[k] = answer.radiance;
                 }
             }
         }
@@ -1971,12 +2024,13 @@ namespace bolt {
                         GatherFragment& fragment = frags[static_cast<std::size_t>(g)];
                         if (fragment.absorbs || (pass > 1 && fragment.marked)) {
                             fragment.next = Colour{};
+                            fragment.emitted_next = fragment.absorbs ? Colour{} : fragment.emitted;
                             continue;
                         }
                         bool marked = false, missed = false;
                         Colour emitted{};
                         fragment.next = fragment_light(f, k, g, start + fragment.depth * d, pass, &local, &marked, &missed, &emitted);
-                        fragment.emitted = emitted;
+                        fragment.emitted_next = emitted;
                         local.gather_answers += 1;
                         local.gather_missed += missed ? 1 : 0;
                         if (pass == 1) {
@@ -2021,19 +2075,26 @@ namespace bolt {
             field_.reset();
             return;
         }
-        escape_ = escape_of(*field_);
+        {
+            Escape escape = escape_of(*field_);
+            escape_ = std::move(escape.counted);
+            escape_left_ = std::move(escape.left_out);
+        }
         cube_ = cube_pencil(Vec3{0.0, 0.0, 0.0}, options_.gather_k);
         // The forms of the gather that need more than the lattice (gform): LEVELS the rasters of the lattice of
         // twice the side (gone when its fragments do not fit), VALUE-detected forms the neighbours of each node.
         fine_.reset();
         escape_fine_.clear();
+        escape_fine_left_.clear();
         if (options_.gather_form == GatherForm::LEVELS) {
             fine_ = std::make_unique<GatherField>(carrier_, direction_lattice(2 * options_.gather_k), cells,
                                                   options_.gather_max_fragments);
             if (!fine_->usable()) {
                 fine_.reset();
             } else {
-                escape_fine_ = escape_of(*fine_);
+                Escape escape = escape_of(*fine_);
+                escape_fine_ = std::move(escape.counted);
+                escape_fine_left_ = std::move(escape.left_out);
             }
         }
         neighbours_.assign(field_->nodes().size(), {});

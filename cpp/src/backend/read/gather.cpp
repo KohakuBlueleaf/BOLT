@@ -436,6 +436,7 @@ namespace bolt {
         for (Layer& l : layers_) {
             for (GatherFragment& f : l.fragments) {
                 f.light = f.next;
+                f.emitted = f.emitted_next;
             }
         }
     }

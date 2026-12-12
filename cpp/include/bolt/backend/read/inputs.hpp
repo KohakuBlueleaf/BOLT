@@ -29,7 +29,7 @@ namespace bolt {
         const FieldSolution* solution = nullptr;
         // By global in-entry: the power of never-mixed light that took at least one ray
         // line and landed on it (the lamp side's channels, 6.6); empty: not given. Used
-        // only by the short cut (ReadOptions::skip_ray_only).
+        // only by the short cut of the classical lines read (ReadOptions::skip_ray_only).
         std::vector<Real> never_mixed_landed;
         // By cell: 1 where the cell's source light is in the FIELD carrier (the lamp side says it,
         // 6.6). The read no longer looks at it: the solved field holds all the light and an event the

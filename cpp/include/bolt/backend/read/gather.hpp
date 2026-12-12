@@ -53,7 +53,9 @@ namespace bolt {
         // The emission toward the line that `light` leaves out because the event that sent the line takes the
         // sources' emission by a map or a connection: a gather at an event that has no kernel (nothing connects
         // from it) adds it, so the emission is counted once whichever event reads the fragment.
-        Colour emitted{};
+        // (double buffered like `light`: a pass writes `emitted_next`, GatherField::commit_pass makes it current, so
+        // no thread reads what another writes.)
+        Colour emitted{}, emitted_next{};
     };
 
     // The next fragments beyond a point along a node: at most four (the raster cells around the
@@ -90,8 +92,9 @@ namespace bolt {
     class GatherField {
     public:
         // The rasters of the lent triangles of `carrier`'s cells for every node, `cells` raster
-        // cells a side. Gives up (usable() false) when a cell holds content it does not lend
-        // (or a medium), or the fragments exceed `max_fragments`.
+        // cells a side. Gives up (usable() false) when a cell holds content it does not lend (a medium's
+        // cell lends its triangles and is allowed: its boxes are the gather's nodes), or the fragments
+        // exceed `max_fragments`.
         GatherField(const Carrier& carrier, std::vector<DirectionNode> nodes, int cells,
                     long max_fragments);
 

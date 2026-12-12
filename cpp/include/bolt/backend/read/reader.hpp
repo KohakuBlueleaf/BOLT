@@ -1,14 +1,20 @@
-// The read on unified cells (docs/implementation.md 7.1): from the solved field to a
-// pixel. A camera line carrying radiance is carried from cell to cell; at an event it
-// takes the emission, the direct light by connection, goes on along the event's ray
-// lines, and takes the event's field part either as a lattice of lines (each carried on,
-// reading the field where the boundary rule of section 7 allows and going on as a ray
-// where it does not) or as the event's row times the solution (a cell's choice). The
-// read knows the cells only as unified cells: no scene, no kind, no albedo.
+// The read on unified cells (docs/implementation.md 7.1, formulation 9.3.1): from the solved field
+// to a pixel. THE ROUND'S CENTRAL RULE: the solved field holds ALL the light, the sources' first
+// flight too, and the light of a source is added exactly once for every class of path. An event whose
+// arrival is READ from the field (the camera's event at push = 0, a fragment of the first pass, the end
+// of a pushed line) takes the emission it gives and its row times the solution and NOTHING beside it
+// (no map, no connection). An event the weight is PUSHED through (push >= 1: the camera's event, a
+// fragment of a later pass, a reader's event) takes the sources' emission term itself, by the lamp
+// end's maps or by connections (a source with no `toward` by the lines that meet it), and its field
+// part by the gather over the frame's fixed lattice of directions (a raster of fragments) or by a
+// lattice of lines; a line that turns (a mirror, a refraction) takes the sources anew at its next
+// event. A camera line carrying radiance is carried from cell to cell; at an event it goes on along the
+// event's ray lines. The read knows the cells only as unified cells: no scene, no kind, no albedo.
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -66,7 +72,8 @@ namespace bolt {
     constexpr const char* ARRIVAL_FIELD = "arrival_field";
 
     // The counts and the choices of a read. The defaults are stated HERE, once (the program's key table
-    // takes them from a default-constructed ReadOptions); max_events and max_steps are the scene's (0: not set).
+    // takes them from a default-constructed ReadOptions); max_events and max_steps are the SCENE's (the cut of
+    // its largest albedo, `walk_cut`, which the read cannot know): 0 means not set and the reader refuses it.
     struct ReadOptions {
         // The boundary between field and rays (section 7): 0 never reads (path tracing
         // through the cells), infinity reads at the first face (the bare field). The
@@ -90,7 +97,7 @@ namespace bolt {
         // `gather_max_fragments` (more: the gather is not used, the lines are); `nodes` the points
         // the gather is evaluated at, 0: every pixel's own point, m: a lattice of m x m points on a
         // visible patch, interpolated to the pixels (the value of an event is made once and shared).
-        GatherMode gather = GatherMode::LINES;
+        GatherMode gather = GatherMode::RASTER;
         GatherForm gather_form = GatherForm::POINT;
         GatherDetect gather_detect = GatherDetect::MAP;
         int gather_m = 2;
@@ -106,9 +113,11 @@ namespace bolt {
         // A row on in-entries is the bare field at the surface itself (t = 0): taken
         // only when this is set (the diagnostic).
         bool bare_rows = false;
-        // The short cut (off by default): a line that has read the field is not carried
-        // on as a ray-only line where `ReadInputs::never_mixed_landed` says no never-mixed
-        // light lands on the entry it read (it equals the general path within noise).
+        // The short cut of the CLASSICAL lines read (read=lines, e > 0, the sources as rays; off by default):
+        // there the field holds mixed light only, so a line that has read it goes on as a ray-only line for
+        // the never-mixed light; it is not carried on where `ReadInputs::never_mixed_landed` says no
+        // never-mixed light lands on the entry it read (it equals the general path within noise). The
+        // read by look-up never reads the field in flight and has no use for it.
         bool skip_ray_only = false;
         // The read by look-up (`sample_meeting`): the realisation of the line-carried arrival,
         // and whether an in-entry is read through the reconstruction (reconstruct.hpp) or as one
@@ -281,7 +290,25 @@ namespace bolt {
         // and connections, over the albedo (the row has it).
         void build_boxes();
         // The radiance of the environment toward each direction of `f` where no event's source term takes it.
-        std::vector<Colour> escape_of(const GatherField& f) const;
+        // `counted`: where no source term takes the environment (a source with no `toward`); `left_out`: where an
+        // environment that has `toward` is taken by the event's connection, which an event with no kernel cannot
+        // make: such an event adds it (the emission is counted once whichever event reads the node).
+        struct Escape {
+            std::vector<Colour> counted, left_out;
+        };
+        Escape escape_of(const GatherField& f) const;
+        // The WHOLE value of a landing along the segment from the world point x (an event of `cell`): the light of
+        // the fragment `reference` of node `node` of `f` (`left_out` its emission an event with a kernel takes by its
+        // connection: put back where the event has none), attenuated by the cells crossed and with the in-scatter of
+        // the boxes crossed on that same segment. Every landing of every form (the node's centre, SHARE's fragment
+        // across, a LEVELS child, a patch's node) is given by this one function, once.
+        Colour landing_value(const GatherField& f, int cell, Vec3 x, int node, long reference, Colour light,
+                             Colour left_out, std::uint64_t key, ReadStats* stats) const;
+        // The same for a node whose line leaves the scene: the environment's radiance toward the node (`counted`
+        // where no event takes it, `left` where an event with a kernel takes it by its connection) and the medium
+        // between x and the scene's sphere.
+        Colour escape_value(const GatherField& f, int cell, Vec3 x, int node, const std::vector<Colour>& counted,
+                            const std::vector<Colour>& left, std::uint64_t key, ReadStats* stats) const;
         // The passes over the fragments of `f` (one pass at a time: build_gather runs the coarse and the finer
         // field in step, so that a pass gathers over the pass before in both).
         void build_pass(GatherField& f, int pass);
@@ -306,11 +333,11 @@ namespace bolt {
         // By direction of the gather's lattice: the radiance of the environment toward it where no source
         // term of an event takes that source (a source with no `toward`), else 0: the light of a node whose
         // line leaves the scene.
-        std::vector<Colour> escape_;
+        std::vector<Colour> escape_, escape_left_;
         // The form LEVELS: the lattice of twice the side, its escape light; and by node of the coarse
         // lattice, the nodes within one and a half node widths (the detector VALUE compares with them).
         std::unique_ptr<GatherField> fine_;
-        std::vector<Colour> escape_fine_;
+        std::vector<Colour> escape_fine_, escape_fine_left_;
         std::vector<std::vector<int>> neighbours_;
         // The media's boxes: by cell with a medium its boxes; whether any cell holds one (the transmittance of the
         // node lines is then taken); the stored value of a box by (cell << 32 | the index of its arriving state).
@@ -330,7 +357,9 @@ namespace bolt {
         ReadStats build_stats_;
         // The patches of the gather at nodes, by (cell, triangle key), and their tables of nodes.
         std::vector<Patch> patches_;
-        std::unordered_map<std::uint64_t, int> patch_of_;
+        // By (cell, the cell's key of a triangle): the patch the triangle belongs to (an exact key: no bits are
+        // shared between the cell and the key).
+        std::map<std::pair<int, std::uint64_t>, int> patch_of_;
         mutable std::vector<std::unique_ptr<NodeTable>> tables_;
     };
 
