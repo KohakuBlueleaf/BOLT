@@ -33,7 +33,7 @@ namespace bolt {
         // SPHERE: lines from `origin` in every direction (the six faces of a cube); CONE: lines
         // from `origin` within `cone_angle` (radians, below pi / 2) of `axis`; PARALLEL: lines
         // along `axis` from the disc of the scene's sphere (`centre`, `radius`) across it.
-        enum class Shape { SPHERE, CONE, PARALLEL } shape = Shape::SPHERE;
+        enum class Shape { SPHERE, CONE, PARALLEL, HEMISPHERE } shape = Shape::SPHERE;
         Vec3 origin{};
         Vec3 axis{};
         Real cone_angle = 0.0;

@@ -582,7 +582,7 @@ namespace bolt {
         // The emitters of the region are the `e` of the kind's equation (EXT-SYS) where every
         // surface that emits is a uniform side (the field form holds the whole source). They are
         // carried by regular PENCILS (a source is regular pencils wherever it can declare them):
-        // each emitting piece a lattice of CONE pencils along its normal with the cosine law. The
+        // each emitting piece a lattice of HEMISPHERE pencils about its normal with the cosine law. The
         // argument `emitters_in_field` asks the FIELD carrier for them instead (the cheap setting).
         // Any other emitter is carried by its lines.
         if (emits) {
@@ -598,8 +598,6 @@ namespace bolt {
                 cell.declaration.source = SourceAsks::FIELD;
             } else if (all_uniform && counts.emitter_points >= 1) {
                 const int p = counts.emitter_points;
-                const Real cone = counts.emitter_cone;
-                const Real held = std::sin(cone) * std::sin(cone);
                 for (const Piece& pc : state->pieces) {
                     const Material& m = scene->materials[static_cast<std::size_t>(pc.material)];
                     if (!(m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0)) {
@@ -611,15 +609,24 @@ namespace bolt {
                         return pc.p[0] + (b1 / static_cast<Real>(p)) * (pc.p[1] - pc.p[0]) +
                                (b2 / static_cast<Real>(p)) * (pc.p[2] - pc.p[0]);
                     };
+                    // The spacing of the lattice of points: the mean edge of the piece over p (the
+                    // distance between neighbouring points of the edge subdivision).
+                    const Real spacing = (length(pc.p[1] - pc.p[0]) + length(pc.p[2] - pc.p[1]) +
+                                          length(pc.p[0] - pc.p[2])) /
+                                         (3.0 * static_cast<Real>(p));
                     const auto declare = [&](Vec3 origin) {
                         SourcePencil pencil;
-                        pencil.shape = SourcePencil::Shape::CONE;
+                        // A Lambert point: the whole hemisphere about the normal to the horizon, the
+                        // cosine law, its power exactly pi x the strength.
+                        pencil.shape = SourcePencil::Shape::HEMISPHERE;
                         pencil.origin = origin;
                         pencil.axis = pc.frame.m;
-                        pencil.cone_angle = cone;
                         pencil.law = [](Real cosine) { return cosine; };
                         pencil.strength = point_area * m.emitted;
-                        pencil.power = (PI * held) * pencil.strength;
+                        pencil.power = PI * pencil.strength;
+                        // The point stands for the patch of the emitter between the lattice's
+                        // points: its spacing, the width of the penumbra's ramp.
+                        pencil.spacing = spacing;
                         cell.source.pencils.push_back(std::move(pencil));
                     };
                     // The centres of the p^2 congruent triangles of the edge subdivision.

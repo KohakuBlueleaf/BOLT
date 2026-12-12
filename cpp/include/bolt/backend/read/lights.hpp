@@ -54,11 +54,12 @@ namespace bolt {
             std::vector<std::int16_t> dx, dy;
             std::vector<int> partner;
         };
-        std::vector<std::vector<EdgeField>> edges_;
+        // By cell, pencil, view (a PARALLEL map has one view, a point's cube six).
+        std::vector<std::vector<std::vector<EdgeField>>> edges_;
         // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
         // whose map answered `t` (1 or 0): t where no change is within the ramp.
-        Real ramp(const EdgeField& field, const PencilMap& map, const SourcePencil& sp, Vec3 xw,
-                  Real t) const;
+        Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp,
+                  Vec3 xw, Real t) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
     };

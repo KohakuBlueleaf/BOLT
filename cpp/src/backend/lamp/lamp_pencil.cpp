@@ -15,6 +15,8 @@ namespace bolt {
         }
         switch (d.shape) {
             case PencilDescription::Shape::SPHERE:
+            case PencilDescription::Shape::HEMISPHERE:
+                // The cube's six faces; a HEMISPHERE's points below the horizon carry no light.
                 return cube_pencil(d.origin, d.size);
             case PencilDescription::Shape::CONE:
                 if (!(d.cone_angle > 0.0 && d.cone_angle < 0.5 * PI)) {
@@ -89,7 +91,13 @@ namespace bolt {
             return (length(view.ax) * length(view.ay) * overlap) * d.strength;
         }
         Real scale = view.measure(i, j);
-        if (d.law) {
+        if (d.shape == PencilDescription::Shape::HEMISPHERE) {
+            const Real cosine = dot(view.direction(i, j), d.axis);
+            if (!(cosine > 0.0)) {
+                return Colour{};
+            }
+            scale *= d.law ? d.law(cosine) : cosine;
+        } else if (d.law) {
             scale *= d.law(dot(view.direction(i, j), d.axis));
         }
         return scale * d.strength;
@@ -100,7 +108,9 @@ namespace bolt {
         d.shape = s.shape == SourcePencil::Shape::SPHERE
                       ? PencilDescription::Shape::SPHERE
                       : s.shape == SourcePencil::Shape::CONE ? PencilDescription::Shape::CONE
-                                                              : PencilDescription::Shape::PARALLEL;
+                      : s.shape == SourcePencil::Shape::HEMISPHERE
+                          ? PencilDescription::Shape::HEMISPHERE
+                          : PencilDescription::Shape::PARALLEL;
         d.origin = s.origin;
         d.axis = s.axis;
         d.cone_angle = s.cone_angle;
@@ -130,7 +140,8 @@ namespace bolt {
     }
 
     int pencil_size(const SourcePencil& s, Real points) {
-        const Real views = s.shape == SourcePencil::Shape::SPHERE ? 6.0 : 1.0;
+        const Real views = s.shape == SourcePencil::Shape::SPHERE ||
+                                   s.shape == SourcePencil::Shape::HEMISPHERE ? 6.0 : 1.0;
         const Real lit = s.shape == SourcePencil::Shape::PARALLEL ? 0.25 * PI : 1.0;
         return std::max(1, static_cast<int>(std::ceil(std::sqrt(points / (views * lit)))));
     }

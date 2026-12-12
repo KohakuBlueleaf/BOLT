@@ -60,7 +60,10 @@ namespace bolt {
     // per steradian; SPHERE, CONE) or the irradiance on a surface across the lines (PARALLEL),
     // a channel each; `power` the power the pencil stands for (its share of `bounds.power`).
     struct SourcePencil {
-        enum class Shape { SPHERE, CONE, PARALLEL } shape = Shape::SPHERE;
+        // HEMISPHERE: lines from `origin` over the whole hemisphere about `axis` (the normal of a
+        // Lambert point) to the horizon, the angular law of the cosine to the axis (empty: the cosine
+        // law), the radiant intensity `strength` x law; its power is pi x strength for the cosine law.
+        enum class Shape { SPHERE, CONE, PARALLEL, HEMISPHERE } shape = Shape::SPHERE;
         Vec3 origin{}, axis{};
         Real cone_angle = 0.0;
         std::function<Real(Real)> law;
@@ -73,6 +76,9 @@ namespace bolt {
         // true direction (a sun, a delta light): its shadow edge is hard in truth. The read turns
         // the pencil's hard edge into the ramp of that width (docs/implementation.md 7.2).
         Real width = 0.0;
+        // The spacing (a length) of the lattice of points on an emitter that this point is one of
+        // (SPHERE, CONE, HEMISPHERE): the width of the emitter it stands for. 0: a true point.
+        Real spacing = 0.0;
     };
 
     struct Source {

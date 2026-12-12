@@ -230,6 +230,9 @@ namespace bolt {
                 points = PI * sp.radius * sp.radius / scale.area;
             } else if (sp.shape == SourcePencil::Shape::SPHERE) {
                 points = 4.0 * PI * r2 / scale.area;
+            } else if (sp.shape == SourcePencil::Shape::HEMISPHERE) {
+                // The cube's six views hold the whole sphere; half of it is dark.
+                points = 4.0 * PI * r2 / scale.area;
             } else {
                 points = 2.0 * PI * (1.0 - std::cos(sp.cone_angle)) * r2 / scale.area;
             }
