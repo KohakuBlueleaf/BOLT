@@ -26,6 +26,7 @@ namespace bolt {
             Real jump_sum = 0.0;
             out.unreadable = report.unreadable;
             out.private_by_cell.assign(ctx.cells.size(), 0);
+            out.d_hat_by_cell.assign(ctx.cells.size(), 0.0);
             // D-hat on the out-entries, as flux.
             std::vector<Colour> d_hat(N);
             for (std::size_t c = 0; c < num.out_global.size(); ++c) {
@@ -33,6 +34,7 @@ namespace bolt {
                     const std::size_t k = static_cast<std::size_t>(g);
                     d_hat[k] = ctx.scene.measure(g) * (solution.d_pos[k] + solution.d_dir[k]);
                     out.d_hat_sum += d_hat[k].x + d_hat[k].y + d_hat[k].z;
+                    out.d_hat_by_cell[c] += d_hat[k].x + d_hat[k].y + d_hat[k].z;
                     const Real nu = ctx.scene.measure(g);
                     out.d_pos_sum += nu * (solution.d_pos[k].x + solution.d_pos[k].y + solution.d_pos[k].z);
                     out.d_dir_sum += nu * (solution.d_dir[k].x + solution.d_dir[k].y + solution.d_dir[k].z);

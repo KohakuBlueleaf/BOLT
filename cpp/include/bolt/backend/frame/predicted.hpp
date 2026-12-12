@@ -39,6 +39,8 @@ namespace bolt {
         Real d_pos_sum = 0.0, d_dir_sum = 0.0;
         // The out-entries whose D_pos is at least half their own radiance (the light jumps to a
         // neighbour: an edge, a shadow, a corner), and their share of the sum of D-hat.
+        // D-hat's sum by cell (the cells whose entries it sits on).
+        std::vector<Real> d_hat_by_cell;
         long jump_entries = 0;
         Real jump_share = 0.0;
     };

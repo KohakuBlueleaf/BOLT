@@ -17,8 +17,8 @@
 //   compare=1        also the camera's map by lines and the identity against it
 //   e, g, gd         the lines read's boundary rule, its lattice at an event, the lattice of
 //                    points a source (defaults 0.02, 4, 4); samples (read=lines: default 16)
-//   share=needed|rays|field  the solve's share (rays with read=lines and e=0 is path tracing
-//                    by the cells, the baseline: THE REFERENCE)
+//   share=field|rays  the ray share of the lines at an exit (default field; rays with read=lines and
+//                    e=0 is path tracing by the cells, the baseline: THE REFERENCE)
 //   batch=B          read=lines: the run's keyed shifts are batch B's; the picture is written
 //                    with its sample count and per-pixel sums of squares (read_combine averages
 //                    the batches into one reference with its standard error by pixel)
@@ -135,13 +135,13 @@ int main(int argc, char** argv) {
     const std::string read = word("read", "lookup");
     const std::string arrival = word("arrival", "map");
     const std::string cammap = word("cammap", "raster");
-    const std::string share_name = word("share", "needed");
+    const std::string share_name = word("share", "field");
     if ((read != "lookup" && read != "lines") ||
         (arrival != "map" && arrival != "deposit" && arrival != "connect") ||
         (cammap != "raster" && cammap != "lines") ||
-        (share_name != "needed" && share_name != "rays" && share_name != "field")) {
+        (share_name != "rays" && share_name != "field")) {
         std::fprintf(stderr, "read is lookup or lines; arrival map, deposit or connect; cammap "
-                             "raster or lines; share needed, rays or field\n");
+                             "raster or lines; share field or rays\n");
         return 2;
     }
     const bool lookup = read == "lookup";
@@ -162,9 +162,7 @@ int main(int argc, char** argv) {
     const bool want_predicted = key("pred", 1) != 0;
     const std::uint64_t stream =
         static_cast<std::uint64_t>(key("stream", 11) + 7919 * batch);
-    const ShareSetting share = share_name == "rays"    ? ShareSetting::ALL_RAYS
-                               : share_name == "field" ? ShareSetting::ALL_FIELD
-                                                       : ShareSetting::NEEDED;
+    const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS : ShareSetting::ALL_FIELD;
     const std::string out_dir = word("out", BOLT_OUT_DIR);
     std::filesystem::create_directories(out_dir);
     const std::string tag = keys.count("tag") ? "_" + keys["tag"] : "";
@@ -308,6 +306,17 @@ int main(int argc, char** argv) {
                     predicted_error->solution.rounds, predicted_error->e_bar_sum,
                     predicted_error->jump_entries, static_cast<double>(predicted_error->jump_share),
                     predicted_error->private_unknowns);
+        std::vector<std::pair<Real, std::size_t>> by_cell;
+        for (std::size_t c = 0; c < predicted_error->d_hat_by_cell.size(); ++c) {
+            by_cell.push_back({predicted_error->d_hat_by_cell[c], c});
+        }
+        std::sort(by_cell.rbegin(), by_cell.rend());
+        std::printf("  D-hat by cell (share of its sum):");
+        for (std::size_t k = 0; k < std::min<std::size_t>(by_cell.size(), 5); ++k) {
+            std::printf(" cell %zu %.3f;", by_cell[k].second,
+                        static_cast<double>(by_cell[k].first / std::max<Real>(predicted_error->d_hat_sum, 1e-300)));
+        }
+        std::printf("\n");
     }
     ReadOptions options;
     options.e = e;
