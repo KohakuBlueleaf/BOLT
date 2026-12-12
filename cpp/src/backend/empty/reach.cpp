@@ -157,6 +157,14 @@ namespace bolt {
             }
         }
         const Real pad = numerics().channel_pad;
+        for (const Polygon& poly : P.polygons) {
+            for (const Vec2 v : poly) {
+                out.piece_.push_back(pe.point(v));
+            }
+        }
+        for (const Vec3& a : out.piece_) {
+            out.piece_extent_ = std::max(out.piece_extent_, length(a - out.piece_.front()));
+        }
         for (const FaceInfo& F : faces_) {
             if (F.face.cell == P.cell) {
                 continue;
@@ -175,7 +183,7 @@ namespace bolt {
             }
             H.lo = H.lo - Vec3{w, w, w};
             H.hi = H.hi + Vec3{w, w, w};
-            out.cands_.push_back({F.face, H, local(F.normal)});
+            out.cands_.push_back({static_cast<std::size_t>(&F - faces_.data()), F.face, H, local(F.normal)});
         }
         return out;
     }
@@ -184,21 +192,109 @@ namespace bolt {
         return against(B, c.n) < numerics().channel_pad && cone_meets_box(B, c.H);
     }
 
+    namespace {
+
+        // The signed distance of the point x of a convex planar polygon's plane inside its
+        // edges (the least over the edges, positive inside), the polygon given by its
+        // vertices and its normal n; `sign` the polygon's winding about n.
+        Real inside_distance(const std::vector<Vec3>& v, Vec3 n, Real sign, Vec3 x) {
+            Real least = std::numeric_limits<Real>::infinity();
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                const Vec3 e = v[(i + 1) % v.size()] - v[i];
+                const Real len = length(e);
+                if (len > 0.0) {
+                    least = std::min(least, sign * dot(cross(e, x - v[i]), n) / len);
+                }
+            }
+            return least;
+        }
+
+    }  // namespace
+
     void BundleReach::OfPiece::square(int k, std::vector<FaceRef>* out) const {
         out->clear();
         const std::vector<VectorBox>& coarse = owner_->boxes_of(K_);
         const std::vector<VectorBox>& finer = owner_->boxes_of(PARTS * K_);
         const int iu = k % K_, iv = k / K_;
-        for (const Cand& c : cands_) {
+        std::vector<std::size_t> kept_list;
+        for (std::size_t ci = 0; ci < cands_.size(); ++ci) {
+            const Cand& c = cands_[ci];
             if (!kept(c, coarse[static_cast<std::size_t>(k)])) {
                 continue;
             }
             for (int h = 0; h < PARTS * PARTS; ++h) {
                 if (kept(c, finer[static_cast<std::size_t>((PARTS * iu + h % PARTS) +
                                                            PARTS * K_ * (PARTS * iv + h / PARTS))])) {
-                    out->push_back(c.face);
+                    kept_list.push_back(ci);
                     break;
                 }
+            }
+        }
+        // The faces every line of the bundle enters, and what lies wholly behind them.
+        const Real pad = numerics().channel_pad;
+        const VectorBox& B = coarse[static_cast<std::size_t>(k)];
+        Vec3 gens[8];
+        for (int g = 0; g < 8; ++g) {
+            const Vec3 b{(g & 1) ? B.hi.x : B.lo.x, (g & 2) ? B.hi.y : B.lo.y, (g & 4) ? B.hi.z : B.lo.z};
+            gens[g] = b.x * frame_.t1 + b.y * frame_.t2 + b.z * frame_.m;
+        }
+        std::vector<char> hidden(kept_list.size(), 0);
+        for (std::size_t a = 0; a < kept_list.size(); ++a) {
+            const FaceInfo& G = owner_->faces_[cands_[kept_list[a]].index];
+            const Vec3 at = G.vertices.front();
+            bool total = true;
+            for (int g = 0; g < 8 && total; ++g) {
+                total = dot(gens[g], G.normal) < -pad;
+            }
+            for (std::size_t j = 0; j < piece_.size() && total; ++j) {
+                total = dot(piece_[j] - at, G.normal) > pad * piece_extent_;
+            }
+            if (!total) {
+                continue;
+            }
+            // The polygon's winding about its normal and its size.
+            Real sign = 0.0, extent = 0.0;
+            for (std::size_t i = 0; i + 2 < G.vertices.size() && sign == 0.0; ++i) {
+                const Real w = dot(cross(G.vertices[i + 1] - G.vertices[i], G.vertices[i + 2] - G.vertices[i + 1]), G.normal);
+                sign = w > 0.0 ? 1.0 : w < 0.0 ? -1.0 : 0.0;
+            }
+            for (const Vec3& v : G.vertices) {
+                extent = std::max(extent, length(v - at));
+            }
+            if (sign == 0.0) {
+                continue;
+            }
+            for (std::size_t j = 0; j < piece_.size() && total; ++j) {
+                for (int g = 0; g < 8 && total; ++g) {
+                    const Real t = dot(at - piece_[j], G.normal) / dot(gens[g], G.normal);
+                    const Vec3 x = piece_[j] + t * gens[g];
+                    total = inside_distance(G.vertices, G.normal, sign, x) > pad * extent;
+                }
+            }
+            if (!total) {
+                continue;
+            }
+            for (std::size_t b2 = 0; b2 < kept_list.size(); ++b2) {
+                if (b2 == a) {
+                    continue;
+                }
+                const FaceInfo& F = owner_->faces_[cands_[kept_list[b2]].index];
+                Real reach = 0.0;
+                for (const Vec3& X : F.vertices) {
+                    reach = std::max(reach, length(X - at));
+                }
+                bool behind = true;
+                for (const Vec3& X : F.vertices) {
+                    behind = behind && dot(X - at, G.normal) <= -pad * reach;
+                }
+                if (behind) {
+                    hidden[b2] = 1;
+                }
+            }
+        }
+        for (std::size_t a = 0; a < kept_list.size(); ++a) {
+            if (!hidden[a]) {
+                out->push_back(cands_[kept_list[a]].face);
             }
         }
     }
@@ -209,6 +305,23 @@ namespace bolt {
         for (const Cand& c : cands_) {
             if (kept(c, B)) {
                 out->push_back(c.face);
+            }
+        }
+    }
+
+    void BundleReach::OfPiece::direction_among(Vec3 d, const std::vector<FaceRef>& among,
+                                               std::vector<FaceRef>* out) const {
+        out->clear();
+        const VectorBox B = direction_box({dot(d, frame_.t1), dot(d, frame_.t2), dot(d, frame_.m)});
+        std::size_t c = 0;
+        for (const FaceRef& f : among) {
+            while (c < cands_.size() && (cands_[c].face.cell < f.cell ||
+                                         (cands_[c].face.cell == f.cell && cands_[c].face.face < f.face))) {
+                ++c;
+            }
+            if (c < cands_.size() && cands_[c].face.cell == f.cell && cands_[c].face.face == f.face &&
+                kept(cands_[c], B)) {
+                out->push_back(f);
             }
         }
     }

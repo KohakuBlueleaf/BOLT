@@ -35,9 +35,17 @@ namespace bolt {
             // c; and the weight (in squares) of those last.
             long strata_samples = 0, strata = 0, at_cap = 0;
             Real cap_weight = 0.0;
-            // The sub-directions (s x s a landed node) looked up in a receiving face's
+            // The sub-directions (the s x s rule of a whole square, ceil(s a) x ceil(s b) for a
+            // rectangle of the fractions a, b of its sides) looked up in a receiving face's
             // squares.
             long sub_directions = 0;
+            // The decision of the nodes: the nodes visited (landed or divided), the lines
+            // traced from the piece's centroid (first_face) and the receiving pieces looked
+            // up for the unit of m (find_entry).
+            long visits = 0, decision_lines = 0, decision_finds = 0;
+            // Wall seconds of the build: the set-up before the parallel loop (the pieces'
+            // boxes, the reach's tables), the loop over the pieces, and the merge after it.
+            Real set_up_seconds = 0.0, loop_seconds = 0.0, merge_seconds = 0.0;
         } counts;
     };
 
@@ -57,7 +65,7 @@ namespace bolt {
     // receiving face, and those by the receiving pieces; each landed share is divided among
     // the receiving face's squares by an s x s rule of sub-directions over the node's part
     // (section 4; s = 1: the part's rectangles' centres).
-    EmptyTable empty_table(const Interface& itf, int s = 8, Real c = 0.25);
+    EmptyTable empty_table(const Interface& itf, int s = 8, Real c = 0.5);
 
     // The part of the computation for one out-piece and one direction d (d . normal > 0):
     // for each receiving in-entry, the share of the piece's area; and the shares to the

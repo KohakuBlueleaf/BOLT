@@ -431,9 +431,15 @@ directions by which a direction square is covered.
   faces whose box of vectors from the piece meets the cone over the square's directions and
   that some direction of the square looks against; widened by `channel_pad`, so a face is
   kept when rounding doubts it). It is made once for the out-entry; the partition of every
-  node of the out-entry tests those faces only. It is the cone test of the channels' reach
-  without its blockers (a superset of it), so the table's support and the channels' lists are
-  one relation in two uses.
+  node of the out-entry tests those faces only, narrowed once more to the faces that the
+  node's own direction can meet (the same cone test with the box of the one direction: a
+  superset of what its partition enters). A face wholly behind a face that every line of the
+  bundle enters (the piece in front of its plane, every generator of the cone looking against
+  it, and the points where the generators from the piece's vertices cut its plane inside its
+  polygon, so the whole bundle meets it, the cut of a plane with the sum of the piece and the
+  cone being the hull of those points) is never the first and leaves the list; "behind" is by
+  more than `channel_pad` of the face's size. It is the channels' reach (6.8), so the table's
+  support and the channels' lists are one relation in two uses.
 - **A node is one direction standing for a part of the square.** The directions of a square
   are measured by their projected solid angle, which the concentric map makes the area of
   the square's own coordinates. A node is a part of the square (a rectangle of its own
@@ -469,8 +475,10 @@ directions by which a direction square is covered.
   coordinates in which its `m` is above `c`, into `ceil(m / c)` parts (a ratio within
   `strata_count_tie` of an integer above it counts as that integer) or, where `m` is
   infinite, into two; each part is a node and is tested in its turn. `c` is the one quality
-  parameter of the table (the program's argument, `c = 1/4`: across a node the landing moves
-  by at most a quarter of a piece; `c = 0`: no division, one node a square, the comparison's).
+  parameter of the table (the program's argument, default `c = 1/2`: a node whose landing
+  moves by at most half a receiving piece places its weight within a quarter of a piece of where
+  its centre lands, the receiving bins' own resolution, and a finer rule buys below what one
+  value a piece can hold; `c = 0`: no division, one node a square, the comparison's).
   So a sender beside its receiver has one node, and a far or grazing one has what its landing
   needs: the nodes follow the values.
 - **Across `rho` the parts are equal in `d_n`.** Near the rim of the direction disc the
@@ -493,8 +501,10 @@ directions by which a direction square is covered.
   map is defined by quadrant and a node lies in one.
 - **The second factor: which receiving square.** The landing of a node is the node's own
   direction's; the squares of the receiving face's frame its light falls in are found by an
-  `s x s` rule of sub-directions over each rectangle of the node's part (`s = 8`; `s = 1` is
-  the rectangle's centre), each looked up in the receiving frame with no further projection,
+  `s x s` rule of sub-directions, which is the rule of a WHOLE square (a constant density of
+  sub-directions in it): a rectangle of the node's part that covers the fractions `a`, `b` of
+  the square's two sides takes `ceil(s a) x ceil(s b)` of them, at least one (`s = 8`; `s = 1`
+  is the rectangle's centre), each looked up in the receiving frame with no further projection,
   and the node's share on a receiving piece divided among the squares by the share of the
   sub-directions that fall in each. Why: between two faces that are not parallel the map from
   the sending square to the receiving one is curved (one receiving coordinate is the sending

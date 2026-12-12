@@ -126,7 +126,11 @@ namespace bolt {
                              {"grid cells intersected", count(f.grid_cells)},
                              {"cut lines", count(f.cut_lines)},
                              {"hand-over directions looked up", handover_directions},
-                             {"table directions landed", count(t.directions)},
+                             {"table nodes landed", count(t.directions)},
+                             {"table nodes visited (landed or divided)", count(t.visits)},
+                             {"table decision lines traced", count(t.decision_lines)},
+                             {"table decision receiving pieces looked up", count(t.decision_finds)},
+                             {"nodes left at the cap, m above c", count(t.at_cap)},
                              {"receiving faces examined", count(t.faces_tested)},
                              {"receivers clipped", count(t.receivers)},
                              {"fragment splits", count(t.splits)},
@@ -137,8 +141,9 @@ namespace bolt {
                           {"table's sink by entry", static_cast<OpCount>(scene.table.sink.size())}};
             row.seconds = seconds;
             row.note = "pieces " + std::to_string(itf.pieces.size()) + ", shared parts " +
-                       std::to_string(f.shared) + "; of the table's directions strata " +
-                       std::to_string(t.strata) + ", receivers idle " +
+                       std::to_string(f.shared) + "; of the table's nodes made by division " +
+                       std::to_string(t.strata) + ", weight at the cap " +
+                       std::to_string(t.cap_weight) + " squares, receivers idle " +
                        std::to_string(t.receivers_idle) + ", splits idle " +
                        std::to_string(t.splits_idle);
             settle_cost(row);

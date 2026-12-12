@@ -1,5 +1,5 @@
 // empty_table SCENE n K [OUT [s [c]]]: the empty space's table by geometry with the nodes
-// of the bound c (1/4 when not given; c "off" or 0: one node a square), an s x s rule of
+// of the bound c (1/2 when not given; c "off" or 0: one node a square), an s x s rule of
 // sub-directions for the receiving squares (s 8 when not given), from the interface in
 // OUT/SCENE/n<n>_K<K>/interface alone, written to .../empty (OUT = the build's cpp/out when
 // not given or given as -).
@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
+#include <omp.h>
 #include <string>
 
 #include "bolt/core/numerics.hpp"
@@ -28,12 +30,14 @@ int main(int argc, char** argv) {
     const Real c = argc > 6 ? (std::string(argv[6]) == "off"
                                    ? Real(0.0)
                                    : static_cast<Real>(std::stod(argv[6])))
-                            : Real(0.25);
+                            : Real(0.5);
     const std::string base = out + "/" + name + "/n" + std::to_string(n) + "_K" + std::to_string(K);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = read_interface(base + "/interface");
     const auto t1 = std::chrono::steady_clock::now();
+    const std::clock_t cpu0 = std::clock();
     const EmptyTable t = empty_table(itf, s, c);
+    const Real cpu_seconds = static_cast<Real>(std::clock() - cpu0) / CLOCKS_PER_SEC;
     const auto t2 = std::chrono::steady_clock::now();
     const std::string dir = base + "/empty";
     write_empty_table(t, itf, dir);
@@ -64,12 +68,20 @@ int main(int argc, char** argv) {
                 std::chrono::duration<Real>(t1 - t0).count(),
                 std::chrono::duration<Real>(t2 - t1).count(), dir.c_str());
     const EmptyTable::Counts& k = t.counts;
-    std::printf("work: nodes landed %ld (%.2f an out-entry), faces examined %ld (%.2f a node), receivers %ld, "
-                "fragment splits %ld, receiving pieces intersected %ld, sub-directions %ld; values %ld; "
-                "nodes made by division %ld, at the cap %ld (weight %.4f of %d out-entries' squares)\n",
-                k.directions, static_cast<double>(k.directions) / outs, k.faces_tested,
-                static_cast<double>(k.faces_tested) / static_cast<double>(k.directions), k.receivers, k.splits,
+    std::printf("work: nodes landed %ld (%.2f an out-entry), nodes visited %ld, decision lines %ld, decision "
+                "find_entry calls %ld, faces examined %ld (%.2f a node), fragment splits %ld, receiving pieces "
+                "intersected %ld, sub-directions %ld; values %ld; nodes made by division %ld, at the cap %ld "
+                "(weight %.4f of %d out-entries' squares)\n",
+                k.directions, static_cast<double>(k.directions) / outs, k.visits, k.decision_lines,
+                k.decision_finds, k.faces_tested,
+                static_cast<double>(k.faces_tested) / static_cast<double>(k.directions), k.splits,
                 k.piece_tests, k.sub_directions, k.values, k.strata, k.at_cap,
                 static_cast<double>(k.cap_weight) / outs, outs);
+    std::printf("hardware: table wall %.3f s = set-up %.3f (serial) + loop %.3f (parallel) + merge %.3f "
+                "(serial); cpu %.3f s, cpu / wall %.2f on %d threads\n",
+                std::chrono::duration<Real>(t2 - t1).count(), k.set_up_seconds, k.loop_seconds,
+                k.merge_seconds, cpu_seconds, std::chrono::duration<Real>(t2 - t1).count() > 0.0
+                    ? cpu_seconds / std::chrono::duration<Real>(t2 - t1).count() : 0.0,
+                omp_get_max_threads());
     return worst_leaf <= numerics().check_table_sum ? 0 : 1;
 }

@@ -44,14 +44,25 @@ namespace bolt {
             // The faces square k of the piece's cell K x K can meet, in increasing order
             // of (cell, face): a face is kept when a direction of the square looks against
             // its normal and the cone over the square (taken as 4 x 4 parts, each its own
-            // box) meets the box of vectors from the piece to the face.
+            // box) meets the box of vectors from the piece to the face, and it is not wholly
+            // behind a face that every line of the bundle enters (the piece in front of its
+            // plane, every generator of the cone looking against it, and the points where the
+            // generators from the piece's vertices cut its plane inside its polygon: the cut
+            // of the plane with the sum of the piece and the cone is the hull of those points,
+            // so every line meets it, and a face wholly behind its plane is never first).
             void square(int k, std::vector<FaceRef>* out) const;
             // The same for one direction `d` of the world.
             void direction(Vec3 d, std::vector<FaceRef>* out) const;
+            // The faces of `among` (a list this piece's `square` made, in increasing order of
+            // (cell, face)) that one direction `d` can meet: a superset by the same test with
+            // the box of the one direction, for the landing of a node along `d`.
+            void direction_among(Vec3 d, const std::vector<FaceRef>& among,
+                                 std::vector<FaceRef>* out) const;
 
         private:
             friend class BundleReach;
             struct Cand {
+                std::size_t index;  // in the owner's faces
                 FaceRef face;
                 VectorBox H;
                 Vec3 n;  // the face's outward normal in the piece's face frame
@@ -60,6 +71,8 @@ namespace bolt {
             Frame frame_;
             int K_ = 0;
             std::vector<Cand> cands_;
+            std::vector<Vec3> piece_;  // the piece's vertices in the world
+            Real piece_extent_ = 0.0;
             bool kept(const Cand& c, const VectorBox& B) const;
         };
 
