@@ -15,9 +15,34 @@ namespace bolt {
         // point is one of, for the edge's ramp (the first order of the edge's position).
         constexpr double EDGE_FIRST_ORDER = 2.0;
 
-        // The first meeting of a lattice cell as a number: the cell met (-1 nothing).
-        int meeting(const PencilHit& h) {
-            return h.kind == PencilHit::Kind::NONE ? -1 : h.cell;
+        // Whether the first meetings of two lattice cells of one view are NOT one continuous
+        // surface: one meets nothing and the other something; or both meet a surface and the meeting
+        // of either lies off the plane of the other's (its point and unit normal) by more than the
+        // lattice cell's own size at that distance (across the lines for a PARALLEL view, in angle for
+        // a PERSPECTIVE one); where a normal is not known, another cell met. A shadow's edge on a
+        // surface, a silhouette and a crease are such changes, whichever cell they belong to.
+        bool surface_changes(const PencilView& v, const PencilHit& a, int ax, int ay,
+                             const PencilHit& b, int bx, int by) {
+            const bool ha = a.kind != PencilHit::Kind::NONE, hb = b.kind != PencilHit::Kind::NONE;
+            if (ha != hb) {
+                return true;
+            }
+            if (!ha) {
+                return false;
+            }
+            const bool known = (a.normal.x != 0.0 || a.normal.y != 0.0 || a.normal.z != 0.0) &&
+                               (b.normal.x != 0.0 || b.normal.y != 0.0 || b.normal.z != 0.0);
+            if (!known) {
+                return a.cell != b.cell;
+            }
+            const Vec3 pa = v.start(ax, ay) + a.distance * v.direction(ax, ay);
+            const Vec3 pb = v.start(bx, by) + b.distance * v.direction(bx, by);
+            const Real across = 2.0 * length(v.ax) / static_cast<Real>(v.width);
+            const Real size = v.kind == PencilKind::PARALLEL
+                                  ? across
+                                  : across * std::max(a.distance, b.distance);
+            const Vec3 d = pb - pa;
+            return std::max(std::abs(dot(a.normal, d)), std::abs(dot(b.normal, d))) > size;
         }
 
     }  // namespace
@@ -75,16 +100,17 @@ namespace bolt {
                         f.dx.assign(n, far);
                         f.dy.assign(n, far);
                         f.partner.assign(n, -1);
-                        const auto id = [&](int x, int y) { return meeting(map.at(vw, x, y)); };
+                        const auto changes = [&](int x, int y, int ox, int oy) {
+                            return surface_changes(v, map.at(vw, x, y), x, y, map.at(vw, ox, oy), ox, oy);
+                        };
                         for (int y = 0; y < h; ++y) {
                             for (int x = 0; x < w; ++x) {
-                                const int me = id(x, y);
                                 const int nx[4] = {x - 1, x + 1, x, x}, ny[4] = {y, y, y - 1, y + 1};
                                 for (int q = 0; q < 4; ++q) {
                                     if (nx[q] < 0 || nx[q] >= w || ny[q] < 0 || ny[q] >= h) {
                                         continue;
                                     }
-                                    if (id(nx[q], ny[q]) != me) {
+                                    if (changes(x, y, nx[q], ny[q])) {
                                         const std::size_t at = static_cast<std::size_t>(y) * w + x;
                                         f.dx[at] = 0;
                                         f.dy[at] = 0;
@@ -202,12 +228,12 @@ namespace bolt {
         }
         const Real tol = EDGE_DEPTH_TOLERANCE * std::max<Real>(1.0, std::abs(depth));
         const PencilHit& own = map.at(vw, i, j);
-        const int own_id = meeting(own);
+        const PencilView& view = map.pencil.views[vw];
         // The cell across the nearest change: the nearest source cell itself when its first
         // meeting differs from this cell's, else its partner.
         const int sx = i + f.dx[at], sy = j + f.dy[at];
         const PencilHit& at_src = map.at(vw, sx, sy);
-        const bool src_differs = meeting(at_src) != own_id;
+        const bool src_differs = surface_changes(view, own, i, j, at_src, sx, sy);
         const PencilHit& across =
             src_differs ? at_src : map.at(vw, f.partner[at] % f.width, f.partner[at] / f.width);
         const Real cells = std::sqrt(static_cast<Real>(f.dx[at]) * f.dx[at] +

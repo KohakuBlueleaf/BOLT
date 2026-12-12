@@ -752,9 +752,9 @@ namespace bolt {
                     };
                     // The spacing of the lattice of points: the mean edge of the piece over p (the
                     // distance between neighbouring points of the edge subdivision).
-                    const Real spacing = (length(pc.p[1] - pc.p[0]) + length(pc.p[2] - pc.p[1]) +
-                                          length(pc.p[0] - pc.p[2])) /
-                                         (3.0 * static_cast<Real>(p));
+                    const Real spacing = std::max({length(pc.p[1] - pc.p[0]), length(pc.p[2] - pc.p[1]),
+                                                   length(pc.p[0] - pc.p[2])}) /
+                                         static_cast<Real>(p);
                     const auto declare = [&](Vec3 origin) {
                         SourcePencil pencil;
                         // A Lambert point: the whole hemisphere about the normal to the horizon, the

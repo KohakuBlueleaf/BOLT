@@ -52,7 +52,7 @@ namespace bolt {
         // subdivision), each a HEMISPHERE pencil about the piece's normal with the cosine law (a
         // Lambert point: radiant intensity L a cos, a the area the point stands for), its raster
         // covering the whole hemisphere to the horizon. 0 points: no pencil (the emitters' lines).
-        int emitter_points = 2;
+        int emitter_points = 4;
         // The cheap setting: the emitters are carried by the field (the cell asks the FIELD carrier
         // for them: no line, no pencil; direct shadows at the patches' resolution) instead of by
         // their pencils.
