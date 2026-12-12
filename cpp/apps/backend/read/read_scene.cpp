@@ -298,6 +298,12 @@ int main(int argc, char** argv) {
                     "looked up (a change across the patch or no list) %ld; the lists' own probes %ld look-ups\n",
                     stats.patch_lit, stats.patch_shadow, stats.patch_mixed, stats.patch_probes);
     }
+    std::printf("  what ended the lines (counts of the run): cut by weight %ld, cut by count (events %ld or steps %ld budget) %ld, "
+                "ended by a cell's work budget %ld, ended on a cell with no ray part %ld; answers asked %ld (reader's own light's lines %ld), "
+                "stretches through the empty space %ld, connections %ld (blocked %ld)\n",
+                stats.cut_by_weight, static_cast<long>(options.max_events), static_cast<long>(options.max_steps), stats.cut_by_count,
+                stats.unresolved_lines, stats.field_only_ends, stats.steps, stats.bare_steps, stats.empty_stretches,
+                stats.connections, stats.blocked);
     std::printf("  lines walked a pixel by path: camera lines walked from the camera %.3f, chain lines "
                 "%.3f, connections %.3f, reader lattice lines %.3f; row entries a pixel %.1f\n",
                 static_cast<Real>(stats.walked_from_camera) / pixels,
