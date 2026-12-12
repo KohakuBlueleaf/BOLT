@@ -268,8 +268,18 @@ namespace bolt {
                 loop.stored = {{"coarse rows R T", solution.coarse_row_values},
                                {"factors of A_c", nc * nc},
                                {"u, xu and the in-field", 3 * unknowns}};
+                // The transport converted to a mode (DENSE, LOW_RANK) is held beside the
+                // table the assembly row lists; the cells' blocks in the mode are the
+                // builder row's.
+                if (r.operators().mode.format != BlockFormat::SPARSE) {
+                    loop.stored.insert(loop.stored.begin(),
+                                       {"the transport in the mode (beside the table)", solution.transport_stored});
+                }
             }
-            loop.note = "corrections " + std::to_string(solution.corrections) +
+            loop.note = std::string("storage ") +
+                        (r.operators().mode.format == BlockFormat::SPARSE ? "sparse"
+                         : r.operators().mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
+                        " for the cells' blocks and the transport, corrections " + std::to_string(solution.corrections) +
                         ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
             if (relation) {
                 loop.note += ", " +
