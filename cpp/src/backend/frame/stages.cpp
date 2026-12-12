@@ -45,6 +45,8 @@ namespace bolt {
                                       &ctx.ops.spread, &ctx.ops.fine);
             cost.channel = side.ledger.channel;
             cost.lines = side.ledger.lines;
+            cost.dispatched = side.ledger.dispatched + side.map_counts.traced_points + side.map_counts.merged_lines;
+            cost.dispatch_pilots = side.ledger.pilot_dispatches;
             cost.segments = side.ledger.steps + side.map_counts.answers +
                             side.map_counts.empty_stretches;
             cost.events = side.ledger.events;
@@ -130,6 +132,7 @@ namespace bolt {
                 ctx.carrier, ctx.scene, counts,
                 ctx.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS), std::move(lamp_maps),
                 &made);
+            cost.dispatched = made.traced_points + made.merged_lines;
             cost.geometric = {{"map triangles submitted", static_cast<OpCount>(made.triangles_submitted)},
                               {"map lattice points tested", static_cast<OpCount>(made.points_tested)},
                               {"map lattice points covered", static_cast<OpCount>(made.points_covered)},
@@ -189,8 +192,8 @@ namespace bolt {
             };
             char buffer[320];
             std::snprintf(buffer, sizeof buffer,
-                          "of the segments passes %ld; of a uniform field's flux: mixed in the "
-                          "cell it enters %.2f%%, absorbed (inside or on the way) %.2f%%, sink "
+                          "of the segments passes %ld; of a uniform field's flux: retained by home operator "
+                          "(includes non-departures) %.2f%%, absorbed on walk %.2f%%, sink "
                           "%.2f%%, cut %.2f%%, unresolved %.2f%%, laid on a cell with no ray part %.2f%%, landed "
                           "%.2f%% (what left its cell unmixed: %.2f%%)",
                           ledger.passes, share(dropped), share(absorbed), share(sink), share(cut),
@@ -215,6 +218,8 @@ namespace bolt {
                 cost.note += h_note;
             }
             cost.lines = relation.made.lines;
+            cost.dispatched = relation.made.dispatched;
+            cost.dispatch_pilots = relation.made.pilot_dispatches;
             cost.segments = relation.made.segments;
             cost.events = ledger.events;
             cost.draws = ledger.line_draws;
@@ -265,6 +270,7 @@ namespace bolt {
                                &ctx.products.get<Channels>(product::CHANNELS));
             cost.channel = tally.ledger.channel;
             cost.lines = tally.ledger.lines;
+            cost.dispatched = tally.ledger.dispatched;
             cost.segments = tally.ledger.steps;
             cost.events = tally.ledger.events;
             cost.draws = tally.ledger.line_draws;

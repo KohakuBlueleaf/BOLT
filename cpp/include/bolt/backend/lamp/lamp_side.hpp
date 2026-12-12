@@ -173,6 +173,8 @@ namespace bolt {
         // entered a cell (the rest of such lines is in sink): a count of the ledger only.
         Colour entered{};
         long lines = 0, events = 0, steps = 0, passes = 0;
+        // Directed requests actually sent, including resumes and surviving branches.
+        long long dispatched = 0, pilot_dispatches = 0;
         // The rule's count (LampCounts::lines 0): the lines of the pilots that were made and
         // are not the result (counted in `lines` and the other counts above, which are the
         // work done), the lines asked of the lamp end, and the numbers the rule took.

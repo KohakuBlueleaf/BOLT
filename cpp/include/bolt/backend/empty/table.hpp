@@ -168,6 +168,12 @@ namespace bolt {
                  const std::vector<FaceRef>& faces, int piece, Vec3 d,
                  const Vec2* medians = nullptr);
 
+    // Signed fluxes from the same frozen slopes as the deposited correction.
+    // Keep these distinct from zeroth-order probabilities and from new sources.
+    struct BoundaryCorrection {
+        std::array<double, 3> sink{}, lost{};
+    };
+
     // The correction of the second order (section 4): from the solved flux by out-entry
     // `out_flux` (one channel), the slope of the radiance u / nu of every out-entry (in position the
     // least-squares slope over the neighbouring pieces of the same part with the same square, one
@@ -183,6 +189,7 @@ namespace bolt {
     // grid cell (a cut line inside one grid cell) is none either.
     std::vector<std::array<Real, 3>> second_order_correction(
         const Interface& itf, const EmptyTable& table,
-        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark = nullptr);
+        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark = nullptr,
+        BoundaryCorrection* boundary = nullptr);
 
 }  // namespace bolt

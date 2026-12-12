@@ -79,6 +79,7 @@ namespace bolt {
 
     void PencilCounts::add(const PencilCounts& o) {
         lattice_points += o.lattice_points;
+        traced_points += o.traced_points;
         unresolved_lines += o.unresolved_lines;
         answers += o.answers;
         empty_stretches += o.empty_stretches;
@@ -292,6 +293,7 @@ namespace bolt {
                         carrier, o, d, start, key, &local,
                         lamp_end ? &walked[w][static_cast<std::size_t>(p)] : nullptr, lamp_end);
                     local.lattice_points += 1;
+                    local.traced_points += 1;
                     if (map.hits[w][static_cast<std::size_t>(p)].kind == PencilHit::Kind::UNRESOLVED) {
                         local.unresolved_lines += 1;
                     }

@@ -151,6 +151,10 @@ namespace bolt {
             int in_face = 0;
         };
 
+        struct HomeExit : ExitRecord {
+            Vec3 pass_from{};
+        };
+
         // The landing of one line of a lattice cell's corner (A5, docs/implementation.md 7.2): the
         // line followed through its turning events, ONE line of each event drawn by the cell's key
         // (the four corners of a cell share the key, so they draw alike), to the first event
@@ -331,6 +335,11 @@ namespace bolt {
             void take_row(std::vector<std::pair<int, Colour>>* row,
                           std::vector<std::pair<int, Colour>>* crossings = nullptr,
                           std::vector<std::pair<int, Colour>>* incident = nullptr);
+            // Suspend a home pass before crossing. Resume the same walk after
+            // conditioning its departure weights on the cell's KEPT column.
+            void collect_home(std::vector<HomeExit>* exits) { home_exits_ = exits; }
+            void resume_home(const HomeExit& exit, Colour weight);
+            void pass_to_next(Packet& p, Vec3 point, Vec3 direction, int face, Vec2 st, bool turns);
             Colour take_kept_exit() {
                 const Colour c = kept_exit_;
                 kept_exit_ = Colour{};
@@ -499,6 +508,7 @@ namespace bolt {
             int event_piece(int cell, Vec3 local_point, Vec3 direction, Vec2* st) const;
             bool kept_ = false, cut_at_exit_ = false;
             std::vector<ExitRecord>* records_ = nullptr;
+            std::vector<HomeExit>* home_exits_ = nullptr;
             ShareSetting setting_ = ShareSetting::ALL_FIELD;
             const ShareTable* cell_share_ = nullptr;
             const Lander* landing_ = nullptr;

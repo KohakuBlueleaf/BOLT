@@ -242,7 +242,14 @@ namespace bolt {
 
     void print_cost_classes(std::FILE* out, const FrameResult& frame, const ReadCost* read) {
         std::vector<ClassRow> rows;
+        long long fixed = 0;
         for (const StageCost& c : frame.costs) {
+            fixed += c.dispatched;
+            std::fprintf(out, "FRAME DISPATCH %s: pilots_included %lld TOTAL %lld\n", c.name.c_str(),
+                         static_cast<long long>(c.dispatch_pilots), static_cast<long long>(c.dispatched));
+            if (c.name == "correction") {
+                std::fprintf(out, "FRAME CORRECTION: %s\n", c.note.c_str());
+            }
             rows.push_back(row_of_stage(c));
         }
         if (read) {
@@ -255,6 +262,10 @@ namespace bolt {
             };
             launches("BUILD", b);
             launches("PIXEL", s);
+            const long long reuse = b.read_launches() + s.read_launches();
+            const long long camera_extra = std::max(0LL, static_cast<long long>(read->primary_lines) - s.primary_walks);
+            std::fprintf(out, "DISPATCH: FRAME %lld REUSE %lld FIRST %lld CAMERA_EXTRA %lld FIRST_WITH_CAMERA %lld PIXELS %ld\n",
+                         fixed, reuse, fixed + reuse, camera_extra, fixed + reuse + camera_extra, read->pixels);
             std::fprintf(out, "AREA VISIBILITY WORK: candidate triangles SPACE %lld PIXEL %lld; shadow clip edges SPACE %lld PIXEL %lld\n",
                          b.support_triangles, s.support_triangles, b.shadow_clip_edges, s.shadow_clip_edges);
             // The gather's build: made once for the frame (SPACE) from the camera's size, so not

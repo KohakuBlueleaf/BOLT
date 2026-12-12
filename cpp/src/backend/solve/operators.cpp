@@ -302,13 +302,15 @@ namespace bolt {
                 std::vector<Real> fine(built->exits.size(), 0.0);
                 bool some = false;
                 const long exits = static_cast<long>(built->exits.size());
-#pragma omp parallel for schedule(static) reduction(|| : some)
+                long probes = 0;
+#pragma omp parallel for schedule(static) reduction(|| : some) reduction(+ : probes)
                 for (long k = 0; k < exits; ++k) {
                     const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
                     if (!x.field_law ||
                         !(reach[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(x.out)])] > 0.0)) {
                         continue;
                     }
+                    ++probes;
                     const int land = landing.in_entry(
                         static_cast<int>(u), x.face, x.st,
                         cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st)),
@@ -318,6 +320,7 @@ namespace bolt {
                         some = some || fine[static_cast<std::size_t>(k)] > 0.0;
                     }
                 }
+                ops.landing_probes += probes;
                 if (some) {
                     ops.exit_fine[u] = std::move(fine);
                 }

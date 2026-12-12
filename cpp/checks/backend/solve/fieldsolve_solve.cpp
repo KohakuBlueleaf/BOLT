@@ -37,10 +37,14 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
+#include "bolt/backend/solve/relation.hpp"
+#include "bolt/backend/frame/correction.hpp"
 #include "bolt/backend/solve/solve.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
+#include "bolt/backend/lamp/kept_relation.hpp"
+#include "bolt/frontend/handmade/mirror_slab.hpp"
 #include "fieldsolve_cells.hpp"
 
 using namespace bolt;
@@ -637,6 +641,180 @@ namespace {
         return build(std::move(cells), FieldBuildCounts{});
     }
 
+    void check_boundary_moment() {
+        std::vector<UnifiedCell> cells;
+        cells.push_back(box_cell({1, 1, 1}, 1, 3, {}, [](const CellEntries& e) {
+            return kept_part(e, 3, 1, {1, 1, 1}, false);
+        }));
+        const auto b = build(std::move(cells), FieldBuildCounts{});
+        const auto& f = b->scene.faces;
+        const int out = f.entry(0, SIDE_OUT, 4), in = f.entry(0, SIDE_IN, 4);
+        const std::size_t n = static_cast<std::size_t>(f.entry_count());
+        EmptyTable t;
+        t.retained.assign(n, 1);
+        t.retained[out] = Real(0.5);
+        t.lines_moment.resize(n);
+        t.sink_moment.resize(n);
+        t.lost_moment.resize(n);
+        t.sink.assign(n, 1);
+        t.lost.assign(n, 0);
+        t.sink[out] = t.lost[out] = Real(0.25);
+        t.G.rows = {in};
+        t.G.cols = {out};
+        t.G.vals = {Real(0.5)};
+        // Raw moments sum to -1/32. The conditional centroid adds +1/32
+        // distributed by target probability. Result: +1/64, -3/128, +1/128.
+        t.lines_moment[out][2] = Real(1.0 / 32);
+        t.sink_moment[out][2] = Real(-1.0 / 32);
+        t.M.resize(1);
+        std::vector<std::array<Real, 3>> flux(n);
+        for (int k = 0; k < 9; ++k) {
+            const int o = f.entry(0, SIDE_OUT, k);
+            const Real v = f.measure(o) * t.retained[o] * (1 + k % 3);
+            flux[o] = {v, 2 * v, 3 * v};
+        }
+        BoundaryCorrection edge;
+        const auto deposited = second_order_correction(f, t, flux, nullptr, &edge);
+        bool ok = true;
+        for (int ch = 0; ch < 3; ++ch) {
+            const double q = f.measure(out) * 0.5 * (ch + 1) * 3 / 128;
+            ok = ok && std::abs(deposited[in][ch] - 2 * q) < 1e-10 &&
+                 std::abs(edge.sink[ch] + 3 * q) < 1e-10 && std::abs(edge.lost[ch] - q) < 1e-10;
+        }
+        expect(ok, "conditional moment closes across deposited, escaped and lost flux in each channel");
+    }
+
+    void check_home_pass() {
+        // Deliberately let the independent PASS miss one colour of the local
+        // operator. Only that colour should land on the local OUT as field.
+        for (int mode : {0, 1, 2}) {
+            const Colour mass = mode == 0 ? Colour{0.25, 0.5, 0.75} : Colour{};
+            auto cell = box_cell({1, 1, 1}, 1, 1, {}, [=](const CellEntries& e) {
+                if (mode == 2) {
+                    return FieldPart{};
+                }
+                FieldPart part = kept_part(e, 1, 1, mass, false);
+                if (mode == 1) {
+                    part.blocks.front() = make_block({SetKind::IN, 0}, {SetKind::OUT, 0}, {},
+                                                     e.in_count(), false, Arrival::KEPT);
+                }
+                return part;
+            });
+            cell.declaration.gives = Gives::BOTH;
+            cell.rays = mirror_slab({1, 1, 1}, 1, 1, 0, {1, 0, 1}).cell.rays;
+            auto b = build({cell}, FieldBuildCounts{});
+            KeptCounts k;
+            k.l_p = k.l_d = 1;
+            k.max_steps = k.max_events = 8;
+            k.event_share = 0;
+            KeptLedger ledger;
+            const auto rel = exit_relation(*b->carrier, b->scene, b->ops, {1}, k, &ledger);
+            const auto& e = b->scene.cell_entries[0];
+            bool found = false, ok = !b->ops.built[0] && rel.chosen(0);
+            for (std::size_t i = 0; i < e.pieces.size(); ++i) {
+                if (e.pieces[i].face != 0) {
+                    continue;
+                }
+                found = true;
+                const auto& num = b->scene.numbering;
+                const auto in = static_cast<std::size_t>(num.in_global[0][e.in_group[i].first]);
+                const int out = num.out_global[0][e.out_group[i].first];
+                Colour landed{}, crossed{};
+                for (int j = rel.row_start[in]; j < rel.row_start[in + 1]; ++j) {
+                    ok = ok && rel.row_out[j] == out;
+                    landed = landed + rel.row_weight[j];
+                }
+                for (int j = rel.cross_start[in]; j < rel.cross_start[in + 1]; ++j) {
+                    crossed = crossed + rel.cross_weight[j];
+                }
+                const auto same = [](Colour a, Colour b) {
+                    const Colour d = a - b;
+                    return std::max({std::abs(d.x), std::abs(d.y), std::abs(d.z)}) < numerics().check_same_values;
+                };
+                ok = ok && same(rel.kept[in], mass) && same(landed, {0, mass.y, 0}) &&
+                     same(crossed, {mass.x, 0, mass.z}) && same(rel.lost[in], crossed) &&
+                     same(ledger.dropped[in], Colour{1, 1, 1} - mass);
+            }
+            expect(found && ok, std::string("home KEPT: ") + (mode == 0 ? "missing green uses local OUT, RB resume" :
+                   mode == 1 ? "empty block suppresses PASS" : "omitted block suppresses PASS"));
+        }
+    }
+
+    // Synthetic relation: replace the sender's KEPT column and deposit all of
+    // it on an IN of a field-only receiver. That IN must not become an OUT.
+    void check_relation_in() {
+        const Colour unit{1, 1, 1}, half{0.5, 0.5, 0.5};
+        for (bool apply : {false, true}) {
+            std::vector<UnifiedCell> cells;
+            cells.push_back(box_cell({1, 1, 1}, 1, 1, {0, 0, 0}, [=](const CellEntries& e) {
+                return kept_part(e, 1, 1, unit, false);
+            }));
+            cells.push_back(box_cell({1, 1, 1}, 1, 1, {0, 4, 0}, [=](const CellEntries& e) {
+                return kept_part(e, 1, 1, half, apply);
+            }));
+            cells[1].declaration.gives = Gives::FIELD_ONLY;
+            const auto b = build(std::move(cells), FieldBuildCounts{});
+            const auto& n = b->scene.numbering;
+            const int sender = n.in_global[0][0], receiver = n.in_global[1][0];
+            const std::size_t N = static_cast<std::size_t>(n.unknown_count);
+            std::vector<Colour> source(N), laid(N), kept(N), lost(N);
+            kept[sender] = laid[sender] = unit;
+            const auto rel = make_relation(n.entry_count, n.unknown_count, {{sender, receiver, unit}},
+                                           kept, lost, {1, 0}, {});
+            for (const int coarse : {COARSE_NONE, COARSE_FACE}) {
+                SolveOptions o;
+                o.max_rounds = 100;
+                o.coarse_block = coarse;
+                const auto f = solve(b->cells, b->ops, b->scene, source, laid, o, &rel);
+                const auto close = [](Colour x, Colour y) { return length(x - y) < 1e-10; };
+                const auto& l = f.ledger;
+                expect(close(f.in_field[receiver], unit) && close(f.u[receiver], {}) &&
+                           close(f.xu[receiver], {}) && close(f.u[n.out_global[1][0]], half) &&
+                           close(f.u[n.out_global[0][0]], {}) && close(l.relation_in, unit) &&
+                           close(l.taken, half) && close(l.sink, half) && close(l.lost_by_lines, {}) &&
+                           close(l.residual, {}),
+                       std::string("relation to FIELD_ONLY IN: ") + (apply ? "APPLY" : "SPARSE") +
+                           (coarse == COARSE_NONE ? " plain" : " coarse"));
+                if (!apply && coarse == COARSE_NONE) {
+                    const auto exits = n.out_global[0].size();
+                    const int g = n.out_global[0][0];
+                    auto trial = f;
+                    auto& products = trial.products[0];
+                    const auto put = [&](const char* name, Real amount) {
+                        products[name].assign(exits, Colour{});
+                        products[name][0] = amount * unit;
+                    };
+                    put(product::CORRECTION_OUT, 7);
+                    put(product::CORRECTION_OUT_PRIVATE, 2);
+                    auto split = rel;
+                    StageCost work;
+                    const auto run = [&] {
+                        return corrected_solution(b->cells, b->ops, b->scene, source, laid, o, &split, trial, 1, &work);
+                    };
+                    bool rejected = false;
+                    try { (void)run(); } catch (const std::invalid_argument&) { rejected = true; }
+                    expect(rejected, "chosen exit without unaffected component is ambiguous");
+                    put(product::CORRECTION_OUT_OTHER, 1);
+                    for (Real scale : {Real(0), Real(0.25), Real(1)}) {
+                        split.exit_scale.assign(N, 1);
+                        split.exit_scale[g] = scale;
+                        expect(close(run().u[g], (1 + 2 * scale) * unit),
+                               "keep mixed, replace KEPT and scale only private exit: " + std::to_string(scale));
+                    }
+                    put(product::CORRECTION_OUT_OTHER, -3);
+                    const auto fallback = run();
+                    expect(close(fallback.u[g], {}) && close(fallback.ledger.correction, {}) && work.rounds > 0 &&
+                               work.note.find("0/1 corrections accepted") != std::string::npos,
+                           "reject negative trial with its ledger, keep its work");
+                    products[product::CORRECTION_OUT].pop_back();
+                    rejected = false;
+                    try { (void)run(); } catch (const std::invalid_argument&) { rejected = true; }
+                    expect(rejected, "wrong exit count is rejected");
+                }
+            }
+        }
+    }
+
     void check_stack() {
         std::printf("two boxes of private unknowns touching, SPARSE, APPLY and mixed forms\n");
         std::vector<std::shared_ptr<int>> counters;
@@ -1006,6 +1184,9 @@ namespace {
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    check_home_pass();
+    check_boundary_moment();
+    check_relation_in();
     {
         const ArrangementCounts counts = room_counts(6, 2, 2);
         const Arrangement a = make_arrangement("room", 8, 8, counts);

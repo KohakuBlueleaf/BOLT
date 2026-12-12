@@ -252,6 +252,8 @@ namespace bolt {
         Vec3 direction{};
         Colour weight{};
         Handle handle;
+        // Additional traversals used to construct this draw, including failed attempts.
+        int geometry_probes = 0;
     };
 
     // The boxes of a medium as gather nodes (formulation 9.5, 9.3.1): by box its centre (the cell's frame) and the

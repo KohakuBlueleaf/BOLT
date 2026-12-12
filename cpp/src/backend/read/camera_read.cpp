@@ -121,6 +121,7 @@ namespace bolt {
         fine.width = camera.width * lattice;
         fine.height = camera.height * lattice;
         out.map = make_map(carrier, camera_pencil(fine), mode, &out.map_counts, true);
+        out.stats.primary_walks += out.map_counts.traced_points + out.map_counts.merged_lines;
         std::vector<int> field_only;
         for (int c = 0; c < carrier.count(); ++c) {
             if (carrier.cell(c).rays.present() && reader.ends_on_faces(c)) {
@@ -166,11 +167,17 @@ namespace bolt {
                             out.cell[static_cast<std::size_t>(p)] = m.cell;
                         }
                         by_rep[0] = by_rep[0] + v0;
-                        delta = delta + t0.delta;
-                        span = span + t0.span;
-                        value = value + t0.value;
-                        carried = carried + t0.carried;
-                        row_sum = row_sum + t0.row_sum;
+                        // Decompose the same mean that the picture publishes. A deterministic
+                        // line is reused by every repetition, so give it full weight once.
+                        const Real share = t0.random ? Real(1) / reps : Real(1);
+                        const auto record = [&](const LookupTally& t) {
+                            delta = delta + share * t.delta;
+                            span = span + share * t.span;
+                            value = value + share * t.value;
+                            carried = carried + share * t.carried;
+                            row_sum = row_sum + share * t.row_sum;
+                        };
+                        record(t0);
                         random = random || t0.random;
                         for (int r = 1; r < reps; ++r) {
                             if (t0.random) {
@@ -179,6 +186,7 @@ namespace bolt {
                                     by_rep[static_cast<std::size_t>(r)] +
                                     reader.sample_meeting(m, static_cast<std::uint64_t>(q), r,
                                                           &repeated, &tr);
+                                record(tr);
                                 repeats += 1;
                             } else {
                                 by_rep[static_cast<std::size_t>(r)] =
@@ -222,6 +230,7 @@ namespace bolt {
 #pragma omp critical
             {
                 out.stats.add(local);
+                out.repeated_stats.add(repeated);
                 out.lines += lines;
                 out.repeated_lines += repeats;
             }

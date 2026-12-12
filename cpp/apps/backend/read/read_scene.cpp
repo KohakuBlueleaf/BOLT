@@ -182,7 +182,7 @@ int main(int argc, char** argv) {
     say_begin("the read: the gather's build");
     auto t0 = Clock::now();
     reader.build_gather(camera);
-    ReadStats stats;
+    ReadStats stats, repeat_work;
     long lines = 0, repeated = 0;
     say_begin("the read: the picture");
     if (lookup) {
@@ -199,6 +199,7 @@ int main(int argc, char** argv) {
         stats = pic.stats;
         lines = pic.lines;
         repeated = pic.repeated_lines;
+        repeat_work = pic.repeated_stats;
         const PencilCounts& m = pic.map_counts;
         camera_raster_points = m.points_tested;
         std::printf("camera's map by %s on a %d x %d lattice (%d lines a pixel): points %ld; by raster: "
@@ -359,6 +360,8 @@ int main(int argc, char** argv) {
     // geometric operations + multiply-adds).
     say_begin("the cost of the picture, by class");
     ReadCost read_cost;
+    // Charge every executed repetition, but only one camera pencil.
+    stats.add(repeat_work);
     read_cost.stats = stats;
     read_cost.built = reader.gather_stats();
     read_cost.primary_lines = lines;

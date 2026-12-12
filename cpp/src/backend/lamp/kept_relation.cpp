@@ -206,11 +206,12 @@ namespace bolt {
         local.emitted.assign(n_entries, Colour{});
         local.dropped = local.absorbed = local.cut = local.unresolved = local.sink = local.lost = local.landed =
             local.laid_in = local.kept = local.emitted;
+        long long dispatches = 0;
         long lines_total = 0, answers_total = 0, events_total = 0, passes_total = 0,
              draws_total = 0;
         ChannelCounts channel_total;
         std::string error;
-#pragma omp parallel reduction(+ : lines_total, answers_total, events_total, passes_total, draws_total)
+#pragma omp parallel reduction(+ : lines_total, answers_total, events_total, passes_total, draws_total, dispatches)
         {
             ChannelCounts channel_here;
             lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
@@ -276,6 +277,7 @@ namespace bolt {
                         landed = landed + v;
                     }
                     lost[g] = kept[g] - landed;
+                    dispatches += l.dispatched;
                     lines_total += l.lines;
                     answers_total += l.steps;
                     events_total += l.events;
@@ -308,6 +310,7 @@ namespace bolt {
             }
         }
         RelationMaking made;
+        made.dispatched = dispatches;
         made.lines = lines_total;
         made.segments = answers_total;
         made.answers = answers_total;
@@ -420,6 +423,32 @@ namespace bolt {
             }
         }
         const std::size_t n_origins = origins.size();
+        // An expressed cell supplies the departure mass jointly with its MIXED
+        // columns. Independent walks estimate only the conditional continuation.
+        // Keep local OUT destinations for channels with no sampled departure.
+        using ExitColumn = std::vector<std::pair<int, Colour>>;
+        std::vector<std::vector<ExitColumn>> columns(by_lines.size());
+        for (std::size_t c = 0; c < by_lines.size(); ++c) {
+            if (!by_lines[c] || ops.built[c] || !ops.parts[c]) {
+                continue;
+            }
+            // A missing block is the zero map, just like an empty sparse block.
+            columns[c].resize(num.in_global[c].size());
+            for (const Block& b : ops.parts[c]->blocks) {
+                if (b.arrival != Arrival::KEPT || b.from.kind != SetKind::IN || b.to.kind != SetKind::OUT) {
+                    continue;
+                }
+                if (b.format() == BlockFormat::APPLY) {
+                    columns[c].clear(); // no explicit columns: use the original walk
+                    break;
+                }
+                const SparseBlock t = triplets_of(b);
+                for (std::size_t j = 0; j < t.vals.size(); ++j) {
+                    const int out = num.out_global[c].at(static_cast<std::size_t>(t.rows[j]));
+                    columns[c].at(static_cast<std::size_t>(t.cols[j])).emplace_back(out, t.vals[j]);
+                }
+            }
+        }
 
         LampCounts lc;
         lc.lines = 1;
@@ -439,10 +468,12 @@ namespace bolt {
             unresolved(n_origins), sink(n_origins), lost_walk(n_origins), laid(n_origins), dropped(n_origins);
         std::vector<std::vector<lamp_detail::ExitRecord>> records(n_origins);
         long lines_total = 0, answers_total = 0;
+        long long dispatches = 0, pilots = 0;
         std::string error;
-        const auto book = [&](std::size_t w, lamp_detail::Follower& follower) {
+        const auto book = [&](std::size_t w, lamp_detail::Follower& follower, long long& issued) {
             follower.take_row(&rows[w], &crossings[w], &incidents[w]);
             const LampLedger l = follower.take_ledger();
+            issued += l.dispatched;
             absorbed[w] = absorbed[w] + l.absorbed;
             cut[w] = cut[w] + l.cut;
             unresolved[w] = unresolved[w] + l.unresolved;
@@ -484,7 +515,7 @@ namespace bolt {
             const UnifiedCell& cell = carrier.cell(c);
             std::vector<std::vector<lamp_detail::ExitRecord>> by_origin(mine.size());
             std::string pilot_error;
-#pragma omp parallel
+#pragma omp parallel reduction(+ : pilots)
             {
                 lamp_detail::Follower pilot_follower(carrier, scene, locators, channels, lc);
 #pragma omp for schedule(dynamic, 1)
@@ -498,11 +529,13 @@ namespace bolt {
                             const Vec2 u{keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_U),
                                          keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_V)};
                             const LeavingDraw d = cell.rays.leaving(unknown, i, leaving_lines, u);
+                            pilots += d.geometry_probes;
                             lamp_detail::ExitRecord rec;
                             if (pilot_follower.leaving_exit(c, d, mix64(stream ^ static_cast<std::uint64_t>(i + 1)), &rec)) {
                                 by_origin[static_cast<std::size_t>(m)].push_back(std::move(rec));
                             }
                         }
+                        pilots += pilot_follower.take_ledger().dispatched;
                         (void)pilot_follower.take_dropped();
                     } catch (const std::exception& ex) {
 #pragma omp critical(exit_relation_error)
@@ -551,12 +584,13 @@ namespace bolt {
         std::vector<Real> r;
         bool stage_empty = false;
         int stage_number = 0;
-#pragma omp parallel reduction(+ : lines_total, answers_total)
+#pragma omp parallel reduction(+ : lines_total, answers_total, dispatches)
         {
             lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
             follower.enable_kept(false);
             follower.set_event_shares(event_table);
             std::vector<lamp_detail::ExitRecord> local;
+            std::vector<lamp_detail::HomeExit> home;
             follower.record_exits(&local);
             for (int cell_index = 0; cell_index < carrier.count(); ++cell_index) {
                 const std::size_t first_origin = cell_first[static_cast<std::size_t>(cell_index)];
@@ -588,6 +622,7 @@ namespace bolt {
                                 const Vec2 u{keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_U),
                                              keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_V)};
                                 const LeavingDraw d = lcell.rays.leaving(unknown, i, leaving_lines, u);
+                                dispatches += d.geometry_probes;
                                 lines_total += 1;
                                 lamp_detail::ExitRecord rec;
                                 if (!follower.leaving_exit(o.cell, d, mix64(stream ^ static_cast<std::uint64_t>(i + 1)), &rec)) {
@@ -628,6 +663,9 @@ namespace bolt {
                             }
                         } else {
                             // The lines of the builder's measure through the cell, as kept_relation.
+                            const auto& exits = columns[static_cast<std::size_t>(o.cell)];
+                            home.clear();
+                            follower.collect_home(exits.empty() ? nullptr : &home);
                             const UnifiedCell& cell = carrier.cell(o.cell);
                             const CellEntries& e = scene.cell_entries[static_cast<std::size_t>(o.cell)];
                             const int K = cell.geometry.K;
@@ -662,10 +700,39 @@ namespace bolt {
                                     }
                                 }
                             }
-                            kept_of[w] = follower.take_kept_exit();
+                            const Colour sample = follower.take_kept_exit();
+                            kept_of[w] = sample;
                             dropped[w] = follower.take_dropped();
+                            follower.collect_home(nullptr);
+                            if (!exits.empty()) {
+                                // Account for the home probes, not their independent estimates
+                                // of absorption: the cell operator owns all non-departures.
+                                const LampLedger probes = follower.take_ledger();
+                                dispatches += probes.dispatched;
+                                answers_total += probes.steps;
+                                const ExitColumn& column = exits.at(static_cast<std::size_t>(o.local));
+                                Colour mass{};
+                                for (const auto& [out, v] : column) {
+                                    mass = mass + v;
+                                    const Colour fallback{sample.x > 0 ? Real(0) : v.x,
+                                                          sample.y > 0 ? Real(0) : v.y,
+                                                          sample.z > 0 ? Real(0) : v.z};
+                                    if (fallback.x != 0 || fallback.y != 0 || fallback.z != 0) {
+                                        rows[w].emplace_back(out, fallback);
+                                    }
+                                }
+                                kept_of[w] = mass;
+                                dropped[w] = Colour{1, 1, 1} - mass;
+                                for (const auto& rec : home) {
+                                    const Colour v = rec.p.weight;
+                                    const Colour fraction{sample.x > 0 ? v.x / sample.x : Real(0),
+                                                          sample.y > 0 ? v.y / sample.y : Real(0),
+                                                          sample.z > 0 ? v.z / sample.z : Real(0)};
+                                    follower.resume_home(rec, mass * fraction);
+                                }
+                            }
                         }
-                        answers_total += book(w, follower);
+                        answers_total += book(w, follower, dispatches);
                         records[w] = std::move(local);
                         local.clear();
                     } catch (const std::exception& ex) {
@@ -738,6 +805,7 @@ namespace bolt {
                                 const lamp_detail::ExitRecord& rec = shared_beams ? all[i] : own[i];
                                 Real share = shared_beams ? r[i] : constant;
                                 if (landing && scene.table.can_continue(rec.out)) {
+                                    ++dispatches;  // independent next-cell probe, not the subsequent follow_exit
                                     const int in = landing->in_entry(rec.p.cell, rec.face, rec.st, rec.p.point,
                                                                      rec.p.direction, rec.p.key);
                                     if (in >= 0) {
@@ -754,7 +822,7 @@ namespace bolt {
                                     follower.follow_exit(rec, share * weight);
                                 }
                             }
-                            answers_total += book(w, follower);
+                            answers_total += book(w, follower, dispatches);
                             records[w] = std::move(local);
                             local.clear();
                         } catch (const std::exception& ex) {
@@ -836,6 +904,7 @@ namespace bolt {
             cross_start[n_unknowns] = static_cast<int>(cross_entry.size());
         }
         RelationMaking made;
+        made.dispatched = dispatches;
         made.lines = lines_total;
         made.segments = answers_total;
         made.answers = answers_total;
@@ -844,6 +913,8 @@ namespace bolt {
         if (ledger) {
             *ledger = std::move(local);
         }
+        made.pilot_dispatches = pilots;
+        made.dispatched += pilots;
         EntryRelation relation =
             make_relation(num.entry_count, num.unknown_count, values, std::move(kept),
                           std::move(lost), by_lines, made, incident_values);
@@ -884,6 +955,7 @@ namespace bolt {
         }
         const Channels* channels = given_channels ? given_channels : own_channels.get();
         lamp_detail::EventShares table;
+        long long pilot_dispatches = 0;
         if (counts.event_share >= 0.0) {
             table.forced = counts.event_share;
         } else if (counts.share == ShareSetting::NEEDED) {
@@ -891,7 +963,7 @@ namespace bolt {
             // one for each unknown: the pilot is indexed by that number.
             std::vector<std::vector<lamp_detail::EventRecord>> by_origin(
                 static_cast<std::size_t>(scene.numbering.unknown_count) + 1);
-            (void)exit_relation_pass(carrier, scene, ops, by_lines, counts, nullptr, channels, nullptr, &by_origin);
+            pilot_dispatches = exit_relation_pass(carrier, scene, ops, by_lines, counts, nullptr, channels, nullptr, &by_origin).made.dispatched;
             std::vector<lamp_detail::EventRecord> pooled;
             for (std::vector<lamp_detail::EventRecord>& v : by_origin) {
                 for (lamp_detail::EventRecord& r : v) {
@@ -904,7 +976,10 @@ namespace bolt {
             const std::vector<std::unique_ptr<SubCells>> none;
             table = lamp_detail::make_event_shares(carrier, scene, {}, counts.share, none, nullptr);
         }
-        return exit_relation_pass(carrier, scene, ops, by_lines, counts, ledger, channels, &table, nullptr);
+        EntryRelation result = exit_relation_pass(carrier, scene, ops, by_lines, counts, ledger, channels, &table, nullptr);
+        result.made.dispatched += pilot_dispatches;
+        result.made.pilot_dispatches += pilot_dispatches;
+        return result;
     }
 
 }  // namespace bolt

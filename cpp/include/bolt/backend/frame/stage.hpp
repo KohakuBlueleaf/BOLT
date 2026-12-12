@@ -54,6 +54,7 @@ namespace bolt {
         std::string name;
         When when = When::BEFORE_LOOP;
         OpCount lines = 0, segments = 0, events = 0, draws = 0;
+        OpCount dispatched = 0, dispatch_pilots = 0;
         std::vector<NamedCount> geometric;
         std::vector<MatrixCount> matrices;
         std::vector<NamedCount> stored;

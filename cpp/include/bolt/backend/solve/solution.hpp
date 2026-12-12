@@ -17,11 +17,14 @@ namespace bolt {
         // Put in: the right-hand side's S (out-entries and private unknowns) and the
         // flux laid on in-entries.
         Colour S{}, laid_in{};
-        // What the second-order correction laid in all (a channel each; zero in a first solve): the
-        // correction moves light between targets and makes none, so this is zero where the table's
-        // moments of all the targets, the sink included, add to zero; where they do not, it is the
-        // energy the correction made or took, booked here as its own line and not as laid-in light.
+        // Signed source deposited on solved targets. The vacuum portion may
+        // be nonzero even for a conserving table: escaping paths are not targets.
         Colour correction{};
+        // Last accepted pass only. Boundary moments are not in the original
+        // sink, lost_in_transport or residual; subtract them once for the
+        // balance against physical sources with the corrected boundary flux.
+        Colour vacuum_deposit{}, sink_moment{}, lost_moment{};
+        Colour residual_with_boundary() const { return residual - sink_moment - lost_moment; }
         // Taken out in the cells that the framework's builder made, by the builder's own
         // losses applied to the cell's input (in-field and laid-in, private values):
         // absorbed (a line ended or met an emitter), cut (a walk's cut weight), and

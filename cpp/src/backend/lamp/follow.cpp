@@ -608,6 +608,7 @@ namespace bolt {
         void Follower::follow(int cell, const Line& emitted, std::uint64_t key) {
             ledger_.lines += 1;
             ledger_.emitted = ledger_.emitted + emitted.weight;
+            ++ledger_.dispatched;
             run(start(cell, emitted, key));
         }
 
@@ -705,6 +706,7 @@ namespace bolt {
             p.st = st;
             p.point = c.placement.to_world(c.geometry.faces[static_cast<std::size_t>(face)].point(st));
             p.direction = c.placement.to_world_direction(direction);
+            ++ledger_.dispatched;
             run(p);
         }
 
@@ -729,6 +731,38 @@ namespace bolt {
             touched_.clear();
         }
 
+        void Follower::pass_to_next(Packet& p, Vec3 point, Vec3 direction, int face, Vec2 st, bool turns) {
+            if (!tally_ && turns && !p.mixed) {
+                note_turn(&p, p.cell);
+            }
+            const Vec3 from = p.point;
+            p.point = point;
+            p.direction = direction;
+            p.first_visit = false;
+            leave(&p, face, st);
+            if (turns) {
+                p.beam_u = p.beam_v = p.beam_growth_u = p.beam_growth_v = Vec3{};
+            } else {
+                advance_beam(&p, from);
+            }
+        }
+
+        void Follower::resume_home(const HomeExit& exit, Colour weight) {
+            if (!(largest(weight) > 0)) {
+                return;
+            }
+            Packet p = exit.p;
+            p.weight = weight;
+            if (exit.out >= 0) {
+                cross(exit.out, weight);
+            }
+            const Vec3 d = carrier_.cell(p.cell).placement.to_world_direction(exit.local_direction);
+            p.point = exit.pass_from;
+            pass_to_next(p, exit.p.point, d, exit.face, exit.st,
+                         length(d - p.direction) > numerics().carry_pass_straight);
+            run(p); // A suspended PASS, not another dispatch or stage.
+        }
+
         void Follower::follow_exit(const ExitRecord& record, Colour weight) {
             if (!(largest(weight) > 0.0)) {
                 return;
@@ -741,6 +775,7 @@ namespace bolt {
             p.stage += 1;
             cross(record.out, weight);
             leave(&p, record.face, record.st);
+            ++ledger_.dispatched;
             run(p);
         }
 
@@ -805,6 +840,7 @@ namespace bolt {
             struct Discard : public Receiver {
                 void add(const Unknown&, Colour) override {}
             } discard;
+            ++ledger_.dispatched;
             const Answer a = c.rays.answer(line, discard);
             ledger_.steps += 1;
             if (a.kind != Answer::Kind::PASS) {
@@ -939,6 +975,7 @@ namespace bolt {
             if (!cell.geometry.has_region() || !region_entry(cell, origin, direction, &e)) {
                 // The map named a cell the line does not enter (or one with no region):
                 // the line is walked from its origin, as without the map.
+                ++ledger_.dispatched;
                 ledger_.pencil_fallbacks += 1;
                 p.at = Packet::At::EMPTY;
                 p.cell = -1;
@@ -952,6 +989,7 @@ namespace bolt {
             advance_beam(&p, origin);
             p.st = cell.geometry.faces[static_cast<std::size_t>(e.face)].coords(
                 cell.placement.to_local(p.point));
+            ++ledger_.dispatched;
             run(p);
             return e.t;
         }
@@ -999,7 +1037,7 @@ namespace bolt {
                 *entry = e.t;
             }
             // The probe leaves no trace: the ledger is as it was after it.
-            const LampLedger saved = ledger_;
+            LampLedger saved = ledger_;
             Packet p;
             p.weight = weight;
             p.key = key;
@@ -1049,6 +1087,9 @@ namespace bolt {
                         break;
                 }
                 CountRows rows;
+                if (p.steps == 1 || p.at == Packet::At::LEAVE) {
+                    ++saved.dispatched;
+                }
                 const Answer a = c.rays.answer(line, rows);
                 if (a.kind == Answer::Kind::PASS) {
                     const Vec3 d = c.placement.to_world_direction(a.direction);
@@ -1211,6 +1252,7 @@ namespace bolt {
                     p.one_line = false;
                     p.first_visit = false;
                     p.key = mix64(A.packet.key ^ mix64(static_cast<std::uint64_t>(m * k + q) + 1));
+                    ++ledger_.dispatched;
                     run(p);
                 }
             }
@@ -1352,6 +1394,9 @@ namespace bolt {
                     const std::uint64_t answer_key =
                         mix64(p.key ^ KEY_STEP ^ mix64(static_cast<std::uint64_t>(p.cell) + 1));
                     ledger_.steps += 1;
+                    if (p.at == Packet::At::LEAVE && p.events > 0) {
+                        ++ledger_.dispatched;
+                    }
                     const UnifiedCell& c = carrier_.cell(p.cell);
                     const Vec3 local_direction = c.placement.to_local_direction(p.direction);
                     // The in-entry that holds the point and direction of a line that
@@ -1495,6 +1540,22 @@ namespace bolt {
                             if (home_visit) {
                                 // The line leaves the cell it entered unmixed.
                                 kept_exit_ = kept_exit_ + a.weight;
+                                if (home_exits_) {
+                                    const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
+                                        a.face, a.st, a.direction);
+                                    HomeExit rec;
+                                    rec.p = p;
+                                    rec.p.weight = a.weight;
+                                    rec.p.point = c.placement.to_world(a.point);
+                                    rec.local_direction = a.direction;
+                                    rec.pass_from = p.point;
+                                    rec.face = a.face;
+                                    rec.st = a.st;
+                                    rec.out = out < 0 ? -1 : scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
+                                                                                     [static_cast<std::size_t>(out)];
+                                    home_exits_->push_back(std::move(rec));
+                                    break;
+                                }
                                 if (cut_at_exit_) {
                                     const int out =
                                         locators_[static_cast<std::size_t>(p.cell)]->find(
@@ -1639,25 +1700,8 @@ namespace bolt {
                                           a.weight);
                                 }
                             }
-                            // A never-mixed line goes on across the cells; a turn is
-                            // a ray line of the sequences.
-                            if (!tally_ && turns && !p.mixed) {
-                                note_turn(&p, p.cell);
-                            }
-                            const Vec3 pass_from = p.point;
-                            p.point = c.placement.to_world(a.point);
-                            p.direction = d;
                             p.weight = a.weight;
-                            p.first_visit = false;
-                            leave(&p, a.face, a.st);
-                            if (turns) {
-                                // After a turn the line has no footprint.
-                                p.beam_u = p.beam_v = p.beam_growth_u = p.beam_growth_v = Vec3{};
-                            } else {
-                                // A straight pass: the next cell's start section is the section at
-                                // the crossing.
-                                advance_beam(&p, pass_from);
-                            }
+                            pass_to_next(p, c.placement.to_world(a.point), d, a.face, a.st, turns);
                             continue;
                         }
                         case Answer::Kind::EVENT: {

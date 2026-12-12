@@ -21,6 +21,11 @@ namespace bolt {
     namespace product {
         constexpr const char* CORRECTION_PRIVATE = "correction_private";
         constexpr const char* CORRECTION_OUT = "correction_out";
+        // A chosen cell returning a nonempty CORRECTION_OUT must give both
+        // companions by exit. The full correction is KEPT IN -> OUT + PRIVATE
+        // -> OUT + OTHER. Only the last two remain after line substitution.
+        constexpr const char* CORRECTION_OUT_PRIVATE = "correction_out_private";
+        constexpr const char* CORRECTION_OUT_OTHER = "correction_out_other";
     }
 
     // The solution after `order` corrections from `first` (the solve with the source S and the

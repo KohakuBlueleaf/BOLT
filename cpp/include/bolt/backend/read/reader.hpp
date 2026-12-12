@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -32,6 +33,12 @@
 #include "bolt/unified/locate.hpp"
 
 namespace bolt {
+
+    // Visit disjoint cell-local chords in world ray order with the RGB transmission
+    // from the receiver to each chord. Does not call the row or launch a new ray.
+    void visit_medium_chords(const Carrier& carrier, const std::vector<std::pair<int, MediumBoxes>>& media,
+                             Vec3 x, Vec3 direction, Real length,
+                             const std::function<void(int, Vec3, Vec3, Real, Colour)>& visit);
 
     // How a cell's event gives its field part: by the lattice of lines (every cell has
     // it) or by its row times the solution (a cell whose row points only at private

@@ -29,6 +29,7 @@ namespace bolt {
     // What making the relation counted (for the cost table).
     struct RelationMaking {
         long lines = 0, segments = 0, answers = 0;
+        long long dispatched = 0, pilot_dispatches = 0;
     };
 
     // One value of G.

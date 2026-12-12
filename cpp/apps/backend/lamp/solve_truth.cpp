@@ -603,6 +603,7 @@ static int run(int argc, char** argv) {
     sc.steps = steps;
     sc.stream = stream;
     bool made = false;
+    std::vector<std::string> kinds;
     for (const auto& [extra_name, maker] : solve_truth::extra_scenes()) {
         if (extra_name == name) {
             solve_truth::MadeScene m = maker(sc);
@@ -658,6 +659,7 @@ static int run(int argc, char** argv) {
         for (std::size_t r = 0; r < unified.kinds.size(); ++r) {
             std::printf("region %zu: %s\n", r, unified.kinds[r].c_str());
         }
+        kinds = std::move(unified.kinds);
         cells = std::move(unified.cells);
         regions = scene->regions.size();
         std::printf("scene %s: %zu regions, %zu triangles, %zu materials\n", name.c_str(),
@@ -897,6 +899,60 @@ static int run(int argc, char** argv) {
     }
     std::printf("\n");
     const EntryRelation* frame_relation = &frame.products.get<EntryRelation>(product::KEPT_RELATION);
+    // Compare the actual IN -> PRIVATE columns with the replacement for
+    // IN -> OUT, not the local exits. Lost departures already count in kept.
+    for (std::size_t c = 0; c < kinds.size(); ++c) {
+        if (kinds[c] != "formula" || !frame_relation->chosen(c) || !ops.parts[c]) {
+            continue;
+        }
+        const auto& ids = num.in_global[c];
+        std::vector<Colour> mixed(ids.size());
+        bool readable = true;
+        for (const Block& b : ops.parts[c]->blocks) {
+            if (b.from.kind != SetKind::IN || b.to.kind != SetKind::PRIVATE || b.arrival != Arrival::MIXED) {
+                continue;
+            }
+            if (b.format() == BlockFormat::APPLY) {
+                readable = false;
+                break;
+            }
+            const SparseBlock t = triplets_of(b);
+            for (std::size_t j = 0; j < t.vals.size(); ++j) {
+                Colour& m = mixed.at(static_cast<std::size_t>(t.cols[j]));
+                m = m + t.vals[j];
+            }
+        }
+        if (!readable || ids.empty()) {
+            std::printf("departure budget cell %zu: unavailable\n", c);
+            continue;
+        }
+        Real peak = -1, mp = 0, kp = 0, excess = 0, incident = 0;
+        std::size_t worst = 0, over = 0;
+        int channel = 0;
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const std::size_t g = static_cast<std::size_t>(ids[i]);
+            const Colour m = mixed[i], k = frame_relation->kept.at(g), x = sol.in_field.at(g);
+            const Real a[] = {m.x, m.y, m.z}, b[] = {k.x, k.y, k.z}, w[] = {x.x, x.y, x.z};
+            incident += mean3(x);
+            for (int j = 0; j < 3; ++j) {
+                const Real sum = a[j] + b[j];
+                if (sum > peak) {
+                    peak = sum;
+                    worst = i;
+                    channel = j;
+                    mp = a[j];
+                    kp = b[j];
+                }
+                if (sum > 1) {
+                    excess += (sum - 1) * w[j] / 3;
+                    over += sum - 1 > numerics().check_operator_columns;
+                }
+            }
+        }
+        std::printf("departure budget cell %zu: max %.10g (MIXED %.10g + KEPT %.10g) local %zu global %d %c; "
+                    "over %zu/%zu channel-columns; positive excess flux %.10g incident %.10g\n",
+                    c, peak, mp, kp, worst, ids[worst], "RGB"[channel], over, 3 * ids.size(), excess, incident);
+    }
     // The relation again with another stream (the frame's counts of its stage, the lines of the
     // relation drawn by other numbers from the same builder exits): the second stream of rows (b)
     // and (d) takes off the scatter of the lamp end's lines and of the relation's lines.

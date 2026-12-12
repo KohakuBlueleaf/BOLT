@@ -58,6 +58,7 @@ namespace bolt {
     struct PencilCounts {
         // Lattice points (lines) asked, and those the cell ended by a work budget (UNRESOLVED).
         long lattice_points = 0;
+        long traced_points = 0;  // LINES only, so a pilot survives a later switch to raster.
         long unresolved_lines = 0;
         // BY LINES: the answers of cells asked (a segment of a line inside a cell), the
         // stretches through the empty space (a search for the next region), and the
@@ -69,8 +70,8 @@ namespace bolt {
         // the sum over triangles).
         long triangles_submitted = 0, triangles_set_aside = 0, points_tested = 0,
              points_covered = 0;
-        // BY RASTER, the cells that do not lend: lattice lines that crossed such a
-        // region, and the answers asked of those cells.
+        // BY RASTER: lines tested against non-lending cells (including misses),
+        // and the answers actually asked of those cells.
         long merged_lines = 0, merged_answers = 0;
         // BY RASTER, the surfaces: the directed edges of the lent triangles looked up
         // for a neighbour (once a map: the adjacency of the lent cells), those that two

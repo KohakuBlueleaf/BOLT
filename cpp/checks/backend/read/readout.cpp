@@ -30,10 +30,9 @@
 //     out-field: the pixel is exactly the radiance of u at the out-entry that holds the
 //     point and the reversed direction, the same at e = 0.02 and at e = inf (the rule is
 //     not asked).
-// (h) A FIELD-carried source (ReadInputs::source_in_field), at e = 0 (nothing reads): no
-//     connection is made, the emission is counted where a line meets the source: path
-//     tracing without next-event estimation, which equals the rays-only walk in expectation
-//     (room, by blocks); connections made: 0.
+// (h) At e = 0 no solved field is read. Pushed events connect even to an emitter
+//     carried by FIELD. Its legacy marker must not affect the direct estimator;
+//     compare to a rays-only walk by blocks to detect duplicate emission.
 // Usage: check_readout [WIDTH HEIGHT SAMPLES] (the sizes of (a)).
 #include <algorithm>
 #include <cmath>
@@ -54,6 +53,7 @@
 #include "bolt/backend/solve/solve.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
+#include "bolt/frontend/handmade/box.hpp"
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/backend/read/rule.hpp"
@@ -373,6 +373,44 @@ namespace {
     }
 
     // ---- (e) ----
+    void check_medium_chords() {
+        UnifiedCell a, b;
+        a.geometry = b.geometry = box_geometry({0.5, 0.5, 0.5}, 1, 1);
+        a.placement.origin = {0.5, -0.5, 0.5};
+        b.placement.origin = {0.5, 0.5, 0.5};
+        const Real ta = std::exp(Real(-1)), tb = ta * ta;
+        int probes = 0;
+        auto transmit = [&](Real t) {
+            return [&, t](const LineSegment& line) {
+                ++probes;
+                expect(line.face >= 0 && line.length >= 1 && dot(line.origin, line.direction) == -0.5,
+                       "prefix starts at entry with a known exit");
+                return Colour{t, t, t};
+            };
+        };
+        a.rays.transmit = transmit(ta);
+        b.rays.transmit = transmit(tb);
+        const Carrier carrier({&a, &b});
+        const std::vector<std::pair<int, MediumBoxes>> media{{1, {}}, {0, {}}};
+        const auto check = [&](Vec3 x, Vec3 d, Real distance, Real reference, int count, const char* label) {
+            Real sum = 0;
+            int visits = 0;
+            probes = 0;
+            visit_medium_chords(carrier, media, x, d, distance, [&](int c, Vec3, Vec3, Real chord, Colour prefix) {
+                ++visits;
+                const Real sigma = c == 0 ? 1 : 2, radiance = c == 0 ? 1 : 3;
+                sum += prefix.x * radiance * (1 - std::exp(-sigma * chord));
+            });
+            expect(visits == count && probes == std::max(0, count - 1) &&
+                       std::abs(sum - reference) < 32 * std::numeric_limits<Real>::epsilon(), label);
+        };
+        check({-1, 0, 0.5}, {1, 0, 0}, 3, 1 - ta, 1, "shared face: one owner, vacuum on either side");
+        check({0.5, -2, 0.5}, {0, 1, 0}, 4, 1 - ta + 3 * ta * (1 - tb), 2, "heterogeneous A then B");
+        check({0.5, 2, 0.5}, {0, -1, 0}, 4, 3 * (1 - tb) + tb * (1 - ta), 2, "heterogeneous B then A");
+        check({-1, 0, 0.5}, {1, 0, 0}, 1, 0, 0, "zero length touch");
+        check({0.5, -0.5, 0.5}, {0, 1, 0}, 0.25, 1 - std::exp(Real(-0.25)), 1, "both endpoints in A");
+    }
+
     void check_rule() {
         std::printf("(e) the rule\n");
         const Colour one{1.0, 1.0, 1.0};
@@ -395,8 +433,7 @@ namespace {
 
     // ---- (h) ----
     void check_field_source() {
-        std::printf("(h) a source carried by the field: no connection, the emission counted by "
-                    "the lines\n");
+        std::printf("(h) a source carried by the field: one direct estimator irrespective of carrier\n");
         const int width = 48, height = 27, samples = 32;
         const Arrangement a = make_arrangement("room", width, height, counts());
         std::vector<UnifiedCell> cells;
@@ -426,7 +463,11 @@ namespace {
         report("room, the lamp carried by the field, e = 0",
                compare_pictures({width, height, p.mean, p.error},
                                 {width, height, t.mean, t.error}, BLOCK));
-        expect(p.stats.connections == 0, "no connection is made to a field-carried source");
+        in.source_in_field.clear();
+        const ReadPicture unmarked = read_render(Reader(carrier, in, read_options(0.0, 2)), a.camera, samples);
+        expect(p.stats.connections > 0 && p.stats.connections == unmarked.stats.connections &&
+                   p.mean == unmarked.mean && p.error == unmarked.error,
+               "carrier marker changes neither direct connections nor any pixel at e = 0");
     }
 
     // ---- (f) ----
@@ -586,6 +627,7 @@ int main(int argc, char** argv) {
     const int width = argc >= 4 ? std::atoi(argv[1]) : 48;
     const int height = argc >= 4 ? std::atoi(argv[2]) : 27;
     const int samples = argc >= 4 ? std::atoi(argv[3]) : 4;
+    check_medium_chords();
     check_against_walk(width, height, samples);
     check_exact();
     check_row_mode();

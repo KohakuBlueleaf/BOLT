@@ -71,7 +71,7 @@ namespace bolt {
         std::shared_ptr<Channels> channels;
         // The framework's builder: cells it built, cells that took a built part from
         // the cache, lines it walked (misses only).
-        long builds = 0, cache_hits = 0, lines = 0;
+        long builds = 0, cache_hits = 0, lines = 0, landing_probes = 0;
         // The answers the builder's lines asked of the ray parts, of them the events, and
         // the lines drawn at the events (misses only).
         long answers = 0, events = 0, line_draws = 0;

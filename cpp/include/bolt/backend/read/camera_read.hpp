@@ -32,7 +32,7 @@ namespace bolt {
         std::vector<int> cell;
         // What the read counted (the first run of each line; the repetitions are counted apart
         // as `repeated_lines`) and what the camera's map cost.
-        ReadStats stats;
+        ReadStats stats, repeated_stats;
         long lines = 0, repeated_lines = 0;
         PencilCounts map_counts;
         // The camera's map (by the realisation asked), of the lattice's size.

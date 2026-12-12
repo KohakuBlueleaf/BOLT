@@ -1516,6 +1516,9 @@ namespace bolt {
                             counts.unsure = 1;
                             counts.by_reason[static_cast<int>(hit.why)] = 1;
                             // Use the one unresolved connection for the entire stratum.
+                            if (stats != nullptr) {
+                                ++stats->area_draws;
+                            }
                             const Real u = std::sqrt(keyed_uniform(key, s, k, 0x4152454100ULL));
                             const Real v = keyed_uniform(key, s, k, 0x4152454101ULL);
                             const Vec3 y = (1 - u) * bin.vertex[0] + (u * (1 - v)) * bin.vertex[1] + (u * v) * bin.vertex[2];

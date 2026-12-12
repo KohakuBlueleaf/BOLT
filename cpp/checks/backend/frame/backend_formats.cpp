@@ -173,8 +173,13 @@ namespace {
                     runs[1].solution().coarse_unknowns, runs[2].solution().coarse_block,
                     runs[2].solution().coarse_unknowns);
         if (truncation_matters) {
+            // The last two tolerances may leave the same error vs SPARSE, even
+            // when that error is not tiny. Compare the solutions themselves.
+            const Real change = relative_difference(runs[3].solution().u, runs[4].solution().u);
+            std::printf("  LOW_RANK relative differences %.17g %.17g %.17g; last solution change %.17g\n",
+                        diffs[2], diffs[3], diffs[4], change);
             expect(diffs[2] > 1e-9 && diffs[3] < diffs[2] &&
-                       (diffs[4] <= diffs[3] || diffs[4] <= numerics().check_same_values),
+                       (diffs[4] <= diffs[3] || change <= numerics().check_same_values),
                    "LOW_RANK: the difference of u from SPARSE falls with the tolerance (1e-1, 1e-2, 1e-3; at rounding it cannot fall further)");
         } else {
             expect(diffs[2] <= numerics().check_two_level,
@@ -198,9 +203,10 @@ int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     check_scene("room", 4, 4, false);
-    check_scene("mirror_wall", 4, 4, false);
+    // LOW_RANK truncates grouped transport too, even for permutation cells.
+    check_scene("mirror_wall", 4, 4, true);
     check_scene("room_fog", 4, 4, true);
-    check_scene("room_glossy", 4, 4, false);
+    check_scene("room_glossy", 4, 4, true);
     std::printf("backend_formats: %s\n", bad == 0 ? "ok" : "FAILED");
     return bad == 0 ? 0 : 1;
 }

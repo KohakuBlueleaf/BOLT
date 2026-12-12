@@ -38,6 +38,7 @@ namespace bolt {
         laid_in = laid_in + o.laid_in;
         entered = entered + o.entered;
         lines += o.lines;
+        dispatched += o.dispatched;
         events += o.events;
         steps += o.steps;
         passes += o.passes;
@@ -56,6 +57,7 @@ namespace bolt {
 
     void LampLedger::add_work(const LampLedger& o) {
         lines += o.lines;
+        dispatched += o.dispatched;
         events += o.events;
         steps += o.steps;
         passes += o.passes;
@@ -655,6 +657,7 @@ namespace bolt {
                     }
                 };
                 const auto finish = [&](LampSide& made, long asked) {
+                    made.ledger.pilot_dispatches += work.dispatched + work_maps.traced_points + work_maps.merged_lines;
                     made.ledger.add_work(work);
                     made.map_counts.add(work_maps);
                     made.ledger.pilot_lines = pilots;
@@ -1139,7 +1142,8 @@ namespace bolt {
                 std::vector<std::vector<lamp_detail::EventRecord>> by_block(static_cast<std::size_t>(blocks));
                 std::string pilot_error;
                 const lamp_detail::EventShares* previous = round == 0 ? nullptr : &event_table;
-#pragma omp parallel
+                long long dispatched = 0;
+#pragma omp parallel reduction(+ : dispatched)
                 {
                     lamp_detail::Follower pilot(carrier, scene, locators, channels, counts);
                     if (previous != nullptr) {
@@ -1156,7 +1160,10 @@ namespace bolt {
                             }
                         }
                     }
+                    dispatched += pilot.take_ledger().dispatched;
                 }
+                out.ledger.dispatched += dispatched;
+                out.ledger.pilot_dispatches += dispatched;
                 if (!pilot_error.empty()) {
                     throw std::invalid_argument(pilot_error);
                 }
@@ -1246,18 +1253,21 @@ namespace bolt {
                 // The line goes on whole by the fine content of the in-entry it lands on:
                 // r_line = f + (1 - f) r.
                 const long records_n = static_cast<long>(records.size());
-#pragma omp parallel for schedule(static)
+                long probes = 0;
+#pragma omp parallel for schedule(static) reduction(+ : probes)
                 for (long i = 0; i < records_n; ++i) {
                     const lamp_detail::ExitRecord& x = records[static_cast<std::size_t>(i)];
                     if (!scene.table.can_continue(x.out)) {
                         continue;
                     }
+                    ++probes;
                     const int in = landing->in_entry(x.p.cell, x.face, x.st, x.p.point, x.p.direction, x.p.key);
                     if (in >= 0) {
                         const Real f = (*fine)[static_cast<std::size_t>(in)];
                         r[static_cast<std::size_t>(i)] = f + (1.0 - f) * r[static_cast<std::size_t>(i)];
                     }
                 }
+                out.ledger.dispatched += probes;
             }
             for (std::size_t i = 0; i < records.size(); ++i) {
                 const Colour field = (1.0 - r[i]) * records[i].p.weight;

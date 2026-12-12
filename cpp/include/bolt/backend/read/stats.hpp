@@ -17,7 +17,7 @@ namespace bolt {
         long lattice_lines = 0;
         // Dispatch counts, not candidate draws, cell visits or fragment lookups.
         long long primary_walks = 0, outgoing_walks = 0, bare_walks = 0;
-        long long bin_visibility = 0, medium_probes = 0;
+        long long bin_visibility = 0, medium_probes = 0, area_draws = 0;
         long long read_launches() const {
             return primary_walks + outgoing_walks + bare_walks + connections + map_unsure + bin_visibility + medium_probes;
         }
@@ -154,6 +154,7 @@ namespace bolt {
             primary_walks += o.primary_walks;
             outgoing_walks += o.outgoing_walks;
             bare_walks += o.bare_walks;
+            area_draws += o.area_draws;
             bin_visibility += o.bin_visibility;
             medium_probes += o.medium_probes;
             support_triangles += o.support_triangles;

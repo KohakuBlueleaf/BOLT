@@ -469,7 +469,19 @@ namespace bolt {
             }
             lu_solve(lu_[ch], pivot_[ch], nc_, b);
             for (int c = 0; c < nc_; ++c) {
-                for (const int e : entries_[static_cast<std::size_t>(c)]) {
+                // A coarse update is an accelerator, not a physical source. Reject
+                // the whole restriction group's decrement if its prolongation
+                // would remove more than any member holds. The fine iteration
+                // remains unchanged; never clip a solved coefficient.
+                const auto& group = entries_[static_cast<std::size_t>(c)];
+                const Real delta = b[static_cast<std::size_t>(c)];
+                if (delta < 0 && std::any_of(group.begin(), group.end(), [&](int e) {
+                        const auto i = static_cast<std::size_t>(e);
+                        return u[i][ch] + delta * share_of_entry_[i] < 0;
+                    })) {
+                    continue;
+                }
+                for (const int e : group) {
                     const Real add = b[static_cast<std::size_t>(c)] *
                                      share_of_entry_[static_cast<std::size_t>(e)];
                     Colour& v = u[static_cast<std::size_t>(e)];

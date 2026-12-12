@@ -51,7 +51,11 @@ namespace bolt {
 
     std::vector<std::array<Real, 3>> second_order_correction(
         const Interface& itf, const EmptyTable& table,
-        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark) {
+        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark,
+        BoundaryCorrection* boundary) {
+        if (boundary) {
+            *boundary = {};
+        }
         const int ne = itf.entry_count();
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<std::array<Real, 3>> correction(static_cast<std::size_t>(ne), std::array<Real, 3>{});
@@ -196,7 +200,22 @@ namespace bolt {
                         v *= scale;
                     }
                 }
-                slope[static_cast<std::size_t>(itf.entry(p, SIDE_OUT, k))] = g;
+                const auto o = static_cast<std::size_t>(out);
+                slope[o] = g;
+                if (boundary) {
+                    // The retained centroid shift applies to every receiver, including
+                    // escape and loss. Contract once per donor, even if no G row lands.
+                    const double mass = itf.measure(out) * retained(out);
+                    for (std::size_t a = 0; a < 4; ++a) {
+                        const Real shift = table.lines_moment.empty() ? 0 : table.lines_moment.at(o)[a];
+                        const Real sink = table.sink_moment.at(o)[a] + table.sink.at(o) * shift;
+                        const Real lost = table.lost_moment.at(o)[a] + table.lost.at(o) * shift;
+                        for (std::size_t ch = 0; ch < 3; ++ch) {
+                            boundary->sink[ch] += mass * g[ch][a] * sink;
+                            boundary->lost[ch] += mass * g[ch][a] * lost;
+                        }
+                    }
+                }
             }
         }
         for (std::size_t i = 0; i < table.G.vals.size(); ++i) {

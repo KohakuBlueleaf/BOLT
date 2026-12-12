@@ -37,15 +37,18 @@ namespace bolt {
         // cells + unresolved + taken + sink + lost in transport + to lines + lost by lines + residual.
         std::string ledger_text(const FieldLedger& l) {
             const auto mean = [](const Colour& c) { return static_cast<double>((c.x + c.y + c.z) / 3.0); };
-            char text[420];
+            char text[640];
             std::snprintf(text, sizeof text,
                           "ledger (channel mean): put in %.6g = correction %.4g + absorbed %.4g + cut %.4g + "
                           "lost in cells %.4g + unresolved %.4g + taken %.4g + sink %.4g + lost in transport %.4g + to lines %.4g + "
-                          "lost by lines %.4g + residual %.3e",
+                          "lost by lines %.4g + residual %.3e; vacuum deposit %.8g sink moment %.8g lost moment %.8g "
+                          "vacuum gap %.4g residual with boundary %.8g",
                           mean(l.S) + mean(l.laid_in), mean(l.correction), mean(l.absorbed), mean(l.cut),
                           mean(l.lost_in_cell), mean(l.unresolved), mean(l.taken), mean(l.sink),
                           mean(l.lost_in_transport),
-                          mean(l.to_lines), mean(l.lost_by_lines), mean(l.residual));
+                          mean(l.to_lines), mean(l.lost_by_lines), mean(l.residual), mean(l.vacuum_deposit),
+                          mean(l.sink_moment), mean(l.lost_moment), mean(l.vacuum_deposit + l.sink_moment + l.lost_moment),
+                          mean(l.residual_with_boundary()));
             return text;
         }
 
@@ -196,6 +199,7 @@ namespace bolt {
             // The cells that expressed their part say what it cost them: their lines and
             // segments, their other operations and the values they stored, each by its name.
             row.lines += static_cast<OpCount>(ops.made.lines);
+            row.dispatched = row.lines + ops.landing_probes;
             row.segments += static_cast<OpCount>(ops.made.segments);
             for (const auto& [name, count] : ops.made.operations) {
                 row.geometric.push_back({name, static_cast<OpCount>(count)});
@@ -322,6 +326,7 @@ namespace bolt {
                     lamp_crossings += (c.x + c.y + c.z) / 3.0;
                 }
             }
+            const Real relation_crossings = solution.block_rr;
             solution.block_rr += lamp_crossings;
             StageCost loop;
             loop.name = "loop";
@@ -391,6 +396,9 @@ namespace bolt {
                 if (counts.on_begin) {
                     counts.on_begin("correction");
                 }
+                // A rejected trial can return the original solve. Add the lamp's
+                // crossings once, regardless of which solution is retained.
+                solution.block_rr = relation_crossings;
                 solution = corrected_solution(cells, r.operators(), r.scene(),
                                               r.products.get<std::vector<Colour>>(product::S),
                                               r.products.get<std::vector<Colour>>(product::LAID_IN),
@@ -400,7 +408,8 @@ namespace bolt {
                 {
                     // The four blocks at the solution the frame keeps (the corrected one).
                     correction.note += (correction.note.empty() ? "" : "; ") +
-                                       blocks_text("blocks (flux) at the corrected solution", solution);
+                                       blocks_text("blocks (flux) at the retained solution", solution);
+                    correction.note += "; " + ledger_text(solution.ledger);
                 }
                 settle_cost(correction);
             }

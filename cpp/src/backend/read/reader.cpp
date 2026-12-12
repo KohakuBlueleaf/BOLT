@@ -1266,34 +1266,44 @@ namespace bolt {
                     }
                 }
                 if (chosen != nd) {
-                    const auto key = mix64(p.key ^ (KEY_LATTICE * (chosen + 1)));
-                    Vec3 direction = nodes[chosen].direction;
-                    Colour contribution = w[chosen];
-                    if (branch[chosen]) {
-                        // Integrate the branch over the angular bin, not one identical
-                        // mirror direction at every receiver (coverage.md).
-                        const PencilView& view = cube_.views[start / area];
-                        const auto index = chosen - start;
-                        const Real u = keyed_uniform(r.stream, r.sample, key, PURPOSE_LINE);
-                        const Real v = keyed_uniform(r.stream, r.sample, key, PURPOSE_LINE + 1);
+                    if (r.tally && (branch[chosen] || mass > selected_mass)) {
+                        r.tally->random = true;
+                    }
+                    const auto base = mix64(p.key ^ (KEY_LATTICE * (chosen + 1)));
+                    const Vec3 centre_dir = nodes[chosen].direction;
+                    const Colour weight = (mass / selected_mass) * p.weight;
+                    if (!branch[chosen]) {
+                        line_from(centre_dir, (mass / selected_mass) * (p.weight * w[chosen]), base);
+                        r.stats->gather_fallback_lines += 1;
+                        continue;
+                    }
+                    // One rare emitter reflection must not stand for the entire bin.
+                    // Stratify only the conditional integral, not the face reservoir.
+                    const PencilView& view = cube_.views[start / area];
+                    const auto index = chosen - start;
+                    const auto centre = c.rays.density(a.handle, c.placement.to_local_direction(centre_dir));
+                    const Colour factor = ratio(w[chosen], nodes[chosen].solid_angle * centre.value);
+                    // A previous glossy lattice has already split the path.
+                    // Preserve its one continuation instead of multiplying both lattices.
+                    const int side = p.lattice_spent ? 1 : 2;
+                    for (int q = 0; q < side * side; ++q) {
+                        const auto key = side == 1 ? base : mix64(base ^ mix64(q + 1));
+                        const Real u = (q % side + keyed_uniform(r.stream, r.sample, key, PURPOSE_LINE)) / side;
+                        const Real v = (q / side + keyed_uniform(r.stream, r.sample, key, PURPOSE_LINE + 1)) / side;
                         const Real x = view.coord_a(static_cast<Real>(index % gk) + u - Real(0.5));
                         const Real y = view.coord_b(static_cast<Real>(index / gk) + v - Real(0.5));
                         const Vec3 raw = view.raw_direction(x, y);
                         const Real radius = length(raw);
                         const Vec3 d = (1 / radius) * raw;
                         const auto sampled = c.rays.density(a.handle, c.placement.to_local_direction(d));
-                        if (sampled.known) {
-                            const auto centre = c.rays.density(a.handle, c.placement.to_local_direction(direction));
-                            const Real measure = view.step_a() * view.step_b() / (radius * radius * radius);
-                            contribution = ratio(w[chosen], nodes[chosen].solid_angle * centre.value) * (measure * sampled.value);
-                            direction = d;
+                        const Real measure = view.step_a() * view.step_b() / (radius * radius * radius);
+                        const Colour contribution = sampled.known ? factor * (measure * sampled.value) : w[chosen];
+                        if (largest(weight * contribution) > 0) {
+                            line_from(sampled.known ? d : centre_dir,
+                                      (Real(1) / (side * side)) * (weight * contribution), key);
+                            r.stats->gather_fallback_lines += 1;
                         }
                     }
-                    if (!(largest(p.weight * contribution) > 0)) {
-                        continue;
-                    }
-                    line_from(direction, (mass / selected_mass) * (p.weight * contribution), key);
-                    r.stats->gather_fallback_lines += 1;
                 }
             }
         }
@@ -1904,7 +1914,9 @@ namespace bolt {
         return (r.marked || r.missed) ? Colour{} : L;
     }
 
-    Colour Reader::line_in_scatter(Vec3 x, Vec3 direction, Real length, ReadStats* stats) const {
+    void visit_medium_chords(const Carrier& carrier, const std::vector<std::pair<int, MediumBoxes>>& media,
+                             Vec3 x, Vec3 direction, Real length,
+                             const std::function<void(int, Vec3, Vec3, Real, Colour)>& visit) {
         // A medium row describes only the walk inside its region. Sending the
         // whole connection extends a boundary box into the surrounding vacuum.
         struct Span {
@@ -1913,8 +1925,8 @@ namespace bolt {
             int face;
         };
         std::vector<Span> spans;
-        for (const auto& medium : media_) {
-            const UnifiedCell& cell = carrier_.cell(medium.first);
+        for (const auto& medium : media) {
+            const UnifiedCell& cell = carrier.cell(medium.first);
             const Vec3 o = cell.placement.to_local(x), d = cell.placement.to_local_direction(direction);
             Real lo = 0, hi = length;
             int face = -1;
@@ -1935,26 +1947,53 @@ namespace bolt {
                 spans.push_back({medium.first, lo, hi, face});
             }
         }
-        std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) { return a.begin < b.begin; });
-        Colour sum{}, prefix{1, 1, 1};
-        for (const Span& span : spans) {
-            const UnifiedCell& cell = carrier_.cell(span.cell);
-            const Vec3 o = cell.placement.to_local(x), d = cell.placement.to_local_direction(direction);
-            LookupRow row;
-            cell.rays.medium_row(o + span.begin * d, d, span.end - span.begin, prefix, row);
-            if (!row.items.empty()) {
-                Answer none;
-                sum = sum + read_row(row, span.cell, none, *in_.solution, stats, direction, false).field;
-                stats->scatter_evals += 1;
+        // A ray lying in a shared face can have positive length in BOTH closed
+        // regions. Give the first entrant ownership, breaking ties by cell id.
+        std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) {
+            return a.begin == b.begin ? a.cell < b.cell : a.begin < b.begin;
+        });
+        Real covered = 0;
+        std::size_t kept = 0;
+        for (Span span : spans) {
+            span.begin = std::max(span.begin, covered);
+            if (span.end > span.begin) {
+                covered = span.end;
+                spans[kept++] = span;
             }
+        }
+        spans.resize(kept);
+        Colour prefix{1, 1, 1};
+        for (const Span& span : spans) {
+            const UnifiedCell& cell = carrier.cell(span.cell);
+            const Vec3 o = cell.placement.to_local(x), d = cell.placement.to_local_direction(direction);
+            visit(span.cell, o + span.begin * d, d, span.end - span.begin, prefix);
             if (&span != &spans.back() && cell.rays.transmit) {
                 Vec2 st{};
                 if (span.face >= 0) {
                     st = cell.geometry.faces[static_cast<std::size_t>(span.face)].coords(o + span.end * d);
                 }
-                prefix = prefix * cell.rays.transmit(LineSegment{o, d, length, span.face, st});
+                // The whole remaining connection excludes any prefix owned by
+                // another medium, even if this cell is tangent to that prefix.
+                prefix = prefix * cell.rays.transmit(
+                    LineSegment{o + span.begin * d, d, length - span.begin, span.face, st});
             }
         }
+    }
+
+    Colour Reader::line_in_scatter(Vec3 x, Vec3 direction, Real length, ReadStats* stats) const {
+        Colour sum{};
+        if (media_.empty()) {
+            return sum;
+        }
+        visit_medium_chords(carrier_, media_, x, direction, length, [&](int c, Vec3 o, Vec3 d, Real chord, Colour prefix) {
+            LookupRow row;
+            carrier_.cell(c).rays.medium_row(o, d, chord, prefix, row);
+            if (!row.items.empty()) {
+                Answer none;
+                sum = sum + read_row(row, c, none, *in_.solution, stats, direction, false).field;
+                stats->scatter_evals += 1;
+            }
+        });
         return sum;
     }
 
@@ -2305,6 +2344,7 @@ namespace bolt {
         r.tally = tally;
         r.stream = mix64(line ^ mix64(options_.stream));
         r.sample = static_cast<std::uint64_t>(rep);
+        const auto draws_before = stats->area_draws;
         Packet p;
         p.point = meeting.origin;
         p.direction = meeting.direction;
@@ -2338,6 +2378,9 @@ namespace bolt {
             Packet next = r.stack.back();
             r.stack.pop_back();
             L = L + run(next, r, false);
+        }
+        if (tally && stats->area_draws != draws_before) {
+            tally->random = true;
         }
         return L;
     }

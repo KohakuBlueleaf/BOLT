@@ -3,6 +3,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
+#include <string>
 
 #include "bolt/backend/empty/table.hpp"
 #include "bolt/backend/solve/relation.hpp"
@@ -29,9 +31,14 @@ namespace bolt {
         // the lines the landing rule continues are laid nowhere, so where a column has those the sum is
         // minus their part: light the correction made or took, booked as FieldLedger::correction.
         Real laid_sum = 0.0, laid_abs = 0.0;
+        int accepted = 0;
+        Real rejected_min = 0;
+        double omitted_abs[3]{};
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
+            BoundaryCorrection boundary;
+            Colour vacuum{};
             values = 0;
             // The empty space's table at second order (section 4): from the solved out-flux the flux
             // its first moments move between the in-entries, laid on them as an extra source. The
@@ -45,9 +52,11 @@ namespace bolt {
                     flux[e] = {solution.u[e].x, solution.u[e].y, solution.u[e].z};
                 }
                 const std::vector<std::array<Real, 3>> c =
-                    second_order_correction(scene.faces, scene.table, flux, &dark);
+                    second_order_correction(scene.faces, scene.table, flux, &dark, &boundary);
                 for (std::size_t e = 0; e < ne; ++e) {
-                    laid[e] = laid[e] + Colour{c[e][0], c[e][1], c[e][2]};
+                    const Colour delta{c[e][0], c[e][1], c[e][2]};
+                    laid[e] = laid[e] + delta;
+                    vacuum = vacuum + delta;
                 }
                 values += static_cast<long>(scene.table.M.size());
             }
@@ -66,10 +75,38 @@ namespace bolt {
                     values += static_cast<long>(priv->second.size());
                 }
                 const auto out = products.find(product::CORRECTION_OUT);
-                if (out != products.end() && c < num.out_global.size()) {
-                    for (std::size_t o = 0; o < out->second.size() && o < num.out_global[c].size(); ++o) {
+                if (out != products.end() && !out->second.empty()) {
+                    const auto part = products.find(product::CORRECTION_OUT_PRIVATE);
+                    const auto other = products.find(product::CORRECTION_OUT_OTHER);
+                    const bool split = relation && relation->chosen(c);
+                    const auto n = out->second.size();
+                    if (c >= num.out_global.size() || n != num.out_global[c].size() ||
+                        (split && (part == products.end() || other == products.end() ||
+                                   part->second.size() != n || other->second.size() != n))) {
+                        throw std::invalid_argument("correction_out: inconsistent or missing exit components in cell " +
+                                                    std::to_string(c));
+                    }
+                    for (std::size_t o = 0; o < n; ++o) {
                         const std::size_t g = static_cast<std::size_t>(num.out_global[c][o]);
-                        source[g] = source[g] + out->second[o];
+                        // G already replaced KEPT. H carries the complementary
+                        // private exit share on lines, not in the field.
+                        Colour delta = out->second[o];
+                        if (split) {
+                            const Real retained = relation->scale_of(static_cast<int>(g));
+                            const Colour priv_exit = part->second[o], unaffected = other->second[o];
+                            const Colour kept = delta - unaffected - priv_exit;
+                            // G and H do not themselves carry the missing first moments.
+                            // Sum absolute omissions separately, before cancellation.
+                            for (int ch = 0; ch < 3; ++ch) {
+                                const Real missing = std::abs(kept[ch]) + std::abs((1 - retained) * priv_exit[ch]);
+                                if (!std::isfinite(missing)) {
+                                    throw std::invalid_argument("nonfinite split moment in cell " + std::to_string(c));
+                                }
+                                omitted_abs[ch] += missing;
+                            }
+                            delta = unaffected + retained * priv_exit;
+                        }
+                        source[g] = source[g] + delta;
                     }
                     values += static_cast<long>(out->second.size());
                 }
@@ -106,9 +143,35 @@ namespace bolt {
             // The callbacks read the right-hand side of the sources without the correction.
             with_dark.uncorrected_S = &S;
             with_dark.uncorrected_laid_in = &laid_in;
-            solution = solve(cells, ops, scene, source, laid, with_dark, relation);
-            multiply_adds += solution.blocks_multiply_adds * solution.rounds;
-            rounds += solution.rounds;
+            FieldSolution candidate = solve(cells, ops, scene, source, laid, with_dark, relation);
+            multiply_adds += candidate.blocks_multiply_adds * candidate.rounds;
+            rounds += candidate.rounds;
+            // Slopes were limited against the old donor flux. The corrected
+            // fixed point may no longer have that flux. Refuse the whole step
+            // (including its products and ledger), not individual coefficients.
+            for (const auto* field : {&candidate.u, &candidate.xu, &candidate.in_field}) {
+                for (const auto& v : *field) {
+                    for (int ch = 0; ch < 3; ++ch) {
+                        if (!std::isfinite(v[ch])) {
+                            throw std::runtime_error("nonfinite corrected field");
+                        }
+                        if (v[ch] < rejected_min) {
+                            rejected_min = v[ch];
+                        }
+                    }
+                }
+            }
+            if (rejected_min < 0) {
+                break;
+            }
+            const auto rgb = [](const std::array<double, 3>& v) {
+                return Colour{static_cast<Real>(v[0]), static_cast<Real>(v[1]), static_cast<Real>(v[2])};
+            };
+            candidate.ledger.vacuum_deposit = vacuum;
+            candidate.ledger.sink_moment = rgb(boundary.sink);
+            candidate.ledger.lost_moment = rgb(boundary.lost);
+            solution = std::move(candidate);
+            ++accepted;
         }
         cost->name = "correction";
         cost->when = When::AFTER_LOOP;
@@ -119,12 +182,13 @@ namespace bolt {
                            solution.blocks_multiply_adds, rounds, 0}};
         cost->stored = {{"correction sources (private unknowns and out-entries)", values}};
         char note[200];
-        std::snprintf(note, sizeof note, "%d corrections, %ld rounds in all; last solve %d rounds", order,
-                      static_cast<long>(rounds), solution.rounds);
+        std::snprintf(note, sizeof note, "%d/%d corrections accepted, %ld rounds including trials; rejected min %.5g; "
+                      "omitted exit moments L1 RGB %.4g %.4g %.4g", accepted, order, static_cast<long>(rounds),
+                      static_cast<double>(rejected_min), omitted_abs[0], omitted_abs[1], omitted_abs[2]);
         cost->note = note;
         {
             char sums[320];
-            std::snprintf(sums, sizeof sums, "; the corrections laid %.3e in all (sum over the targets; %.3e in absolute value): zero but for the moments of the sink, the lost share and the continued lines, which are laid nowhere",
+            std::snprintf(sums, sizeof sums, "; attempted corrections, including rejected: target sum %.3e (absolute %.3e)",
                           static_cast<double>(laid_sum), static_cast<double>(laid_abs));
             cost->note += sums;
         }

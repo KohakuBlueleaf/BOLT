@@ -844,7 +844,8 @@ namespace bolt {
                     const int holder = v.kind == PencilKind::PERSPECTIVE
                                            ? map.origin_cell[w]
                                            : carrier.inside(o);
-                    const long before = local.merged_answers;
+                    // Even a miss through all unlent cells was dispatched.
+                    ++local.merged_lines;
                     PencilHit& best = map.hits[w][static_cast<std::size_t>(p)];
                     for (const int c : unlent) {
                         const PencilHit h =
@@ -855,7 +856,6 @@ namespace bolt {
                             best = h;
                         }
                     }
-                    local.merged_lines += local.merged_answers > before ? 1 : 0;
                     if (best.kind == PencilHit::Kind::UNRESOLVED) {
                         local.unresolved_lines += 1;
                     }

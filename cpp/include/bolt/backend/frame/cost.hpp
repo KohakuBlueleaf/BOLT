@@ -57,9 +57,8 @@ namespace bolt {
     // samples, matrix multiply-adds, line segments (SPACE: made once for the scene; PIXEL: a pixel's),
     // look-ups (SPACE, PIXEL) and the values stored; a row a stage, marked FIXED or PER PIXEL and
     // CACHEABLE or not; the combined equivalent in vector operations with its conversion; the four
-    // sums (fixed or per pixel x cacheable or not); and the last line, the frame's line segments
-    // against path tracing's for the same picture at one sample a pixel (the pixels x the mean events a
-    // pixel the reader counted x 2: a chain segment and a connection an event). `read` null: the
+    // sums (fixed or per pixel x cacheable or not); and the measured segments, not an
+    // estimate of another renderer's cost. PT is measured by a separate control. `read` null: the
     // stages of the frame only.
     void print_cost_classes(std::FILE* out, const FrameResult& frame, const ReadCost* read = nullptr);
 
