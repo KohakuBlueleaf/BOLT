@@ -456,6 +456,14 @@ namespace bolt {
                 if (known) {
                     ans = *known;
                 } else if (!event_at(piece, point, 0.5 * (other + point), travel, entering, &ans)) {
+                    // The law gave no answer for this arrival: it is not one of the arrivals the
+                    // matrix is the mean over (its weight would stay in the denominator and the
+                    // column would lose that light with no entry in the ledger).
+                    c.arrived[static_cast<std::size_t>(a)] -= w;
+                    if (from_entry) {
+                        c.arrived_x[static_cast<std::size_t>(a)] -= w;
+                    }
+                    c.law_lost += 1;
                     return;
                 }
                 // The response's split BY SCALE (5.5): the narrow density lines go by lines where the
