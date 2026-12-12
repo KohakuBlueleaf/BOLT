@@ -143,6 +143,7 @@ namespace bolt {
             {"quad_split_depth", &Numerics::quad_split_depth, 2.0},
             {"quad_points_per_piece", &Numerics::quad_points_per_piece, 4.0},
             {"quad_k_max", &Numerics::quad_k_max, 16.0},
+            {"lamp_rule_doublings", &Numerics::lamp_rule_doublings, 30.0},
             {"edge_depth_tolerance", &Numerics::edge_depth_tolerance, 1e-6},
             {"edge_first_order", &Numerics::edge_first_order, 2.0},
             {"patch_sliver_share", &Numerics::patch_sliver_share, 0.1},

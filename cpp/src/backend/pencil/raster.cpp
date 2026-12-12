@@ -18,6 +18,7 @@
 #include <limits>
 #include <vector>
 
+#include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "realisations.hpp"
 #include "surfaces.hpp"
@@ -791,7 +792,8 @@ namespace bolt {
                     PencilHit& best = map.hits[w][static_cast<std::size_t>(p)];
                     for (const int c : unlent) {
                         const PencilHit h =
-                            meet_in_cell(carrier, c, o, d, c == holder, &local, lamp_end);
+                            meet_in_cell(carrier, c, o, d, c == holder, &local, lamp_end,
+                                         mix64(static_cast<std::uint64_t>(p) ^ mix64(w + 1)));
                         if (h.kind != PencilHit::Kind::NONE &&
                             h.distance < best.distance) {
                             best = h;

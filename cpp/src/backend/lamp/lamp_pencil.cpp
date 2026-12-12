@@ -14,9 +14,12 @@ namespace bolt {
         // The lattices of `p` offset by the description's fractions of half a cell and given the
         // border row and column.
         Pencil shifted(Pencil p, const PencilDescription& d) {
+            // An offset leaves the cells at one edge of the face out unless the border row and column
+            // hold them: a shift brings its border.
+            const bool border = d.border || d.shift_a != 0.0 || d.shift_b != 0.0;
             for (PencilView& v : p.views) {
-                v.border = d.border;
-                if (d.border) {
+                v.border = border;
+                if (border) {
                     v.width += 1;
                     v.height += 1;
                 }

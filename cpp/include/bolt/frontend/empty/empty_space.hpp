@@ -79,7 +79,14 @@ namespace bolt {
         // pencils); 0: the environments' lines. Set before unified().
         EmptySpace& sky_pencils(int d);
 
-        // The unified cell: no region, ability EMPTY, the sources' ray form, the sink.
+        // The COMPARISON setting: every source is declared in its ray form alone (the environment
+        // too: its lattice of parallel pencils is the lamp end's, none in the field). By default the
+        // environments are the cell's FIELD part (the sky, laid by the lamp side as the right-hand
+        // side) and the other sources (point, spot, directional) its ray part, the pencils of the
+        // environments being the read's (`SourcePencil::in_field`). Set before unified().
+        EmptySpace& sources_as_rays(bool rays);
+
+        // The unified cell: no region, ability EMPTY, the sources' forms, the sink.
         UnifiedCell unified() const;
 
     private:

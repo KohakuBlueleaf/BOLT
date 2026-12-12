@@ -16,6 +16,9 @@ namespace bolt {
     // ConstantEnvironment. Every lamp of the scene is read: nothing is dropped.
     //
     // `sky_d` is the lattice of the environment's parallel pencils (EmptySpace::sky_pencils).
-    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d = 8);
+    //
+    // `sources_as_rays` is the comparison setting (EmptySpace::sources_as_rays).
+    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d = 8,
+                                  bool sources_as_rays = false);
 
 }  // namespace bolt

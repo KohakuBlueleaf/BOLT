@@ -152,10 +152,20 @@ namespace bolt {
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
                 if (!cell.source.emit ||
-                    (carriers && (*carriers)[static_cast<std::size_t>(c)] != SourceCarrier::RAYS)) {
+                    (carriers && !carries_rays((*carriers)[static_cast<std::size_t>(c)]))) {
                     continue;
                 }
-                const Colour p = cell.source.bounds.power;
+                Colour p = cell.source.bounds.power;
+                if (carriers && (*carriers)[static_cast<std::size_t>(c)] == SourceCarrier::BOTH) {
+                    // A cell of two parts: only its ray part is lines and pencils (the field part,
+                    // the sky, is laid as S), the narrow sources' pencils and the rest.
+                    p = cell.source.rest_power;
+                    for (const SourcePencil& sp : cell.source.pencils) {
+                        if (!sp.in_field) {
+                            p = p + sp.power;
+                        }
+                    }
+                }
                 const Real w = p.x + p.y + p.z;
                 if (w > 0.0) {
                     total += w;
@@ -975,7 +985,9 @@ namespace bolt {
                     total += density[s];
                 }
                 for (int s = 0; s < 4; ++s) {
-                    lay_region(source, (density[s] / total) * power, key, lines, sa[s][0], sa[s][1], sb[s][0],
+                    // Four zero densities (a cell the measure does not reach): equal shares.
+                    const Real share = total > 0.0 ? density[s] / total : Real(0.25);
+                    lay_region(source, share * power, key, lines, sa[s][0], sa[s][1], sb[s][0],
                                sb[s][1], depth + 1);
                 }
                 return;

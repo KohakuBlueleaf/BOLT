@@ -31,7 +31,7 @@ namespace bolt {
                        product::SOURCE_CARRIERS, product::LAMP_SHARES, product::LAMP_CROSSINGS};
         const bool maps = counts.pencil_first != PencilFirst::OFF;
         if (maps) {
-            stage.makes.push_back(product::LIGHT_MAPS);
+            stage.makes.push_back(product::LAMP_MAPS);
         }
         stage.run = [counts, pencils = std::move(pencils), maps, name = stage.name](
                         StageContext& ctx, StageCost& cost) {
@@ -95,10 +95,42 @@ namespace bolt {
             ctx.products.make(product::LAMP_SHARES, std::move(side.shares), name);
             ctx.products.make(product::LAMP_CROSSINGS, std::move(side.crossings), name);
             if (maps) {
-                ctx.products.make(product::LIGHT_MAPS, std::move(side.light_maps), name);
+                ctx.products.make(product::LAMP_MAPS, std::move(side.light_maps), name);
             }
             ctx.products.make(product::S, std::move(side.S), name);
             ctx.products.make(product::LAID_IN, std::move(side.laid_in), name);
+        };
+        return stage;
+    }
+
+    Stage read_maps_stage(const LampCounts& counts) {
+        Stage stage;
+        stage.name = "read maps";
+        stage.when = When::BEFORE_LOOP;
+        const bool maps = counts.pencil_first != PencilFirst::OFF;
+        if (maps) {
+            stage.needs = {product::LAMP_MAPS, product::SOURCE_CARRIERS};
+            stage.makes = {product::LIGHT_MAPS};
+        }
+        stage.run = [counts, maps, name = stage.name](StageContext& ctx, StageCost& cost) {
+            if (!maps) {
+                return;
+            }
+            std::vector<LampSide::LightMap> lamp_maps =
+                std::move(ctx.products.get<std::vector<LampSide::LightMap>>(product::LAMP_MAPS));
+            const long from_lamp = static_cast<long>(lamp_maps.size());
+            PencilCounts made;
+            std::vector<LampSide::LightMap> all = read_light_maps(
+                ctx.carrier, ctx.scene, counts,
+                ctx.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS), std::move(lamp_maps),
+                &made);
+            cost.geometric = {{"map triangles submitted", static_cast<OpCount>(made.triangles_submitted)},
+                              {"map lattice points tested", static_cast<OpCount>(made.points_tested)},
+                              {"map lattice points covered", static_cast<OpCount>(made.points_covered)},
+                              {"map edges looked up", static_cast<OpCount>(made.edges_looked_up)}};
+            cost.note = text("maps: %ld of the lamp end's pencils, %ld made for the read", from_lamp,
+                             static_cast<long>(all.size()) - from_lamp);
+            ctx.products.make(product::LIGHT_MAPS, std::move(all), name);
         };
         return stage;
     }

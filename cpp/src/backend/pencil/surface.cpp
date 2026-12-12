@@ -21,7 +21,7 @@ namespace bolt {
         }
         const Vec3 pa = v.start(ax, ay) + a.distance * v.direction(ax, ay);
         const Vec3 pb = v.start(bx, by) + b.distance * v.direction(bx, by);
-        const Real across = v.step_a() * length(v.ax);
+        const Real across = std::max(v.step_a() * length(v.ax), v.step_b() * length(v.ay));
         const Real size = v.kind == PencilKind::PARALLEL ? across : across * std::max(a.distance, b.distance);
         const Vec3 d = pb - pa;
         return std::max(std::abs(dot(a.normal, d)), std::abs(dot(b.normal, d))) > size;

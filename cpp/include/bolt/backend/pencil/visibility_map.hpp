@@ -236,8 +236,11 @@ namespace bolt {
     // where the line enters its region (or from o when o lies in it), the distance
     // measured from o; NONE when the line does not meet the cell's region or passes
     // through it. `inside` says that o lies in the cell's region.
+    // `key` keys the cell's answer (the line's own key, so the answer is the one the walk's would
+    // be); `counts` may be null.
     PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d,
-                           bool inside, PencilCounts* counts, bool faces_meet = false);
+                           bool inside, PencilCounts* counts, bool faces_meet = false,
+                           std::uint64_t key = 0);
 
     // Whether a cell lends its triangles (the raster takes them) and whether it holds
     // content that has to be answered by lines (a region and no loan).

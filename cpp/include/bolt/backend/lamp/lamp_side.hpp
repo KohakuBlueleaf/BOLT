@@ -61,7 +61,13 @@ namespace bolt {
     // (a source's own declared `pencils`: point, spot and directional lights) are the map's by
     // default (RASTER), their lattice the count's: about `lines` x the pencil's share of the
     // power lattice points; the cell draws lines only for the rest of its source.
-    // The values of LampCounts::field_sources.
+    // The values of LampCounts::field_sources. SOURCES_AS_DECLARED (0, the default): each cell's
+    // source by its forms and its declaration, an area lamp and the sky in the FIELD carrier (a
+    // source is the initial value b of the solve on its own exits), a point, a spot and a
+    // directional light as lines (one raster each). SOURCES_RAYS (2) is the COMPARISON SETTING: every
+    // source that has a ray form is moved to its pencils and lines (the emitter points with their
+    // pilot refinement, the hemisphere pencils, the sky's lattice of parallel pencils, a lattice's
+    // doubling by its boundary share): never the default.
     constexpr int SOURCES_AS_DECLARED = 0, SOURCES_FIELD = 1, SOURCES_RAYS = 2;
 
     struct LampCounts {
@@ -195,24 +201,44 @@ namespace bolt {
     };
     SequenceSummary summarize(const LampSequences& sequences);
 
-    // The one carrier of a cell's source light (6.6): a source's light is in exactly ONE
-    // carrier, and every stage that touches it (the lamp side, the read) uses the same
-    // answer, given by source_carriers and returned with the lamp side's products.
+    // The carrier of a cell's source light (6.6): every light is in exactly one carrier, so none
+    // is counted twice, and every stage that touches it (the lamp side, the read) uses the same
+    // answer, given by source_carriers and returned with the lamp side's products. A source's exit
+    // is field and rays at once like every exit; what is chosen here is where the source's own
+    // light ENTERS the solve:
     //   NONE    the cell has no source;
     //   RAYS    its lines: the source has a ray form (`emit` or `toward`); the lamp side draws
-    //           the lines of `emit`, the read connects to `toward`. The default whenever the
-    //           source has a ray form;
+    //           the lines of `emit`, the read connects to `toward`: a point, a spot, a directional
+    //           light (narrower than a direction square), whose pencil is one raster; and every
+    //           source in the comparison setting;
     //   FIELD   its field form (ability SOURCE_FIELD, `source.field` not empty) laid as S
     //           on the bound entries from the emission on: no line is drawn, the read
-    //           neither connects to the source nor counts its emission. When the source has
-    //           no ray form, or when `field_for_both` asks for it of a source that has both.
-    enum class SourceCarrier { NONE, RAYS, FIELD };
+    //           neither connects to the source nor counts its emission. The default for every source
+    //           that has a field form (an area lamp, the sky): its light is the right-hand side b.
+    //   BOTH    its two PARTS (Declaration::source PARTS): the field part laid as S and the ray part
+    //           by lines and pencils, each its own light (no light in both).
+    enum class SourceCarrier { NONE, RAYS, FIELD, BOTH };
+    inline bool carries_rays(SourceCarrier k) { return k == SourceCarrier::RAYS || k == SourceCarrier::BOTH; }
+    inline bool carries_field(SourceCarrier k) { return k == SourceCarrier::FIELD || k == SourceCarrier::BOTH; }
 
     // The carrier of every cell of `carrier`, by cell. `mode` is LampCounts::field_sources: a
     // source that has no ray form is carried by its field form and one that has no field form
     // by its lines; one that has both by the cell's declared carrier (SOURCES_AS_DECLARED), or
     // by the one `mode` forces.
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode);
+
+    // The read's maps (6.6, 7.2): the visibility maps of the pencils the READ looks up for the direct
+    // term at a pixel's event. A pencil of a source in the FIELD carrier (an area lamp's bin, a node
+    // of the sky: `SourcePencil::in_field`, or every pencil of a FIELD cell) has no line of the lamp
+    // end; its map is made here, by raster, once, by the rule's lattice size, with the keyed offset.
+    // The pencils the lamp end took (`lamp_maps`, its maps for its own lattices) are kept as made.
+    // The result is in the order the read needs: by cell, and within a cell in the order of its
+    // `source.pencils`, so that the k-th map of a cell is the k-th of its pencils.
+    std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
+                                                    const LampCounts& counts,
+                                                    const std::vector<SourceCarrier>& carriers,
+                                                    std::vector<LampSide::LightMap> lamp_maps,
+                                                    PencilCounts* made);
 
     // The lamp end's ray shares (6.6): by (source cell, stage, global out-entry) the share r of
     // the source's lines that leave by that out-entry after a field-law event at that stage (the

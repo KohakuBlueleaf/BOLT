@@ -79,6 +79,11 @@ namespace bolt {
         // The spacing (a length) of the lattice of points on an emitter that this point is one of
         // (SPHERE, CONE, HEMISPHERE): the width of the emitter it stands for. 0: a true point.
         Real spacing = 0.0;
+        // The pencil's light is in the cell's FIELD form (an area lamp's bin, a node of the sky):
+        // the pencil is the READ's (its map, for the direct term at a pixel's event) and the lamp end
+        // draws no line for it. A pencil of a narrow source (a point, a spot, a sun) is the lamp
+        // end's and the read's both.
+        bool in_field = false;
     };
 
     // The pencils of one emitting piece (HEMISPHERE points on a subdivision of its edges): the
@@ -103,6 +108,10 @@ namespace bolt {
         // Ray part: the source toward the point x, u the number pair that places the
         // draw.
         std::function<SourceToward(Vec3 x, Vec2 u)> toward;
+        // The connection toward the RAY part alone of a cell of two parts (Declaration::source
+        // PARTS: the sky is the field part, the lamps the ray part); empty otherwise (`toward` is
+        // then the whole source's).
+        std::function<SourceToward(Vec3 x, Vec2 u)> toward_rays;
         // The sources that are the boundary value of the empty space (an environment: the
         // object beyond the face at infinity), as ONE function: the radiance a line that leaves
         // the scene along the unit direction d finds. Declared by the empty space when all its

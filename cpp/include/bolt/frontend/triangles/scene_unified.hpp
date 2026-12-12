@@ -27,6 +27,10 @@ namespace bolt {
         // The lattice of the environment's parallel pencils in the empty space: 2 d^2 directions
         // over the sphere (EmptySpace::sky_pencils); 0: the environment's lines.
         int sky_d = 8;
+        // The COMPARISON setting: every source in its ray form alone (the sky as a lattice of
+        // pencils the lamp end draws, the emitters as points with their refinement): never the
+        // default. By default the area lamps and the sky are the field form (6.6).
+        bool sources_as_rays = false;
     };
 
     struct UnifiedScene {

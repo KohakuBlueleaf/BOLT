@@ -111,6 +111,9 @@ namespace bolt {
         // The light's visibility maps by source cell (7.2), when the lamp end took the first
         // segment of a pencil from a map: for the read's connections.
         constexpr const char* LIGHT_MAPS = "light_maps";  // std::vector<LampSide::LightMap>
+        // The maps of the pencils whose lines the lamp end took (its own lattices): the read's
+        // stage joins them with its own into product::LIGHT_MAPS.
+        constexpr const char* LAMP_MAPS = "lamp_maps";    // std::vector<LampSide::LightMap>
         constexpr const char* DIFFERENCES = "differences";  // DifferenceReport
         constexpr const char* PARTICLE_TALLY = "particle_tally";  // ParticleTally
     }  // namespace product
@@ -144,9 +147,16 @@ namespace bolt {
     // product::LAMP_LEDGER, product::LAMP_SEQUENCES and product::SOURCE_CARRIERS.
     Stage lamp_end_stage(const LampCounts& counts);
     // The same with pencils (lamp_pencil.hpp): with counts.pencil_first not OFF the first
-    // segment of their lines is the map's, and the stage also makes product::LIGHT_MAPS; its
+    // segment of their lines is the map's, and the stage also makes product::LAMP_MAPS (the
+    // read's stage, read_maps_stage, makes product::LIGHT_MAPS from them); its
     // row of the cost table counts the map's lines and raster.
     Stage lamp_end_stage(const LampCounts& counts, std::vector<LampPencil> pencils);
+
+    // The read's maps (after the lamp end): the visibility maps of every pencil the read looks up,
+    // the lamp end's own and those of the sources in the field form (read_light_maps); makes
+    // product::LIGHT_MAPS (with counts.pencil_first OFF: none). Needs product::LAMP_MAPS and
+    // product::SOURCE_CARRIERS.
+    Stage read_maps_stage(const LampCounts& counts);
 
     // The relation G of the cells chosen (before the loop; product::KEPT_RELATION): the lamp
     // side's exit_relation, the ray parts of the builder's exits carried on through the cells,

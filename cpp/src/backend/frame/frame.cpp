@@ -494,7 +494,7 @@ namespace bolt {
     }
 
     std::vector<Stage> standard_stages(const LampCounts& lamp) {
-        return {lamp_end_stage(lamp), differences_stage()};
+        return {lamp_end_stage(lamp), read_maps_stage(lamp), differences_stage()};
     }
 
 }  // namespace bolt

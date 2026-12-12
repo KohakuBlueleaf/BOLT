@@ -21,6 +21,7 @@ namespace bolt {
         Sphere scene;
         std::vector<std::shared_ptr<const Item>> items;
         int sky_d = 8;
+        bool as_rays = false;
     };
 
     namespace {
@@ -106,6 +107,11 @@ namespace bolt {
         return *this;
     }
 
+    EmptySpace& EmptySpace::sources_as_rays(bool rays) {
+        state_->as_rays = rays;
+        return *this;
+    }
+
     UnifiedCell EmptySpace::unified() const {
         UnifiedCell c;
         c.geometry.K = 1;
@@ -167,19 +173,35 @@ namespace bolt {
         // along d, which the lamp side lays by the table's sink (Source::sky). A space with
         // another source (a point, a spot, a directional light) has no field form for it, so
         // it keeps the lines of all its sources.
-        bool only_environments = true;
+        // The sources by form (docs/implementation.md 6.6): the environments are the field part (the
+        // sky: the radiance found along d, laid by the table's sink as the right-hand side), the
+        // others (a point, a spot, a directional light: narrower than a direction square) the ray
+        // part. In the comparison setting every source is in its ray form alone; the sky's field
+        // form is then given only by a space whose every source is an environment.
+        std::vector<std::shared_ptr<const Item>> environments;
+        bool narrow_any = false;
         for (const auto& item : items) {
-            only_environments = only_environments && item->environment();
+            if (item->environment()) {
+                environments.push_back(item);
+            } else {
+                narrow_any = true;
+            }
         }
-        if (only_environments) {
-            c.source.sky = [items](Vec3 d) {
+        const bool partition = !state_->as_rays;
+        if (!environments.empty() && (partition || !narrow_any)) {
+            const std::vector<std::shared_ptr<const Item>> sky_items = environments;
+            c.source.sky = [sky_items](Vec3 d) {
                 Colour seen{};
-                for (const auto& item : items) {
+                for (const auto& item : sky_items) {
                     seen = seen + item->seen(d);
                 }
                 return seen;
             };
             c.abilities.set(Ability::SOURCE_FIELD);
+            // The sky beside a narrow source: two parts of the light, each in its carrier.
+            if (partition && narrow_any) {
+                c.declaration.source = SourceAsks::PARTS;
+            }
         }
         // The lamp side's lines: the source by the place number u.x against the powers'
         // cumulative (so each source gets lines in proportion to its power, stratified
@@ -215,8 +237,15 @@ namespace bolt {
         // The sources whose lines are a pencil, declared; the lines of the others alone.
         std::vector<std::shared_ptr<const Item>> others;
         for (const auto& item : items) {
+            const std::size_t before = c.source.pencils.size();
             if (!item->pencils(state_->sky_d, &c.source.pencils)) {
                 others.push_back(item);
+            } else if (partition && item->environment()) {
+                // The environment's lattice of parallel pencils is the read's: its light is the
+                // field part, the lamp end draws no line for it.
+                for (std::size_t k = before; k < c.source.pencils.size(); ++k) {
+                    c.source.pencils[k].in_field = true;
+                }
             }
         }
         if (!c.source.pencils.empty() && !others.empty()) {
@@ -235,6 +264,24 @@ namespace bolt {
             t.density = t.density / m;
             return t;
         };
+        // The connection toward the ray part alone, for a cell of two parts: the sky is in the
+        // field, a connection to it would count it twice.
+        if (c.declaration.source == SourceAsks::PARTS) {
+            std::vector<std::shared_ptr<const Item>> narrow;
+            for (const auto& item : items) {
+                if (!item->environment()) {
+                    narrow.push_back(item);
+                }
+            }
+            const Real n = static_cast<Real>(narrow.size());
+            c.source.toward_rays = [narrow, n](Vec3 x, Vec2 u) {
+                const std::size_t s = std::min<std::size_t>(
+                    narrow.size() - 1, static_cast<std::size_t>(std::floor(u.x * n)));
+                SourceToward t = narrow[s]->toward(x, Vec2{Real(u.x * n - static_cast<Real>(s)), u.y});
+                t.density = t.density / n;
+                return t;
+            };
+        }
         return c;
     }
 

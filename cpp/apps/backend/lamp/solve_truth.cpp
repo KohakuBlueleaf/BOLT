@@ -593,6 +593,12 @@ int main(int argc, char** argv) {
         KindChoice choice;
         choice.formula = !(keys.count("kind") && keys.at("kind") == "lines");
         choice.sky_d = static_cast<int>(key("skyd", 8));
+        // lamp=rays is the COMPARISON setting: every source moved to its pencils and lines (the
+        // emitter points refined by their pilot, the hemisphere pencils, the sky's lattice drawn by
+        // the lamp end, a lattice doubled by its boundary share). Never the default: by default
+        // the area lamps and the sky are the field form (the solve's right-hand side b) and a
+        // point, a spot, a directional light one raster each.
+        choice.sources_as_rays = keys.count("lamp") && keys.at("lamp") == "rays";
         choice.lattice = {lp, ld, static_cast<int>(key("lu", FormulaCounts().l_u))};
         choice.lattice.emitter_points = static_cast<int>(key("ep", choice.lattice.emitter_points));
         choice.lattice.emitters_in_field = key("efield", 0) != 0;
@@ -631,7 +637,8 @@ int main(int argc, char** argv) {
     lamp.max_events = events;
     lamp.max_steps = steps;
     lamp.sequence_length = 4;
-    lamp.field_sources = key("field_sources", 0);
+    lamp.field_sources = keys.count("lamp") && keys.at("lamp") == "rays" ? SOURCES_RAYS
+                                                                          : static_cast<int>(key("field_sources", 0));
     lamp.stream = stream;
     lamp.share = share;
     FrameCounts fc;
@@ -639,6 +646,7 @@ int main(int argc, char** argv) {
     fc.table_s = s;
     fc.builder.l_p = lp;
     fc.order = static_cast<int>(key("order", 2));
+    fc.emitter.pilot = keys.count("lamp") && keys.at("lamp") == "rays";
     fc.emitter.join = static_cast<Real>(key("ejoin", 8)) / 100.0;
     fc.emitter.max_points = static_cast<int>(key("emax", fc.emitter.max_points));
     fc.builder.l_d = ld;

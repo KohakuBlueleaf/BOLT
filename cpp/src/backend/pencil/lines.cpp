@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include "realisations.hpp"
 #include "bolt/core/keyed.hpp"
@@ -116,7 +117,9 @@ namespace bolt {
         const int guard = 2 * carrier.count() + 2;
         for (int step = 0; step <= guard; ++step) {
             if (at == At::EMPTY) {
-                counts->empty_stretches += 1;
+                if (counts != nullptr) {
+ counts->empty_stretches += 1;
+ }
                 CarrierHit h;
                 if (!carrier.first_region(point, d, skip, key, &h)) {
                     return {};
@@ -128,7 +131,9 @@ namespace bolt {
                 point = h.point;
             }
             const UnifiedCell& c = carrier.cell(cell);
-            counts->cells_crossed += 1;
+            if (counts != nullptr) {
+ counts->cells_crossed += 1;
+ }
             if (crossings && at == At::ENTER) {
                 crossings->push_back({cell, face, true, st, dot(point - o, d)});
             }
@@ -156,7 +161,9 @@ namespace bolt {
                 line.st = st;
             }
             const Answer a = c.rays.answer(line, row);
-            counts->answers += 1;
+            if (counts != nullptr) {
+ counts->answers += 1;
+ }
             if (stop_of(c, cell, a, point, o, d, &hit)) {
                 return hit;
             }
@@ -179,7 +186,7 @@ namespace bolt {
     }
 
     PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d,
-                           bool inside, PencilCounts* counts, bool faces_meet) {
+                           bool inside, PencilCounts* counts, bool faces_meet, std::uint64_t key) {
         const UnifiedCell& c = carrier.cell(cell);
         const Vec3 ol = c.placement.to_local(o), dl = c.placement.to_local_direction(d);
         // The part of the line inside the region, by its planes: it enters at t_in (the
@@ -206,7 +213,9 @@ namespace bolt {
         if (!(t_in < t_out) || t_out <= 0.0) {
             return {};
         }
-        counts->merged_answers += 1;
+        if (counts != nullptr) {
+ counts->merged_answers += 1;
+ }
         PencilHit hit;
         if (!c.rays.present()) {
             hit.kind = PencilHit::Kind::ABSORBED;
@@ -221,7 +230,7 @@ namespace bolt {
             return hit;
         }
         Discard row;
-        Line line = line_of(c, d, 0);
+        Line line = line_of(c, d, key);
         Vec3 entry = o;
         if (inside || t_in <= 0.0) {
             line.start = Line::Start::INSIDE;
@@ -300,6 +309,11 @@ namespace bolt {
 
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
                        PencilCounts* counts, bool lamp_end, const PencilClip* clip) {
+        if (mode == PencilMode::LINES && clip != nullptr) {
+            // A clip leaves out the geometry on one side of a plane; the walk of the lines goes
+            // through all of it. It is the raster's alone.
+            throw std::invalid_argument("make_map: a clip is for a map by raster");
+        }
         PencilMap map = mode == PencilMode::LINES
                             ? map_by_lines(carrier, pencil, counts, lamp_end)
                             : map_by_raster(carrier, pencil, counts, lamp_end, clip);

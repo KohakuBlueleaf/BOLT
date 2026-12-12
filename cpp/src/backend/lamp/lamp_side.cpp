@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <set>
@@ -95,12 +96,21 @@ namespace bolt {
             const bool rays = static_cast<bool>(cell.source.emit) ||
                               static_cast<bool>(cell.source.toward);
             SourceCarrier& k = out[static_cast<std::size_t>(c)];
-            const bool asks_field = cell.declaration.source == SourceAsks::FIELD;
-            const bool take_field =
-                mode == SOURCES_FIELD ? field
-                : mode == SOURCES_RAYS ? field && !rays
-                                       : field && (!rays || asks_field);
-            if (take_field) {
+            // The comparison setting moves every source that has a ray form to its lines; the field
+            // setting every source that has a field form to the field. By default a source is carried
+            // by its field form where it has one (an area lamp, the sky: they enter the solve as the
+            // right-hand side b), unless the cell asks for its rays, or says that its two forms are
+            // two parts of its light (the sky beside a sun: both carriers, each its own light).
+            const SourceAsks asks = cell.declaration.source;
+            if (mode == SOURCES_RAYS) {
+                k = rays ? SourceCarrier::RAYS : field ? SourceCarrier::FIELD : SourceCarrier::NONE;
+            } else if (mode == SOURCES_FIELD) {
+                k = field ? SourceCarrier::FIELD : rays ? SourceCarrier::RAYS : SourceCarrier::NONE;
+            } else if (field && rays) {
+                k = asks == SourceAsks::RAYS ? SourceCarrier::RAYS
+                    : asks == SourceAsks::PARTS ? SourceCarrier::BOTH
+                                                : SourceCarrier::FIELD;
+            } else if (field) {
                 k = SourceCarrier::FIELD;
             } else if (rays) {
                 k = SourceCarrier::RAYS;
@@ -157,7 +167,8 @@ namespace bolt {
         // a field-carried source that enters a cell by a face is; no line is drawn.
         constexpr int SKY_LATTICE = 8;
 
-        void lay_sky(const UnifiedCell& cell, const AssembledScene& scene, LampSide* out) {
+        void lay_sky(const std::vector<const std::function<Colour(Vec3)>*>& skies, const AssembledScene& scene,
+                     LampSide* out) {
             const Interface& itf = scene.faces;
             const Real weight = 1.0 / static_cast<Real>(SKY_LATTICE * SKY_LATTICE);
             for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
@@ -180,7 +191,10 @@ namespace bolt {
                         for (int i = 0; i < SKY_LATTICE; ++i) {
                             const Vec2 u{Real((rev % K + (i + 0.5) / SKY_LATTICE) / K),
                                          Real((rev / K + (j + 0.5) / SKY_LATTICE) / K)};
-                            mean = mean + cell.source.sky(face_square_direction(frame, u, true));
+                            const Vec3 direction = face_square_direction(frame, u, true);
+                            for (const auto* sky : skies) {
+                                mean = mean + (*sky)(direction);
+                            }
                         }
                     }
                     const Colour flux = (itf.measure(in) * share * weight) * mean;
@@ -250,8 +264,13 @@ namespace bolt {
             } else {
                 points = 2.0 * PI * (1.0 - std::cos(sp.cone_angle)) * r2 / scale.area;
             }
+            // ONE cap, the side a view: pencil_lattice_side_max squared points a view, so the points
+            // of the whole pencil (the views' worth of lattice points it has) at most that times
+            // the views (a sphere's cube six, a hemisphere's one whole and four half faces three).
+            const Real views = sp.shape == SourcePencil::Shape::SPHERE ? 6.0
+                               : sp.shape == SourcePencil::Shape::HEMISPHERE ? 3.0 : 1.0;
             return std::min(std::max(points, floor_points),
-                            numerics().pencil_lattice_side_max * numerics().pencil_lattice_side_max);
+                            views * numerics().pencil_lattice_side_max * numerics().pencil_lattice_side_max);
         }
 
         // The share of the lit cells of a map that are BOUNDARY cells: a lit cell (its line meets
@@ -263,6 +282,7 @@ namespace bolt {
             long lit = 0, boundary = 0;
             for (std::size_t vw = 0; vw < map.pencil.views.size(); ++vw) {
                 const PencilView& v = map.pencil.views[vw];
+#pragma omp parallel for schedule(static) reduction(+ : lit, boundary)
                 for (int j = 0; j < v.height; ++j) {
                     for (int i = 0; i < v.width; ++i) {
                         const PencilHit& a = map.at(vw, i, j);
@@ -484,7 +504,12 @@ namespace bolt {
             Real entries = 0.0, power = 0.0, stay = 0.0;
         };
 
-        RuleNumbers rule_numbers(const LampSide& side, long n) {
+        // The rule's numbers from a pilot: E_eff by the lines the pilot DREW (`side.ledger.lines`:
+        // the ordinary lines rounded up to their lattices and the pencils' lattice points, not the
+        // count asked), f_S the share of the emitted power that reached S (what went to the sink is
+        // already out of it), f_stay the share that stayed in the scene.
+        RuleNumbers rule_numbers(const LampSide& side) {
+            const long n = std::max(1L, side.ledger.lines);
             RuleNumbers r;
             const Real emitted = channel_mean(side.ledger.emitted);
             Real sum = 0.0, square = 0.0;
@@ -531,14 +556,15 @@ namespace bolt {
             LampLedger work;
             PencilCounts work_maps;
             long pilots = 0;
-            for (;;) {
+            // The doubling is bounded: a pilot whose S is never resolved is the result after this many.
+            for (int doubling = 0;; ++doubling) {
                 c.lines = n;
                 // A pilot is few lines: its lattice's first meetings are made by lines (a
                 // triangle map is not made for a pilot: it costs the same whatever the lattice).
                 c.pencil_first = counts.pencil_first == PencilFirst::RASTER ? PencilFirst::LINES
                                                                             : counts.pencil_first;
                 LampSide side = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
-                const RuleNumbers r = rule_numbers(side, n);
+                const RuleNumbers r = rule_numbers(side);
                 // A pilot's maps are by lines; the side returned has its maps by raster when the run
                 // asks for raster (nothing is traced twice that the raster gives).
                 const auto by_raster = [&](LampSide& made) {
@@ -546,6 +572,7 @@ namespace bolt {
                         c.pencil_first != PencilFirst::RASTER) {
                         work.add_work(made.ledger);
                         work_maps.add(made.map_counts);
+                        pilots += made.ledger.lines;
                         c.pencil_first = PencilFirst::RASTER;
                         made = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
                     }
@@ -559,20 +586,21 @@ namespace bolt {
                     made.ledger.power_share = r.power;
                     made.ledger.stay_share = r.stay;
                 };
-                if (r.nothing) {
+                if (r.nothing || doubling >= static_cast<int>(numerics().lamp_rule_doublings)) {
                     by_raster(side);
                     finish(side, n);
                     return side;
                 }
                 if (r.resolved) {
-                    const Real want = static_cast<Real>(counts.lines_a_entry) * r.entries /
-                                      (r.power * r.stay);
-                    if (static_cast<Real>(n) >= want) {
+                    // N = lines_a_entry E_eff / f_S: f_S is the share of the lines that reach S (the
+                    // sunk ones are already out of it), so dividing by f_stay too would count them twice.
+                    const Real want = static_cast<Real>(counts.lines_a_entry) * r.entries / r.power;
+                    if (static_cast<Real>(side.ledger.lines) >= want) {
                         by_raster(side);
                         finish(side, n);
                         return side;
                     }
-                    if (static_cast<Real>(n) >= counts.pilot_fraction * want) {
+                    if (static_cast<Real>(side.ledger.lines) >= counts.pilot_fraction * want) {
                         work.add_work(side.ledger);
                         work_maps.add(side.map_counts);
                         pilots += side.ledger.lines;
@@ -621,9 +649,10 @@ namespace bolt {
 
         // A source in the FIELD carrier: its field form is its light, added at once, in the
         // cells' order; its lines are not drawn.
+        std::vector<const std::function<Colour(Vec3)>*> skies;
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
-            if (carriers[static_cast<std::size_t>(c)] != SourceCarrier::FIELD) {
+            if (!carries_field(carriers[static_cast<std::size_t>(c)])) {
                 continue;
             }
             for (const SourceVector& v : cell.source.field) {
@@ -641,8 +670,13 @@ namespace bolt {
                 }
             }
             if (cell.source.sky) {
-                lay_sky(cell, scene, &out);
+                skies.push_back(&cell.source.sky);
             }
+        }
+        // The sky is laid ONCE, the sum of the skies of the cells that carry one in the field (the sky
+        // belongs to the empty space: laid on the exposed pieces of the scene, not once a cell).
+        if (!skies.empty()) {
+            lay_sky(skies, scene, &out);
         }
 
         std::unique_ptr<Channels> own_channels;
@@ -667,7 +701,11 @@ namespace bolt {
         // share of the power has: a lattice of `size` per view), and its cell draws lines
         // only for the part of its source that is no pencil's.
         std::vector<LampPencil> all_pencils = pencils;
-        const PieceScale pieces = piece_scale(scene);
+        // The COMPARISON setting (every source to its pencils): the lattice's lower bound from the
+        // pieces' size and the doubling by the boundary share. By default a pencil's point count is
+        // the rule's N times the source's share of the power, and nothing else.
+        const bool comparison = counts.field_sources == SOURCES_RAYS;
+        const PieceScale pieces = comparison ? piece_scale(scene) : PieceScale{};
         std::vector<char> covered(static_cast<std::size_t>(carrier.count()), 0);
         std::vector<char> rest_only(static_cast<std::size_t>(carrier.count()), 0);
         if (counts.pencil_first != PencilFirst::OFF) {
@@ -679,21 +717,33 @@ namespace bolt {
             Real all_power = 0.0;
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
-                if (cell.source.emit && carriers[static_cast<std::size_t>(c)] == SourceCarrier::RAYS) {
-                    const Colour w = cell.source.bounds.power;
+                if (cell.source.emit && carries_rays(carriers[static_cast<std::size_t>(c)])) {
+                    // The power the lamp end's lines and pencils carry: the whole source, or for a
+                    // cell of two parts its ray part (the pencils the lamp end takes and the rest).
+                    Colour w = cell.source.bounds.power;
+                    if (carriers[static_cast<std::size_t>(c)] == SourceCarrier::BOTH) {
+                        w = cell.source.rest_power;
+                        for (const SourcePencil& sp : cell.source.pencils) {
+                            if (!sp.in_field) {
+                                w = w + sp.power;
+                            }
+                        }
+                    }
                     all_power += w.x + w.y + w.z;
                 }
             }
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
                 if (covered[static_cast<std::size_t>(c)] || cell.source.pencils.empty() ||
-                    !cell.source.emit || carriers[static_cast<std::size_t>(c)] != SourceCarrier::RAYS) {
+                    !cell.source.emit || !carries_rays(carriers[static_cast<std::size_t>(c)])) {
                     continue;
                 }
                 rest_only[static_cast<std::size_t>(c)] = 1;
                 for (const SourcePencil& sp : cell.source.pencils) {
                     const Real power = sp.power.x + sp.power.y + sp.power.z;
-                    if (!(power > 0.0) || !(all_power > 0.0)) {
+                    // A pencil whose light is in the field form is the read's alone (its map is made
+                    // by the read's stage); in the comparison setting every pencil is the lamp end's.
+                    if (!(power > 0.0) || !(all_power > 0.0) || (!comparison && sp.in_field)) {
                         continue;
                     }
                     LampPencil lp;
@@ -703,9 +753,10 @@ namespace bolt {
                     world.origin = cell.placement.to_world(sp.origin);
                     world.centre = cell.placement.to_world(sp.centre);
                     world.axis = cell.placement.to_world_direction(sp.axis);
+                    const Real share_points = static_cast<Real>(counts.lines) * power / all_power;
                     lp.pencil = describe_pencil(
-                        world, pencil_size(sp, std::max(static_cast<Real>(counts.lines) * power / all_power,
-                                                        pencil_points_to_resolve(sp, pieces))));
+                        world, pencil_size(sp, comparison ? std::max(share_points, pencil_points_to_resolve(sp, pieces))
+                                                          : std::max<Real>(share_points, 1.0)));
                     all_pencils.push_back(std::move(lp));
                 }
             }
@@ -733,7 +784,7 @@ namespace bolt {
             for (std::size_t q = 0; q < all_pencils.size(); ++q) {
                 LampPencil& lp = all_pencils[q];
                 if (lp.cell < 0 || lp.cell >= carrier.count() ||
-                    carriers[static_cast<std::size_t>(lp.cell)] != SourceCarrier::RAYS) {
+                    !carries_rays(carriers[static_cast<std::size_t>(lp.cell)])) {
                     throw std::invalid_argument(
                         "lamp side: a pencil names a cell whose source is not in the RAYS "
                         "carrier");
@@ -754,7 +805,7 @@ namespace bolt {
                 // gives (the lower bound) the side is doubled while the share of boundary cells
                 // among the lit cells is above `pencil_boundary_share`, up to
                 // `pencil_lattice_side_max`.
-                if (mode == PencilMode::RASTER) {
+                if (comparison && mode == PencilMode::RASTER) {
                     const int cap = static_cast<int>(numerics().pencil_lattice_side_max);
                     while (lp.pencil.size < cap && boundary_share(map) > numerics().pencil_boundary_share) {
                         lp.pencil.size = std::min(cap, 2 * lp.pencil.size);
@@ -1049,6 +1100,65 @@ namespace bolt {
         s.landed = (sequences.landed.x + sequences.landed.y + sequences.landed.z) / 3.0;
         s.share = s.landed > 0.0 ? s.total / s.landed : 0.0;
         return s;
+    }
+
+    std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
+                                                    const LampCounts& counts,
+                                                    const std::vector<SourceCarrier>& carriers,
+                                                    std::vector<LampSide::LightMap> lamp_maps,
+                                                    PencilCounts* made) {
+        const bool comparison = counts.field_sources == SOURCES_RAYS;
+        const PieceScale pieces = piece_scale(scene);
+        const int cap = static_cast<int>(numerics().pencil_lattice_side_max);
+        // The lamp end's maps by cell, in the order it made them (the order of the cell's pencils
+        // that it took).
+        std::vector<std::vector<std::size_t>> by_cell(static_cast<std::size_t>(carrier.count()));
+        for (std::size_t i = 0; i < lamp_maps.size(); ++i) {
+            if (lamp_maps[i].cell >= 0 && lamp_maps[i].cell < carrier.count()) {
+                by_cell[static_cast<std::size_t>(lamp_maps[i].cell)].push_back(i);
+            }
+        }
+        std::vector<LampSide::LightMap> out;
+        for (int c = 0; c < carrier.count(); ++c) {
+            const UnifiedCell& cell = carrier.cell(c);
+            const SourceCarrier k = carriers[static_cast<std::size_t>(c)];
+            std::size_t next_lamp = 0;
+            for (std::size_t q = 0; q < cell.source.pencils.size(); ++q) {
+                const SourcePencil& sp = cell.source.pencils[q];
+                const Real power = sp.power.x + sp.power.y + sp.power.z;
+                // The lamp end took the pencil (and made its map) when its light is in the ray
+                // carrier: all of them in the comparison setting, else those not in the field form.
+                const bool lamp_took = carries_rays(k) && (comparison || !sp.in_field) && power > 0.0;
+                if (lamp_took) {
+                    if (next_lamp < by_cell[static_cast<std::size_t>(c)].size()) {
+                        LampSide::LightMap m =
+                            std::move(lamp_maps[by_cell[static_cast<std::size_t>(c)][next_lamp++]]);
+                        m.pencil = q;
+                        out.push_back(std::move(m));
+                    }
+                    continue;
+                }
+                if (k == SourceCarrier::NONE) {
+                    continue;
+                }
+                // A pencil of the field form (an area lamp's bin at the piece's centroid, a node of
+                // the sky): its map for the read, by raster, once, no crossings of faces (nothing is
+                // laid from it), the lattice the rule of the pieces' size gives, offset by a key.
+                SourcePencil world = sp;
+                world.origin = cell.placement.to_world(sp.origin);
+                world.centre = cell.placement.to_world(sp.centre);
+                world.axis = cell.placement.to_world_direction(sp.axis);
+                PencilDescription d = describe_pencil(
+                    world, std::min(cap, pencil_size(sp, pencil_points_to_resolve(sp, pieces))));
+                d.border = true;
+                d.shift_a = 2.0 * keyed_uniform(counts.stream ^ 0x7265616471ULL, static_cast<std::uint64_t>(c),
+                                                static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_A) - 1.0;
+                d.shift_b = 2.0 * keyed_uniform(counts.stream ^ 0x7265616471ULL, static_cast<std::uint64_t>(c),
+                                                static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_B) - 1.0;
+                out.push_back({c, q, make_map(carrier, make_pencil(d), PencilMode::RASTER, made, false)});
+            }
+        }
+        return out;
     }
 
 }  // namespace bolt

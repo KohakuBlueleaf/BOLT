@@ -402,6 +402,9 @@ namespace bolt {
         // `quad_k_max`: a cell that spreads lands spread, a cell that focuses lands as one.
         Real quad_points_per_piece;
         Real quad_k_max;
+        // The lamp end's rule doubles its pilot at most this many times (a whole number): a pilot
+        // whose S is never resolved is the result then, not an unbounded loop.
+        Real lamp_rule_doublings;
         // The map's lit/shadow test: a lattice cell is lit for a point when what its line first
         // meets is not nearer than the point's own plane by more than this (relative to the
         // distance).

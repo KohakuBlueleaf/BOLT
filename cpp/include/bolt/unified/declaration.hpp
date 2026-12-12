@@ -14,10 +14,14 @@ namespace bolt {
     enum class Gives { BOTH, FIELD_ONLY, RAYS_ONLY };
 
     // The carrier of its source the cell asks for (formulation 9.1: the split of the source into
-    // `s_R` and `s_F` is the cell's): NO_PREFERENCE (the frame's rule: lines wherever the source
-    // has a ray form), FIELD (the source's field form is the cell's own `e`: laid at once, no
-    // line drawn; asked only by a cell whose field form holds its whole source) or RAYS.
-    enum class SourceAsks { NO_PREFERENCE, FIELD, RAYS };
+    // `s_R` and `s_F` is the cell's): NO_PREFERENCE (the frame's rule: a source that has a field
+    // form is carried by it, as a lamp is in the field: an area lamp, the sky; one with only a ray
+    // form by lines), FIELD (the field form is the cell's own `e`: laid at once, no line drawn),
+    // RAYS (the ray form, lines and pencils, whatever the field form), or PARTS (the field form
+    // and the ray form are two PARTS of the cell's light, not two forms of one light: the sky
+    // beside a sun; the field part is laid at once and the ray part is lines, and no light is in
+    // both: the cell makes the ray form (`emit`, `toward`, `pencils`) of its narrow part alone).
+    enum class SourceAsks { NO_PREFERENCE, FIELD, RAYS, PARTS };
 
     // What a row or an event may cost.
     struct Costs {
