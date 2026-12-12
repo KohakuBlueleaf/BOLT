@@ -8,6 +8,7 @@
 #pragma once
 
 #include <functional>
+#include <vector>
 
 #include "bolt/core/colour.hpp"
 #include "bolt/unified/ray_part.hpp"
@@ -15,11 +16,13 @@
 namespace bolt {
 
     // For the event `handle` and its i-th line (a ray line, or i = n the field-law line) and the
-    // numbers `u` of one draw: true when the law gives that line a budget, with `*budget` the lobe's
-    // flux budget (a channel each) and `*raw` the weight the law gives that draw before the draw is
+    // numbers `us` of a lattice of draws: true when the law gives that line a budget, with `*budget`
+    // the lobe's flux budget (a channel each: a function of the material and the arrival only, made
+    // once for the whole lattice) and `(*raw)[k]` the weight the law gives draw k before the draw is
     // dropped for lying on the other side of the geometric surface than the lobe's own normal (a
     // dropped draw is flux the law absorbs: it stays in the sum of the draws' weights and carries
     // nothing). False: the line is a branch or the law has no budget for it; its own weights stand.
-    using LobeBudgetFn = std::function<bool(const Handle& handle, int line, Vec2 u, Colour* budget, Colour* raw)>;
+    using LobeBudgetFn = std::function<bool(const Handle& handle, int line, const std::vector<Vec2>& us,
+                                            Colour* budget, std::vector<Colour>* raw)>;
 
 }  // namespace bolt

@@ -52,18 +52,19 @@ namespace bolt {
                 std::vector<Colour> stored(count, Colour{});
                 Colour budget{}, total{};
                 bool known = false;
-                std::vector<Colour> raw(count, Colour{});
+                std::vector<Colour> raw;
                 if (lobe != nullptr && *lobe) {
+                    std::vector<Vec2> numbers(count);
                     for (std::size_t k = 0; k < count; ++k) {
-                        Colour a{}, r{};
-                        if (!(*lobe)(handle, line, lattice_numbers(static_cast<int>(k), lattice, shift), &a, &r)) {
-                            known = false;
-                            break;
+                        numbers[k] = lattice_numbers(static_cast<int>(k), lattice, shift);
+                    }
+                    // The budget and the raw weights of the whole lattice in one call: the budget depends
+                    // on the material and the arrival only.
+                    known = (*lobe)(handle, line, numbers, &budget, &raw) && raw.size() == count;
+                    if (known) {
+                        for (std::size_t k = 0; k < count; ++k) {
+                            total = total + raw[k];
                         }
-                        known = true;
-                        budget = a;
-                        raw[k] = r;
-                        total = total + r;
                     }
                 }
                 if (!known) {

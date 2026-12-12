@@ -25,10 +25,11 @@ namespace bolt {
         // decrease is read no earlier, because the first sweeps are not yet a rate.
         constexpr int BALANCE_FIRST_CHECK = 16;
 
-        // The sweeps stop as flat when doubling them gains less than this in the (relative)
-        // residual: the raw rows are off their targets by the lattice's count, of order 1, and a
-        // gain below a ten-thousandth is below what the balance is worth (a support with no total
-        // support converges like 1/k, the residual halving per doubling at twice the cost).
+        // The sweeps stop as flat when doubling them lowers the total loss of the kept candidates
+        // (the part of the measure the common sub-measure refuses: what the cell hands out) by less
+        // than this share of the measure: below a ten-thousandth of the light a cell handles a
+        // sweep's gain is not worth its cost (a support with no total support converges like 1/k,
+        // the residual halving per doubling at twice the cost, and its loss no longer moves).
         constexpr Real BALANCE_GAIN = 1e-4;
 
         // The tolerance of the kind's own tests of the tables: this many units of the last place of

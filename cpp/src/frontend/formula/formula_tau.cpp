@@ -1522,8 +1522,11 @@ namespace bolt {
                 std::vector<Real> u(static_cast<std::size_t>(nodes), 0.0);
                 const int limit = std::max(0, counts.balance_sweeps);
                 int sweeps = 0;
-                Real previous = worst;
+                Real previous_loss = 0.0, measure_active = 0.0;
                 tau.balance_stop = 0;
+                for (int s = 0; s < nodes; ++s) {
+                    measure_active += active[static_cast<std::size_t>(s)] ? exact[static_cast<std::size_t>(s)] : Real(0.0);
+                }
                 bool kept_last = true;
                 while (sweeps < limit && worst > BALANCE_TOLERANCE) {
                     Real moved = 0.0;
@@ -1575,11 +1578,17 @@ namespace bolt {
                             tau.balance_stop = 3;  // not decreasing: the candidates stand
                             break;
                         }
-                        if (sweeps > BALANCE_FIRST_CHECK && previous - worst <= BALANCE_GAIN) {
-                            tau.balance_stop = 2;  // flat: the doubling of the sweeps gained less than BALANCE_GAIN
+                        // FLAT: the doubling of the sweeps lowered the loss of the kept candidates (what is
+                        // handed out) by less than BALANCE_GAIN of the measure.
+                        Real kept_loss = 0.0;
+                        for (const Real l : best_loss) {
+                            kept_loss += l;
+                        }
+                        if (sweeps > BALANCE_FIRST_CHECK && previous_loss - kept_loss <= BALANCE_GAIN * measure_active) {
+                            tau.balance_stop = 2;
                             break;
                         }
-                        previous = worst;
+                        previous_loss = kept_loss;
                     }
                 }
                 if (tau.balance_stop == 0 && worst > BALANCE_TOLERANCE && sweeps >= limit) {
