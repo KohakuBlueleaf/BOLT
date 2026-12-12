@@ -524,3 +524,54 @@ Convergence is claimed in an integral norm for \(L_{\mathrm{pix}}\), not uniform
 **Field mode, three bin levels (cell-contract study, 6.4 and 7):** the field representation and the build's quadrature were refined at a fixed ray budget (393,216 rays a cell): the bias of classes \(\ge2\) is 0.57, 0.30 and 0.45 % of the mean pixel at 4 x 16, 16 x 64 and 64 x 256, and the build's own noise grows as the rays an entry fall (0.08, 0.22, 0.77 %). Content closer to a cell face than one bin gives a representation error of the field that does not fall with refinement (the leak of 7); it falls only when a bin boundary lies on the content.
 
 **Open:** a joint refinement of the whole frame toward the path tracer's limit, with rays in proportion to the entries; separation of discretisation, variance and solver error on one frame; a check that BOLT with all cells sampled equals a path tracer **in the renderer and on a scene of an artist's triangles** (done on a toy room of the research program, and in the renderer for diffuse cells on the dining scene, section 7); a test of (A7); the remedies of the leak (a cell declares which part of each face its interior reaches, or bin boundaries are placed on the content), untried; mid roughness; a noisy field form inside the iterative solve.
+
+## 9. TWO CARRIERS IN GENERAL, THE ONE ERROR OF THE FIELD, THE READ BY CARRIERS  [exact where marked]
+
+Section 6.4 cuts the light by its first smoothing event. That cut is one case of a statement that needs no kind of event at all.
+
+**9.1 Any split a cell gives is exact [exact].**
+The light on the faces is carried in two forms, lines \(u_R\) and the field \(u_F\).
+Each cell gives two splits of its own operator into non-negative parts, one for light that arrives as lines and one for light that arrives as field:
+
+**(SPLIT)** \[ M_c=R_c^{1}+F_c^{1}\ \ (\text{lines in}),\qquad M_c=R_c^{2}+F_c^{2}\ \ (\text{field in}),\qquad R_c^{i},F_c^{i}\ge0,\qquad s_c=s_{R,c}+s_{F,c},\ \ s_{R,c},s_{F,c}\ge0 \]
+
+\(R\) is what leaves the cell as lines, \(F\) what leaves it as field. The system is
+
+**(TWO)** \[ u_R=R^{1}Hu_R+R^{2}Hu_F+s_R,\qquad u_F=F^{1}Hu_R+F^{2}Hu_F+s_F \]
+
+*Claim.* Under (A1)-(A5), (TWO) has a unique non-negative solution and \(u_R+u_F=y^{\ast}\), the solution of (CELL), whatever the splits.
+*Proof.* Adding the two equations gives \(u_R+u_F=MH(u_R+u_F)+s\), that is (CELL), whose solution is unique (Theorem 3a).
+Existence: iterate (TWO) from zero; every term is non-negative and the sum of the two components of the \(n\)-th term is \((MH)^{n}s\), so each component is dominated by the convergent series of (CELL). \(\square\)
+
+Eliminating the lines:
+
+**(ELIM)** \[ u_F=\mathcal A_Fu_F+b,\qquad \mathcal A_F=\bigl[F^{2}+F^{1}H(I-R^{1}H)^{-1}R^{2}\bigr]H,\qquad b=s_F+F^{1}H(I-R^{1}H)^{-1}s_R \]
+
+\((I-R^{1}H)^{-1}\) is light that stays a line through any number of cells; \(F^{1}\) is where a cell writes it into the field; \(R^{2}\) is field light that a cell sends on as lines.
+(CARRY) is the case \(R^{2}=0\), \(R^{1}=M^{S}\), \(F^{1}=M^{R}\), \(F^{2}=M\). All parts \(F\): the field alone. All parts \(R\): section 7.
+**The framework holds no event and no kind of event.** A split is a cell's answer: to a line, lines with weights and a row of weights on the field; to the field, a block that stays field and a part that leaves as lines. It is a property of the cell's content and of its own bins, not of its neighbours and not of the lamp; the framework asks only that the parts are non-negative and sum to the operator.
+
+**9.2 Discretised, the field has one error [exact].**
+The field holds one value an entry (\(P_h\)); lines are not discretised. The discrete problem is \(u_h=P_h\mathcal A_Fu_h+P_hb\). Subtracting \(P_hu_F^{\ast}=P_h\mathcal A_FP_hu_F^{\ast}+P_h\mathcal A_F(I-P_h)u_F^{\ast}+P_hb\):
+
+**(ONE)** \[ u_h-P_hu_F^{\ast}=-(I-P_h\mathcal A_F)^{-1}\,P_h\mathcal A_F\,(I-P_h)\,u_F^{\ast} \]
+
+With \(k\) the kernel of \(\bigl[F^{2}+F^{1}H(I-R^{1}H)^{-1}R^{2}\bigr]\), the driving term at an out-ray \(r'\) is
+
+**(COV)** \[ \bigl(\mathcal A_F(I-P_h)u_F^{\ast}\bigr)(r')=\sum_{E}\int_{E}\bigl(k(r'\leftarrow r)-\bar k_E(r')\bigr)\bigl(u_F^{\ast}(r)-\bar u_E\bigr)\,d\nu(r) \]
+
+the covariance, INSIDE each entry \(E\), of the field-carried light with the response of the cell that receives it (bars: means over \(E\)). This is (GALID) for (TWO); its class is the representation of 8.2.
+- It is the only error of the solve beside the quadrature, the solver and the stochastic classes.
+- It is zero if and only if, in every entry, the field-carried light or the receiving response is uniform.
+- At fixed bins it lessens only when a cell gives more of its light to lines (its own splits), or when a bin rule makes the light or the response uniform inside an entry. No rule of the framework removes it. Its size may be estimated (the difference of neighbouring entries is its first order) and reported.
+
+**9.3 The read by carriers [exact].**
+The pixel is \(\langle\psi,y^{\ast}\rangle\) with \(y^{\ast}=u_R+u_F\). The read may expand \(y\) by ANY non-negative split \(M=R+F\) of each cell (it need not be the solve's, because it is \(y\) that is expanded):
+
+**(READ2)** \[ y=s+RHy+FHu_F+FHu_R \]
+
+- \(s\): the source the line sees. \(RHy\): the cell turns the camera's line into lines; the same question goes to the next cell.
+- \(FHu_F\): the line ends on a row of weights and reads the FIELD-carried arrival: a look-up, weights times the solution.
+- \(FHu_R\): the same row reads the LINE-carried arrival, in the line form: a regular source's visibility map, the deposit the lamp end already made kept by where it arrived, or a connection from the camera's side. These are quadratures of one integral.
+Every arrival is in exactly one carrier, so the last two terms have no gap and no double count. This replaces the classes by the number of smoothing events of (ACCT).
+The look-up errs by (COV) with the row's weights in the place of \(k\): the covariance, inside each entry, of the reader's weights with the light. Reading through a reconstruction, a convex combination of the values of neighbouring entries of one part (non-negative weights that sum to one, in position and in direction), keeps a constant a constant and never reads above the largest value; it changes the representation term of the read only.
