@@ -6,22 +6,43 @@
 
 namespace bolt {
 
+    namespace {
+
+        long long segments_of(const ReadStats& s) {
+            return static_cast<long long>(s.steps) + s.bare_steps + s.empty_stretches + s.connections +
+                   s.map_unsure;
+        }
+
+        // The field's look-ups of a read (an in-entry's, a table's, a row's, a lamp map's answer): ONE
+        // booking, the class "look-ups"; the multiply-adds of the rows' entries are the matrix class.
+        long long lookups_of(const ReadStats& s) {
+            return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked;
+        }
+
+    }  // namespace
+
+    ReadSegments read_segments(const ReadCost& read) {
+        return {segments_of(read.built), segments_of(read.stats)};
+    }
+
     StageCost read_row(const ReadCost& read) {
-        const ReadStats& s = read.stats;
+        ReadStats s = read.stats;
+        s.add(read.built);
         StageCost row;
         row.name = "read";
         row.lines = read.primary_lines + s.lattice_lines + s.connections;
-        row.segments = s.steps;
+        row.segments = read_segments(read).total();
         row.events = s.camera_events + s.reader_events;
         row.draws = s.lattice_lines + s.reader_events;
-        row.matrices.push_back(
-            {"reads of the field (in-entries, out-fields, rows)", 0, 0,
-             static_cast<OpCount>(s.reads + s.table_reads + s.row_reads)});
+        // The rows' entries are the read's matrix multiply-adds; the field's look-ups are the class
+        // table's own column and are in the note.
+        row.matrices.push_back({"rows' entries", 0, 0, static_cast<OpCount>(s.row_entries)});
         row.seconds = read.seconds;
         row.note = "primary lines " + std::to_string(read.primary_lines) + ", lattice lines " +
                    std::to_string(s.lattice_lines) + ", connections " +
                    std::to_string(s.connections) + " (blocked " + std::to_string(s.blocked) +
-                   "), refused " + std::to_string(s.refused);
+                   "), refused " + std::to_string(s.refused) + ", look-ups of the field " +
+                   std::to_string(lookups_of(s));
         settle_cost(row);
         return row;
     }
@@ -175,6 +196,7 @@ namespace bolt {
             OpCount segments_space = 0, segments_pixel = 0, lookups_space = 0, lookups_pixel = 0;
             OpCount stored = 0;
             bool per_pixel = false, cacheable = true;
+            bool mixed = false;  // the TOTAL row: it adds rows of every kind
 
             OpCount combined() const {
                 return W_RASTER * raster + W_VECTOR * vector + W_EVENT * events + W_DRAW * draws +
@@ -210,7 +232,8 @@ namespace bolt {
             std::fprintf(out,
                          "%-26s %-9s %-9s %12" PRId64 " %14" PRId64 " %11" PRId64 " %11" PRId64 " %14" PRId64
                          " %13" PRId64 " %13" PRId64 " %11" PRId64 " %11" PRId64 " %13" PRId64 " %16" PRId64 "\n",
-                         r.name.c_str(), r.per_pixel ? "PER PIXEL" : "FIXED", r.cacheable ? "cacheable" : "not",
+                         r.name.c_str(), r.mixed ? "ALL" : r.per_pixel ? "PER PIXEL" : "FIXED",
+                         r.mixed ? "mixed" : r.cacheable ? "cacheable" : "not",
                          r.raster, r.vector, r.events, r.draws, r.madds, r.segments_space, r.segments_pixel,
                          r.lookups_space, r.lookups_pixel, r.stored, r.combined());
         }
@@ -224,6 +247,19 @@ namespace bolt {
         }
         if (read) {
             const ReadStats& s = read->stats;
+            const ReadStats& b = read->built;
+            // The gather's build: made once for the frame (SPACE) from the camera's size, so not
+            // cacheable across cameras: its raster cells, its events and draws, its look-ups, its segments.
+            ClassRow build;
+            build.name = "read: gather build";
+            build.raster = b.gather_raster_cells;
+            build.events = b.camera_events + b.reader_events;
+            build.draws = b.lattice_lines + b.reader_events;
+            build.madds = b.row_entries;
+            build.lookups_space = lookups_of(b);
+            build.segments_space = segments_of(b);
+            build.cacheable = false;
+            rows.push_back(build);
             // The read's four rows, all PER PIXEL and not cacheable (they read the camera): its raster
             // (the camera's pencil: a lattice point a pixel), its events and the lines drawn at them,
             // its look-ups (the field's reads and the lamps' maps' answers; the row entries are
@@ -237,11 +273,11 @@ namespace bolt {
             events.draws = s.lattice_lines + s.reader_events;
             ClassRow lookups;
             lookups.name = "read: look-ups";
-            lookups.lookups_pixel = s.reads + s.table_reads + s.row_reads + s.map_asked;
+            lookups.lookups_pixel = lookups_of(s);
             lookups.madds = s.row_entries;
             ClassRow lines;
             lines.name = "read: lines";
-            lines.segments_pixel = s.steps;
+            lines.segments_pixel = segments_of(s);
             for (ClassRow* r : {&raster, &events, &lookups, &lines}) {
                 r->per_pixel = true;
                 r->cacheable = false;
@@ -272,7 +308,7 @@ namespace bolt {
             total.lookups_pixel += r.lookups_pixel;
             total.stored += r.stored;
         }
-        total.per_pixel = false;
+        total.mixed = true;
         print_class_row(out, total);
         std::fprintf(out,
                      "conversion to one vector operation (a multiply-add on a three-vector): raster cell %" PRId64
@@ -284,17 +320,21 @@ namespace bolt {
         std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "FIXED", sums[0][0], sums[0][1]);
         std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "PER PIXEL", sums[1][0],
                      sums[1][1]);
-        // The last line: the frame's segments against path tracing's at one sample a pixel for the
-        // same picture, with the mean events a pixel of the walks the reader made.
+        // The last line: the frame's segments (the stages' and the read's, SPACE and PIXEL) against path
+        // tracing's at one sample a pixel for the same picture. Path tracing's count is DERIVED from the
+        // read's own counted events a pixel (the pixels' walks: camera, reader, look-up and fall-back
+        // events), two segments an event, never from the frame's.
         const OpCount frame_segments = total.segments_space + total.segments_pixel;
         if (read && read->pixels > 0) {
             const ReadStats& s = read->stats;
             const OpCount events = s.camera_events + s.reader_events + s.lookup_events + s.fallback_events;
+            // (camera + reader + look-up + fall-back: the read's own counts of the pixels' walks.)
             const Real mean_events = static_cast<Real>(events) / static_cast<Real>(read->pixels);
             const Real path_segments = 2.0 * mean_events * static_cast<Real>(read->pixels);
             std::fprintf(out,
-                         "AGAINST PATH TRACING at 1 sample a pixel: %ld pixels x %.3f mean events a pixel (the reader's own count: "
-                         "%" PRId64 " events) x 2 (a chain segment and a connection an event) = %.0f segments; the frame: %" PRId64
+                         "AGAINST PATH TRACING at 1 sample a pixel, derived from the READ's own counted events (camera, reader, "
+                         "look-up and fall-back events of the pixels' walks, not the frame's): %ld pixels x %.3f mean events a pixel "
+                         "(%" PRId64 " events) x 2 (a chain segment and a connection an event) = %.0f segments; the frame: %" PRId64
                          " SPACE + %" PRId64 " PIXEL = %" PRId64 " segments%s\n",
                          read->pixels, mean_events, events, path_segments, total.segments_space, total.segments_pixel,
                          frame_segments,

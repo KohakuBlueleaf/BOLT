@@ -27,6 +27,9 @@ namespace bolt {
         long connections = 0, blocked = 0;
         // Answers asked in all, and by the lines that find the reader's own light.
         long steps = 0, bare_steps = 0;
+        // The stretches of a line through the empty space between regions (each a segment of the line
+        // with no region's answer): counted at the run's own and at the reader's own light's lines.
+        long empty_stretches = 0;
         // The refused candidates by the cell whose in-entry they would have read: those
         // the direction term alone refuses (w D_dir > e L(p) in a channel) and the rest
         // (the position term).
@@ -98,6 +101,7 @@ namespace bolt {
             blocked += o.blocked;
             steps += o.steps;
             bare_steps += o.bare_steps;
+            empty_stretches += o.empty_stretches;
             cut_by_weight += o.cut_by_weight;
             cut_by_count += o.cut_by_count;
             lookup_events += o.lookup_events;

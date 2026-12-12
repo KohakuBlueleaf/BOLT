@@ -12,17 +12,33 @@ namespace bolt {
     // What a picture's read counted, given to the table as its own row: the primary lines
     // (the camera's, a pixel's samples) and the read's stats.
     struct ReadCost {
+        // What the pixels' own walks counted (PIXEL: grows with the pixels).
         ReadStats stats;
+        // What the gather's build counted (SPACE: made once for the frame, the rasters' cells and
+        // fragments and the lines taken from them), the reader's gather_stats().
+        ReadStats built;
         long primary_lines = 0;
         // The pixels of the picture (what the PER PIXEL rows of the class table grow with).
         long pixels = 0;
         Real seconds = 0.0;
     };
 
-    // The row of a read: lines = primary + lattice lines + connections, segments = the
-    // answers asked, events = the camera's and the lattices' events, draws = the lines drawn
-    // at them; the reads of the field as one value each.
+    // The row of a read (the pixels' walks and the gather's build together): lines = primary +
+    // lattice lines + connections, segments = read_segments (SPACE and PIXEL), events = the
+    // camera's and the lattices' events, draws = the lines drawn at them, the matrix multiply-adds
+    // the rows' entries; the field's look-ups are the class table's column and are in the note.
     StageCost read_row(const ReadCost& read);
+
+    // Every line segment the read makes, each once, by class: SPACE (the gather's build: once a frame)
+    // and PIXEL (the pixels' walks: grows with the pixels). A segment is a cell's answer to a line
+    // (steps, and the answers of the reader's own light's lines), a stretch through the empty space
+    // between regions, a connection, and a look-up of a lamp's map that was not sure and resolved by a
+    // line. The same sum is what the cost file, the SUMMARY line and the class table print.
+    struct ReadSegments {
+        long long space = 0, pixel = 0;
+        long long total() const { return space + pixel; }
+    };
+    ReadSegments read_segments(const ReadCost& read);
 
     // Makes a row whole, once, as the frame closes it: the faces the lines' steps tested
     // (the channels) are booked as a geometric operation, and the multiply-adds and the

@@ -507,6 +507,7 @@ namespace bolt {
         };
         for (;;) {
             if (p.at == Packet::At::EMPTY) {
+                st.empty_stretches += 1;
                 CarrierHit h;
                 if (p.leaves || !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h)) {
                     // A line that has left every region is the empty space's: its ray
@@ -773,16 +774,19 @@ namespace bolt {
             // A camera event whose answer has a row, in the read by look-up: the row stands for
             // the event's field part (no lattice of lines is drawn), the line-carried arrival at
             // it is taken by the realisation asked.
-            const bool lookup_event = r.lookup && !lookup_row.items.empty() &&
-                                      (r.fragment ? p.fragment_root || p.pushes >= r.pass
-                                                  : pushing ? p.pushes >= options_.push : camera_event);
+            // The event is one the row is to read (not an integrating event that still pushes its
+            // weight through lines).
+            const bool reads_here = r.lookup && (r.fragment ? p.fragment_root || p.pushes >= r.pass
+                                                            : pushing ? p.pushes >= options_.push : camera_event);
+            const bool lookup_event = reads_here && !lookup_row.items.empty();
             RowRead rr;
             if (lookup_event) {
                 rr = read_row(lookup_row, cell, a, *in_.solution);
                 if (r.tally != nullptr) {
                     r.tally->row_sum = r.tally->row_sum + p.share * rr.arrival_weight;
                 }
-            } else if (r.lookup && camera_event) {
+            } else if (reads_here && camera_event) {
+                // Counted only where the row is to be read and the cell has none: a line is made then.
                 st.fallback_events += 1;
                 bump(st.fallback_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
                 if (r.tally != nullptr) {
@@ -1062,7 +1066,12 @@ namespace bolt {
                     sum = sum + run(unit, r, true);
                 }
                 lref = Dp + (1.0 / (static_cast<Real>(g) * g)) * sum;
+                // The reader's own light's lines are lines of the read: their answers, empty stretches and
+                // connections are kept (the bare run's counts go into the run's).
                 r.stats->bare_steps += r.scratch.steps;
+                r.stats->empty_stretches += r.scratch.empty_stretches;
+                r.stats->connections += r.scratch.connections;
+                r.stats->blocked += r.scratch.blocked;
                 r.scratch = ReadStats{};
             }
             for (Packet& q : lines) {

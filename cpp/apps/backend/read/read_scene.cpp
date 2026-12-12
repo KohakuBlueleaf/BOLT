@@ -4,46 +4,12 @@
 // arrival by the lamp end's maps, the deposit or connections) or by lines (the earlier read),
 // with beside the picture the size each class of its error is predicted to have, per pixel.
 // Usage: read_scene [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]
-// Keys (every count is an argument; the first line printed has the values taken):
-//   out=DIR          where the files go (default: the build's out folder)
-//   tag=NAME         added to the file names
-//   read=lookup|lines  the read (default lookup)
-//   arrival=map|deposit|connect  the line-carried arrival at a row (default map)
-//   push=K           the read's expansion count (default 1 with read=lookup: the pixel's weight goes through K
-//                    integrating events before a solved value is read; 0 the row of the camera's own event)
-//   gather=raster|lines  how the expanded read takes a camera event's field part (default raster: the frame's
-//                    fixed lattice of directions, one layered parallel raster a direction, the light of each
-//                    fragment made once; lines: a lattice of lines carried to their next event, the reference)
-//   gk=N             the lattice of directions: N x N nodes on each face of the direction cube (default 4: 96 nodes)
-//   gr=N             the raster's cells a side (default 0: the footprint of the median pixel, 64 to 256)
-//   nodes=M          the points the gather is evaluated at: 0 every pixel's own point (default); M a lattice of
-//                    M x M points on a visible patch interpolated to the pixels
-//   recon=1|0|2      the reconstruction: 1 (default) with the limited linear extrapolation at a part's edge, 0 one value an
-//                    entry, 2 the reconstruction with the edge held (for comparison)
-//   lat=N            lines a pixel side (N x N regular lines a pixel; default 1)
-//   reps=N           repetitions of the parts made by lines with a random number (default 4)
-//   cammap=raster|lines  the realisation of the camera's map (default raster)
-//   arrangement=1    SCENE is a hand-written arrangement (room_product, room_field_only, ...)
-//   compare=1        also the camera's map by lines and the identity against it
-//   e, g, gd         the lines read's boundary rule, its lattice at an event, the lattice of
-//                    points a source (defaults 0.02, 4, 4); samples (read=lines: default 16)
-//   kind=formula|lines  the kind of the regions' cells (default formula; lines: the line-built kind for every region), lu
-//   share=needed|field|rays  the ray share of the lines at an exit (default needed; rays with read=lines and
-//                    e=0 is path tracing by the cells, the baseline: THE REFERENCE)
-//   batch=B          read=lines: the run's keyed shifts are batch B's; the picture is written
-//                    with its sample count and per-pixel sums of squares (read_combine averages
-//                    the batches into one reference with its standard error by pixel)
-//   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
-//   skyd=D           the sky's lattice of parallel pencils: 2 D^2 directions (default 8; 0: its lines)
-//   lp, ld, lu       the formula kind's lattice (its regular lines and the law's numbers), the
-//                    builder's for the line-built kind; ep=P the kind's emitters are P x P cone
-//                    pencils a piece (default 2; 0: lines); efield=1 the kind's emitters are
-//                    carried by the field instead (the cheap setting)
-//   field_sources=0|1|2  the carrier of a source that has both forms, as solve_truth's key of the
-//                    same name: 0 the cell's own (default), 1 its field form for all (no lamp
-//                    line is drawn for them), 2 its lines for all
-//   n, K, hm, s, lp, ld, lamp, lampd, rounds, events, steps, stream: as render_scene
+// Keys: the table below (key_table) is the one list: the parser, the refusal of an unknown key, the usage
+// text and the keys printed on the `counts:` and the SUMMARY lines all read it, each key with its default as
+// parsed. An unknown key, an integer key that is not an integer and a key with no effect in the chosen read are
+// refused. `read_scene` with no argument prints the usage.
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -51,14 +17,17 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/carry/rays_from_field.hpp"
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
@@ -90,6 +59,125 @@ namespace {
         return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
     }
 
+    // A key of the program: its name, its type (i integer, r real, w word), its default as parsed (the text
+    // the parser takes when the key is not given) and what it does.
+    struct KeyInfo {
+        std::string name;
+        char type;
+        std::string value;
+        std::string doc;
+    };
+
+    std::string text_of(long v) { return std::to_string(v); }
+
+    // `lookup_read`: the default of push depends on the read (1 with read=lookup, 0 with read=lines).
+    std::vector<KeyInfo> key_table(bool lookup_read) {
+        const FieldBuildCounts build{};
+        const KindChoice kind{};
+        const FrameCounts frame{};
+        const EmitterPointCounts emitter{};
+        return {
+            {"out", 'w', BOLT_OUT_DIR, "where the files go"},
+            {"tag", 'w', "", "added to the file names"},
+            {"read", 'w', "lookup", "lookup | lines: the read"},
+            {"arrival", 'w', "map", "map | deposit | connect: the line-carried arrival at a row (read=lookup)"},
+            {"push", 'i', lookup_read ? "1" : "0",
+             "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
+            {"gather", 'w', "raster",
+             "raster | lines: how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference)"},
+            {"gk", 'i', "4", "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
+            {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
+            {"nodes", 'i', "0",
+             "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels"},
+            {"patch", 'i', "16", "the split of a visible patch's per-patch list"},
+            {"edge", 'i', "1", "0 | 1: the reader's edge handling of the patches"},
+            {"recon", 'i', "1",
+             "the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison)"},
+            {"lat", 'i', "1", "lines a pixel side: N x N regular lines a pixel (read=lookup)"},
+            {"reps", 'i', "4", "repetitions of the parts made by lines with a random number (read=lookup)"},
+            {"cammap", 'w', "raster", "raster | lines: the realisation of the camera's map (read=lookup)"},
+            {"arrangement", 'i', "0", "1: SCENE is a hand-written arrangement (room_product, room_field_only, ...)"},
+            {"compare", 'i', "0", "1: also the camera's map by lines and the identity against it (read=lookup)"},
+            {"e", 'r', "0.02", "the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells)"},
+            {"g", 'i', "4", "the lines read's lattice at an event"},
+            {"gd", 'i', "4", "the lattice of points a source"},
+            {"samples", 'i', "16", "samples a pixel (read=lines)"},
+            {"kind", 'w', "formula", "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
+            {"share", 'w', "needed", "needed | field | rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells)"},
+            {"batch", 'i', "0", "the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines)"},
+            {"ref", 'w', "", "a reference picture BASE.npy and BASE_error.npy of the same size"},
+            {"cam", 'w', "", "ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical)"},
+            {"skyd", 'i', text_of(kind.sky_d), "the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines)"},
+            {"lp", 'i', text_of(build.l_p), "the builder's and the formula kind's regular lines a side"},
+            {"ld", 'i', text_of(build.l_d), "the builder's and the formula kind's directions a side"},
+            {"lu", 'i', text_of(kind.lattice.l_u), "the formula kind's law's lattice"},
+            {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
+            {"efield", 'i', "0", "1: the kind's emitters are carried by the field instead (the cheap setting)"},
+            {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
+            {"tent", 'i', "1", "1: the direction tent of the formula kind"},
+            {"field_sources", 'i', "0", "0 the cell's own carrier of a source with both forms, 1 its field form for all, 2 its lines for all"},
+            {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
+            {"K", 'i', "4", "the bins a face side (as render_scene)"},
+            {"hm", 'i', text_of(8), "the hand-over's lattice m"},
+            {"lamp", 'i', "0", "lines of the lamp end (0: its own rule)"},
+            {"lampd", 'i', "16", "the lamp end's direction side"},
+            {"rounds", 'i', "2000", "the solve's most rounds"},
+            {"events", 'i', "0", "the walks' events (0: the cut of the scene's largest albedo)"},
+            {"steps", 'i', "0", "the walks' segments (0: 4 x events)"},
+            {"stream", 'i', "11", "the run's random stream"},
+            {"eshare", 'r', "0", "the lamp end's ray share of an event with a row"},
+            {"edepth", 'i', "1", "the events of one line the lamp end's ray share is taken at"},
+            {"ejoin", 'i', text_of(static_cast<long>(emitter.join * 100.0 + 0.5)), "the emitter points' join, in hundredths"},
+            {"emax", 'i', text_of(frame.emitter.max_points), "the most points an emitting piece has a side"},
+            {"diag", 'i', "0", "1: print where the relation G lands on private unknowns"},
+            {"cost", 'i', "0", "1: print the stage table of the frame as well as the class table"},
+        };
+    }
+
+    // Keys that change only what is printed or where it goes, not the picture or the counts.
+    bool result_free(const std::string& k) {
+        return k == "out" || k == "tag" || k == "ref" || k == "cost" || k == "diag" || k == "compare";
+    }
+
+    bool parse_integer(const std::string& s, long* out) {
+        if (s.empty()) {
+            return false;
+        }
+        char* end = nullptr;
+        errno = 0;
+        const long v = std::strtol(s.c_str(), &end, 10);
+        if (errno != 0 || end != s.c_str() + s.size()) {
+            return false;
+        }
+        *out = v;
+        return true;
+    }
+
+    bool parse_real(const std::string& s, double* out) {
+        if (s.empty()) {
+            return false;
+        }
+        char* end = nullptr;
+        errno = 0;
+        const double v = std::strtod(s.c_str(), &end);
+        if (errno != 0 || end != s.c_str() + s.size()) {
+            return false;
+        }
+        *out = v;
+        return true;
+    }
+
+    void print_usage(std::FILE* out, const char* program, const std::vector<KeyInfo>& table) {
+        std::fprintf(out, "usage: %s [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]\nkeys (default as parsed):\n", program);
+        for (const KeyInfo& k : table) {
+            std::fprintf(out, "  %s=%s  %s\n", k.name.c_str(), k.value.c_str(), k.doc.c_str());
+        }
+    }
+
+    // The keys that have no effect with read=lines, and the one with read=lookup.
+    const char* const DEAD_WITH_LINES[] = {"push", "arrival", "recon", "lat", "reps", "cammap", "compare", "gather", "gk", "gr", "nodes"};
+    const char* const DEAD_WITH_LOOKUP[] = {"samples"};
+
     Scene load_scene(const std::string& name, int width, int height) {
         const std::vector<std::string> kit = kit_scene_names();
         const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
@@ -112,31 +200,66 @@ int main(int argc, char** argv) {
             positional.push_back(argv[k]);
         }
     }
+    const bool lookup_default = !(keys.count("read") && keys["read"] == "lines");
+    const std::vector<KeyInfo> table = key_table(lookup_default);
     if (positional.size() != 3) {
-        std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT [key=value ...]\n", argv[0]);
+        print_usage(stderr, argv[0], table);
+        return 2;
+    }
+    const auto info = [&](const std::string& k) -> const KeyInfo& {
+        for (const KeyInfo& i : table) {
+            if (i.name == k) {
+                return i;
+            }
+        }
+        throw std::logic_error("read_scene: the key " + k + " is not in the key table");
+    };
+    // Every key given is known and has the form of its type.
+    for (const auto& given : keys) {
+        const KeyInfo* found = nullptr;
+        for (const KeyInfo& i : table) {
+            found = i.name == given.first ? &i : found;
+        }
+        long iv = 0;
+        double rv = 0.0;
+        if (found == nullptr) {
+            std::fprintf(stderr, "unknown key '%s'\n", given.first.c_str());
+            print_usage(stderr, argv[0], table);
+            return 2;
+        }
+        if ((found->type == 'i' && !parse_integer(given.second, &iv)) ||
+            (found->type == 'r' && !parse_real(given.second, &rv))) {
+            std::fprintf(stderr, "the key %s is %s: '%s' is not\n", given.first.c_str(),
+                         found->type == 'i' ? "an integer" : "a number", given.second.c_str());
+            return 2;
+        }
+    }
+    long width_value = 0, height_value = 0;
+    if (!parse_integer(positional[1], &width_value) || !parse_integer(positional[2], &height_value) ||
+        width_value < 1 || height_value < 1) {
+        std::fprintf(stderr, "WIDTH and HEIGHT are integers of 1 or more\n");
         return 2;
     }
     const std::string name = positional[0];
-    const int width = std::atoi(positional[1].c_str());
-    const int height = std::atoi(positional[2].c_str());
-    const auto key = [&](const char* k, long fallback) {
+    const int width = static_cast<int>(width_value);
+    const int height = static_cast<int>(height_value);
+    const auto text = [&](const char* k) {
         const auto it = keys.find(k);
-        return it == keys.end() ? fallback : std::atol(it->second.c_str());
+        return it == keys.end() ? info(k).value : it->second;
     };
-    const auto word = [&](const char* k, const char* fallback) {
-        const auto it = keys.find(k);
-        return it == keys.end() ? std::string(fallback) : it->second;
-    };
-    const std::string read = word("read", "lookup");
-    const std::string arrival = word("arrival", "map");
-    const std::string cammap = word("cammap", "raster");
-    const std::string share_name = word("share", "needed");
-    const std::string gather_name = word("gather", "raster");
+    const auto key = [&](const char* k) { return std::atol(text(k).c_str()); };
+    const auto real = [&](const char* k) { return std::atof(text(k).c_str()); };
+    const auto word = [&](const char* k) { return text(k); };
+    const std::string read = word("read");
+    const std::string arrival = word("arrival");
+    const std::string cammap = word("cammap");
+    const std::string share_name = word("share");
+    const std::string gather_name = word("gather");
     if (gather_name != "raster" && gather_name != "lines") {
         std::fprintf(stderr, "gather is raster or lines\n");
         return 2;
     }
-    if (key("nodes", 0) < 0 || key("nodes", 0) == 1) {
+    if (key("nodes") < 0 || key("nodes") == 1) {
         std::fprintf(stderr, "nodes is 0 (every pixel's own point) or M >= 2 (an M x M lattice on each patch)\n");
         return 2;
     }
@@ -149,31 +272,45 @@ int main(int argc, char** argv) {
         return 2;
     }
     const bool lookup = read == "lookup";
+    if (word("kind") != "formula" && word("kind") != "lines") {
+        std::fprintf(stderr, "kind is formula or lines\n");
+        return 2;
+    }
+    // A key with no effect in the chosen read is refused, not accepted and ignored.
+    for (const char* dead : lookup ? std::vector<const char*>(std::begin(DEAD_WITH_LOOKUP), std::end(DEAD_WITH_LOOKUP))
+                                   : std::vector<const char*>(std::begin(DEAD_WITH_LINES), std::end(DEAD_WITH_LINES))) {
+        if (keys.count(dead)) {
+            std::fprintf(stderr, "the key %s has no effect with read=%s\n", dead, read.c_str());
+            return 2;
+        }
+    }
+    // The empty space's table is made with this many sub-directions a side; nothing in the program reads the
+    // count back (the table's rule is the adaptive one of the cells), so it is not a key.
+    constexpr int TABLE_S = 8;
     // recon=0: one value an entry; 1 (default): the reconstruction with the limited linear extrapolation at a
     // part's edge; 2: the reconstruction with the edge held (the comparison).
-    const int recon_value = static_cast<int>(key("recon", 1));
+    const int recon_value = static_cast<int>(key("recon"));
     const bool recon = recon_value != 0;
-    const int lat = static_cast<int>(key("lat", 1)), reps = static_cast<int>(key("reps", 4));
-    const Real e = keys.count("e") ? static_cast<Real>(std::atof(keys["e"].c_str())) : Real(0.02);
-    const int g = static_cast<int>(key("g", 4)), gd = static_cast<int>(key("gd", 4));
-    const int samples = static_cast<int>(key("samples", 16));
-    const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
-    const int hm = static_cast<int>(key("hm", 8)),
-              s = static_cast<int>(key("s", 8));
-    const int lp = static_cast<int>(key("lp", FieldBuildCounts().l_p)),
-              ld = static_cast<int>(key("ld", FieldBuildCounts().l_d));
-    const long lamp_lines = key("lamp", 0);
-    const int lamp_d = static_cast<int>(key("lampd", 16));
-    const int rounds = static_cast<int>(key("rounds", 2000));
-    const long batch = key("batch", 0);
+    const int lat = static_cast<int>(key("lat")), reps = static_cast<int>(key("reps"));
+    const Real e = static_cast<Real>(real("e"));
+    const int g = static_cast<int>(key("g")), gd = static_cast<int>(key("gd"));
+    const int samples = static_cast<int>(key("samples"));
+    const int n = static_cast<int>(key("n")), K = static_cast<int>(key("K"));
+    const int hm = static_cast<int>(key("hm"));
+    const int lp = static_cast<int>(key("lp")),
+              ld = static_cast<int>(key("ld"));
+    const long lamp_lines = key("lamp");
+    const int lamp_d = static_cast<int>(key("lampd"));
+    const int rounds = static_cast<int>(key("rounds"));
+    const long batch = key("batch");
     const std::uint64_t stream =
-        static_cast<std::uint64_t>(key("stream", 11) + 7919 * batch);
+        static_cast<std::uint64_t>(key("stream") + 7919 * batch);
     const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS
                                 : share_name == "needed" ? ShareSetting::NEEDED : ShareSetting::ALL_FIELD;
-    const std::string out_dir = word("out", BOLT_OUT_DIR);
+    const std::string out_dir = word("out");
     std::filesystem::create_directories(out_dir);
     const std::string tag = keys.count("tag") ? "_" + keys["tag"] : "";
-    const std::string stem = std::filesystem::path(name).stem().string() + (key("arrangement", 0) ? "_arr" : "");
+    const std::string stem = std::filesystem::path(name).stem().string() + (key("arrangement") ? "_arr" : "");
     const std::string base =
         out_dir + "/" + stem + "_" + read + (lookup ? "_" + arrival + (recon_value == 1 ? "" : recon_value == 0 ? "_norecon" : "_held") : "") + tag +
         (keys.count("batch") ? "_b" + std::to_string(batch) : "");
@@ -182,19 +319,19 @@ int main(int argc, char** argv) {
     // a hand-written arrangement of the unified cells (handmade/arrangements.hpp: a cell with a
     // row on a product, a cell that gives the field only, ...).
     auto t0 = Clock::now();
-    const bool arrangement = key("arrangement", 0) != 0;
+    const bool arrangement = key("arrangement") != 0;
     std::shared_ptr<const Scene> scene;
     CarryCamera camera;
     std::vector<UnifiedCell> cells;
     std::size_t region_count = 0;
-    int events = static_cast<int>(key("events", 0)), steps = static_cast<int>(key("steps", 0));
+    int events = static_cast<int>(key("events")), steps = static_cast<int>(key("steps"));
     if (arrangement) {
         ArrangementCounts counts;
         counts.n = n;
         counts.K = K;
         counts.passage = {lp, ld, 4, stream};
         counts.handover_m = hm;
-        counts.table_s = s;
+        counts.table_s = TABLE_S;
         Arrangement a = make_arrangement(name, width, height, counts);
         camera = a.camera;
         for (HandmadeCell& h : a.cells) {
@@ -229,15 +366,15 @@ int main(int argc, char** argv) {
         events = events > 0 ? events : walk_cut(largest_albedo(*scene));
         steps = steps > 0 ? steps : 4 * events;
         KindChoice kind;
-        kind.formula = word("kind", "formula") != "lines";
-        kind.sky_d = static_cast<int>(key("skyd", 8));
+        kind.formula = word("kind") != "lines";
+        kind.sky_d = static_cast<int>(key("skyd"));
         kind.lattice.l_p = lp;
         kind.lattice.l_d = ld;
-        kind.lattice.l_u = static_cast<int>(key("lu", kind.lattice.l_u));
-        kind.lattice.emitter_points = static_cast<int>(key("ep", kind.lattice.emitter_points));
-        kind.lattice.emitters_in_field = key("efield", 0) != 0;
-        kind.lattice.order = static_cast<int>(key("order", 2));
-        kind.lattice.direction_tent = key("tent", 1) != 0;
+        kind.lattice.l_u = static_cast<int>(key("lu"));
+        kind.lattice.emitter_points = static_cast<int>(key("ep"));
+        kind.lattice.emitters_in_field = key("efield") != 0;
+        kind.lattice.order = static_cast<int>(key("order"));
+        kind.lattice.direction_tent = key("tent") != 0;
         UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
         std::string kinds;
         for (const std::string& k : unified.kinds) {
@@ -248,12 +385,22 @@ int main(int argc, char** argv) {
         region_count = scene->regions.size();
         cells = std::move(unified.cells);
     }
-    std::printf("counts: read %s arrival %s recon %d lat %d reps %d e %g g %d gd %d samples %d share %s "
-                "cammap %s, n %d K %d assembly m %d s %d, builder lp %d ld %d, cuts %d events %d "
-                "steps, lamp %ld lines d %d, solve %d rounds, stream %llu\n",
-                read.c_str(), arrival.c_str(), recon ? 1 : 0, lat, reps, static_cast<double>(e), g, gd,
-                samples, share_name.c_str(), cammap.c_str(), n, K, hm, s, lp, ld, events, steps,
-                lamp_lines, lamp_d, rounds, static_cast<unsigned long long>(stream));
+    // Every key that changes the result with the value taken (the given or its default), the resolved walk
+    // counts and stream in place of the 0 defaults of events and steps and of the stream's batch shift.
+    std::string effective;
+    for (const KeyInfo& k : table) {
+        if (result_free(k.name)) {
+            continue;
+        }
+        std::string v = keys.count(k.name) ? keys[k.name] : k.value;
+        v = k.name == "events" ? std::to_string(events) : k.name == "steps" ? std::to_string(steps)
+            : k.name == "stream" ? std::to_string(stream) : v;
+        if (v.empty()) {
+            continue;
+        }
+        effective += (effective.empty() ? "" : " ") + k.name + "=" + v;
+    }
+    std::printf("counts: %s\n", effective.c_str());
     if (scene) {
         std::printf("scene %s: %zu regions, %zu triangles, %zu materials, loaded %.1f s\n",
                     scene->name.c_str(), scene->regions.size(), scene->triangles.size(),
@@ -277,23 +424,23 @@ int main(int argc, char** argv) {
         lamp.max_events = events;
         lamp.max_steps = steps;
         lamp.sequence_length = 4;
-        lamp.field_sources = key("field_sources", 0);
+        lamp.field_sources = key("field_sources");
         lamp.stream = stream;
         lamp.share = share;
-        lamp.event_share = keys.count("eshare") ? static_cast<Real>(std::atof(keys["eshare"].c_str())) : Real(0.0);
-        lamp.event_depth = static_cast<int>(key("edepth", 1));
+        lamp.event_share = static_cast<Real>(real("eshare"));
+        lamp.event_depth = static_cast<int>(key("edepth"));
         FrameCounts fc;
         fc.handover_m = hm;
-        fc.table_s = s;
+        fc.table_s = TABLE_S;
         fc.builder.l_p = lp;
         fc.builder.l_d = ld;
         fc.builder.max_events = events;
         fc.builder.stream = stream;
         fc.builder.share = share;
         fc.solve.max_rounds = rounds;
-        fc.order = static_cast<int>(key("order", 2));
-        fc.emitter.join = static_cast<Real>(key("ejoin", 8)) / 100.0;
-        fc.emitter.max_points = static_cast<int>(key("emax", fc.emitter.max_points));
+        fc.order = static_cast<int>(key("order"));
+        fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
+        fc.emitter.max_points = static_cast<int>(key("emax"));
         std::vector<Stage> stages = standard_stages(lamp);
         frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
         if (frame->emitter_report.pieces > 0) {
@@ -310,14 +457,17 @@ int main(int argc, char** argv) {
                     frame->cells().size(), frame->scene().numbering.entry_count, frame->seconds,
                     frame->solution().rounds, frame->solution().last_change);
     } else {
-        assembled = std::make_unique<AssembledScene>(assemble(cells, hm, s));
-        FieldBuildCounts build;
-        build.l_p = lp;
-        build.l_d = ld;
-        build.max_events = events;
-        build.stream = stream;
-        build.share = share;
-        const Operators ops = prepare_operators(cells, *assembled, build);
+        // Path tracing by the cells: the assembly (the entries the cells are bound to) and the binding the
+        // frame does (a cell with a region and no ray part, or that gives the field part only, has the
+        // framework's table ray part on its entries); no builder runs: nothing is made to be thrown away.
+        assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
+        for (std::size_t c = 0; c < cells.size(); ++c) {
+            UnifiedCell& cell = cells[c];
+            if (cell.geometry.has_region() &&
+                (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY)) {
+                cell.rays = rays_from_field(cell, assembled->cell_entries[c]);
+            }
+        }
         std::vector<const UnifiedCell*> pointers;
         for (const UnifiedCell& c : cells) {
             pointers.push_back(&c);
@@ -327,16 +477,16 @@ int main(int argc, char** argv) {
         empty_solution.xu = empty_solution.u;
         empty_solution.in_field = empty_solution.u;
         empty_solution.products.resize(cells.size());
-        std::printf("e = 0, read=lines: the lamp side and the solve are not run (%.1f s, %ld built)\n",
-                    seconds_since(t0), ops.builds);
+        std::printf("e = 0, read=lines: the lamp side, the builder and the solve are not run (%.1f s)\n",
+                    seconds_since(t0));
     }
     const Carrier& carrier = solved ? frame->carrier() : *bare_carrier;
     const double frame_seconds = seconds_since(t0);
 
     ReadInputs inputs;
     inputs.scene = solved ? &frame->scene() : assembled.get();
-    inputs.edge = key("edge", 1) != 0;
-    inputs.patch_split = static_cast<int>(key("patch", 16));
+    inputs.edge = key("edge") != 0;
+    inputs.patch_split = static_cast<int>(key("patch"));
     inputs.solution = solved ? &frame->solution() : &empty_solution;
     if (solved) {
         for (const SourceCarrier c :
@@ -359,11 +509,11 @@ int main(int argc, char** argv) {
     options.e = e;
     options.g = g;
     options.g_direct = gd;
-    options.push = static_cast<int>(key("push", lookup ? 1 : 0));
+    options.push = static_cast<int>(key("push"));
     options.gather = gather_name == "raster" ? GatherMode::RASTER : GatherMode::LINES;
-    options.gather_k = static_cast<int>(key("gk", 4));
-    options.gather_cells = static_cast<int>(key("gr", 0));
-    options.nodes = static_cast<int>(key("nodes", 0));
+    options.gather_k = static_cast<int>(key("gk"));
+    options.gather_cells = static_cast<int>(key("gr"));
+    options.nodes = static_cast<int>(key("nodes"));
     options.max_events = events;
     options.max_steps = steps;
     options.stream = stream;
@@ -380,7 +530,7 @@ int main(int argc, char** argv) {
             return "cell " + std::to_string(c);
         }
         return c < region_count ? scene->regions[c].name : std::string("empty space");
-    };    if (solved && key("diag", 0) != 0 && frame->products.has(product::KEPT_RELATION)) {
+    };    if (solved && key("diag") != 0 && frame->products.has(product::KEPT_RELATION)) {
         // Where the light that lands as a row on a private unknown of a cell comes from the relation G
         // (formulation 9.1: field light that a cell's answer keeps on lines, then written in a row), by
         // cell: its flux, against the flux the cell's private unknowns leave.
@@ -464,7 +614,7 @@ int main(int argc, char** argv) {
                     cammap.c_str(), width * lat, height * lat, lat * lat, m.lattice_points,
                     m.triangles_submitted, m.triangles_set_aside, m.points_tested, m.points_covered,
                     m.face_triangles, m.merged_lines, m.answers, m.empty_stretches, m.cells_crossed);
-        if (key("compare", 0) != 0) {
+        if (key("compare") != 0) {
             CarryCamera fine = camera;
             fine.width = width * lat;
             fine.height = height * lat;
@@ -578,11 +728,13 @@ int main(int argc, char** argv) {
                     "%.6f, total %.6f\n", v, c, m - v - c, m);
     }
     // The cost of the picture, by class, as counts (docs/implementation.md 6): the frame's rows and the read's. The
-    // line SEGMENTS are the answers the read asked, the frame's segments and every connection (a segment each);
-    // `combined` adds the classes as counts (segments + geometric operations + multiply-adds).
+    // line SEGMENTS are every segment the read makes, each once (read_segments): the cells' answers, the stretches
+    // through the empty space, every connection and the maps' look-ups resolved by a line, SPACE (the gather's
+    // build: once a frame) apart from PIXEL (the pixels' walks); `combined` adds the classes as counts (segments +
+    // geometric operations + multiply-adds).
     ReadCost read_cost;
     read_cost.stats = stats;
-    read_cost.stats.add(reader.gather_stats());
+    read_cost.built = reader.gather_stats();
     read_cost.primary_lines = lines;
     read_cost.pixels = static_cast<long>(width) * height;
     read_cost.seconds = read_seconds;
@@ -602,12 +754,14 @@ int main(int argc, char** argv) {
             }
         }
     }
-    const long long seg_read = stats.steps + stats.bare_steps + stats.connections + stats.map_unsure;
+    const ReadSegments read_seg = read_segments(read_cost);
+    const long long seg_read = read_seg.total();
     mad += read_row_cost.multiply_adds;
     const long long combined = seg_frame + seg_read + geo + mad;
     {
         std::ofstream cost_file(base + "_cost.txt");
-        cost_file << "segments_frame " << seg_frame << "\nsegments_read " << seg_read << "\ngeometric " << geo
+        cost_file << "segments_frame " << seg_frame << "\nsegments_read " << seg_read << "\nsegments_read_space "
+                  << read_seg.space << "\nsegments_read_pixel " << read_seg.pixel << "\ngeometric " << geo
                   << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined
                   << "\ndraws " << draws + read_row_cost.draws << "\nraster_points " << raster_points
                   << "\ngather_raster_cells " << reader.gather_stats().gather_raster_cells
@@ -683,10 +837,10 @@ int main(int argc, char** argv) {
     // The one line of the run.
     std::printf("SUMMARY scene=%s read=%s arrival=%s recon=%d size=%dx%d lat=%d reps=%d n=%d K=%d lp=%d ld=%d "
                 "lamp=%ld lampd=%d share=%s batch=%ld frame_s=%.1f read_s=%.1f lines=%ld row_entries=%ld "
-                "mean=%.5f span=%.3e width=%.3e segments=%lld combined=%lld",
+                "mean=%.5f span=%.3e width=%.3e segments=%lld combined=%lld keys: %s",
                 name.c_str(), read.c_str(), lookup ? arrival.c_str() : "-", recon ? 1 : 0, width, height, lat,
                 reps, n, K, lp, ld, lamp_lines, lamp_d, share_name.c_str(), batch, frame_seconds, read_seconds,
-                lines, stats.row_entries, mean_all, mean_a, mean_b, seg_frame + seg_read, combined);
+                lines, stats.row_entries, mean_all, mean_a, mean_b, seg_frame + seg_read, combined, effective.c_str());
     if (mean_abs >= 0.0) {
         std::printf(" ref=%s mean_abs_diff=%.3e mean_diff=%+.3e", keys["ref"].c_str(), mean_abs, mean_diff);
     }
@@ -695,7 +849,7 @@ int main(int argc, char** argv) {
         // The cost of every frame by class, with the read (docs/implementation.md 6).
         print_cost_classes(stdout, *frame, &read_cost);
     }
-    if (solved && key("cost", 0) != 0) {
+    if (solved && key("cost") != 0) {
         print_cost_table(stdout, *frame);
     }
     return 0;
