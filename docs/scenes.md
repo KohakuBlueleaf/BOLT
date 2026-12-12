@@ -1,0 +1,63 @@
+# Scenes
+
+`read_scene` and the other programs that take a `SCENE` find it by name with one function
+(`load_scene`, `cpp/include/bolt/scene/named_scenes.hpp`): the toy scenes, then the scene kit (and a path
+ending `.gltf` or `.glb`), then the scenes of `scenes.hpp`. An unknown name throws and the message lists
+the known names; `known_scene_names()` returns them.
+
+## The named scenes
+
+Three families of names are built in code, with one line each in `../cpp/README.md` ("The scenes", from the
+code's own comments):
+
+- the scenes of `cpp/include/bolt/scene/scenes.hpp` (section 10 of `implementation.md`): `room`, `box`,
+  `sphere`, the lamp, mirror, glass and rough-surface scenes, `grid_K`, `furnace`;
+- the scene kit (`cpp/src/scene/kit_scenes.cpp`, `kit_complex.cpp`): the stage with its diffuse trio, the
+  materials, the cell scenes, the touching contents, the lamps without geometry, and `reading_room`, `arcade`,
+  `workshop`;
+- the toy scenes (below).
+
+The eighteen pictures of the gallery are `blog_mirror`, `blog_spheres`, `blog_bleed`, `two_boxes`,
+`two_lamps`, `steps`, `enclosure`, `big_lamp`, `small_lamp`, `blog_ladder`, the dining room from two
+cameras (a glTF file), `slit`, `three_rooms`, `blog_nextroom`, `workshop`, `arcade` and `reading_room`.
+
+A scene comes with its regions: cutting a found scene into cells is not part of the algorithm
+(`implementation.md` 1.2).
+
+## The toy scenes
+
+`cpp/include/bolt/scene/toy_scenes.hpp`: hand-made scenes of a few surfaces whose right answer is known in
+closed form. Each is run like any other scene (by `read_scene` and `read_bench`; no check program) and
+carries its closed form: the expected values are written where the scene is made and printed by the bench
+(`toy_expected(name)`).
+
+| scene | what it isolates | closed form |
+| --- | --- | --- |
+| `toy_uniform` | the furnace: a closed box whose walls emit and reflect | one radiance everywhere, `e / (1 - rho)` |
+| `toy_ramp` | a texture read at the right place | a linear ramp, `L(x) = 0.99 x E / pi` under a sun straight down |
+| `toy_narrow_beam` | a beam narrower than a bin, laid across the seams of the floor's bins | flux `I Omega` (`Omega = 2 pi (1 - cos alpha)`), reflected flux `rho I Omega`, centroid at the middle, mean squared distance to the axis `d^2 (1 - cos alpha) / cos alpha` |
+| `toy_identity_10` | an interface of two empty cells is the identity | after ten cells the same flux, centroid and mean squared distance as the beam had |
+| `toy_corner_layers` | what a gather sees at a right-angle corner, and whether it sees a layer behind the wall | first bounce `rho_F L_B F(s)`, `L_B = rho_B E / pi`, `F(s) = [atan(W/s) - (s/q) atan(W/q)] / pi`, `q = sqrt(s^2 + H^2)`; the floor's radiance lies between the first bounce and the first bounce over `1 - rho_B rho_F / 4` |
+| `toy_two_sheets` | direct light through two partly covered sheets | the direct coefficient is the product of the uncovered shares; the direct irradiance is that times the unobstructed lamp's |
+| `toy_two_sheets_mirror` | the same through a mirror: the lamp's image seen through both sheets twice | `rho_m c^2 L A cos(t_P) cos(t_L) / r^2` (`c` the coefficient) |
+| `toy_occluders_none`, `_slits`, `_overlap`, `_small_lamp` | the lit part of an area lamp seen through plates | the irradiance fraction: the lamp's area weighted by `h^2 / (h^2 + d^2)^2` over the lit part, over the same over the whole lamp (midpoint quadrature) |
+| `toy_fog_slab`, `toy_fog_sheet` | a medium that only absorbs between a camera and an emitting wall, with a closed glass slab or a thin glass sheet in the path | straight transmission `exp(-sigma (D - L))` with the slab, `exp(-sigma D)` with the sheet |
+| `toy_black_channel` | no channel is read as known where an albedo is zero | the wall's radiance is exactly `(0, 0.6, 0.6)`, the patch's exactly `0.5` in each channel |
+
+## glTF
+
+`cpp/include/bolt/scene/gltf.hpp`: a scene is read from a glTF 2.0 file (`.gltf` with its buffers, or `.glb`)
+and its **regions file** (the same path with the extension `.regions`), because glTF has no word for regions;
+the regions file may also give a camera and material overrides. What the file gives is read as follows.
+
+Read: surfaces and the node tree's transforms, the camera, the materials' base colour, metallic, roughness,
+emission, alpha mode and cutoff, base colour texture (`texCoord` 0, no transform), normal texture and its
+scale, `KHR_materials_clearcoat`, `KHR_materials_transmission`, `_ior` and `_volume`, vertex normals, and
+tangents. Images are decoded by the repository's own decoders (PNG, and baseline sequential JPEG).
+
+Refused at load, naming it: sparse accessors, morph targets, vertex colours (`COLOR_0`), skins, a primitive
+without positions, a textured material on a primitive without `TEXCOORD_0`, an extension the file requires and
+the code does not read, a file with no regions file. What is read and not used is named in the load report.
+
+Where a glTF file has no camera, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` gives one (the field of view in degrees,
+horizontal, or vertical with `v`).

@@ -242,6 +242,8 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `ld` | i | `3` | the builder's and the formula kind's directions a side |
 | `lu` | i | `4` | the formula kind's law's lattice |
 | `ep` | i | `4` | the kind's emitters are P x P cone pencils a piece (0: lines) |
+| `breport` | i | `0` | 1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part) |
+| `bsweeps` | i | `1024` | the most sweeps of the formula kind's balance of its tables |
 | `order` | i | `2` | the kind's first-moment correction order and the frame's number of corrections |
 | `tent` | i | `1` | 1: the direction tent of the formula kind |
 | `handon` | w | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |

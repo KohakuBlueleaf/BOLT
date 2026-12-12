@@ -1,9 +1,39 @@
 # docs
 
-The formulation of BOLT as reference text, and the specification of its C++ implementation.
+The formulation of BOLT as reference text, the specification of its C++ implementation, and the
+guides to the code.
+
+## Reading order
+
+**You want a picture.** [`getting_started.md`](getting_started.md) (build, render one scene, look at
+the files), then [`scenes.md`](scenes.md) for what you can render, and [`results.md`](results.md) for
+the pictures of the first version against their reference.
+
+**You want the algorithm.** [`formulation.md`](formulation.md) (the mathematics: sections 1 to 4 for
+the operator of a cell and the contract, 5 and 6 for the read-out and the finite representation, 7 for
+path tracing as a special case), then [`contract.md`](contract.md) (what a cell must answer, with the
+candidates compared), then [`architecture.md`](architecture.md) (where each part is in the code) and
+[`implementation.md`](implementation.md) (what each stage computes and by which identity it is checked).
+
+**You want to write a kind of cell.** [`architecture.md`](architecture.md), then [`cells.md`](cells.md)
+(what a kind must hand over, the shortest existing kind as an example), then section 5 of
+[`implementation.md`](implementation.md) (the unified cell) and the rules in `../CLAUDE.md`.
+
+**You want to check a claim.** [`results.md`](results.md) says how each number is made and by which
+tool; [`implementation.md`](implementation.md) section 9 lists the checks in the order the stages are
+built and section 8 the truth each stage is held against; [`limits.md`](limits.md) says what is not
+claimed. The programs and their arguments are in [`../cpp/README.md`](../cpp/README.md).
+
+## Files
 
 | file | what it holds |
 | --- | --- |
 | [`formulation.md`](formulation.md) | the mathematics the articles rest on: the interface light field, the exact reformulation \(y=MHy+s\) and its regrouping of the Neumann series, the contract (C1)-(C4) and what a cell answers, the read-out, finite representation and the cut by the first smoothing event, path tracing as a specialization, numerical consistency, and (section 9) "Two carriers in general, the one error of the field, the read by carriers". Every equation has a bold name; the articles refer to equations by these names. |
 | [`contract.md`](contract.md) | the cell contract in full: the candidate definitions K0 to K5 of what a cell must answer, the three facts each is judged by, their comparison and counts, and the checks of the cell-contract study (`../studies/cell_contract/`) with their numbers. |
 | [`implementation.md`](implementation.md) | the specification of `../cpp/`, the implementation on the CPU: what each stage computes and by which identity it is checked, from the rules that hold everywhere through the scene, ownership, the interface, the empty space, the unified cell, the solve and the read, the truth for the stages, the checks, the scenes, sharp events and the ray end's materials. It is written from the formulation; where the two disagree the formulation is right. |
+| [`getting_started.md`](getting_started.md) | prerequisites, build, the two real types and the numerics file, the programs one runs first, what a run writes and how to look at it, the cost table's columns. |
+| [`architecture.md`](architecture.md) | the chain as data flow, the answer of each kind of cell to each question of the cell contract, the folder rules. |
+| [`cells.md`](cells.md) | how a kind of cell is written. |
+| [`scenes.md`](scenes.md) | the named scenes, the toy scenes with their closed forms, what of glTF is read and what is not. |
+| [`results.md`](results.md) | the eighteen pictures against their reference and the toy scenes against their closed forms, with the method. |
+| [`limits.md`](limits.md) | known limits and the directions that follow from them. |
