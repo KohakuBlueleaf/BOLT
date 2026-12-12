@@ -59,7 +59,7 @@ namespace bolt {
         std::vector<Real> spread;
         // By entry: the mean distance the light of an out-entry travels to the pieces it lands on
         // (the landed shares of its columns' fragments weighted, along the directions): one number a
-        // column, for the pattern that survives the way (b_pos). 0 for an entry that lands nowhere.
+        // column, for the pattern that survives the way (the hand-on factor, ray_share.hpp). 0 for an entry that lands nowhere.
         std::vector<Real> distance;
         // By entry: the share that lands on a receiving face where it has no entry (a shared
         // part, a blocked set, a dropped piece): nothing from the empty space can, so this

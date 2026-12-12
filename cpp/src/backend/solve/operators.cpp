@@ -405,7 +405,7 @@ namespace bolt {
         // out-entry are averaged with the weights of the rescaled columns, and a column the landing
         // rule leaves with no field has no receivers).
         void shares_and_spreads(Operators& ops, const AssembledScene& scene,
-                                ShareSetting setting) {
+                                ShareSetting setting, HandOn hand_on) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             ops.spread.assign(n, 0.0);
@@ -425,10 +425,11 @@ namespace bolt {
                 }
             }
             // What the empty space's table hands on of the pattern: for an exposed out-entry E its
-            // landing on in-entry e, G[e <- E] x b_pos(t)^2, t the column's mean landing distance
-            // over the square root of the area of e's piece.
+            // landing on in-entry e, G[e <- E] x hand_on_factor(t^2), t the column's mean landing
+            // distance over the square root of the area of e's piece (the bound 1 by default: a
+            // free flight never raises a pattern; ray_share.hpp).
             std::vector<Real> gfac(scene.table.G.vals.size(), 0.0);
-            if (!scene.table.distance.empty()) {
+            if (hand_on != HandOn::NONE) {
                 std::vector<Real> area_in(n, 0.0);
                 for (std::size_t u = 0; u < num.in_global.size(); ++u) {
                     for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
@@ -443,11 +444,12 @@ namespace bolt {
                     if (!(area > 0.0)) {
                         continue;
                     }
-                    const Real d = scene.table.distance[static_cast<std::size_t>(scene.table.G.cols[k])];
+                    // The landing distance only the point reader's formula reads (0 where none is stored).
+                    const Real d = scene.table.distance.empty()
+                                       ? Real(0.0)
+                                       : scene.table.distance[static_cast<std::size_t>(scene.table.G.cols[k])];
                     const Real t2 = d * d / area;
-                    const Real q = t2 / (t2 + 0.5);
-                    const Real b = 1.0 - q * std::sqrt(q);
-                    gfac[k] = scene.table.G.vals[k] * b * b;
+                    gfac[k] = scene.table.G.vals[k] * hand_on_factor(hand_on, t2);
                 }
             }
             // The receivers of the out-entries: the hand-over's in-entries weighted by their
@@ -650,7 +652,7 @@ namespace bolt {
         if (counts.share == ShareSetting::NEEDED) {
             landing_rule(cells, scene, ops, carrier, channels);
         }
-        shares_and_spreads(ops, scene, counts.share);
+        shares_and_spreads(ops, scene, counts.share, counts.hand_on);
         // The second pass: the builder's cells, with the ray shares of their out-entries.
         std::map<std::tuple<const BuiltFieldPart*, std::vector<Real>, std::vector<Real>>,
                  std::shared_ptr<const FieldPart>>

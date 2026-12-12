@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -19,6 +20,44 @@ namespace bolt {
     // ALL_RAYS: r = 1 at every exit; NEEDED: the smallest r at which the field share's bias
     // is down to the noise the beam's lines carry anyway (needed_share).
     enum class ShareSetting { ALL_FIELD, ALL_RAYS, NEEDED };
+
+    // What a free flight hands on of the pattern of the light inside an entry (5.2: the receiver's
+    // unevenness the out-entry's light meets is the neighbour's own PLUS what the neighbour's light
+    // hands on to ITS receivers). The pattern's amplitude after a flight is multiplied by a gain with
+    // modulus at most 1 (a parallel bundle keeps it whole at any distance; a bundle spread over
+    // directions with density a(p) has the amplitude at spatial frequency xi multiplied by the
+    // integral of a(p) exp(-i d xi . p) dp, whose modulus is at most 1), so the DERIVED statement is
+    // the bound: a flight never raises the pattern; the factor on the spread (a square: the gain
+    // squared) is at most 1.
+    //   BOUND:        the factor is 1, the derived upper bound (the default). It can only ask for more
+    //                 rays than needed (a cost), never lose light to mixing.
+    //   NONE:         the factor is 0: only the receivers' direct spread counts (the baseline).
+    //   POINT_READER: 1 - (t^2 / (t^2 + 1/2))^(3/2), squared, t = d / sqrt(area): the relative range
+    //                 of the solid-angle density d / (d^2 + r^2)^(3/2) between the corner and the
+    //                 centre of a square seen from a POINT at height d above its centre. That is a
+    //                 point reader's geometry, NOT a law of how a pattern survives a flight (d over
+    //                 the square root of an area does not determine the gain); kept only so that one
+    //                 run can show the difference to the others.
+    enum class HandOn { BOUND, NONE, POINT_READER };
+
+    // The factor the weight of a hand-on term is multiplied by, for a flight of length d between
+    // a piece of area A: `t2` = d^2 / A (the squared distance over the area of the piece it lands
+    // on, or of the out-entry's piece for an exit's hand-on). The ONE function the empty space's
+    // table (operators.cpp) and the cells' exits (build_field.cpp) both call.
+    inline Real hand_on_factor(HandOn setting, Real t2) {
+        switch (setting) {
+        case HandOn::BOUND:
+            return 1.0;
+        case HandOn::NONE:
+            return 0.0;
+        case HandOn::POINT_READER: {
+            const Real q = t2 / (t2 + 0.5);
+            const Real b = 1.0 - q * std::sqrt(q);
+            return b * b;
+        }
+        }
+        return 1.0;
+    }
 
     // The sub-cells of an entry: its piece halved in each of its two position coordinates
     // by measure and its direction square halved in each of its two coordinates.

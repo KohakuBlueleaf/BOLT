@@ -487,7 +487,8 @@ namespace bolt {
                                               sub.direction_quarter(false, e, line.direction)) *
                                               classes +
                                           outcome] += 1.0;
-                                    // What the exits hand on of a pattern: weight x b_pos^2.
+                                    // What the exits hand on of a pattern: weight x the hand-on
+                                    // factor (ray_share.hpp: the bound 1 by default).
                                     fate.sub_cell.resize(fate.exits.size(), 0);
                                     for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
                                         const BuiltExit& ex = fate.exits[x];
@@ -495,9 +496,8 @@ namespace bolt {
                                                               entries.out_ref[static_cast<std::size_t>(ex.out)].piece)]
                                                               .area;
                                         const Real t2 = fate.reach[x] * fate.reach[x] / area;
-                                        const Real q = t2 / (t2 + 0.5);
-                                        const Real b = 1.0 - q * std::sqrt(q);
-                                        const Real carried = (ex.weight.x + ex.weight.y + ex.weight.z) / 3.0 * b * b;
+                                        const Real carried = (ex.weight.x + ex.weight.y + ex.weight.z) / 3.0 *
+                                                             hand_on_factor(counts.hand_on, t2);
                                         if (!ex.field_law) {
                                             continue;
                                         }
@@ -820,6 +820,7 @@ namespace bolt {
         w.exact(counts.l_d);
         w.exact(counts.max_events);
         w.exact(counts.stream);
+        w.exact(static_cast<int>(counts.hand_on));
         w.exact(cell.geometry.K);
         w.exact(static_cast<int>(cell.geometry.faces.size()));
         // The cell's scale: its longest face axis.
