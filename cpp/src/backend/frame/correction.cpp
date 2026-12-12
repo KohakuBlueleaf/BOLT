@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 
+#include "bolt/backend/empty/table.hpp"
 #include "bolt/backend/solve/relation.hpp"
 
 namespace bolt {
@@ -19,7 +20,26 @@ namespace bolt {
         long values = 0;
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
+            std::vector<Colour> laid = laid_in;
             values = 0;
+            // The empty space's table at second order (section 4): from the solved out-flux the flux
+            // its first moments move between the in-entries, laid on them as an extra source. The
+            // empty space's cell has no entries of its own and a callback sees only a cell's own
+            // vectors, so this is the table's (the assembled scene's), not a cell's product.
+            if (!scene.table.M.empty() &&
+                solution.u.size() >= static_cast<std::size_t>(scene.faces.entry_count())) {
+                const std::size_t ne = static_cast<std::size_t>(scene.faces.entry_count());
+                std::vector<std::array<Real, 3>> flux(ne);
+                for (std::size_t e = 0; e < ne; ++e) {
+                    flux[e] = {solution.u[e].x, solution.u[e].y, solution.u[e].z};
+                }
+                const std::vector<std::array<Real, 3>> c =
+                    second_order_correction(scene.faces, scene.table, flux);
+                for (std::size_t e = 0; e < ne; ++e) {
+                    laid[e] = laid[e] + Colour{c[e][0], c[e][1], c[e][2]};
+                }
+                values += static_cast<long>(scene.table.M.size());
+            }
             for (std::size_t c = 0; c < cells.size() && c < solution.products.size(); ++c) {
                 const auto& products = solution.products[c];
                 const auto priv = products.find(product::CORRECTION_PRIVATE);
@@ -43,7 +63,7 @@ namespace bolt {
             if (values == 0) {
                 break;  // no cell gives a correction: the field is what it was
             }
-            solution = solve(cells, ops, scene, source, laid_in, options, relation);
+            solution = solve(cells, ops, scene, source, laid, options, relation);
             multiply_adds += solution.blocks_multiply_adds * solution.rounds;
             rounds += solution.rounds;
         }

@@ -129,7 +129,9 @@ namespace bolt {
     // axes of |g| h / 2 at most the radiance), and the flux the moments move between the in-entries:
     // c_e = sum_o nu_o M[e, o] . g_o, by in-entry (entry numbering). The sum of c is 0 up to the
     // sink and the lost share's moments (the term only moves light between receivers).
-    std::vector<Real> second_order_correction(const Interface& itf, const EmptyTable& table,
-                                              const std::vector<Real>& out_flux);
+    // `out_flux` is by out-entry, a channel each; the limiter's scale is ONE for the three channels.
+    std::vector<std::array<Real, 3>> second_order_correction(
+        const Interface& itf, const EmptyTable& table,
+        const std::vector<std::array<Real, 3>>& out_flux);
 
 }  // namespace bolt
