@@ -239,6 +239,8 @@ namespace bolt {
             Vec3 origin{}, eu{}, ev{}, normal{};
             Real u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
             std::vector<std::array<Vec3, 3>> triangles;
+            // The cell's keys of those triangles, sorted (the patch's own surface for the gather's fragments).
+            std::vector<std::uint64_t> keys;
         };
         // A patch's nodes: an m x m lattice over the rectangle (corners included); a node outside the
         // patch's triangles is dropped (`valid` 0). By node and direction of the lattice: the light of the
@@ -261,10 +263,12 @@ namespace bolt {
         // The light of the next fragment beyond `x` along direction k, false where a line must be followed.
         // 0: the light of the fragment beyond; 1: the next fragment is not a terminal (the node's line is
         // followed by lines); 2: nothing lies beyond (the line leaves the scene: `escape_`, no line).
-        int fragment_beyond(int k, Vec3 x, Colour* light) const;
+        int fragment_beyond(int k, Vec3 x, Colour* light, const GatherSelf& self = GatherSelf{}) const;
         // The same on the field `f` (the coarse lattice or the finer one of the form LEVELS).
         // `reference`, when given, takes the index of the fragment the light is of (state 0).
-        int fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference = nullptr) const;
+        // `self`: the surface the point is on (its own fragments are never beyond it).
+        int fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference = nullptr,
+                               const GatherSelf& self = GatherSelf{}) const;
         // The transmittance of the straight segment from the world point x along the node's direction to the world
         // point y of a fragment of cell `target_cell`, through every cell it crosses (a medium's among them).
         Colour node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell, std::uint64_t key) const;

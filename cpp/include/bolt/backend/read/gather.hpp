@@ -9,6 +9,7 @@
 // are parallel: nothing is walked.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -67,6 +68,20 @@ namespace bolt {
         Real share = 1.0;
     };
 
+    // The surface a query point is on, by IDENTITY (never by a distance to a plane): the cell and its key of what
+    // the event met (Visibility::key: a triangle), and for a point of a patch the sorted keys of the patch's
+    // triangles of that cell. A fragment of that surface is the point's own and is never beyond it; any other
+    // fragment, a coplanar neighbour included, is beyond it only where the line from the point along the node
+    // meets its plane ahead (the depth along the QUERY LINE).
+    struct GatherSelf {
+        int cell = -1;
+        std::uint64_t key = 0;
+        const std::vector<std::uint64_t>* patch = nullptr;
+        bool holds(int c, std::uint64_t k) const {
+            return c == cell && (k == key || (patch != nullptr && std::binary_search(patch->begin(), patch->end(), k)));
+        }
+    };
+
     class GatherField {
     public:
         // The rasters of the lent triangles of `carrier`'s cells for every node, `cells` raster
@@ -102,13 +117,17 @@ namespace bolt {
         // The centre and the radius of the sphere that holds the scene's regions (without building a field).
         static void scene_bounds(const Carrier& carrier, Vec3* centre, Real* radius);
 
-        // The next fragments beyond the world point x along node k (see GatherBeyond); false:
-        // the line leaves the scene there (or the raster has nothing beyond).
-        bool beyond(int node, Vec3 x, GatherBeyond* out) const;
+        // The next fragments beyond the world point x (on the surface `self`) along node k (see GatherBeyond).
+        // 0: the four raster cells around the point's line all hold a first fragment beyond it and they are one
+        // surface (the depths along the query line within gather_blend_cells cells): the fragments and their
+        // bilinear weights are given. 2: none of the four holds anything beyond: the line leaves the scene.
+        // 1: the raster cannot prove cover and order (a cell holds nothing where another does, or two layers
+        // differ: a silhouette, an edge): the event takes the line (counted by the caller).
+        int beyond(int node, Vec3 x, const GatherSelf& self, GatherBeyond* out) const;
 
         // The exposure of node k at the world point x, `width` the node's angular width (the square root of its
         // solid angle); false: the raster has nothing beyond the point in its nearest cell.
-        bool exposure(int node, Vec3 x, Real width, GatherExposure* out) const;
+        bool exposure(int node, Vec3 x, Real width, const GatherSelf& self, GatherExposure* out) const;
 
         // Makes the passes' values the current ones (light = next).
         void commit_pass();
@@ -121,7 +140,10 @@ namespace bolt {
             std::vector<GatherFragment> fragments;
         };
         void rasterise(int node);
-        long first_in_cell(int node, int i, int j, Vec3 x, Real depth_x, bool has_want, Real want) const;
+        // The fragment of raster cell (i, j) of node k that the line from x along the node meets first: the least
+        // t = n . (p - x) / (n . d) above gather_beyond_depth of a cell over the cell's fragments that are not the
+        // point's own surface and not parallel to the line; -1 where there is none or the cell is outside the raster.
+        long first_in_cell(int node, int i, int j, Vec3 x, const GatherSelf& self, Real* t) const;
 
         std::vector<DirectionNode> nodes_;
         int cells_ = 0;

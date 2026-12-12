@@ -432,9 +432,6 @@ namespace bolt {
         // Two raster cells' fragments are one surface when their depths differ by at most this many raster
         // cells (the slope of a surface seen at up to about 72 degrees); beyond it they are not blended.
         Real gather_blend_cells;
-        // A fragment whose plane passes within this many raster cells of a point is the point's own
-        // surface, not beyond it.
-        Real gather_own_plane_cells;
         // The area lamp's direct term by the edge's position (read): a lattice line counts as usable
         // against the receiver's plane when the cosine of its angle to the plane's normal is above this
         // (a nearer-parallel line has no depth to the plane: the point's own distance is used).

@@ -2447,11 +2447,17 @@ not pushed: the chain goes on until one), the sum over the nodes of `w_c(x, d) B
 line's density toward the direction times the weight the line carries there, per unit arriving weight; `known` false where
 the cell cannot say, and then the event takes its lines: no refusal), normalised so the lattice's weights sum to the line's mass
 (the mean weight of its draws over a regular 4 x 4 lattice of its numbers) exactly. The formula kind answers from its kernel
-where the wide density part of the event is the field-law line alone. The fragment beyond `x` (`GatherField::beyond`): in the
-raster cell nearest the point's line, the first fragment whose plane is not the point's own and whose depth exceeds the point's;
-neighbouring cells (bilinear weights) contribute their fragment of the same layer only when its depth is within `gather_blend_cells` raster cells
-of it (never across a silhouette); a node that lands on a marked fragment is followed by one line from the event
-(`gather_fallback_lines`); a node whose line leaves the scene is followed by none: its light is the environment's radiance toward
+where the wide density part of the event is the field-law line alone. The fragment beyond `x` (`GatherField::beyond`): a fragment is the point's OWN only by IDENTITY (the same cell and the same key of
+what the cell's answer met: a triangle, for a point of a patch the patch's triangles; never by a distance to a plane: a point on
+one wall is near the plane of the wall it meets at a corner and that wall is beyond it); any other fragment, a coplanar neighbour
+included, is a candidate where the line from the point along the node meets its plane AHEAD, at `t = n . (p - x) / (n . d)` (the depth
+along the QUERY LINE, not the cell centre line's depth compared with the query's), the least `t` over the cell's fragments (no layer is
+skipped for another). The four raster cells around the point's line each give their first candidate; where all four hold one and the
+depths along the query line differ by at most `gather_blend_cells` cells (the slope of a surface seen at up to about 72 degrees) the
+raster proves cover and order, and the node takes the four with bilinear weights; where none holds a candidate the line leaves the
+scene (proved by all four); otherwise (a cell empty where another is not, two layers: an edge or a silhouette) the raster cannot prove
+it and the node is followed by one line from the event, counted. A node that lands on a marked fragment is followed by one line from
+the event (`gather_fallback_lines`); a node whose line leaves the scene is followed by none: its light is the environment's radiance toward
 the node where no source term of the event takes that source (a source with no `toward`), nothing otherwise.
 
 **The forms of the gather (`gform`, each tested separately; the default is `point`).** The gather is `E(x) = sum_d w_d B(y_d, d)`;

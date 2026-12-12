@@ -1095,6 +1095,8 @@ namespace bolt {
         }
         const std::vector<DirectionNode>& nodes = field_->nodes();
         const std::size_t nd = nodes.size();
+        // The surface the event is on, by identity: its own fragments are never beyond it.
+        const GatherSelf self{cell, a.visibility.key, nullptr};
         // A line from the event along `direction` with the weight `weight`, carried to its next event by the
         // read's own code (the reference realisation, one line of the lattice).
         const auto line_from = [&](Vec3 direction, Colour weight, std::uint64_t key) {
@@ -1125,7 +1127,7 @@ namespace bolt {
             }
             r.stats->gather_lookups += 1;
             long reference = -1;
-            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference);
+            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self);
             if (state[k] == 0 && has_medium_) {
                 // The line crosses a medium: the fragment's light is attenuated by the cells crossed, and each box
                 // crossed adds its in-scatter, its row weight times the box's SOLVED value (never a stored gather).
@@ -1157,7 +1159,7 @@ namespace bolt {
                 const Real width = std::sqrt(nodes[k].solid_angle);
                 GatherExposure exposure;
                 if (form == GatherForm::SHARE || options_.gather_detect == GatherDetect::MAP) {
-                    field_->exposure(static_cast<int>(k), xw, width, &exposure);
+                    field_->exposure(static_cast<int>(k), xw, width, self, &exposure);
                 }
                 if (form == GatherForm::SHARE) {
                     if (exposure.state == GatherExposure::State::SHARED &&
@@ -1247,7 +1249,7 @@ namespace bolt {
                         r.stats->gather_fine_lookups += 1;
                         Colour lq{};
                         const std::size_t fq = static_cast<std::size_t>(child[q]);
-                        const int sq = fragment_beyond_in(*fine_, child[q], xw, &lq);
+                        const int sq = fragment_beyond_in(*fine_, child[q], xw, &lq, nullptr, self);
                         if (sq == 0) {
                             *sum = *sum + (p.weight * wq) * lq;
                         } else if (sq == 2) {
@@ -1284,10 +1286,13 @@ namespace bolt {
     // takes it (the reference cell's layer, the neighbours' within the depth test). 0: the light is given; 1:
     // the node's line must be followed by lines (the reference fragment is marked: not an integrating event);
     // 2: nothing lies beyond (the line leaves the scene).
-    int Reader::fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference) const {
+    int Reader::fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference,
+                                   const GatherSelf& self) const {
         GatherBeyond beyond;
-        if (!f.beyond(k, x, &beyond)) {
-            return 2;
+        const int proof = f.beyond(k, x, self, &beyond);
+        if (proof != 0) {
+            // 2: the line leaves the scene; 1: the raster cannot prove cover and order, the event takes the line.
+            return proof;
         }
         const std::vector<GatherFragment>& frags = f.fragments(k);
         int ref = 0;
@@ -1331,8 +1336,8 @@ namespace bolt {
         return segment_transmittance(carrier_, cell, segment, y, target_cell, key);
     }
 
-    int Reader::fragment_beyond(int k, Vec3 x, Colour* light) const {
-        return fragment_beyond_in(*field_, k, x, light);
+    int Reader::fragment_beyond(int k, Vec3 x, Colour* light, const GatherSelf& self) const {
+        return fragment_beyond_in(*field_, k, x, light, nullptr, self);
     }
 
     // The weights w_c(x, d) of the gather (see Reader::gather): the cell's field-law density toward each
@@ -1486,6 +1491,7 @@ namespace bolt {
             for (const int i : group) {
                 const Tri& t = tris[static_cast<std::size_t>(i)];
                 patch.triangles.push_back(t.p);
+                patch.keys.push_back(t.key);
                 for (const Vec3& pt : t.p) {
                     const Real u = dot(pt - patch.origin, patch.eu), v = dot(pt - patch.origin, patch.ev);
                     u0 = std::min(u0, u);
@@ -1494,6 +1500,7 @@ namespace bolt {
                     v1 = std::max(v1, v);
                 }
             }
+            std::sort(patch.keys.begin(), patch.keys.end());
             patch.u0 = u0;
             patch.u1 = u1;
             patch.v0 = v0;
@@ -1548,7 +1555,7 @@ namespace bolt {
                 table.valid[node] = 1;
                 for (std::size_t k = 0; k < nd; ++k) {
                     Colour light{};
-                    const int state = fragment_beyond(static_cast<int>(k), point, &light);
+                    const int state = fragment_beyond(static_cast<int>(k), point, &light, GatherSelf{patch.cell, 0, &patch.keys});
                     if (state == 0) {
                         table.light[node * nd + k] = light;
                     } else if (state == 2) {
