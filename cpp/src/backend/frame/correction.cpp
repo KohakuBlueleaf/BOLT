@@ -42,7 +42,7 @@ namespace bolt {
                     flux[e] = {solution.u[e].x, solution.u[e].y, solution.u[e].z};
                 }
                 const std::vector<std::array<Real, 3>> c =
-                    second_order_correction(scene.faces, scene.table, flux);
+                    second_order_correction(scene.faces, scene.table, flux, &dark);
                 for (std::size_t e = 0; e < ne; ++e) {
                     laid[e] = laid[e] + Colour{c[e][0], c[e][1], c[e][2]};
                 }

@@ -287,6 +287,9 @@ namespace bolt {
             struct Fit {
                 int patch = 0;
                 Real c[2] = {0.0, 0.0};
+                // The neighbour's centroid offset in the patch's t1, t2 (for the one-sided range of
+                // the limiter).
+                Real d[2] = {0.0, 0.0};
             };
             void slope_fit(int p, std::vector<Fit>* out) const;
             // The leaving unknown of patch `r` that corresponds to the state `s` (its index in

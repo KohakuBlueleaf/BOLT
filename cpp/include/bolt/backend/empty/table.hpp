@@ -156,13 +156,17 @@ namespace bolt {
     // `out_flux` (one channel), the slope of the radiance u / nu of every out-entry (in position the
     // least-squares slope over the neighbouring pieces of the same part with the same square, one
     // sided at the part's edge and never across parts; in direction over the neighbouring squares),
-    // LIMITED so that the linear light is not negative anywhere in the entry (the sum over the four
-    // axes of |g| h / 2 at most the radiance), and the flux the moments move between the in-entries:
+    // LIMITED by the monotone limiter (core/slope_limit.hpp: the linear light stays within the range
+    // of the radiances of the entry and of the neighbours its slopes are taken from, the one-sided
+    // extrapolated range where it has neighbours on one side only), and the flux the moments move between the in-entries:
     // c_e = sum_o nu_o M[e, o] . g_o, by in-entry (entry numbering). The sum of c is 0 up to the
     // sink and the lost share's moments (the term only moves light between receivers).
     // `out_flux` is by out-entry, a channel each; the limiter's scale is ONE for the three channels.
+    // `dark` (the solve's structurally dark flags, by unknown: the entries first, so by out-entry; null:
+    // none) makes a dark entry no neighbour of a lit one and the reverse; a piece in the entry's own
+    // grid cell (a cut line inside one grid cell) is none either.
     std::vector<std::array<Real, 3>> second_order_correction(
         const Interface& itf, const EmptyTable& table,
-        const std::vector<std::array<Real, 3>>& out_flux);
+        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark = nullptr);
 
 }  // namespace bolt

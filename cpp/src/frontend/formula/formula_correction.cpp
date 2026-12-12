@@ -73,18 +73,26 @@ namespace bolt {
 
             // The values of the neighbours a stencil takes its slope from, widening the range
             // [lowest, highest] the linear light must stay inside.
-            void widen(const Colour& v, Colour* lowest, Colour* highest) {
-                *lowest = Colour{std::min(lowest->x, v.x), std::min(lowest->y, v.y), std::min(lowest->z, v.z)};
-                *highest = Colour{std::max(highest->x, v.x), std::max(highest->y, v.y), std::max(highest->z, v.z)};
+            // (`mirror`: the element has no neighbour on the other side along the axis, so the range
+            // takes the neighbour's mirror about the element too, the one-sided extrapolated range.)
+            void widen(const Colour& own, const Colour& v, bool mirror, Colour* lowest, Colour* highest) {
+                Real lo[3] = {lowest->x, lowest->y, lowest->z}, hi[3] = {highest->x, highest->y, highest->z};
+                const Real here[3] = {own.x, own.y, own.z}, value[3] = {v.x, v.y, v.z};
+                for (int c = 0; c < 3; ++c) {
+                    widen_range(here[c], value[c], mirror, &lo[c], &hi[c]);
+                }
+                *lowest = Colour{lo[0], lo[1], lo[2]};
+                *highest = Colour{hi[0], hi[1], hi[2]};
             }
 
             void widen(const Stencil& s, const std::vector<Colour>& flux, const std::vector<Real>& nu,
-                       Colour* lowest, Colour* highest) {
-                if (s.lo >= 0 && s.d_lo > 0.0) {
-                    widen(density(flux, nu, s.lo), lowest, highest);
+                       const Colour& own, Colour* lowest, Colour* highest) {
+                const bool lo = s.lo >= 0 && s.d_lo > 0.0, hi = s.hi >= 0 && s.d_hi > 0.0;
+                if (lo) {
+                    widen(own, density(flux, nu, s.lo), !hi, lowest, highest);
                 }
-                if (s.hi >= 0 && s.d_hi > 0.0) {
-                    widen(density(flux, nu, s.hi), lowest, highest);
+                if (hi) {
+                    widen(own, density(flux, nu, s.hi), !lo, lowest, highest);
                 }
             }
 
@@ -254,7 +262,7 @@ namespace bolt {
                         for (const PatchSet::Fit& f : fit) {
                             const int q = patches.neighbour_state(p, s, f.patch);
                             if (q >= 0) {
-                                l_fit_[static_cast<std::size_t>(l)].push_back({q, {f.c[0], f.c[1]}});
+                                l_fit_[static_cast<std::size_t>(l)].push_back({q, {f.c[0], f.c[1], f.d[0], f.d[1]}});
                             }
                         }
                     }
@@ -321,7 +329,7 @@ namespace bolt {
                 for (int a = 0; a < 4; ++a) {
                     const Stencil& st = in_stencil_[static_cast<std::size_t>(i)][static_cast<std::size_t>(a)];
                     g[static_cast<std::size_t>(a)] = slope_of(st, in_flux, nu_in_, own);
-                    widen(st, in_flux, nu_in_, &lowest, &highest);
+                    widen(st, in_flux, nu_in_, own, &lowest, &highest);
                 }
                 limit(own, lowest, highest, in_width_[static_cast<std::size_t>(i)].data(), 4, g.data());
             }
@@ -337,18 +345,24 @@ namespace bolt {
                     const Stencil& st = l_stencil_[static_cast<std::size_t>(l)][static_cast<std::size_t>(a)];
                     g[static_cast<std::size_t>(a)] = slope_of(st, z, nu_l_, own);
                     if (!(l_fitted_[static_cast<std::size_t>(l)] != 0 && a < 2)) {
-                        widen(st, z, nu_l_, &lowest, &highest);
+                        widen(st, z, nu_l_, own, &lowest, &highest);
                     }
                 }
                 if (l_fitted_[static_cast<std::size_t>(l)] != 0) {
                     // The patch's surface slopes: the least-squares fit over its neighbours.
                     g[0] = Colour{};
                     g[1] = Colour{};
-                    for (const auto& [q, c] : l_fit_[static_cast<std::size_t>(l)]) {
+                    const auto& fit = l_fit_[static_cast<std::size_t>(l)];
+                    std::vector<std::array<Real, 2>> offsets;
+                    for (const auto& [q, c] : fit) {
+                        offsets.push_back({c[2], c[3]});
+                    }
+                    for (std::size_t i = 0; i < fit.size(); ++i) {
+                        const auto& [q, c] = fit[i];
                         const Colour v = density(z, nu_l_, q);
                         g[0] = g[0] + c[0] * (v - own);
                         g[1] = g[1] + c[1] * (v - own);
-                        widen(v, &lowest, &highest);
+                        widen(own, v, one_sided(offsets[i], offsets), &lowest, &highest);
                     }
                 }
                 limit(own, lowest, highest, l_width_[static_cast<std::size_t>(l)].data(), PatchSet::AXES, g.data());

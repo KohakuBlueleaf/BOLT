@@ -92,10 +92,11 @@ namespace bolt {
             std::vector<std::array<Stencil, PatchSet::AXES>> l_stencil_;
             std::vector<std::array<Real, PatchSet::AXES>> l_width_;
             // By leaving state of a patch (not a box): its two surface slopes are the least-squares
-            // fit over its neighbours' states, each with the two coefficients (PatchSet::slope_fit);
+            // fit over its neighbours' states, each with the two coefficients and the two offsets
+            // (PatchSet::slope_fit);
             // the product's slots 0 and 1 are not used for it.
             std::vector<char> l_fitted_;
-            std::vector<std::vector<std::pair<int, std::array<Real, 2>>>> l_fit_;
+            std::vector<std::vector<std::pair<int, std::array<Real, 4>>>> l_fit_;
             std::vector<Entry> sx_, ex_, sz_, ez_;
             std::vector<std::vector<std::pair<int, Colour>>> bx_, bz_;
             long stored_ = 0;

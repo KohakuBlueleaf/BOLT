@@ -51,7 +51,7 @@ namespace bolt {
 
     std::vector<std::array<Real, 3>> second_order_correction(
         const Interface& itf, const EmptyTable& table,
-        const std::vector<std::array<Real, 3>>& out_flux) {
+        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark) {
         const int ne = itf.entry_count();
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<std::array<Real, 3>> correction(static_cast<std::size_t>(ne), std::array<Real, 3>{});
@@ -60,6 +60,12 @@ namespace bolt {
             shape[static_cast<std::size_t>(p)] = shape_of(itf.pieces[static_cast<std::size_t>(p)]);
         }
         const std::vector<std::vector<Neighbour>> neighbours = piece_neighbours(itf);
+        // Whether the out-entry `o` is structurally dark (no light can ever arrive: the solve's
+        // `dark`, by entry first; none given: nothing is).
+        const auto is_dark = [&](int o) {
+            return dark != nullptr && static_cast<std::size_t>(o) < dark->size() &&
+                   (*dark)[static_cast<std::size_t>(o)] != 0;
+        };
         // By out-entry: the slope (s, t, x, y) of the radiance of each channel, limited (monotone_scale,
         // core/slope_limit.hpp) by ONE scale for the three channels (so the correction does not change
         // the colour where channels differ).
@@ -77,6 +83,25 @@ namespace bolt {
             const PieceShape& me = shape[static_cast<std::size_t>(p)];
             const Real h = Real(1.0) / static_cast<Real>(K);
             for (int k = 0; k < K * K; ++k) {
+                // The neighbours the position slope is taken from: those of the same part that are
+                // neither in the entry's own grid cell (a cut line inside one grid cell: across it
+                // the light is different light by construction, 6.2) nor of the other kind of
+                // light (a structurally dark entry beside a lit one: the zero is no data of the lit
+                // light's slope, 6.4: a support never reaches through the other kind).
+                const bool dark_here = is_dark(itf.entry(p, SIDE_OUT, k));
+                std::vector<int> used;
+                std::vector<std::array<Real, 2>> offsets;
+                for (const Neighbour& nb : neighbours[static_cast<std::size_t>(p)]) {
+                    const PositionPiece& q = itf.pieces[static_cast<std::size_t>(nb.piece)];
+                    if (itf.parts[static_cast<std::size_t>(q.part)].shared || q.part != piece.part ||
+                        (q.iu == piece.iu && q.iv == piece.iv) ||
+                        is_dark(itf.entry(nb.piece, SIDE_OUT, k)) != dark_here) {
+                        continue;
+                    }
+                    const Vec2 d = shape[static_cast<std::size_t>(nb.piece)].centre - me.centre;
+                    used.push_back(nb.piece);
+                    offsets.push_back({d.x, d.y});
+                }
                 Real scale = 1.0;
                 std::array<std::array<Real, 4>, 3> g{};
                 for (int ch = 0; ch < 3; ++ch) {
@@ -85,15 +110,10 @@ namespace bolt {
                     // taken from: the linear light stays inside it (monotone_scale).
                     Real lowest = here, highest = here;
                     Real axx = 0.0, axy = 0.0, ayy = 0.0, bx = 0.0, by = 0.0;
-                    for (const Neighbour& nb : neighbours[static_cast<std::size_t>(p)]) {
-                        const PositionPiece& q = itf.pieces[static_cast<std::size_t>(nb.piece)];
-                        if (itf.parts[static_cast<std::size_t>(q.part)].shared || q.part != piece.part) {
-                            continue;
-                        }
-                        const Vec2 d = shape[static_cast<std::size_t>(nb.piece)].centre - me.centre;
-                        const Real dl = radiance(nb.piece, k, ch) - here;
-                        lowest = std::min(lowest, here + dl);
-                        highest = std::max(highest, here + dl);
+                    for (std::size_t i = 0; i < used.size(); ++i) {
+                        const Vec2 d{offsets[i][0], offsets[i][1]};
+                        const Real dl = radiance(used[i], k, ch) - here;
+                        widen_range(here, here + dl, one_sided(offsets[i], offsets), &lowest, &highest);
                         axx += d.x * d.x;
                         axy += d.x * d.y;
                         ayy += d.y * d.y;
@@ -124,15 +144,14 @@ namespace bolt {
                     }
                     const int ku = k % K, kv = k / K;
                     const auto difference = [&](bool lower, bool upper, int step) -> Real {
+                        // (a direction square of the other kind of light is no neighbour either)
+                        lower = lower && is_dark(itf.entry(p, SIDE_OUT, k - step)) == dark_here;
+                        upper = upper && is_dark(itf.entry(p, SIDE_OUT, k + step)) == dark_here;
                         if (lower) {
-                            const Real v = radiance(p, k - step, ch);
-                            lowest = std::min(lowest, v);
-                            highest = std::max(highest, v);
+                            widen_range(here, radiance(p, k - step, ch), !upper, &lowest, &highest);
                         }
                         if (upper) {
-                            const Real v = radiance(p, k + step, ch);
-                            lowest = std::min(lowest, v);
-                            highest = std::max(highest, v);
+                            widen_range(here, radiance(p, k + step, ch), !lower, &lowest, &highest);
                         }
                         if (lower && upper) {
                             return (radiance(p, k + step, ch) - radiance(p, k - step, ch)) / (Real(2.0) * h);

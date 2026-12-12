@@ -1494,6 +1494,7 @@ namespace bolt {
                 }
                 const std::vector<std::array<Real, 2>> coefficient = fit_coefficients(offsets);
                 Colour g[2] = {Colour{}, Colour{}};
+                const Real own_here[3] = {own.x, own.y, own.z};
                 Real lowest[3] = {own.x, own.y, own.z}, highest[3] = {own.x, own.y, own.z};
                 for (std::size_t k = 0; k < ids.size(); ++k) {
                     const Colour value = arrival[static_cast<std::size_t>(
@@ -1501,10 +1502,12 @@ namespace bolt {
                     const Colour de = value - own;
                     g[0] = g[0] + coefficient[k][0] * de;
                     g[1] = g[1] + coefficient[k][1] * de;
+                    // (a patch with neighbours on one side only along an axis has the one-sided
+                    // extrapolated range: the neighbour's value and its mirror about the patch)
+                    const bool mirror = one_sided(offsets[k], offsets);
                     const Real v[3] = {value.x, value.y, value.z};
                     for (int c = 0; c < 3; ++c) {
-                        lowest[c] = std::min(lowest[c], v[c]);
-                        highest[c] = std::max(highest[c], v[c]);
+                        widen_range(own_here[c], v[c], mirror, &lowest[c], &highest[c]);
                     }
                 }
                 // The limiter (core/slope_limit.hpp): ONE scale for the three channels (a limiter a
@@ -1550,6 +1553,8 @@ namespace bolt {
                 f.patch = ids[k];
                 f.c[0] = coefficient[k][0];
                 f.c[1] = coefficient[k][1];
+                f.d[0] = offsets[k][0];
+                f.d[1] = offsets[k][1];
                 out->push_back(f);
             }
         }
