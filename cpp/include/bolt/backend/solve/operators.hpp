@@ -31,12 +31,19 @@ namespace bolt {
         // By cell given: what the builder made of it (its exits, handed on to the entry
         // relation, and its out-entries' beams); null where `express` made the part.
         std::vector<std::shared_ptr<const BuiltFieldPart>> built;
-        // By global entry: on an out-entry, the unevenness s2 of what receives the light that
-        // leaves by it, inside the entry (the neighbour's in-entry by the hand-over, weighted
-        // by what lands there; the empty space's table where the part is exposed; 0 where the
-        // neighbour states none: a cell made by `express`); on an in-entry, the same
-        // quantity of the cell's own builder (0 where `express` made the part).
+        // By global entry: the unevenness s2 of what receives the light, inside the entry, with
+        // what the receiver hands on of the pattern (5.2): on an in-entry, s2_eff = its own s2
+        // (`spread_direct`) plus, over the out-entries its light leaves by after a field-law
+        // event, weight x b_pos^2 x the spread of what receives that out-entry's light, a fixed
+        // point iterated until its largest change is below the smallest noise of the direct
+        // estimates (`spread_sweeps` sweeps); on an out-entry, the neighbour's in-entries' s2_eff
+        // by the hand-over, weighted by what lands there, or the empty space's table's own
+        // spread where the part is exposed (what the table's receivers hand on is not added);
+        // 0 where the neighbour states none (a cell made by `express`).
         std::vector<Real> spread;
+        // By global in-entry: the direct s2 (the cell's own lines); 0 on out-entries.
+        std::vector<Real> spread_direct;
+        int spread_sweeps = 0;
         // By global out-entry (0 on in-entries): the ray share r of a line that leaves by it
         // after a field-law event, from the cell's beam there and `spread` (ray_share); for a
         // cell the builder did not make, ray_share with no beam.

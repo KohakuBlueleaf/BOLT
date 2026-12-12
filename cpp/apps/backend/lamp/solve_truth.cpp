@@ -889,6 +889,22 @@ int main(int argc, char** argv) {
                     table_positive += scene.table.spread[g] > 0.0 ? 1 : 0;
                 }
             }
+            {
+                Real eff = 0.0, direct = 0.0;
+                long counted = 0;
+                for (std::size_t c = 0; c < ops.built.size(); ++c) {
+                    if (!ops.built[c]) {
+                        continue;
+                    }
+                    for (const int g : num.in_global[c]) {
+                        eff += ops.spread[static_cast<std::size_t>(g)];
+                        direct += ops.spread_direct[static_cast<std::size_t>(g)];
+                        counted += 1;
+                    }
+                }
+                std::printf("receivers' spread with what they hand on: mean s2_eff %.4f against direct %.4f over %ld in-entries, %d sweeps\n",
+                            counted > 0 ? eff / counted : 0.0, counted > 0 ? direct / counted : 0.0, counted, ops.spread_sweeps);
+            }
             std::printf("receivers: the builder's in-entries %ld, s2 mean %.4f, noise of the pooled estimate (sd) mean %.4f, "
                         "above twice its noise %ld (%.1f %%); the empty space's out-entries %ld, s2 mean %.4f, above 0 %ld\n",
                         entries_built, entries_built > 0 ? sum / entries_built : 0.0,
@@ -993,6 +1009,19 @@ int main(int argc, char** argv) {
             pos = comma == std::string::npos ? list.size() : comma + 1;
         }
     }
+    // faces_all=1: the TOTAL row's relative deviation of every face (out-flux and in-flux), with the
+    // tally's relative error, one line each: for comparing two settings face by face.
+    if (key("faces_all", 0) != 0) {
+        for (const Row* r : {&rt_out, &rt_in}) {
+            std::printf("FACEALL %s:", r == &rt_out ? "out" : "in");
+            for (const auto& [id, it] : r->faces) {
+                if (it.t > 0.0) {
+                    std::printf(" %d,%d,%.5f,%.5f,%.3e", id.first, id.second, (it.m - it.t) / it.t, it.e / it.t, it.t);
+                }
+            }
+            std::printf("\n");
+        }
+    }
     // sources=C:F: row (c) on the in-face F of cell C by where its light comes from: every
     // out-piece the transport lands on that face, with the tally's FIELD out-flux of the piece
     // and the share of it that lands there.
@@ -1038,9 +1067,17 @@ int main(int argc, char** argv) {
                                            ops.built[static_cast<std::size_t>(tc)]->in_spread_noise[static_cast<std::size_t>(e)]};
                 }
             }
-            std::printf("RECEIVERS in-face (%d,%d): the cell's own s2 by piece (s2 / noise):", tc, tf);
+            std::printf("RECEIVERS in-face (%d,%d): the cell's own s2 by piece (s2 / noise / s2_eff):", tc, tf);
             for (const auto& [piece, v] : by_piece) {
-                std::printf(" (%d: %.4f / %.4f)", piece, v.first, v.second);
+                Real eff = 0.0;
+                int n = 0;
+                for (int e = 0; e < ce.in_count(); ++e) {
+                    if (ce.in_ref[static_cast<std::size_t>(e)].piece == piece) {
+                        eff += ops.spread[static_cast<std::size_t>(num.in_global[static_cast<std::size_t>(tc)][static_cast<std::size_t>(e)])];
+                        ++n;
+                    }
+                }
+                std::printf(" (%d: %.4f / %.4f / %.4f)", piece, v.first, v.second, n > 0 ? eff / n : 0.0);
             }
             std::printf("\n");
             struct Sender {
@@ -1097,6 +1134,72 @@ int main(int argc, char** argv) {
                             scene.cell_entries[static_cast<std::size_t>(num.cell_of[o])]
                                 .pieces[static_cast<std::size_t>(ref.piece)].face,
                             list[i].n_eff, list[i].u2, list[i].s2, list[i].a, list[i].r);
+            }
+            std::printf("\n");
+        }
+    }
+    // outs=C:F;C:F: the beams of the out-entries of the face (what the rule is given at them): n_eff,
+    // u2, the receiver's spread, A and r, and where the beam's field-law exits come from (the weight
+    // that starts on in-entries of the same face, as a share of the face's).
+    if (keys.count("outs")) {
+        for (const auto& [tc, tf] : faces_of("outs")) {
+            if (tc < 0 || static_cast<std::size_t>(tc) >= ops.built.size() || !ops.built[static_cast<std::size_t>(tc)]) {
+                continue;
+            }
+            const BuiltFieldPart& b = *ops.built[static_cast<std::size_t>(tc)];
+            const CellEntries& ce = scene.cell_entries[static_cast<std::size_t>(tc)];
+            std::vector<Real> same(b.beam.size(), 0.0), all(b.beam.size(), 0.0);
+            for (std::size_t j = 0; j + 1 < b.exit_start.size(); ++j) {
+                const bool from_face = ce.pieces[static_cast<std::size_t>(ce.in_ref[j].piece)].face == tf;
+                for (int k = b.exit_start[j]; k < b.exit_start[j + 1]; ++k) {
+                    const BuiltExit& ex = b.exits[static_cast<std::size_t>(k)];
+                    if (ex.field_law) {
+                        all[static_cast<std::size_t>(ex.out)] += mean3(ex.weight);
+                        if (from_face) {
+                            same[static_cast<std::size_t>(ex.out)] += mean3(ex.weight);
+                        }
+                    }
+                }
+            }
+            struct Item {
+                Real n_eff, u2, s2, a, r, from_same;
+                int piece;
+            };
+            std::vector<Item> items;
+            Real sn = 0.0, su = 0.0, sa = 0.0, ss = 0.0, fs = 0.0;
+            int count = 0, u_pos = 0, a_one = 0;
+            for (std::size_t o = 0; o < b.beam.size(); ++o) {
+                if (ce.pieces[static_cast<std::size_t>(ce.out_ref[o].piece)].face != tf || !(all[o] > 0.0)) {
+                    continue;
+                }
+                const std::size_t g = static_cast<std::size_t>(num.out_global[static_cast<std::size_t>(tc)][o]);
+                Item it;
+                it.n_eff = b.beam[o].n_eff;
+                it.u2 = b.beam[o].spread;
+                it.s2 = ops.spread[g];
+                it.a = it.u2 > 0.0 && it.s2 > 0.0 ? it.n_eff * it.u2 * it.s2 : 0.0;
+                it.r = ops.share[g];
+                it.from_same = same[o] / all[o];
+                it.piece = ce.out_ref[o].piece;
+                items.push_back(it);
+                sn += it.n_eff;
+                su += it.u2;
+                sa += it.a;
+                ss += it.s2;
+                fs += it.from_same;
+                u_pos += it.u2 > 0.0 ? 1 : 0;
+                a_one += it.a > 1.0 ? 1 : 0;
+                ++count;
+            }
+            std::sort(items.begin(), items.end(), [](const Item& x, const Item& y) { return x.a > y.a; });
+            std::printf("OUTS of (%d,%d): %d out-entries with field-law exits; mean n_eff %.1f, mean u2 %.4f (> 0 on %d), mean receiver s2 %.4f, "
+                        "mean A %.3f (> 1 on %d); mean share of the beam's weight from in-entries of the same face %.3f; the largest A "
+                        "(piece: n_eff, u2, s2, A, r, share from the same face):",
+                        tc, tf, count, count > 0 ? sn / count : 0.0, count > 0 ? su / count : 0.0, u_pos,
+                        count > 0 ? ss / count : 0.0, count > 0 ? sa / count : 0.0, a_one, count > 0 ? fs / count : 0.0);
+            for (std::size_t i = 0; i < items.size() && i < 6; ++i) {
+                std::printf(" (%d: %.0f, %.3f, %.3f, %.2f, %.3f, %.2f)", items[i].piece, items[i].n_eff, items[i].u2, items[i].s2,
+                            items[i].a, items[i].r, items[i].from_same);
             }
             std::printf("\n");
         }

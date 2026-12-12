@@ -8,23 +8,57 @@
 
 namespace bolt {
 
-    BeamStat beam_stat(const BeamCount& beam, const SubShares& measure) {
-        BeamStat out;
-        if (!(beam.sum > 0.0) || !(beam.square > 0.0)) {
+    namespace {
+
+        // The raw estimate of a beam's unevenness over the sub-cells of positive measure and its
+        // standard deviation under evenness.
+        struct Raw {
+            Real n_eff = 0.0, spread = 0.0, sd = 0.0;
+            bool carries() const { return n_eff > 0.0 && spread > 2.0 * sd; }
+        };
+
+        Raw raw_estimate(const BeamCount& beam, const SubShares& measure) {
+            Raw out;
+            if (!(beam.sum > 0.0) || !(beam.square > 0.0)) {
+                return out;
+            }
+            out.n_eff = beam.sum * beam.sum / beam.square;
+            Real chi = 0.0;
+            int m = 0;
+            for (std::size_t s = 0; s < beam.sub.size(); ++s) {
+                if (!(measure[s] > 0.0)) {
+                    continue;
+                }
+                const Real d = beam.sub[s] / beam.sum - measure[s];
+                chi += d * d / measure[s];
+                ++m;
+            }
+            out.spread = chi - static_cast<Real>(m - 1) / out.n_eff;
+            out.sd = std::sqrt(2.0 * static_cast<Real>(m - 1)) / out.n_eff;
             return out;
         }
-        out.n_eff = beam.sum * beam.sum / beam.square;
-        Real chi = 0.0;
-        int m = 0;
-        for (std::size_t s = 0; s < beam.sub.size(); ++s) {
-            if (!(measure[s] > 0.0)) {
-                continue;
-            }
-            const Real d = beam.sub[s] / beam.sum - measure[s];
-            chi += d * d / measure[s];
-            ++m;
+
+    }  // namespace
+
+    BeamStat beam_stat(const BeamCount& own, const SubShares& measure,
+                       const BeamCount& piece_positions) {
+        // The position quarters' shares of the measure, and the entry's own lines folded to them.
+        SubShares positions{};
+        BeamCount folded;
+        for (int s = 0; s < SUB_CELLS; ++s) {
+            positions[static_cast<std::size_t>(s % 4)] += measure[static_cast<std::size_t>(s)];
+            folded.sub[static_cast<std::size_t>(s % 4)] += own.sub[static_cast<std::size_t>(s)];
         }
-        out.spread = chi - static_cast<Real>(m - 1) / out.n_eff;
+        folded.sum = own.sum;
+        folded.square = own.square;
+        const Raw entry = raw_estimate(own, measure);
+        const Raw quarters = raw_estimate(folded, positions);
+        const Raw pooled = raw_estimate(piece_positions, positions);
+        BeamStat out;
+        out.n_eff = entry.n_eff;
+        const Real position = pooled.carries() ? pooled.spread : 0.0;
+        const Real direction = entry.carries() ? std::max<Real>(0.0, entry.spread - quarters.spread) : 0.0;
+        out.spread = std::max(position + direction, entry.carries() ? entry.spread : Real(0.0));
         return out;
     }
 
@@ -171,6 +205,10 @@ namespace bolt {
             }
             quarter_.push_back(q);
         }
+    }
+
+    int SubCells::piece_of(bool out, int entry) const {
+        return (out ? entries_->out_ref : entries_->in_ref)[static_cast<std::size_t>(entry)].piece;
     }
 
     SubShares SubCells::measure(bool out, int entry) const {

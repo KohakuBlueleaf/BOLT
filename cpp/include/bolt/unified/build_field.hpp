@@ -78,8 +78,17 @@ namespace bolt {
         // (make_field_part) where the neighbours are known.
         FieldPart part;
         // By out-entry: the beam of the cell's lines that leave by it after a field-law event
-        // (n_eff and the unevenness u2 inside the entry, noise floor off, not clipped).
+        // (n_eff and the unevenness u2 inside the entry: beam_stat, the lines of the beam in all
+        // the entries of the entry's piece pooled for its position).
         std::vector<BeamStat> beam;
+        // What the cell hands on of the pattern of the light that lands in an in-entry, as lists by
+        // in-entry (hand_start has in_count + 1 places): for each out-entry its field-law exits
+        // leave by, the sum over those exits of their weight times the square of how much of a
+        // pattern inside a piece survives their reach (b_pos(t)^2, t the distance from the line's
+        // entry point to its exit point over the square root of the area of the out-entry's
+        // piece). The operator's column weight times the mean of that square.
+        std::vector<int> hand_start, hand_out;
+        std::vector<Real> hand_value;
         // By in-entry: what the cell does with the light that lands in it, as an effect size
         // (table_effect of the table sub-cell of the entry x outcome class of the line: the
         // face it leaves by after a field-law event, a pass or ray line, or no exit), pooled

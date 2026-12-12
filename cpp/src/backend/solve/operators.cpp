@@ -2,7 +2,10 @@
 
 #include "bolt/backend/solve/relation.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -179,40 +182,95 @@ namespace bolt {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             ops.spread.assign(n, 0.0);
+            ops.spread_direct.assign(n, 0.0);
             ops.share.assign(n, 0.0);
+            Real tolerance = 0.0;
             for (std::size_t u = 0; u < ops.built.size(); ++u) {
                 if (!ops.built[u]) {
                     continue;
                 }
                 for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
-                    ops.spread[static_cast<std::size_t>(num.in_global[u][e])] =
+                    ops.spread_direct[static_cast<std::size_t>(num.in_global[u][e])] =
                         ops.built[u]->in_spread[e];
+                    const Real noise = ops.built[u]->in_spread_noise[e];
+                    if (noise > 0.0 && (tolerance == 0.0 || noise < tolerance)) {
+                        tolerance = noise;
+                    }
                 }
             }
-            // The out-entries: what lands on the other side of the shared part, weighted by
-            // the hand-over's values; the empty space's table where the part is exposed.
+            // The receivers of the out-entries: the hand-over's in-entries weighted by their
+            // values, in the column's order.
             const Triplets& h = scene.handover;
-            std::vector<Real> out(n, 0.0), weight(n, 0.0);
+            std::vector<Real> weight(n, 0.0);
             for (std::size_t k = 0; k < h.vals.size(); ++k) {
-                const std::size_t in = static_cast<std::size_t>(h.rows[k]);
-                const std::size_t o = static_cast<std::size_t>(h.cols[k]);
-                out[o] += h.vals[k] * ops.spread[in];
-                weight[o] += h.vals[k];
+                weight[static_cast<std::size_t>(h.cols[k])] += h.vals[k];
             }
-            for (std::size_t g = 0; g < n; ++g) {
-                if (weight[g] > 0.0) {
-                    out[g] /= weight[g];
-                } else if (g < scene.table.spread.size()) {
-                    out[g] = scene.table.spread[g];
+            // s2_eff: the fixed point of eff = direct + hand-on x receivers of eff.
+            std::vector<Real> eff = ops.spread_direct, recv(n, 0.0), next(n, 0.0);
+            const auto receivers = [&](const std::vector<Real>& in) {
+                std::fill(recv.begin(), recv.end(), 0.0);
+                for (std::size_t k = 0; k < h.vals.size(); ++k) {
+                    recv[static_cast<std::size_t>(h.cols[k])] +=
+                        h.vals[k] * in[static_cast<std::size_t>(h.rows[k])];
+                }
+                for (std::size_t g = 0; g < n; ++g) {
+                    if (weight[g] > 0.0) {
+                        recv[g] /= weight[g];
+                    } else if (g < scene.table.spread.size()) {
+                        recv[g] = scene.table.spread[g];
+                    }
+                }
+            };
+            for (int sweep = 0;; ++sweep) {
+                receivers(eff);
+                next = ops.spread_direct;
+                for (std::size_t u = 0; u < ops.built.size(); ++u) {
+                    const BuiltFieldPart* b = ops.built[u].get();
+                    if (!b) {
+                        continue;
+                    }
+                    for (std::size_t e = 0; e + 1 < b->hand_start.size(); ++e) {
+                        Real add = 0.0;
+                        for (int k = b->hand_start[e]; k < b->hand_start[e + 1]; ++k) {
+                            add += b->hand_value[static_cast<std::size_t>(k)] *
+                                   recv[static_cast<std::size_t>(
+                                       num.out_global[u][static_cast<std::size_t>(b->hand_out[static_cast<std::size_t>(k)])])];
+                        }
+                        next[static_cast<std::size_t>(num.in_global[u][e])] += add;
+                    }
+                }
+                Real change = 0.0;
+                for (std::size_t g = 0; g < n; ++g) {
+                    change = std::max(change, std::abs(next[g] - eff[g]));
+                }
+                eff = next;
+                ops.spread_sweeps = sweep + 1;
+                // Where no estimate has a noise (every table has one class), the fixed point is
+                // settled when the sweep changes nothing beyond rounding.
+                Real largest = 0.0;
+                for (const Real v : eff) {
+                    largest = std::max(largest, std::abs(v));
+                }
+                const Real settled = tolerance > 0.0
+                                         ? tolerance
+                                         : std::numeric_limits<Real>::epsilon() * largest;
+                if (!(change > settled)) {
+                    break;
+                }
+                if (sweep > 100000) {
+                    throw std::runtime_error("prepare_operators: the receivers' spread did not settle");
                 }
             }
-            // An in-entry keeps its own value; the out-entries take the receivers'.
+            receivers(eff);
+            for (std::size_t g = 0; g < n; ++g) {
+                ops.spread[g] = eff[g];
+            }
             for (std::size_t u = 0; u < num.out_global.size(); ++u) {
                 for (std::size_t o = 0; o < num.out_global[u].size(); ++o) {
                     const std::size_t g = static_cast<std::size_t>(num.out_global[u][o]);
-                    ops.spread[g] = out[g];
+                    ops.spread[g] = recv[g];
                     ops.share[g] = ops.built[u]
-                                       ? ray_share(setting, true, &ops.built[u]->beam[o], out[g])
+                                       ? ray_share(setting, true, &ops.built[u]->beam[o], recv[g])
                                        : ray_share(setting, true, nullptr, 0.0);
                 }
             }

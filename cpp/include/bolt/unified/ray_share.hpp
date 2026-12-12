@@ -40,17 +40,28 @@ namespace bolt {
     };
 
     // What the rule asks of a beam at an out-entry: its effective number of lines
-    // n_eff = (sum w)^2 / sum w^2 and its relative unevenness squared inside the entry.
+    // n_eff = (sum w)^2 / sum w^2 and its relative unevenness squared inside the entry
+    // (`spread`, 0 where the estimate is within twice its own standard deviation).
     struct BeamStat {
         Real n_eff = 0.0, spread = 0.0;
     };
 
-    // u2 = sum_s (p_s - e_s)^2 / e_s - (m - 1) / n_eff over the m sub-cells of positive measure
-    // (p_s the share of the beam's weight in sub-cell s, e_s the share of the entry's measure
-    // it holds: m sum_s (p_s - 1/m)^2 - (m - 1) / n_eff where they are equal): the unevenness
-    // with its noise floor taken off, NOT clipped (negative where the beam is even). n_eff 0
-    // and spread 0 for an empty beam.
-    BeamStat beam_stat(const BeamCount& beam, const SubShares& measure);
+    // The unevenness u2 of a beam inside an entry, for the rule: the chi-square
+    // sum_s (p_s - e_s)^2 / e_s of the sub-cells' shares (p_s the share of the beam's weight in
+    // sub-cell s, e_s the share of the entry's measure it holds) with its noise floor
+    // (m - 1) / n_eff taken off, m the sub-cells of positive measure. The form it takes depends
+    // on what the beam's lines can carry:
+    // - POSITION, from `piece_positions` (the lines of the beam in all the entries of the entry's
+    //   piece, by position quarter, sub-cells 0 to 3 of a BeamCount): the box's outline is a matter
+    //   of position and a pool over the piece's direction squares carries it; used where its
+    //   estimate is above twice its standard deviation sqrt(2 (m - 1)) / n_eff, else 0;
+    // - DIRECTION, from the entry's own lines (`own`): the part of its own estimate that its
+    //   position quarters do not hold, used only where the entry's own estimate is above twice
+    //   its standard deviation, else 0;
+    // the sum, or the entry's own whole estimate where that is larger and above its noise.
+    // n_eff is the entry's own. No estimate within its own noise gives a spread.
+    BeamStat beam_stat(const BeamCount& own, const SubShares& measure,
+                       const BeamCount& piece_positions);
 
     // The effect size of a table of SUB_CELLS rows (the sub-cells of an entry) and `classes`
     // columns (what the receiver does with a unit of light that lands in the sub-cell), stored
@@ -94,6 +105,8 @@ namespace bolt {
         int of(bool out, int entry, Vec2 st, Vec3 w) const;
         // The shares of the entry's measure its sub-cells hold.
         SubShares measure(bool out, int entry) const;
+        // The entry's piece (its number in the cell's own order).
+        int piece_of(bool out, int entry) const;
 
     private:
         const CellGeometry* geometry_;

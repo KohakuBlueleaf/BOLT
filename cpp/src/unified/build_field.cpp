@@ -66,8 +66,10 @@ namespace bolt {
         };
 
         struct Fate {
-            // The exits of the column's lines, in the order they were made.
+            // The exits of the column's lines, in the order they were made, and the distance from
+            // the line's start to each exit point.
             std::vector<BuiltExit> exits;
+            std::vector<Real> reach;
             Colour absorbed{}, cut{}, lost{};
             // The weight that reached an out-entry (kept and mixed together).
             Colour landed{};
@@ -127,6 +129,7 @@ namespace bolt {
                         x.key = cur.line.key;
                         x.field_law = cur.mixed;
                         fate.exits.push_back(x);
+                        fate.reach.push_back(length(a.point - start.origin));
                         fate.landed = fate.landed + a.weight;
                     }
                     fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
@@ -371,8 +374,9 @@ namespace bolt {
         built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
         built.in_spread.assign(static_cast<std::size_t>(n_in), 0.0);
         built.in_spread_noise.assign(static_cast<std::size_t>(n_in), 0.0);
-        // By in-entry: the exits of its lines.
+        // By in-entry: the exits of its lines, and what it hands on (out-entry, value).
         std::vector<std::vector<BuiltExit>> exits_of(static_cast<std::size_t>(n_in));
+        std::vector<std::vector<std::pair<int, Real>>> hand_of(static_cast<std::size_t>(n_in));
         long total_rays = 0, total_answers = 0, total_events = 0, total_draws = 0;
 #pragma omp parallel reduction(+ : total_rays, total_answers, total_events, total_draws)
         {
@@ -407,6 +411,7 @@ namespace bolt {
                         total += wp.weight;
                     }
                     Fate fate;
+                    std::map<int, Real> hand;
                     std::uint64_t ray = 0;
                     // The sums that give the sampling error of the column's total
                     // weight (per channel): each line is an independent draw of the
@@ -455,6 +460,19 @@ namespace bolt {
                                                                           line.direction)) *
                                               classes +
                                           outcome] += 1.0;
+                                    // What the exits hand on of a pattern: weight x b_pos^2.
+                                    for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
+                                        const BuiltExit& ex = fate.exits[x];
+                                        if (!ex.field_law) {
+                                            continue;
+                                        }
+                                        const Real area = entries.pieces[static_cast<std::size_t>(
+                                                              entries.out_ref[static_cast<std::size_t>(ex.out)].piece)]
+                                                              .area;
+                                        const Real t2 = fate.reach[x] * fate.reach[x] / area;
+                                        const Real b = 1.0 - std::pow(t2 / (t2 + 0.5), 1.5);
+                                        hand[ex.out] += (ex.weight.x + ex.weight.y + ex.weight.z) / 3.0 * b * b;
+                                    }
                                 }
                                 const Colour x = fate.landed - before;
                                 for (int ch = 0; ch < 3; ++ch) {
@@ -468,6 +486,7 @@ namespace bolt {
                     }
                     const std::size_t ce = static_cast<std::size_t>(e);
                     exits_of[ce] = std::move(fate.exits);
+                    hand_of[ce].assign(hand.begin(), hand.end());
                     built.losses.absorbed[ce] = fate.absorbed;
                     built.losses.cut[ce] = fate.cut;
                     built.losses.lost[ce] = fate.lost;
@@ -504,27 +523,39 @@ namespace bolt {
         built.total_events = total_events;
         built.total_line_draws = total_draws;
         // The beam of each out-entry: the lines of all in-entries that leave by it after a
-        // field-law event.
+        // field-law event, and the same lines pooled over the entries of the out-entry's piece by
+        // position quarter.
         {
             std::vector<BeamCount> beam(static_cast<std::size_t>(n_out));
+            std::vector<BeamCount> pooled(static_cast<std::size_t>(n_pieces));
             built.exit_start.assign(1, 0);
+            built.hand_start.assign(1, 0);
             for (int e = 0; e < n_in; ++e) {
                 const std::size_t ce = static_cast<std::size_t>(e);
                 for (const BuiltExit& x : exits_of[ce]) {
                     if (x.field_law) {
-                        beam[static_cast<std::size_t>(x.out)].add(
-                            sub.of(true, x.out, x.st, x.direction),
-                            (x.weight.x + x.weight.y + x.weight.z) / 3.0);
+                        const int at = sub.of(true, x.out, x.st, x.direction);
+                        const Real w = (x.weight.x + x.weight.y + x.weight.z) / 3.0;
+                        beam[static_cast<std::size_t>(x.out)].add(at, w);
+                        pooled[static_cast<std::size_t>(
+                                   entries.out_ref[static_cast<std::size_t>(x.out)].piece)]
+                            .add(at % 4, w);
                     }
                 }
                 built.exits.insert(built.exits.end(), exits_of[ce].begin(), exits_of[ce].end());
                 built.exit_start.push_back(static_cast<int>(built.exits.size()));
                 std::vector<BuiltExit>().swap(exits_of[ce]);
+                for (const auto& [out, value] : hand_of[ce]) {
+                    built.hand_out.push_back(out);
+                    built.hand_value.push_back(value);
+                }
+                built.hand_start.push_back(static_cast<int>(built.hand_out.size()));
             }
             built.beam.resize(static_cast<std::size_t>(n_out));
             for (int o = 0; o < n_out; ++o) {
-                built.beam[static_cast<std::size_t>(o)] =
-                    beam_stat(beam[static_cast<std::size_t>(o)], sub.measure(true, o));
+                built.beam[static_cast<std::size_t>(o)] = beam_stat(
+                    beam[static_cast<std::size_t>(o)], sub.measure(true, o),
+                    pooled[static_cast<std::size_t>(entries.out_ref[static_cast<std::size_t>(o)].piece)]);
             }
         }
         built.part = make_field_part(built, entries, built_shares(built, counts.share, {}));

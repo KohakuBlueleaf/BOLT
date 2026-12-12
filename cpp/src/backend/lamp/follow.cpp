@@ -55,8 +55,11 @@ namespace bolt {
             struct Beam {
                 BeamCount count;
                 SubShares measure{};
+                int cell = 0, piece = 0;
             };
             std::map<std::pair<int, int>, Beam> beams;
+            // The same lines pooled over the entries of one piece, by position quarter.
+            std::map<std::array<int, 3>, BeamCount> pieces;
             for (std::size_t i = 0; i < records.size(); ++i) {
                 const ExitRecord& x = records[i];
                 const Colour w = x.p.weight;
@@ -64,13 +67,18 @@ namespace bolt {
                 Beam& beam = beams[{beam_key[i], x.out}];
                 if (beam.count.sum == 0.0 && beam.count.square == 0.0) {
                     beam.measure = cells.measure(true, x.out_local);
+                    beam.cell = x.p.cell;
+                    beam.piece = cells.piece_of(true, x.out_local);
                 }
-                beam.count.add(cells.of(true, x.out_local, x.st, x.local_direction),
-                               (w.x + w.y + w.z) / 3.0);
+                const int at = cells.of(true, x.out_local, x.st, x.local_direction);
+                const Real weight = (w.x + w.y + w.z) / 3.0;
+                beam.count.add(at, weight);
+                pieces[{beam_key[i], beam.cell, beam.piece}].add(at % 4, weight);
             }
             std::map<std::pair<int, int>, Real> share;
             for (const auto& [key, beam] : beams) {
-                const BeamStat stat = beam_stat(beam.count, beam.measure);
+                const BeamStat stat =
+                    beam_stat(beam.count, beam.measure, pieces.at({key.first, beam.cell, beam.piece}));
                 share[key] = ray_share(setting, true, &stat,
                                        receiver ? (*receiver)[static_cast<std::size_t>(key.second)]
                                                 : 0.0);
