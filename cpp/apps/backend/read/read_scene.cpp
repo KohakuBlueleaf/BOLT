@@ -150,7 +150,8 @@ int main(int argc, char** argv) {
     const long batch = key("batch", 0);
     const std::uint64_t stream =
         static_cast<std::uint64_t>(key("stream", 11) + 7919 * batch);
-    const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS : ShareSetting::ALL_FIELD;
+    const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS
+                                : share_name == "needed" ? ShareSetting::NEEDED : ShareSetting::ALL_FIELD;
     const std::string out_dir = word("out", BOLT_OUT_DIR);
     std::filesystem::create_directories(out_dir);
     const std::string tag = keys.count("tag") ? "_" + keys["tag"] : "";
@@ -240,6 +241,8 @@ int main(int argc, char** argv) {
         lamp.field_sources = key("field_sources", 0);
         lamp.stream = stream;
         lamp.share = share;
+        lamp.event_share = keys.count("eshare") ? static_cast<Real>(std::atof(keys["eshare"].c_str())) : Real(0.0);
+        lamp.event_depth = static_cast<int>(key("edepth", 1));
         FrameCounts fc;
         fc.handover_m = hm;
         fc.table_s = s;

@@ -73,6 +73,17 @@ namespace bolt {
                 }
             }
         }
+        // The landing rule's lines (only where some in-entry holds fine content).
+        std::unique_ptr<Lander> landing;
+        if (counts.share == ShareSetting::NEEDED && counts.fine) {
+            bool any = false;
+            for (const Real f : *counts.fine) {
+                any = any || f > 0.0;
+            }
+            if (any) {
+                landing = std::make_unique<Lander>(carrier, scene, channels);
+            }
+        }
         const std::vector<lamp_detail::SourcePlan> plans =
             lamp_detail::plan_sources(carrier, counts.particles, 0, nullptr);
 
@@ -110,7 +121,10 @@ namespace bolt {
                                                    static_cast<std::uint64_t>(batch + 1)));
                 lamp_detail::Follower follower(carrier, scene, locators, channels, lc, &arrays);
                 follower.set_chosen(counts.by_lines.empty() ? nullptr : &counts.by_lines);
-                follower.set_labels(counts.share);
+                follower.set_labels(counts.share,
+                                    &counts.cell_share,
+                                    &counts.lamp_share);
+                follower.set_landing(landing.get(), counts.fine);
                 try {
                     for (const lamp_detail::SourcePlan& plan : plans) {
                         for (long k = 0; k < plan.of; ++k) {

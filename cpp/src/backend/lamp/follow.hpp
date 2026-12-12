@@ -12,6 +12,7 @@
 #include "bolt/backend/assembly/assembled.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/channels/channels.hpp"
+#include "bolt/backend/channels/landing.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/pencil/visibility_map.hpp"
 #include "bolt/unified/build_field.hpp"
@@ -82,8 +83,10 @@ namespace bolt {
             // The tally's label of a particle: the share of its weight that is FIELD (the rest
             // is RAY), and whether it took a field-law line in the visit of the cell it is in;
             // the share of its weight that is still the lamp end's (the source's light that
-            // the field has not taken: the part of S it stands for).
+            // the field has not taken: the part of S it stands for) and the number of exits
+            // after field-law events that part has had (the lamp end's stage).
             Real field_share = 0.0, lamp_part = 1.0;
+            int stage = 0;
             bool visit_mixed = false;
             // The sequences (lamp side): the source's cell, the cells whose ray lines or
             // turning passes the line took, in order, and whether there were more than
@@ -102,20 +105,39 @@ namespace bolt {
             // The line was not the heaviest line of an event of its chain: at each of its
             // own events it takes ONE line, drawn (6.5, the lines of an event).
             bool one_line = false;
+            // The field-law events with a row this line went on through as a line (event_share).
+            int shared_events = 0;
             std::uint64_t key = 0;
         };
 
         // A line that leaves a cell after a field-law event, stopped there: its packet at the
         // exit (the world point and direction, the weight it leaves with), the face and the
         // point by which it leaves, its out-entry (the cell's own and global) and its
-        // direction in the cell's frame. The stage that stopped it splits it (ray_share).
+        // direction in the cell's frame. The stage that stopped it shares it (ray_share).
         struct ExitRecord {
             Packet p;
             int face = -1;
             Vec2 st;
             int out_local = -1, out = -1;
             Vec3 local_direction{};
+            // The face of the cell by which the line came into it (the cell's face count: it
+            // started inside): the beam is the lines of one in-face.
+            int in_face = 0;
         };
+
+        // The sub-cells of every cell with a region (ray_share's beams), in the cells' order.
+        std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier,
+                                                              const AssembledScene& scene);
+
+        // The ray share of every record of one stage of a walk (ray_share): the beam is the
+        // records of one key (`beam_key`, by record) and one in-face that leave by one out-entry; `receiver`
+        // is the spread of what receives each global out-entry's light (null: 0). With
+        // `table`, NEEDED's shares are put in it under (key, stage, out-entry, in-face).
+        std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
+                                       const std::vector<int>& beam_key, ShareSetting setting,
+                                       const std::vector<std::unique_ptr<SubCells>>& sub,
+                                       const std::vector<Real>* receiver,
+                                       std::map<std::array<int, 4>, Real>* table, int stage);
 
         // The sequences' power by sequence (the source's cell and the cells of the turns)
         // and global in-entry.
@@ -180,16 +202,35 @@ namespace bolt {
 
             // Record mode (the lamp end's and the relation's stages): a line that leaves a cell
             // after a field-law event is not laid on its out-entry but stopped and appended to
-            // `records`, for the stage to split it.
+            // `records`, for the stage to share it.
             void record_exits(std::vector<ExitRecord>* records) { records_ = records; }
             // Carries on the ray part `weight` of a recorded exit: it crosses its out-entry
             // (counted) and goes on from there.
             void follow_exit(const ExitRecord& record, Colour weight);
             // The record of an exit of the builder's line of `cell` (the cell's frame), with the
             // cut of the builder's walk.
-            ExitRecord built_exit(int cell, const BuiltExit& x) const;
-            // The tally's label (ray_share): the setting.
-            void set_labels(ShareSetting setting) { setting_ = setting; }
+            ExitRecord built_exit(int cell, const BuiltExit& x, int in_face) const;
+            // The in-face of the line a packet is (the face count of its cell: it started inside).
+            int in_face_of(const Packet& p) const;
+            // The tally's label (ray_share): the setting, the ray share of each global
+            // out-entry for the cells' own lines (the builder's beams; null: none) and the lamp
+            // end's (null: none).
+            // The landing rule (5.2) for the label: the in-entry a line lands on one step after its
+            // exit and the fine content (by global in-entry) there (null: none).
+            void set_landing(const Lander* landing, const std::vector<Real>* fine) {
+                landing_ = landing;
+                fine_ = fine;
+            }
+            // The fine content of the in-entry a line lands on after leaving `cell` by the face
+            // `face` at `st`; 0 where it lands on none or no cell has any.
+            Real landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
+                              std::uint64_t key) const;
+            void set_labels(ShareSetting setting, const ShareTable* cell_share,
+                            const LampShares* lamp_share) {
+                setting_ = setting;
+                cell_share_ = cell_share;
+                lamp_share_ = lamp_share;
+            }
 
             // Follows a line whose first segment a map gave: from `origin` along `direction`
             // (world), its first meeting is in the cell `hit_cell` (-1: it meets nothing: the
@@ -258,6 +299,10 @@ namespace bolt {
             bool kept_ = false, cut_at_exit_ = false;
             std::vector<ExitRecord>* records_ = nullptr;
             ShareSetting setting_ = ShareSetting::ALL_FIELD;
+            const ShareTable* cell_share_ = nullptr;
+            const Lander* landing_ = nullptr;
+            const std::vector<Real>* fine_ = nullptr;
+            const LampShares* lamp_share_ = nullptr;
             Colour kept_exit_{}, dropped_{};
             LampLedger ledger_;
             SequenceMap sequences_;

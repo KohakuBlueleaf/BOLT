@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <unordered_map>
 #include <stdexcept>
 
 #include "bolt/core/keyed.hpp"
@@ -66,8 +67,14 @@ namespace bolt {
         };
 
         struct Fate {
-            // The exits of the column's lines, in the order they were made.
+            // The exits of the column's lines, in the order they were made, and the distance from
+            // the line's start to each exit point.
             std::vector<BuiltExit> exits;
+            std::vector<Real> reach;
+            // The sub-cell of each field-law exit in its out-entry (SubCells::of; 0 for the others).
+            std::vector<unsigned char> sub_cell;
+            // Fine content met by the column's lines (Answer::Fine): holes crossed, boards met.
+            long fine_passes = 0, fine_blocks = 0;
             Colour absorbed{}, cut{}, lost{};
             // The weight that reached an out-entry (kept and mixed together).
             Colour landed{};
@@ -113,6 +120,8 @@ namespace bolt {
                 asked.rows = false;
                 const Answer a = rays.answer(asked, row);
                 ++fate.answers;
+                fate.fine_passes += a.fine.passes;
+                fate.fine_blocks += a.fine.blocked ? 1 : 0;
                 switch (a.kind) {
                 case Answer::Kind::PASS: {
                     const int out = locator.find(a.face, a.st, a.direction);
@@ -129,6 +138,7 @@ namespace bolt {
                         x.key = cur.line.key;
                         x.field_law = cur.mixed;
                         fate.exits.push_back(x);
+                        fate.reach.push_back(length(a.point - start.origin));
                         fate.landed = fate.landed + a.weight;
                     }
                     fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
@@ -356,10 +366,14 @@ namespace bolt {
                 "build_field_part: the counts must be at least 1");
         }
         const EntryLocator locator(cell.geometry, entries);
-        const int n_in = entries.in_count();
+        const int n_in = entries.in_count(), n_out = entries.out_count();
         const int n_pieces = static_cast<int>(entries.pieces.size());
         const int K = cell.geometry.K;
         const std::vector<int> rank = ranks(entries);
+        const SubCells sub(cell.geometry, entries);
+        // The outcome classes of a line: no exit (0), an exit with no field-law event (1: a
+        // pass or a ray line), and the face it leaves by after a field-law event (2 + face).
+        const int classes = 2 + static_cast<int>(cell.geometry.faces.size());
         BuiltFieldPart built;
         built.losses.absorbed.assign(static_cast<std::size_t>(n_in), {});
         built.losses.cut = built.losses.absorbed;
@@ -367,8 +381,16 @@ namespace bolt {
         built.rays.assign(static_cast<std::size_t>(n_in), 0);
         built.answers.assign(static_cast<std::size_t>(n_in), 0);
         built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
-        // By in-entry: the exits of its lines.
+        built.in_spread.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_spread_noise.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_side.assign(static_cast<std::size_t>(n_in), 0);
+        built.in_fine.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_fine_noise.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_holes.assign(static_cast<std::size_t>(n_in), 0.0);
+        // By in-entry: the exits of its lines, and what it hands on (out-entry, value).
         std::vector<std::vector<BuiltExit>> exits_of(static_cast<std::size_t>(n_in));
+        std::vector<std::vector<std::pair<int, Real>>> hand_of(static_cast<std::size_t>(n_in));
+        std::vector<std::vector<unsigned char>> sub_of(static_cast<std::size_t>(n_in));
         long total_rays = 0, total_answers = 0, total_events = 0, total_draws = 0;
 #pragma omp parallel reduction(+ : total_rays, total_answers, total_events, total_draws)
         {
@@ -384,6 +406,17 @@ namespace bolt {
                 std::vector<FanTriangle> fan;
                 const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
                 const EntryGroup group = entries.in_group[static_cast<std::size_t>(p)];
+                // The piece's lines by the cell they start in (a grid as fine as the pooled lines
+                // carry: CHI_SQUARE_MIN_EXPECTED lines a cell, each cell cut by the entry's four
+                // direction quarters) and their outcome class.
+                const int grid_cells = grid_side(static_cast<Real>(K) * K * static_cast<Real>(strata.size()) *
+                                                     counts.l_d * counts.l_d,
+                                                 4);
+                const PieceGrid& start_grid = sub.grid(p, grid_cells);
+                const int table_rows = 4 * grid_cells * grid_cells;
+                std::vector<Real> table(static_cast<std::size_t>(table_rows) * classes, 0.0);
+                // The piece's lines that crossed a hole or met a board of an alpha-tested surface.
+                long pool_lines = 0, pool_fine = 0, pool_crossed = 0, pool_met = 0;
                 for (int k = 0; k < K * K; ++k) {
                     const int e = group.first + k;
                     const std::uint64_t stream =
@@ -401,6 +434,7 @@ namespace bolt {
                         total += wp.weight;
                     }
                     Fate fate;
+                    std::map<int, Real> hand;
                     std::uint64_t ray = 0;
                     // The sums that give the sampling error of the column's total
                     // weight (per channel): each line is an independent draw of the
@@ -430,7 +464,55 @@ namespace bolt {
                                 line.weight = {each, each, each};
                                 line.key = mix64(stream ^ ray);
                                 const Colour before = fate.landed;
+                                const std::size_t first_exit = fate.exits.size();
+                                const long passes_before = fate.fine_passes, blocks_before = fate.fine_blocks;
                                 walk(cell.rays, locator, line, counts.max_events, fate);
+                                {
+                                    // The line's outcome: its heaviest exit.
+                                    int outcome = 0;
+                                    Real heaviest = 0.0;
+                                    for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
+                                        const Real w = largest(fate.exits[x].weight);
+                                        if (outcome == 0 || w > heaviest) {
+                                            heaviest = w;
+                                            outcome = fate.exits[x].field_law
+                                                          ? 2 + fate.exits[x].face
+                                                          : 1;
+                                        }
+                                    }
+                                    table[static_cast<std::size_t>(
+                                              4 * start_grid.cell(line.st) +
+                                              sub.direction_quarter(false, e, line.direction)) *
+                                              classes +
+                                          outcome] += 1.0;
+                                    // What the exits hand on of a pattern: weight x b_pos^2.
+                                    fate.sub_cell.resize(fate.exits.size(), 0);
+                                    for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
+                                        const BuiltExit& ex = fate.exits[x];
+                                        const Real area = entries.pieces[static_cast<std::size_t>(
+                                                              entries.out_ref[static_cast<std::size_t>(ex.out)].piece)]
+                                                              .area;
+                                        const Real t2 = fate.reach[x] * fate.reach[x] / area;
+                                        const Real q = t2 / (t2 + 0.5);
+                                        const Real b = 1.0 - q * std::sqrt(q);
+                                        const Real carried = (ex.weight.x + ex.weight.y + ex.weight.z) / 3.0 * b * b;
+                                        if (!ex.field_law) {
+                                            continue;
+                                        }
+                                        fate.sub_cell[x] = static_cast<unsigned char>(
+                                            sub.of(true, ex.out, ex.st, ex.direction));
+                                        hand[ex.out] += carried;
+                                    }
+                                    // Fine content the line met (alpha-tested surfaces).
+                                    {
+                                        const bool crossed = fate.fine_passes > passes_before;
+                                        const bool met = fate.fine_blocks > blocks_before;
+                                        pool_lines += 1;
+                                        pool_crossed += crossed ? 1 : 0;
+                                        pool_met += met ? 1 : 0;
+                                        pool_fine += crossed || met ? 1 : 0;
+                                    }
+                                }
                                 const Colour x = fate.landed - before;
                                 for (int ch = 0; ch < 3; ++ch) {
                                     sxx[ch] += x[ch] * x[ch];
@@ -443,6 +525,9 @@ namespace bolt {
                     }
                     const std::size_t ce = static_cast<std::size_t>(e);
                     exits_of[ce] = std::move(fate.exits);
+                    sub_of[ce] = std::move(fate.sub_cell);
+                    sub_of[ce].resize(exits_of[ce].size(), 0);
+                    hand_of[ce].assign(hand.begin(), hand.end());
                     built.losses.absorbed[ce] = fate.absorbed;
                     built.losses.cut[ce] = fate.cut;
                     built.losses.lost[ce] = fate.lost;
@@ -466,28 +551,140 @@ namespace bolt {
                     total_events += fate.events;
                     total_draws += fate.draws;
                 }
+                // Fine content: the share of the piece's lines that met it, where both outcomes occur.
+                const Real fine_share = pool_crossed > 0 && pool_met > 0 && pool_lines > 0
+                                            ? static_cast<Real>(pool_fine) / static_cast<Real>(pool_lines)
+                                            : 0.0;
+                const Real fine_noise =
+                    pool_lines > 0 ? std::sqrt(fine_share * (1.0 - fine_share) / static_cast<Real>(pool_lines)) : 0.0;
+                for (int k = 0; k < K * K; ++k) {
+                    built.in_fine[static_cast<std::size_t>(group.first + k)] = fine_share;
+                    built.in_fine_noise[static_cast<std::size_t>(group.first + k)] = fine_noise;
+                    built.in_holes[static_cast<std::size_t>(group.first + k)] =
+                        pool_lines > 0 ? static_cast<Real>(pool_crossed) / static_cast<Real>(pool_lines) : 0.0;
+                }
+                Real noise = 0.0;
+                const Real spread = table_effect(table, table_rows, classes, true, &noise);
+                for (int k = 0; k < K * K; ++k) {
+                    built.in_spread[static_cast<std::size_t>(group.first + k)] = spread;
+                    built.in_spread_noise[static_cast<std::size_t>(group.first + k)] = noise;
+                    built.in_side[static_cast<std::size_t>(group.first + k)] = grid_cells;
+                }
             }
         }
         built.total_rays = total_rays;
         built.total_answers = total_answers;
         built.total_events = total_events;
         built.total_line_draws = total_draws;
-        // The exits of the lines, by in-entry.
-        built.exit_start.assign(1, 0);
-        for (int e = 0; e < n_in; ++e) {
-            const std::size_t ce = static_cast<std::size_t>(e);
-            built.exits.insert(built.exits.end(), exits_of[ce].begin(), exits_of[ce].end());
-            built.exit_start.push_back(static_cast<int>(built.exits.size()));
-            std::vector<BuiltExit>().swap(exits_of[ce]);
+        // The beams: the lines of one IN-FACE that leave by an out-entry after a field-law event
+        // (a line that came in by another face is another beam: its light is another light),
+        // `slots` = the faces + 1 (the last slot: lines that start inside, none here), and the
+        // same lines pooled over the entries of the out-entry's piece by the cells of a grid of
+        // the piece as fine as they carry.
+        const int slots = static_cast<int>(cell.geometry.faces.size()) + 1;
+        built.slots = slots;
+        {
+            const auto in_face = [&](int e) {
+                return entries.pieces[static_cast<std::size_t>(entries.in_ref[static_cast<std::size_t>(e)].piece)].face;
+            };
+            const std::size_t n_keys = static_cast<std::size_t>(n_pieces) * static_cast<std::size_t>(slots);
+            // Pass 1: the pooled sums by (out piece, in-face), then the side of each grid.
+            std::vector<Real> psum(n_keys, 0.0), psq(n_keys, 0.0);
+            built.exit_start.assign(1, 0);
+            built.hand_start.assign(1, 0);
+            for (int e = 0; e < n_in; ++e) {
+                const std::size_t ce = static_cast<std::size_t>(e);
+                const int f = in_face(e);
+                for (const BuiltExit& x : exits_of[ce]) {
+                    if (x.field_law) {
+                        const std::size_t key =
+                            static_cast<std::size_t>(entries.out_ref[static_cast<std::size_t>(x.out)].piece) *
+                                slots + f;
+                        const Real w = (x.weight.x + x.weight.y + x.weight.z) / 3.0;
+                        psum[key] += w;
+                        psq[key] += w * w;
+                    }
+                }
+            }
+            std::vector<int> side(n_keys, 0);
+#pragma omp parallel for schedule(dynamic, 16)
+            for (int piece = 0; piece < n_pieces; ++piece) {
+                for (int f = 0; f < slots; ++f) {
+                    const std::size_t key = static_cast<std::size_t>(piece) * slots + f;
+                    if (psq[key] > 0.0) {
+                        side[key] = grid_side(psum[key] * psum[key] / psq[key], 1);
+                        (void)sub.grid(piece, side[key]);
+                    }
+                }
+            }
+            // Pass 2: the counts, by (out-entry, in-face) with the entry's own 16 sub-cells and by
+            // (out piece, in-face) with the grid's cells.
+            std::unordered_map<std::size_t, BeamCount> own;
+            std::unordered_map<std::size_t, BinCount> pooled;
+            for (int e = 0; e < n_in; ++e) {
+                const std::size_t ce = static_cast<std::size_t>(e);
+                const int f = in_face(e);
+                for (std::size_t k = 0; k < exits_of[ce].size(); ++k) {
+                    const BuiltExit& x = exits_of[ce][k];
+                    if (x.field_law) {
+                        const int piece = entries.out_ref[static_cast<std::size_t>(x.out)].piece;
+                        const std::size_t pkey = static_cast<std::size_t>(piece) * slots + f;
+                        const Real w = (x.weight.x + x.weight.y + x.weight.z) / 3.0;
+                        own[static_cast<std::size_t>(x.out) * slots + f].add(sub_of[ce][k], w);
+                        BinCount& pool = pooled[pkey];
+                        const PieceGrid& grid = sub.grid(piece, side[pkey]);
+                        if (pool.bin.empty()) {
+                            pool = BinCount(side[pkey] * side[pkey]);
+                        }
+                        pool.add(grid.cell(x.st), w);
+                    }
+                }
+                built.exits.insert(built.exits.end(), exits_of[ce].begin(), exits_of[ce].end());
+                built.exit_start.push_back(static_cast<int>(built.exits.size()));
+                std::vector<BuiltExit>().swap(exits_of[ce]);
+                std::vector<unsigned char>().swap(sub_of[ce]);
+                for (const auto& [out, value] : hand_of[ce]) {
+                    built.hand_out.push_back(out);
+                    built.hand_value.push_back(value);
+                }
+                built.hand_start.push_back(static_cast<int>(built.hand_out.size()));
+            }
+            built.beam.assign(static_cast<std::size_t>(n_out) * slots, BeamStat{});
+            built.beam_side.assign(static_cast<std::size_t>(n_out) * slots, 0);
+            std::vector<std::size_t> keys;
+            keys.reserve(own.size());
+            for (const auto& [key, count] : own) {
+                keys.push_back(key);
+            }
+#pragma omp parallel for schedule(static)
+            for (long i = 0; i < static_cast<long>(keys.size()); ++i) {
+                const std::size_t key = keys[static_cast<std::size_t>(i)];
+                const int out = static_cast<int>(key / slots), f = static_cast<int>(key % slots);
+                const int piece = entries.out_ref[static_cast<std::size_t>(out)].piece;
+                const std::size_t pkey = static_cast<std::size_t>(piece) * slots + f;
+                built.beam[key] = beam_stat(own.at(key), sub.measure(true, out), pooled.at(pkey),
+                                            sub.grid(piece, side[pkey]).measure);
+                built.beam_side[key] = side[pkey];
+            }
         }
         if (with_part) {
-            built.part = make_field_part(built, entries, ray_share(counts.share, true));
+            built.part = make_field_part(built, entries, built_shares(built, counts.share, {}));
         }
         return built;
     }
 
+    std::vector<Real> built_shares(const BuiltFieldPart& built, ShareSetting setting,
+                                   const std::vector<Real>& receiver) {
+        std::vector<Real> share(built.beam.size());
+        for (std::size_t i = 0; i < share.size(); ++i) {
+            const std::size_t o = i / static_cast<std::size_t>(built.slots);
+            share[i] = ray_share(setting, true, &built.beam[i], o < receiver.size() ? receiver[o] : 0.0);
+        }
+        return share;
+    }
+
     FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,
-                              Real share) {
+                              const std::vector<Real>& share, const std::vector<Real>& exit_fine) {
         const int n_in = entries.in_count(), n_out = entries.out_count();
         const int n_pieces = static_cast<int>(entries.pieces.size());
         std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
@@ -500,9 +697,15 @@ namespace bolt {
 #pragma omp for schedule(static)
             for (int e = 0; e < n_in; ++e) {
                 const std::size_t ce = static_cast<std::size_t>(e);
+                const int face = entries.pieces[static_cast<std::size_t>(entries.in_ref[ce].piece)].face;
                 for (int k = built.exit_start[ce]; k < built.exit_start[ce + 1]; ++k) {
                     const BuiltExit& x = built.exits[static_cast<std::size_t>(k)];
-                    const Real r = x.field_law ? share : 1.0;
+                    Real r = x.field_law ? share[static_cast<std::size_t>(x.out) * built.slots + face]
+                                         : 1.0;
+                    if (x.field_law && !exit_fine.empty()) {
+                        const Real f = exit_fine[static_cast<std::size_t>(k)];
+                        r = f + (1.0 - f) * r;
+                    }
                     if (r > 0.0) {
                         kept.add(x.out, r * x.weight);
                     }
@@ -666,8 +869,9 @@ namespace bolt {
             }
         }
         ++misses;
-        // The cache keeps the exits and the losses and not the blocks: the framework makes the
-        // blocks (make_field_part) once for each built part.
+        // The cache keeps what the neighbours do not change (the exits, the beams, the hand-on
+        // lists) and not the blocks: they depend on the shares, which need the neighbours, and
+        // the framework makes them (make_field_part) for each distinct share vector.
         BuiltFieldPart built = build_field_part(cell, entries, counts, false);
         auto made = std::make_shared<const BuiltFieldPart>(std::move(built));
         bucket.emplace_back(std::move(key), made);

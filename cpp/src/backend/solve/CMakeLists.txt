@@ -1,5 +1,5 @@
 # backend/solve: the cells' operators on the assembly's entries and the solve of the field.
-bolt_module(backend/solve bolt_backend_assembly bolt_unified)
+bolt_module(backend/solve bolt_backend_assembly bolt_backend_channels bolt_unified)
 
 bolt_check(backend/solve fieldsolve_operators bolt_backend_solve bolt_frontend_handmade)
 bolt_check(backend/solve fieldsolve_solve bolt_backend_solve bolt_backend_lamp

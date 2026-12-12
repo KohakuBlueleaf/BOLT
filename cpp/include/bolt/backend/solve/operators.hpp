@@ -29,8 +29,33 @@ namespace bolt {
         // numbering); null where `express` made the part (the cell states no losses).
         std::vector<std::shared_ptr<const FieldLosses>> losses;
         // By cell given: what the builder made of it (its exits, handed on to the entry
-        // relation); null where `express` made the part.
+        // relation, and its out-entries' beams); null where `express` made the part.
         std::vector<std::shared_ptr<const BuiltFieldPart>> built;
+        // By global entry: the unevenness s2 of what receives the light, inside the entry, with
+        // what the receiver hands on of the pattern (5.2): on an in-entry, s2_eff = its own s2
+        // (`spread_direct`) plus, over the out-entries its light leaves by after a field-law
+        // event, weight x b_pos^2 x the spread of what receives that out-entry's light, a fixed
+        // point iterated until its largest change is below the smallest noise of the direct
+        // estimates (`spread_sweeps` sweeps); on an out-entry, the neighbour's in-entries' s2_eff
+        // by the hand-over, weighted by what lands there, or the empty space's table's own
+        // spread where the part is exposed (what the table's receivers hand on is not added);
+        // 0 where the neighbour states none (a cell made by `express`).
+        std::vector<Real> spread;
+        // By global in-entry: the direct s2 (the cell's own lines); 0 on out-entries.
+        std::vector<Real> spread_direct;
+        int spread_sweeps = 0;
+        // FINE CONTENT (build_field.hpp, in_fine): by global in-entry the share of its even light
+        // whose path is decided by content finer than the entries; 0 everywhere where no cell has
+        // any. Under NEEDED, by cell and by exit (BuiltFieldPart::exits) the fine content of the
+        // in-entry the exit's line lands on one step after it (the landing rule, 5.2), empty for a
+        // cell none of whose exits can reach any.
+        std::vector<Real> fine;
+        std::vector<std::vector<Real>> exit_fine;
+        // The ray share r of a line that leaves a cell by an out-entry after a field-law event, by
+        // cell, out-entry and the in-face of the line (ray_share, from the cell's beam of the lines of
+        // that face and `spread` of what receives the light; for a cell the builder did not make,
+        // ray_share with no beam).
+        ShareTable shares;
         // The framework's builder: cells it built, cells that took a built part from
         // the cache, lines it walked (misses only).
         long builds = 0, cache_hits = 0, lines = 0;

@@ -37,6 +37,10 @@ namespace bolt {
             int face = -1;
             Vec2 st;
             Vec3 point{};
+            // Fine content (ray_part.hpp, Answer::Fine): the alpha-tested (MASK) surfaces the
+            // line looked past at a point of coverage 0, and whether the surface met is one.
+            int holes = 0;
+            bool board = false;
         };
 
         class RegionContent {
@@ -45,7 +49,8 @@ namespace bolt {
             // the world point of the cell frame's origin; `geometry`: the region in the
             // cell's frame; `plane_tolerance`: the length within which a point lies on
             // a surface's plane (numerics' plane_group_distance of the scene's size).
-            // `partial`: by piece, whether its surface is partly covered (13.5), and `cover` the
+            // `partial`: by piece, whether its surface is partly covered (13.5; 2: an alpha-tested
+            // MASK surface, whose coverage is 0 or 1: fine content), and `cover` the
             // coverage of a piece (in the cell's frame) at a point of the cell's frame (called
             // for partial pieces only): a surface of coverage 0 at the point a line meets is not there, a segment
             // that crosses a partly covered surface keeps the share 1 - a.
@@ -103,6 +108,10 @@ namespace bolt {
             std::function<Real(const Piece&, Vec3)> cover_;
             // The piece is there at the point (not a partly covered one of coverage 0).
             bool there(int piece, Vec3 point) const;
+            // The piece's surface is alpha-tested (MASK): content finer than any entry.
+            bool fine(int piece) const {
+                return !partial_.empty() && partial_[static_cast<std::size_t>(piece)] == 2;
+            }
             // The pieces not in a face.
             PieceTree tree_;
         };

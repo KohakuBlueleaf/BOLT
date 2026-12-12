@@ -79,7 +79,9 @@ namespace bolt {
             Real best = to_exit, past = 0.0;
             int hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past);
             // A partly covered surface of coverage 0 at the point is not there: look past it.
+            int holes = 0;
             while (hit >= 0 && !there(hit, o + best * d)) {
+                holes += fine(hit) ? 1 : 0;
                 past = best;
                 best = to_exit;
                 hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past);
@@ -96,12 +98,18 @@ namespace bolt {
                 m.piece = hit;
                 m.back = back;
                 m.point = o + best * d;
+                m.holes = holes;
+                m.board = fine(hit);
                 return m;
             }
             // At the exit, a surface lying in that face is met from behind.
             for (const int i : in_face_[static_cast<std::size_t>(ex.face)]) {
                 const Piece& pc = pieces_[static_cast<std::size_t>(i)];
-                if (point_in_triangle_2d(ex.st, pc.st) && there(i, ex.point)) {
+                if (point_in_triangle_2d(ex.st, pc.st)) {
+                    if (!there(i, ex.point)) {
+                        holes += fine(i) ? 1 : 0;
+                        continue;
+                    }
                     if (!pc.two_sided) {
                         return absorbed(to_exit);
                     }
@@ -113,6 +121,8 @@ namespace bolt {
                     m.face = ex.face;
                     m.st = ex.st;
                     m.point = ex.point;
+                    m.holes = holes;
+                    m.board = fine(i);
                     return m;
                 }
             }
@@ -122,15 +132,20 @@ namespace bolt {
             m.face = ex.face;
             m.st = ex.st;
             m.point = ex.point;
+            m.holes = holes;
             return m;
         }
 
         Meeting RegionContent::enter(int face, Vec2 st, Vec3 d) const {
             const FaceGeometry& fg = geometry_.faces[static_cast<std::size_t>(face)];
             const Vec3 q = fg.point(st);
+            int holes = 0;
             for (const int i : in_face_[static_cast<std::size_t>(face)]) {
-                if (point_in_triangle_2d(st, pieces_[static_cast<std::size_t>(i)].st) &&
-                    there(i, q)) {
+                if (point_in_triangle_2d(st, pieces_[static_cast<std::size_t>(i)].st)) {
+                    if (!there(i, q)) {
+                        holes += fine(i) ? 1 : 0;
+                        continue;
+                    }
                     Meeting m;
                     m.kind = Meeting::Kind::SURFACE;
                     m.distance = 0.0;
@@ -139,10 +154,14 @@ namespace bolt {
                     m.face = face;
                     m.st = st;
                     m.point = q;
+                    m.holes = holes;
+                    m.board = fine(i);
                     return m;
                 }
             }
-            return march(q, d, -1);
+            Meeting m = march(q, d, -1);
+            m.holes += holes;
+            return m;
         }
 
         Meeting RegionContent::leave(int piece, Vec3 from, Vec3 d) const {

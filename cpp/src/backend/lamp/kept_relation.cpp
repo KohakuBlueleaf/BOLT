@@ -414,11 +414,29 @@ namespace bolt {
         for (std::size_t c = 0; c < static_cast<std::size_t>(carrier.count()); ++c) {
             cell_first[c + 1] += cell_first[c];
         }
+        const std::vector<std::unique_ptr<SubCells>> sub =
+            counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
+                                                   : std::vector<std::unique_ptr<SubCells>>{};
         // One parallel region for the whole relation: each thread makes its follower once (its
         // buffers are three colours an unknown), the cells are taken one after another by all
-        // threads, each cell's origins shared among them stage by stage.
-        const Real field_share = ray_share(counts.share, true);
+        // threads, each cell's origins shared among them stage by stage, and the stage's shares are
+        // made by one thread between two barriers.
+        // The landing rule (5.2): where a stopped line lands one step on, and the fine content there.
+        std::unique_ptr<Lander> landing;
+        if (counts.share == ShareSetting::NEEDED) {
+            bool any = false;
+            for (const Real f : ops.fine) {
+                any = any || f > 0.0;
+            }
+            if (any) {
+                landing = std::make_unique<Lander>(carrier, scene, channels);
+            }
+        }
+        std::vector<lamp_detail::ExitRecord> all;
+        std::vector<std::size_t> first;
+        std::vector<Real> r;
         bool stage_empty = false;
+        int stage_number = 0;
 #pragma omp parallel reduction(+ : lines_total, answers_total)
         {
             lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
@@ -440,17 +458,29 @@ namespace bolt {
                         const Origin& o = origins[w];
                         const BuiltFieldPart* built = ops.built[static_cast<std::size_t>(o.cell)].get();
                         if (built) {
+                            const CellEntries& oe = scene.cell_entries[static_cast<std::size_t>(o.cell)];
+                            const int in_face =
+                                oe.pieces[static_cast<std::size_t>(oe.in_ref[static_cast<std::size_t>(o.local)].piece)].face;
                             for (int k = built->exit_start[static_cast<std::size_t>(o.local)];
                                  k < built->exit_start[static_cast<std::size_t>(o.local) + 1]; ++k) {
                                 const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
-                                const Real share = x.field_law ? field_share : ray_share(counts.share, false);
+                                Real share = x.field_law
+                                                 ? ops.shares.at(o.cell, x.out, in_face)
+                                                 : ray_share(counts.share, false, nullptr, 0.0);
+                                if (x.field_law && static_cast<std::size_t>(o.cell) < ops.exit_fine.size() &&
+                                    !ops.exit_fine[static_cast<std::size_t>(o.cell)].empty()) {
+                                    // The landing rule: the line goes on whole by the fine content of
+                                    // the in-entry it lands on.
+                                    const Real f = ops.exit_fine[static_cast<std::size_t>(o.cell)][static_cast<std::size_t>(k)];
+                                    share = f + (1.0 - f) * share;
+                                }
                                 const Colour ray = share * x.weight;
                                 if (!(share > 0.0)) {
                                     continue;
                                 }
                                 kept_of[w] = kept_of[w] + ray;
                                 lines_total += 1;
-                                follower.follow_exit(follower.built_exit(o.cell, x), ray);
+                                follower.follow_exit(follower.built_exit(o.cell, x, in_face), ray);
                             }
                         } else {
                             // The lines of the builder's measure through the cell, as kept_relation.
@@ -501,17 +531,40 @@ namespace bolt {
                         }
                     }
                 }
-                // The stages: every stopped line of the cell is split by ray_share; the field part
-                // lands in G's row of its origin, the ray part goes on. The share is one number:
-                // each origin follows its own records, nothing is gathered.
+                // The stages: every stopped line of the cell is shared by ray_share (the beam: the
+                // cell's lines of the stage in an out-entry); the field part lands in G's row of its
+                // origin, the ray part goes on.
                 for (;;) {
 #pragma omp single
                     {
-                        stage_empty = !error.empty();
-                        if (!stage_empty) {
-                            stage_empty = true;
-                            for (std::size_t w = first_origin; w < last_origin && stage_empty; ++w) {
-                                stage_empty = records[w].empty();
+                        stage_number += 1;
+                        const bool shared_beams = counts.share == ShareSetting::NEEDED;
+                        if (!shared_beams) {
+                            // The share is one number: each origin follows its own records, nothing
+                            // is gathered.
+                            stage_empty = !error.empty();
+                            if (!stage_empty) {
+                                stage_empty = true;
+                                for (std::size_t w = first_origin; w < last_origin && stage_empty; ++w) {
+                                    stage_empty = records[w].empty();
+                                }
+                            }
+                        } else {
+                            all.clear();
+                            first.assign(last_origin - first_origin + 1, 0);
+                            for (std::size_t w = first_origin; w < last_origin; ++w) {
+                                first[w - first_origin] = all.size();
+                                for (lamp_detail::ExitRecord& x : records[w]) {
+                                    all.push_back(std::move(x));
+                                }
+                                std::vector<lamp_detail::ExitRecord>().swap(records[w]);
+                            }
+                            first[last_origin - first_origin] = all.size();
+                            stage_empty = all.empty() || !error.empty();
+                            if (!stage_empty) {
+                                const std::vector<int> key(all.size(), 0);
+                                r = lamp_detail::stage_shares(all, key, counts.share, sub,
+                                                              &ops.spread, nullptr, stage_number);
                             }
                         }
                     }
@@ -521,20 +574,37 @@ namespace bolt {
 #pragma omp for schedule(dynamic, 1)
                     for (long wi = static_cast<long>(first_origin); wi < static_cast<long>(last_origin); ++wi) {
                         const std::size_t w = static_cast<std::size_t>(wi);
-                        std::vector<lamp_detail::ExitRecord> own = std::move(records[w]);
-                        records[w].clear();
-                        if (own.empty()) {
+                        const bool shared_beams = counts.share == ShareSetting::NEEDED;
+                        std::vector<lamp_detail::ExitRecord> own;
+                        if (!shared_beams) {
+                            own = std::move(records[w]);
+                            records[w].clear();
+                        }
+                        const std::size_t from = shared_beams ? first[w - first_origin] : 0;
+                        const std::size_t to = shared_beams ? first[w - first_origin + 1] : own.size();
+                        if (from == to) {
                             continue;
                         }
                         try {
-                            for (const lamp_detail::ExitRecord& rec : own) {
-                                const Colour weight = rec.p.weight;
-                                if (field_share < 1.0) {
-                                    rows[w].push_back({rec.out, (1.0 - field_share) * weight});
+                            const Real constant = ray_share(counts.share, true, nullptr, 0.0);
+                            for (std::size_t i = from; i < to; ++i) {
+                                const lamp_detail::ExitRecord& rec = shared_beams ? all[i] : own[i];
+                                Real share = shared_beams ? r[i] : constant;
+                                if (landing) {
+                                    const int in = landing->in_entry(rec.p.cell, rec.face, rec.st, rec.p.point,
+                                                                     rec.p.direction, rec.p.key);
+                                    if (in >= 0) {
+                                        const Real f = ops.fine[static_cast<std::size_t>(in)];
+                                        share = f + (1.0 - f) * share;
+                                    }
                                 }
-                                if (field_share > 0.0) {
+                                const Colour weight = rec.p.weight;
+                                if (share < 1.0) {
+                                    rows[w].push_back({rec.out, (1.0 - share) * weight});
+                                }
+                                if (share > 0.0) {
                                     lines_total += 1;
-                                    follower.follow_exit(rec, field_share * weight);
+                                    follower.follow_exit(rec, share * weight);
                                 }
                             }
                             answers_total += book(w, follower);
@@ -548,6 +618,9 @@ namespace bolt {
                         }
                     }
                 }
+                // The stage counter restarts with the next cell (one thread, between barriers).
+#pragma omp single
+                stage_number = 0;
             }
         }
         if (!error.empty()) {

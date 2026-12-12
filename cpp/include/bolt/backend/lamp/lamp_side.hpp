@@ -89,9 +89,17 @@ namespace bolt {
         // meeting (a straight pass that absorbs) is not known to the map: the option is for
         // cells that pass what they do not meet.
         PencilFirst pencil_first = PencilFirst::RASTER;
-        // How a line that leaves a cell after a field-law event is carried: by the field (laid
-        // on S) or by lines (it goes on): ray_share, the two ends.
-        ShareSetting share = ShareSetting::ALL_FIELD;
+        // How a line that leaves a cell after a field-law event is shared between the field
+        // (laid on S) and the rays (it goes on): ray_share, the beam one source's lines of one
+        // stage in an out-entry.
+        ShareSetting share = ShareSetting::NEEDED;
+        // An EVENT WITH A ROW is field and rays at once too (the definition: light in, field and
+        // rays out): (1 - event_share) of the row is added to S and event_share of the event's
+        // field-law line goes on as a never-mixed line, which enters the field at its next
+        // field-law event the same way; after `event_depth` such events of one line the row takes
+        // all of it. 0: the row takes all (the field end).
+        Real event_share = 0.0;
+        int event_depth = 1;
         std::uint64_t stream = 0;
     };
 
@@ -199,6 +207,22 @@ namespace bolt {
     // by the one `mode` forces.
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode);
 
+    // The lamp end's ray shares (6.6): by (source cell, stage, global out-entry) the share r of
+    // the source's lines that leave by that out-entry after a field-law event at that stage (the
+    // stage: how many such exits the line had before). `at` gives it in every setting (NEEDED:
+    // 0 where no line of the source left there at that stage).
+    struct LampShares {
+        ShareSetting setting = ShareSetting::ALL_FIELD;
+        std::map<std::array<int, 4>, Real> r;
+        Real at(int source, int stage, int out, int in_face) const {
+            if (setting != ShareSetting::NEEDED) {
+                return ray_share(setting, true, nullptr, 0.0);
+            }
+            const auto found = r.find({source, stage, out, in_face});
+            return found == r.end() ? Real(0.0) : found->second;
+        }
+    };
+
     // The lines an entry of the cells' field parts was made with, as the cells declare it: over
     // the in-entries of the cells with a region, the lines of a cell the framework's builder built
     // (its own count of each column, `built[cell]`, the parts of Operators::built) and the
@@ -218,6 +242,8 @@ namespace bolt {
         // By global entry: the flux of the lines that cross it as rays (the lamp's light that
         // is not in S or laid_in where it crosses).
         std::vector<Colour> crossings;
+        // The ray shares the lines were split by.
+        LampShares shares;
         LampLedger ledger;
         LampSequences sequences;
         // By cell: the carrier of its source's light (source_carriers with the counts'
@@ -260,9 +286,17 @@ namespace bolt {
     // The next cell of every line is found by the channels (channels/channels.hpp): the
     // frame makes them once for the run and gives them here; given none, they are made
     // for this call.
+    //
+    // `receiver`: by global entry, the spread of what receives the light that leaves by an
+    // out-entry (Operators::spread; null: 0, so that NEEDED shares nothing: the field takes
+    // every exit); `fine`: by global in-entry the fine content (Operators::fine; null or all 0: none):
+    // under NEEDED an exit line is continued one step and goes on whole by the fine content of the
+    // in-entry it lands on (the landing rule, 5.2).
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
                        const LampCounts& counts,
                        const std::vector<LampPencil>& pencils = {},
-                       const Channels* channels = nullptr);
+                       const Channels* channels = nullptr,
+                       const std::vector<Real>* receiver = nullptr,
+                       const std::vector<Real>* fine = nullptr);
 
 }  // namespace bolt

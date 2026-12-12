@@ -1,5 +1,7 @@
 #include "bolt/backend/empty/table.hpp"
 
+#include "bolt/unified/ray_share.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -337,7 +339,8 @@ namespace bolt {
     }
 
     Landing land(const Interface& itf, const ReceiverIndex& index,
-                 const std::vector<FaceRef>& faces, int piece_id, Vec3 d) {
+                 const std::vector<FaceRef>& faces, int piece_id, Vec3 d,
+                 const Vec2* medians) {
         Landing out;
         const PositionPiece& piece = itf.pieces[piece_id];
         const PlaneCoords pe = itf.plane(piece.cell, piece.face);
@@ -510,6 +513,25 @@ namespace bolt {
             }
         }
         // Each owned fragment carried to its receiving face and divided by its pieces.
+        if (medians) {
+            // Each fragment's share of each quarter, by the face it lands on.
+            std::vector<Landing::Class>& classes = out.classes;
+            for (const Fragment& fr : frags) {
+                const int face = fr.owner < 0 ? -1
+                                              : itf.face_index(rec[fr.owner].cell, rec[fr.owner].face);
+                std::size_t at = 0;
+                while (at < classes.size() && classes[at].face != face) {
+                    ++at;
+                }
+                if (at == classes.size()) {
+                    classes.push_back({face, {}});
+                }
+                for (int k = 0; k < 4; ++k) {
+                    classes[at].share[static_cast<std::size_t>(k)] +=
+                        quarter_area(fr.poly, *medians, k) / piece_area;
+                }
+            }
+        }
         SumsN<3> shares;
         std::vector<std::vector<std::pair<int, Real>>> squares_of(rec.size());
         std::vector<char> squares_made(rec.size(), 0);
@@ -533,6 +555,15 @@ namespace bolt {
                 continue;
             }
             const Receiver& rv = rec[fr.owner];
+            {
+                Real mean_depth = 0.0;
+                for (const Vec2 st : fr.poly) {
+                    mean_depth += rv.depth(st);
+                }
+                mean_depth /= static_cast<Real>(fr.poly.size());
+                out.landed_mass += share;
+                out.depth_mass += share * mean_depth;
+            }
             const PlaneCoords pr = itf.plane(rv.cell, rv.face);
             Polygon there;
             for (const Vec2 st : fr.poly) {
@@ -1137,6 +1168,8 @@ namespace bolt {
         const int ne = itf.entry_count();
         t.sink.assign(ne, 0.0);
         t.lost.assign(ne, 0.0);
+        t.spread.assign(ne, 0.0);
+        t.distance.assign(ne, 0.0);
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<Triplets> by_piece(P);
         std::vector<std::vector<std::array<Real, 4>>> moments_by_piece(P);
@@ -1160,11 +1193,15 @@ namespace bolt {
             std::vector<Leaf> leaves;
             EmptyTable::Counts& n = counted[p];
             NodeRule rule(itf, index, p, c, &n);
+            const Vec2 medians = piece_medians(itf.pieces[p].polygons);
             for (int k = 0; k < K * K; ++k) {
                 // The faces the bundle can meet, once; the nodes of the square by the bound.
                 of_piece.square(k, &faces);
                 rule.nodes(k % K, k / K, faces, &leaves);
                 SumsN<5> column;
+                // The landings by position quarter of the piece: face (-1 the sink) -> its share in each.
+                std::map<int, std::array<Real, SUB_CELLS>> landed;
+                Real depth_sum = 0.0, depth_weight = 0.0;
                 Real sink = 0.0, lost = 0.0;
                 std::array<Real, 4> sink_m{}, lost_m{};
                 const Vec2 centre{Real((k % K + 0.5) / K), Real((k / K + 0.5) / K)};
@@ -1172,8 +1209,16 @@ namespace bolt {
                     // The faces of the square's list that this node's one direction can meet.
                     const Vec3 d_node = face_square_direction(frame, leaf.point, true);
                     of_piece.direction_among(d_node, faces, &node_faces);
-                    const Landing l = land(itf, index, node_faces, p, d_node);
+                    const Landing l = land(itf, index, node_faces, p, d_node, &medians);
                     n.directions += 1;
+                    depth_sum += leaf.weight * l.depth_mass;
+                    depth_weight += leaf.weight * l.landed_mass;
+                    for (const Landing::Class& cl : l.classes) {
+                        std::array<Real, SUB_CELLS>& row = landed[cl.face];
+                        for (int j = 0; j < 4; ++j) {
+                            row[static_cast<std::size_t>(j)] += leaf.weight * cl.share[static_cast<std::size_t>(j)];
+                        }
+                    }
                     n.faces_tested += l.faces_tested;
                     n.receivers += l.receivers;
                     n.receivers_idle += l.receivers_idle;
@@ -1240,6 +1285,18 @@ namespace bolt {
                 t.lost[col] = lost;
                 t.sink_moment[col] = sink_m;
                 t.lost_moment[col] = lost_m;
+                {
+                    std::vector<Real> table;
+                    table.reserve(landed.size() * 4);
+                    for (int s = 0; s < 4; ++s) {
+                        for (const auto& [face, row] : landed) {
+                            table.push_back(row[static_cast<std::size_t>(s)]);
+                        }
+                    }
+                    t.distance[col] = depth_weight > 0.0 ? depth_sum / depth_weight : 0.0;
+                    t.spread[col] = table_effect(table, 4, static_cast<int>(landed.size()), false,
+                                                 nullptr);
+                }
                 for (const auto& [row, v] : column.done()) {
                     by_piece[p].rows.push_back(row);
                     by_piece[p].cols.push_back(col);

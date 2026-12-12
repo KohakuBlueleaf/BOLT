@@ -101,8 +101,9 @@ namespace bolt {
         constexpr const char* LAID_IN = "laid_in";        // std::vector<Colour> (lamp end)
         constexpr const char* LAMP_LEDGER = "lamp_ledger";  // LampLedger
         constexpr const char* LAMP_SEQUENCES = "lamp_sequences";  // LampSequences (6.6)
-        // The lamp end's rays' crossings by global entry (std::vector<Colour>): the light of the
-        // lamp's lines that is not in S where it crosses.
+        // The lamp end's ray shares (LampShares) and its rays' crossings by global entry
+        // (std::vector<Colour>): the light of the lamp's lines that is not in S where it crosses.
+        constexpr const char* LAMP_SHARES = "lamp_shares";
         constexpr const char* LAMP_CROSSINGS = "lamp_crossings";
         // By cell, the carrier of its source's light (RAYS, FIELD or NONE): the read is
         // given it and never derives it.
