@@ -2199,11 +2199,13 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    `CellEntries::across`, the pieces of the same face and another part that share an edge, UNLESS one of the two is STRUCTURALLY
    DARK (6.4: nothing can ever put light on it; a piece is dark when all its entries are): light is continuous across a part's border
    where both sides can be lit and discontinuous where one cannot, and the read follows that, not the parts), `psi_q = max(0, 1 - d_q / h_q)`
-   (`d_q` the distance of the point to the piece `q`, `h_q` half the side of the square of its area), `c_q` the piece's centre and
+   (`d_q` the distance of the point to the piece `q`, `h_q` half the side of the square of the mean of the area of `q` and of the piece the point is read in: the weight one piece gives the other is the weight the other gives it), `c_q` the piece's centre and
    `u_q` the entry's radiance; `g_q` its slope, per axis of the face from the neighbours found along it (the centres' line, the longest
    shared edge): centred where both exist, one-sided where one is missing (a part's EDGE: a room's corner, an object's edge), 0 where
-   none, LIMITED so that `q`'s nodal function stays in `[0, u_q + max |u_q - u_neighbour|]` on the reach of `psi_q` (per axis by the
-   neighbour difference, the axes together by `u_q`). The weights alone (a convex combination) read an exactly linear field with an error
+   none, LIMITED MONOTONE (`monotone_scale`, `core/limiter.hpp`: the one limiter of the empty table's correction, the formula kind's
+   slopes and this): along each axis the linear light about `u_q` over the reach of `psi_q` stays within the range of `u_q` and its
+   neighbours' values along the axis, so a plateau beside a jump (`u_q` at an end of the range) has slope 0 and nothing overshoots;
+   the axes together stay within `u_q` (non-negative). The weights alone (a convex combination) read an exactly linear field with an error
    that is periodic with the pieces (0.083 of the difference of two neighbours at a quarter of a piece with this `psi`): a FIRST-order
    ripple over every surface with a gradient; the nodal form is exact for every linear field (`sum phi = 1`), continuous, second order,
    non-negative, and a jump is cut by the limiter; the one-sided slope is what continues the field linearly at a part's edge, where the

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "bolt/core/limiter.hpp"
 #include "bolt/core/squares.hpp"
 
 namespace bolt {
@@ -356,17 +357,15 @@ namespace bolt {
                     slope[axis] = (1.0 / a.d_hi[axis]) * (u_hi - u);
                 }
                 const Real r = 0.5 * (axis == 0 ? a.extent.x : a.extent.y) + a.reach;
-                const Colour m{std::max(std::fabs(u.x - u_lo.x), std::fabs(u.x - u_hi.x)),
-                               std::max(std::fabs(u.y - u_lo.y), std::fabs(u.y - u_hi.y)),
-                               std::max(std::fabs(u.z - u_lo.z), std::fabs(u.z - u_hi.z))};
                 bound[axis] = r * Colour{1.0, 1.0, 1.0};
-                // The slope's largest excursion on the reach, limited by the largest neighbour difference.
+                // The slope is limited MONOTONE (core/limiter.hpp): the linear light about u over the reach
+                // (+- slope x r) stays within the range of u and its neighbours along the axis, so a plateau
+                // beside a jump (u at an end of the range) gets slope 0 and no overshoot is read.
                 for (int ch = 0; ch < 3; ++ch) {
-                    const Real excursion = std::fabs(slope[axis][ch]) * r;
-                    if (excursion > m[ch]) {
-                        const Real keep = excursion > 0.0 ? m[ch] / excursion : Real(0.0);
-                        (ch == 0 ? slope[axis].x : ch == 1 ? slope[axis].y : slope[axis].z) *= keep;
-                    }
+                    const Real lo = std::min({u[ch], u_lo[ch], u_hi[ch]});
+                    const Real hi = std::max({u[ch], u_lo[ch], u_hi[ch]});
+                    const Real keep = monotone_scale(u[ch], lo, hi, std::fabs(slope[axis][ch]) * r);
+                    (ch == 0 ? slope[axis].x : ch == 1 ? slope[axis].y : slope[axis].z) *= keep;
                 }
             }
             // Non-negative: the two axes' excursions together stay within u_q.
