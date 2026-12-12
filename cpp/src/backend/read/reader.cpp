@@ -138,6 +138,9 @@ namespace bolt {
         bool marked = false;
         // The fragment's first answer was not an event at its own surface (it is not followed on).
         bool missed = false;
+        // The emission the fragment's event or emitter left out because the line was sent by an event that took
+        // the sources' emission term itself (a connection or a map): the gather adds it where nothing took it.
+        Colour suppressed{};
         int pass = 1;
     };
 
@@ -636,6 +639,8 @@ namespace bolt {
                     if (counted(p, cell) && !taken_by_map(p, cell)) {
                         L = L + p.share * a.radiance;
                         note(p, a.radiance);
+                    } else if (r.fragment && p.fragment_root) {
+                        r.suppressed = r.suppressed + p.share * a.radiance;
                     }
                     return L;
                 case Answer::Kind::PASS: {
@@ -789,6 +794,8 @@ namespace bolt {
                 if (camera_event && r.tally != nullptr && !bare) {
                     r.tally->value = r.tally->value + p.share * *a.value;
                 }
+            } else if (a.value && r.fragment && p.fragment_root) {
+                r.suppressed = r.suppressed + p.share * *a.value;
             }
             // A camera event whose answer has a row, in the read by look-up: the row stands for
             // the event's field part (no lattice of lines is drawn), the line-carried arrival at
@@ -1127,7 +1134,13 @@ namespace bolt {
             }
             r.stats->gather_lookups += 1;
             long reference = -1;
-            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self);
+            Colour left_out{};
+            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self, &left_out);
+            if (state[k] == 0 && !c.rays.kernel) {
+                // Nothing connects from this event, so no map or connection took the emission of the sources the
+                // fragment left out: it is counted here, once.
+                light[k] = light[k] + left_out;
+            }
             if (state[k] == 0 && has_medium_) {
                 // The line crosses a medium: the fragment's light is attenuated by the cells crossed, and each box
                 // crossed adds its in-scatter, its row weight times the box's SOLVED value (never a stored gather).
@@ -1287,7 +1300,7 @@ namespace bolt {
     // the node's line must be followed by lines (the reference fragment is marked: not an integrating event);
     // 2: nothing lies beyond (the line leaves the scene).
     int Reader::fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference,
-                                   const GatherSelf& self) const {
+                                   const GatherSelf& self, Colour* emitted) const {
         GatherBeyond beyond;
         const int proof = f.beyond(k, x, self, &beyond);
         if (proof != 0) {
@@ -1304,7 +1317,7 @@ namespace bolt {
         if (frags[static_cast<std::size_t>(beyond.index[ref])].marked) {
             return 1;
         }
-        Colour sum{};
+        Colour sum{}, left_out{};
         Real used = 0.0;
         for (int t = 0; t < beyond.count; ++t) {
             const GatherFragment& g = frags[static_cast<std::size_t>(beyond.index[t])];
@@ -1312,12 +1325,16 @@ namespace bolt {
                 continue;
             }
             sum = sum + beyond.weight[t] * g.light;
+            left_out = left_out + beyond.weight[t] * g.emitted;
             used += beyond.weight[t];
         }
         if (!(used > 0.0)) {
             return 1;
         }
         *light = (1.0 / used) * sum;
+        if (emitted != nullptr) {
+            *emitted = (1.0 / used) * left_out;
+        }
         if (reference != nullptr) {
             *reference = beyond.index[ref];
         }
@@ -1673,7 +1690,7 @@ namespace bolt {
     }
 
     Colour Reader::fragment_light(const GatherField& f, int node, long index, Vec3 point, int pass, ReadStats* stats,
-                                  bool* marked, bool* missed) const {
+                                  bool* marked, bool* missed, Colour* emitted) const {
         const GatherFragment& fragment = f.fragments(node)[static_cast<std::size_t>(index)];
         const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
         const UnifiedCell& cell = carrier_.cell(fragment.cell);
@@ -1731,6 +1748,7 @@ namespace bolt {
         }
         *marked = r.marked;
         *missed = r.missed;
+        *emitted = (r.marked || r.missed) ? Colour{} : r.suppressed;
         return (r.marked || r.missed) ? Colour{} : L;
     }
 
@@ -1945,7 +1963,9 @@ namespace bolt {
                             continue;
                         }
                         bool marked = false, missed = false;
-                        fragment.next = fragment_light(f, k, g, start + fragment.depth * d, pass, &local, &marked, &missed);
+                        Colour emitted{};
+                        fragment.next = fragment_light(f, k, g, start + fragment.depth * d, pass, &local, &marked, &missed, &emitted);
+                        fragment.emitted = emitted;
                         local.gather_answers += 1;
                         local.gather_missed += missed ? 1 : 0;
                         if (pass == 1) {

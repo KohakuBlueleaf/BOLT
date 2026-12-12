@@ -46,9 +46,14 @@ namespace bolt {
         // The event is not an integrating one (a branch or a narrow lobe's line goes on from it):
         // it is not a terminal; a line that lands on it is followed by lines from where it left.
         bool marked = false;
-        // B: the solved light that leaves the fragment toward the line (`light`, the pass the
-        // gather reads) and the next pass's value (`next`).
+        // B: the solved light that leaves the fragment toward the line WITHOUT the emission an event that
+        // sent the line took itself (`light`, the pass the gather reads: U = L - E where a map or a connection
+        // covers E) and the next pass's value (`next`).
         Colour light{}, next{};
+        // The emission toward the line that `light` leaves out because the event that sent the line takes the
+        // sources' emission by a map or a connection: a gather at an event that has no kernel (nothing connects
+        // from it) adds it, so the emission is counted once whichever event reads the fragment.
+        Colour emitted{};
     };
 
     // The next fragments beyond a point along a node: at most four (the raster cells around the

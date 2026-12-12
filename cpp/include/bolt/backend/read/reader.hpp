@@ -229,8 +229,9 @@ namespace bolt {
         // emission, landed light, the gather over the pass before). `marked`: the event is not terminal.
         // `missed`: the run did not return an event at the fragment's own surface (counted and reported,
         // never followed on).
+        // `emitted` takes the emission the run left out (see GatherFragment::emitted).
         Colour fragment_light(const GatherField& f, int node, long index, Vec3 point, int pass, ReadStats* stats,
-                              bool* marked, bool* missed) const;
+                              bool* marked, bool* missed, Colour* emitted) const;
 
         // A patch: the coplanar triangles of one cell joined across shared edges (at least two), with the
         // frame (origin, unit axes eu, ev, normal) and the rectangle [u0, u1] x [v0, v1] of its corners in it.
@@ -267,8 +268,9 @@ namespace bolt {
         // The same on the field `f` (the coarse lattice or the finer one of the form LEVELS).
         // `reference`, when given, takes the index of the fragment the light is of (state 0).
         // `self`: the surface the point is on (its own fragments are never beyond it).
+        // `emitted`, when given, takes the same blend of the fragments' left-out emission.
         int fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference = nullptr,
-                               const GatherSelf& self = GatherSelf{}) const;
+                               const GatherSelf& self = GatherSelf{}, Colour* emitted = nullptr) const;
         // The transmittance of the straight segment from the world point x along the node's direction to the world
         // point y of a fragment of cell `target_cell`, through every cell it crosses (a medium's among them).
         Colour node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell, std::uint64_t key) const;

@@ -2197,6 +2197,22 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    turned since; a turning pass clears that, with `mapped_taken`). The light the relation landed on a side of squares is leaving
    light, read as a row item on the kind's product `leaving_landed` (5.5): ONE VALUE A SQUARE; the read evaluates it as any named
    product's item.
+   **The emission of a source is counted once, path class by path class.** (1) The camera's own line meets an emitter (`connected`
+   false): the emitter's value, once. (2) A pushed event `x` and a node line that reaches an emitting surface `y`: the event took the
+   source's emission by its map or connection (`D = T E`: only a source with `toward`, from a cell with a kernel), and the gather reads
+   from `y` its light WITHOUT that emission, `U = L - E` (a fragment's run counts neither the emission of a source the line's event
+   took nor a mapped one; the emission it left out is kept beside it, `GatherFragment::emitted`); an emitting and reflecting surface
+   gives its reflection `U`, never the whole `L`, never nothing; an event with no kernel (nothing connects from it) adds the kept
+   emission, so it is counted once there too. (3) A source with no `toward` (nothing connects to it) has no `D`: the fragment or the
+   line that meets it counts its emission. (4) A point light, a spot, a directional light have no surface: `D` only. (5) After a
+   mirror or a refraction (a change of direction) the connection did not cover the turned path: `connected` is decided anew and the
+   source met there is counted; a straight null pass (a partly covered surface's pass line, weight `1 - a`) keeps it, and the product
+   of `1 - cover` is the connection's own (`transmit`) and the map's SEEN. (6) In a medium the connection carries the extinction
+   and the scattering is a new event: a box takes the sources' term itself (`build_boxes`) and its node lines read the fragments as
+   in (2); the in-scatter along a line is the boxes' SOLVED value, the field's, which holds the first flight, and no emission is added
+   to it. (7) A node whose line leaves the scene: the environment's radiance only where no source term takes it (a source with no
+   `toward`). The mark `connected` means "on this straight chain the emitting end points were already taken by the connection": it
+   suppresses only the emission (`Reader::counted`), never a surface's reflection.
    **The row of an answer that is not an event** (a medium's in-scatter along the segment a line crosses: formulation 9.5, "the
    read"): the rows of PASS, EMIT and ENDED answers are read like an event's (row times the solution, `segment_rows`), along the
    camera's segment, along every reader line and along a pushed line; at an event the weight is pushed through, the first
