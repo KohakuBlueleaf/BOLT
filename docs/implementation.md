@@ -1860,6 +1860,17 @@ row (6.7); with `share=rays` every part is `R`.
   total of a face is its field (`u` on an out-entry, the in-field on an in-entry) plus the lamp
   end's rays' crossings plus the relation's crossings applied to the in-field, and that row is what
   the mechanism is judged by.
+  THE FOUR BLOCKS of the definition have a truth that draws no label: a particle of the walk carries two
+  weights (w_F, the light that is field, and w_R, the lamp's own rays) and at every visit of a cell, with
+  beta the visit's throughput (the exit's weight over the weight it entered with) and r_F, r_R the model's
+  share of lines for light that entered as field and as rays (the cell's share after a field-law event, the
+  lamp end's share for the lamp's rays; whole or none where no event splits), books FF = beta (1 - r_F) w_F,
+  FR = beta r_F w_F, RF = beta (1 - r_R) w_R and RR = beta r_R w_R, the entering pair kept until the exit, and goes
+  on with w_F' = FF + RF and w_R' = RR. The light that came out of a visit as lines from field (FR) goes on as
+  a third weight whose shares the model gives no key for: it is booked as a total only, never split. The four
+  by cell and by out-face, with the standard error of independent batches and their sum against the unlabelled
+  truth, are printed by `solve_truth` (`fourblocks`); the model's numbers of the cell stand beside them where
+  the solve keeps them (the solved field out, the relation's lines, the lamp end's crossings).
 - **The ray share in the lamp end and the relation** (5.2; the settings ALL_FIELD, ALL_RAYS, NEEDED,
   the receiver's spread `Operators::spread` is what the rule is given besides the beam; it holds the receivers'
   hand-on term, which IS added, with the factor of 5.2 (0 by default, the bound 1 and the point reader on request, `handon=`)): a line that

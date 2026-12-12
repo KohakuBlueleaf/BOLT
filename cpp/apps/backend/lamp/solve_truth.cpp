@@ -79,12 +79,18 @@
 // light comes from), operator=C:F;C:F (row (b) on those out-faces by the in-faces the operator
 // takes their light from, with the pieces of the first and of the face itself),
 // storage=sparse|dense|low_rank (the storage mode of the loop's two matrices, the cells' blocks
-// and the transport; default sparse) and tol (low_rank's tolerance; default 0).
+// and the transport; default sparse) and tol (low_rank's tolerance; default 0),
+// handon=none|bound|point (the builder's and the solve's hand_on, the factor the exits' hand-on weight
+// is multiplied by; default none), deposit=footprint|hit|weights (FormulaCounts::deposit, the formula
+// kind's deposit of a line's light; default footprint), fourblocks=0 (leave out the table of the four
+// blocks of the tally's two weights; default 1: it costs nothing the tally does not already walk).
+// Each stage after the frame begins with one flushed line "stage begins: NAME (elapsed s, process cpu s)".
 // The solve is the frame's: a shared part has one set of pieces and the light every cell with a
 // ray part sends on unmixed goes by lines (the entry relation G). The tally's classes FIELD and
 // RAY follow the cells the frame chose (product::KEPT_CELLS); rows (b) and (d) hold G in place of
 // those cells' KEPT blocks.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cinttypes>
 #include <cmath>
@@ -535,6 +541,32 @@ int main(int argc, char** argv) {
     const bool arrangement = key("arrangement", 0) != 0;
     // share=field|rays|needed: how a line leaving a cell after a field-law event is shared
     // between the field and the rays (ray_share; default needed).
+    // handon=none|bound|point: the hand-on factor of the exits (the builder's counts, which the solve's
+    // operators read: default none); deposit=footprint|hit|weights: the formula kind's deposit.
+    HandOn hand_on = HandOn::NONE;
+    if (keys.count("handon")) {
+        const std::string& v = keys.at("handon");
+        if (v == "bound") {
+            hand_on = HandOn::BOUND;
+        } else if (v == "point") {
+            hand_on = HandOn::POINT_READER;
+        } else if (v != "none") {
+            std::fprintf(stderr, "handon is none, bound or point\n");
+            return 2;
+        }
+    }
+    int deposit_index = 0;
+    if (keys.count("deposit")) {
+        const std::string& v = keys.at("deposit");
+        if (v == "hit") {
+            deposit_index = 1;
+        } else if (v == "weights") {
+            deposit_index = 2;
+        } else if (v != "footprint") {
+            std::fprintf(stderr, "deposit is footprint, hit or weights\n");
+            return 2;
+        }
+    }
     ShareSetting share = ShareSetting::NEEDED;
     if (keys.count("share")) {
         const std::string& v = keys.at("share");
@@ -549,6 +581,14 @@ int main(int argc, char** argv) {
     }
 
     auto t0 = Clock::now();
+    const auto t_program = Clock::now();
+    // One flushed line at the beginning of every stage of this program: what the next step is, the
+    // elapsed seconds and the process's cpu seconds (a run that dies of memory says where).
+    const auto stage_line = [&t_program](const char* what) {
+        std::printf("stage begins: %s (%.1f s into the program, process cpu %.1f s)\n", what,
+                    seconds_since(t_program), static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
+        std::fflush(stdout);
+    };
     std::vector<UnifiedCell> cells;
     int events = static_cast<int>(key("events", 0));
     int steps = static_cast<int>(key("steps", 0));
@@ -611,12 +651,10 @@ int main(int argc, char** argv) {
         choice.lattice.emitter_points = static_cast<int>(key("ep", choice.lattice.emitter_points));
         choice.lattice.order = static_cast<int>(key("order", 2));
         choice.lattice.direction_tent = key("tent", 1) != 0;
-        {
-            const std::string deposit = keys.count("deposit") ? keys.at("deposit") : "footprint";
-            choice.lattice.deposit = deposit == "hit"       ? FormulaCounts::Deposit::HIT
-                                     : deposit == "weights" ? FormulaCounts::Deposit::WEIGHTS
-                                                            : FormulaCounts::Deposit::FOOTPRINT;
-        }
+        // The key's words in the order they were checked: footprint (0), hit (1), weights (2).
+        choice.lattice.deposit = deposit_index == 1   ? FormulaCounts::Deposit::HIT
+                                 : deposit_index == 2 ? FormulaCounts::Deposit::WEIGHTS
+                                                      : FormulaCounts::Deposit::FOOTPRINT;
         UnifiedScene unified = unified_scene(scene, n, K, {}, choice);
         for (std::size_t r = 0; r < unified.kinds.size(); ++r) {
             std::printf("region %zu: %s\n", r, unified.kinds[r].c_str());
@@ -666,6 +704,7 @@ int main(int argc, char** argv) {
     fc.builder.max_events = events;
     fc.builder.stream = stream;
     fc.builder.share = share;
+    fc.builder.hand_on = hand_on;
     fc.solve.max_rounds = rounds;
     const std::string storage = keys.count("storage") ? keys["storage"] : "sparse";
     if (storage == "sparse") {
@@ -684,6 +723,7 @@ int main(int argc, char** argv) {
                     static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
         std::fflush(stdout);
     };
+    stage_line("the frame");
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
     std::printf("frame ends: process cpu %.1f s\n", static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
     print_cost_table(stdout, frame);
@@ -778,6 +818,12 @@ int main(int argc, char** argv) {
         std::vector<LampSide::LightMap>().swap(
             frame.products.get<std::vector<LampSide::LightMap>>(product::LIGHT_MAPS));
     }
+    // The first lamp end's sequences (which cells its ray lines took, and the landings by sequence) are
+    // read by no row either, nor is the stage's own cost record.
+    if (frame.products.has(product::LAMP_SEQUENCES)) {
+        frame.products.get<LampSequences>(product::LAMP_SEQUENCES) = LampSequences{};
+    }
+    stage_line("the second lamp end");
     // The second lamp end as the frame makes the first: the lamp stage's own pencils (none: the
     // standard stages hold {}) and the frame's channels (no second Channels object).
     LampSide side2 = lamp_side(carrier, scene, lamp2, {}, &frame.products.get<Channels>(product::CHANNELS),
@@ -805,9 +851,11 @@ int main(int argc, char** argv) {
     lines2.max_steps = 64 * fc.builder.max_events;
     lines2.stream = fc.builder.stream + 2000 + 77;
     lines2.share = fc.builder.share;
+    stage_line("the second relation");
     const EntryRelation relation2 = exit_relation(carrier, scene, ops, chosen, lines2, nullptr,
                                                   &frame.products.get<Channels>(product::CHANNELS));
     // The second solve as the frame's: the solve, then its corrections when the frame's is corrected.
+    stage_line("the second solve");
     FieldSolution sol2 = solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2);
     if (fc.order > 0) {
         StageCost correction2;
@@ -816,6 +864,7 @@ int main(int argc, char** argv) {
     }
 
     // The tally, with the blocks.
+    stage_line("the tally");
     t0 = Clock::now();
     const std::vector<EntryBlock> blocks = make_blocks(scene, bound);
     std::vector<std::vector<int>> lists;
@@ -866,6 +915,7 @@ int main(int argc, char** argv) {
         b_first_err[j] = mean3(tally.block_first_exit.error[j]);
     }
 
+    stage_line("the rows' models");
     // (a) THE LAMP END: the model by out-entry of S on any unknown. S lies on the unknowns a cell's
     // row names (the formula kind's rows name its private unknowns), the tally counts the first exit
     // on the out-entries: the model is S on the out-entry + the cell alone solved with S as its
@@ -1794,6 +1844,7 @@ int main(int argc, char** argv) {
     // x_in being the tally's FIELD in-flux. D = in_field - x_in is cut by the in-entries of one
     // face (then of one piece) at a time, and what F' D_f lands on a target face is printed.
     if (key("decomp", 1) != 0) {
+        stage_line("the decomposition");
         const std::size_t unknowns = static_cast<std::size_t>(num.unknown_count);
         const EntryRelation* rel = frame_relation;
         // (2) the loop's half: u_out = F'(in_field) + S, computed here from the solved in-field.
@@ -2029,6 +2080,113 @@ int main(int argc, char** argv) {
         }
     }
 
+    // THE FOUR BLOCKS OF THE DEFINITION AT EVERY VISIT OF A CELL (fourblocks=0 leaves it out). The tally's
+    // particle carries two weights and draws no label (follow.cpp, ParticleTally::ff): by cell and by out-face
+    // the four numbers FF (field in -> field out), FR (field in -> rays out), RF (rays in -> field out), RR
+    // (rays in -> rays out) of the visits left by that cell, each with the standard error of the independent
+    // batches, and their sum with the light whose split the model does not give (`unsplit`) against the
+    // unlabelled truth (before + after at the out-entries). The model's numbers of the same cell are beside
+    // them where the solve gives them: the solved field out (u on the cell's out-entries) against FF + RF, the
+    // lines the cell sent on (the relation's kept share of the in-field and of the private solution) against
+    // FR, the lamp end's crossings of the cell's out-entries against RR; the split of the field out between
+    // FF and RF, and the later life of the lines the relation sent on (`unsplit`), are TOTAL ONLY: the model
+    // keeps no split for them (the tally books them, the table does not compare them). This is the natural
+    // path against the discrete solution (the review's experiment (b)); the block itself (experiment (a): the
+    // field in drawn uniform in the basis' measure, the rays in replayed from real lines) is not made here.
+    if (key("fourblocks", 1) != 0) {
+        stage_line("the four blocks");
+        const std::size_t unknowns = static_cast<std::size_t>(num.unknown_count);
+        std::vector<Colour> xs(unknowns, Colour{});
+        for (std::size_t k = 0; k < unknowns; ++k) {
+            if (k < entries) {
+                xs[k] = num.side_of[k] == SIDE_IN ? sol.in_field[k] : Colour{};
+            } else {
+                xs[k] = sol.u[k];
+            }
+        }
+        // The cell of every unknown: an entry's own, a private unknown's by the cell's sets.
+        std::vector<int> cell_of_unknown(unknowns, -1);
+        for (std::size_t e = 0; e < entries; ++e) {
+            cell_of_unknown[e] = num.cell_of[e];
+        }
+        for (std::size_t c = 0; c < bound.size(); ++c) {
+            if (!ops.parts[c]) {
+                continue;
+            }
+            for (std::size_t k = 0; k < ops.parts[c]->sets.size(); ++k) {
+                const std::size_t first = static_cast<std::size_t>(num.private_first[c][k]);
+                const std::size_t count = static_cast<std::size_t>(ops.parts[c]->sets[k].count);
+                for (std::size_t i = 0; i < count && first + i < unknowns; ++i) {
+                    cell_of_unknown[first + i] = static_cast<int>(c);
+                }
+            }
+        }
+        const std::vector<Colour>& lamp_cross_c = frame.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS);
+        std::vector<Real> m_field_out(bound.size(), 0.0), m_lines(bound.size(), 0.0), m_rays(bound.size(), 0.0);
+        for (std::size_t e = 0; e < entries; ++e) {
+            if (num.side_of[e] == SIDE_OUT && num.cell_of[e] >= 0) {
+                m_field_out[static_cast<std::size_t>(num.cell_of[e])] += u[e];
+                m_rays[static_cast<std::size_t>(num.cell_of[e])] += mean3(lamp_cross_c[e]);
+            }
+        }
+        for (std::size_t g = 0; g < unknowns && g < frame_relation->kept.size(); ++g) {
+            if (cell_of_unknown[g] >= 0 && (g >= entries || num.side_of[g] == SIDE_IN)) {
+                m_lines[static_cast<std::size_t>(cell_of_unknown[g])] += mean3(frame_relation->kept[g]) * mean3(xs[g]);
+            }
+        }
+        const auto four = [&](std::size_t j) {
+            return std::array<Real, 5>{mean3(tally.block_ff.mean[j]), mean3(tally.block_fr.mean[j]),
+                                       mean3(tally.block_rf.mean[j]), mean3(tally.block_rr.mean[j]),
+                                       mean3(tally.block_unsplit.mean[j])};
+        };
+        const auto four_err = [&](std::size_t j) {
+            return std::array<Real, 5>{mean3(tally.block_ff.error[j]), mean3(tally.block_fr.error[j]),
+                                       mean3(tally.block_rf.error[j]), mean3(tally.block_rr.error[j]),
+                                       mean3(tally.block_unsplit.error[j])};
+        };
+        std::printf("\nTHE FOUR BLOCKS BY CELL (the tally's two weights, no label; err = the independent batches' standard error; "
+                    "model: the solved field out, the relation's lines, the lamp end's crossings; the split of FF and RF and the "
+                    "relation's lines' later life are total only)\n");
+        for (std::size_t j = 0; j < blocks.size(); ++j) {
+            if (blocks[j].kind != 4) {
+                continue;
+            }
+            const std::array<Real, 5> t = four(j), e = four_err(j);
+            const Real sum = t[0] + t[1] + t[2] + t[3] + t[4];
+            const Real truth = b_total[j];
+            if (!(truth > 0.0)) {
+                continue;
+            }
+            const std::size_t c = static_cast<std::size_t>(blocks[j].cell);
+            std::printf("  cell %3zu: FF %.4e (%.1e) FR %.4e (%.1e) RF %.4e (%.1e) RR %.4e (%.1e) unsplit %.4e (%.1e); "
+                        "sum %.5e against the unlabelled truth %.5e (%+.3f %%, err %.1e) | model: field out %.4e against FF+RF %.4e "
+                        "(%+.2f %%), lines sent on %.4e against FR %.4e (%+.2f %%), crossings %.4e against RR %.4e (%+.2f %%)\n",
+                        c, t[0], e[0], t[1], e[1], t[2], e[2], t[3], e[3], t[4], e[4], sum, truth, 100.0 * (sum - truth) / truth,
+                        b_total_err[j], m_field_out[c], t[0] + t[2],
+                        t[0] + t[2] > 0.0 ? 100.0 * (m_field_out[c] - (t[0] + t[2])) / (t[0] + t[2]) : 0.0, m_lines[c], t[1],
+                        t[1] > 0.0 ? 100.0 * (m_lines[c] - t[1]) / t[1] : 0.0, m_rays[c], t[3],
+                        t[3] > 0.0 ? 100.0 * (m_rays[c] - t[3]) / t[3] : 0.0);
+        }
+        // By out-face: the tally's four, the model's by cell only (total only by face).
+        std::vector<std::pair<Real, std::size_t>> by_flux;
+        for (std::size_t j = 0; j < blocks.size(); ++j) {
+            if (blocks[j].kind == 0 && b_total[j] > 0.0) {
+                by_flux.push_back({b_total[j], j});
+            }
+        }
+        std::sort(by_flux.rbegin(), by_flux.rend());
+        std::printf("THE FOUR BLOCKS BY OUT-FACE, the %d largest (the model's split by face: total only)\n", top + 8);
+        for (std::size_t r = 0; r < by_flux.size() && static_cast<int>(r) < top + 8; ++r) {
+            const std::size_t j = by_flux[r].second;
+            const std::array<Real, 5> t = four(j);
+            const Real sum = t[0] + t[1] + t[2] + t[3] + t[4];
+            std::printf("  face (%d,%d): FF %.4e FR %.4e RF %.4e RR %.4e unsplit %.4e; sum against the unlabelled truth %.5e (%+.3f %%)\n",
+                        blocks[j].cell, blocks[j].face, t[0], t[1], t[2], t[3], t[4], b_total[j],
+                        100.0 * (sum - b_total[j]) / b_total[j]);
+        }
+    }
+
+    stage_line("the cells' table and the ledgers");
     // The cells: row (b) and (d) by cell (the tally's out-flux, the model's, the share).
     if (key("cells", 1) != 0) {
         std::printf("\nBY CELL (tally's out-flux, share of the total; (b) the operator alone's, (d) the "
