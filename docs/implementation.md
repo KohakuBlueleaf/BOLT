@@ -845,6 +845,15 @@ them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
   hand on is not added. Where the neighbour is a cell that states none (`express`), `s2` is 0 and
   the field takes the exit.
 
+Limits of NEEDED, as measured on the kit's scenes (mean r 0.001 to 0.007, rays on 0.1 to 3.6 % of the
+out-entries): it gives rays where an uneven beam meets a receiver with a pattern (a handful of the small
+faces next to larger ones); it does not reach the pieces that straddle the outline of a surface lying in
+the shared face (the bottoms of the box and the drum in sky_room, the pegboard's back in the workshop),
+because the builder's beam there is the cell's reply to even in-light (96 % of it from the same face) and an
+exposed receiver's table hands nothing on, so their total stays near ALL_FIELD's; it stands above ALL_FIELD
+on a few faces (the workshop's in-flux up to 25 points, touch_mask_g0's in-flux by 2 points) where rays
+taken elsewhere carry light the field would have kept.
+
 THE BEAM is the population whose biases add and whose noises average: for the builder, all
 in-entries' lines of the cell together, an out-entry (its `n_eff` and `u2` are a property of the cell
 alone and cached with it, `BuiltFieldPart::beam`; its `r` needs the neighbour, so the framework makes

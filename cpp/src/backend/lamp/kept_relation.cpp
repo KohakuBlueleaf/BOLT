@@ -416,20 +416,29 @@ namespace bolt {
         const std::vector<std::unique_ptr<SubCells>> sub =
             counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
                                                    : std::vector<std::unique_ptr<SubCells>>{};
-        for (int cell_index = 0; cell_index < carrier.count(); ++cell_index) {
-            const std::size_t first_origin = cell_first[static_cast<std::size_t>(cell_index)];
-            const std::size_t last_origin = cell_first[static_cast<std::size_t>(cell_index) + 1];
-            if (first_origin == last_origin) {
-                continue;
-            }
-            // Stage 0: the builder's exits (the ray part of each carried on), or the lines of an
-            // in-entry of a cell the builder did not make.
+        // One parallel region for the whole relation: each thread makes its follower once (its
+        // buffers are three colours an unknown), the cells are taken one after another by all
+        // threads, each cell's origins shared among them stage by stage, and the stage's shares are
+        // made by one thread between two barriers.
+        std::vector<lamp_detail::ExitRecord> all;
+        std::vector<std::size_t> first;
+        std::vector<Real> r;
+        bool stage_empty = false;
+        int stage_number = 0;
 #pragma omp parallel reduction(+ : lines_total, answers_total)
-            {
-                lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
-                follower.enable_kept(false);
-                std::vector<lamp_detail::ExitRecord> local;
-                follower.record_exits(&local);
+        {
+            lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
+            follower.enable_kept(false);
+            std::vector<lamp_detail::ExitRecord> local;
+            follower.record_exits(&local);
+            for (int cell_index = 0; cell_index < carrier.count(); ++cell_index) {
+                const std::size_t first_origin = cell_first[static_cast<std::size_t>(cell_index)];
+                const std::size_t last_origin = cell_first[static_cast<std::size_t>(cell_index) + 1];
+                if (first_origin == last_origin) {
+                    continue;
+                }
+                // Stage 0: the builder's exits (the ray part of each carried on), or the lines of
+                // an in-entry of a cell the builder did not make.
 #pragma omp for schedule(dynamic, 1)
                 for (long wi = static_cast<long>(first_origin); wi < static_cast<long>(last_origin); ++wi) {
                     const std::size_t w = static_cast<std::size_t>(wi);
@@ -440,14 +449,14 @@ namespace bolt {
                             for (int k = built->exit_start[static_cast<std::size_t>(o.local)];
                                  k < built->exit_start[static_cast<std::size_t>(o.local) + 1]; ++k) {
                                 const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
-                                const Real r =
+                                const Real share =
                                     x.field_law
                                         ? ops.share[static_cast<std::size_t>(
                                               num.out_global[static_cast<std::size_t>(o.cell)]
                                                             [static_cast<std::size_t>(x.out)])]
                                         : ray_share(counts.share, false, nullptr, 0.0);
-                                const Colour ray = r * x.weight;
-                                if (!(r > 0.0)) {
+                                const Colour ray = share * x.weight;
+                                if (!(share > 0.0)) {
                                     continue;
                                 }
                                 kept_of[w] = kept_of[w] + ray;
@@ -463,7 +472,8 @@ namespace bolt {
                             const EntryPiece& pc = e.pieces[static_cast<std::size_t>(ref.piece)];
                             const FaceGeometry& face = cell.geometry.faces[static_cast<std::size_t>(pc.face)];
                             const Frame frame = face.frame();
-                            const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p);
+                            std::vector<FanTriangle> fan;
+                            const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
                             Real total = 0.0;
                             for (const Stratum& st : strata) {
                                 total += st.weight;
@@ -483,7 +493,7 @@ namespace bolt {
                                                                   counts.l_d) /
                                                 K};
                                         lines_total += 1;
-                                        follower.follow_enter(o.cell, pc.face, stratum_point(st, stream, ray),
+                                        follower.follow_enter(o.cell, pc.face, stratum_point(st, fan, stream, ray),
                                                               face_square_direction(frame, sq, false),
                                                               {each, each, each}, mix64(stream ^ ray));
                                     }
@@ -502,52 +512,72 @@ namespace bolt {
                         }
                     }
                 }
-            }
-            if (!error.empty()) {
-                throw std::invalid_argument(error);
-            }
-            // The stages: every stopped line of the cell is shared by ray_share (the beam: the
-            // cell's lines of the stage in an out-entry); the field part lands in G's row of its
-            // origin, the ray part goes on.
-            for (int stage = 1;; ++stage) {
-                std::vector<lamp_detail::ExitRecord> all;
-                std::vector<std::size_t> first(last_origin - first_origin + 1, 0);
-                for (std::size_t w = first_origin; w < last_origin; ++w) {
-                    first[w - first_origin] = all.size();
-                    for (lamp_detail::ExitRecord& x : records[w]) {
-                        all.push_back(std::move(x));
+                // The stages: every stopped line of the cell is shared by ray_share (the beam: the
+                // cell's lines of the stage in an out-entry); the field part lands in G's row of its
+                // origin, the ray part goes on.
+                for (;;) {
+#pragma omp single
+                    {
+                        stage_number += 1;
+                        const bool shared_beams = counts.share == ShareSetting::NEEDED;
+                        if (!shared_beams) {
+                            // The share is one number: each origin follows its own records, nothing
+                            // is gathered.
+                            stage_empty = !error.empty();
+                            if (!stage_empty) {
+                                stage_empty = true;
+                                for (std::size_t w = first_origin; w < last_origin && stage_empty; ++w) {
+                                    stage_empty = records[w].empty();
+                                }
+                            }
+                        } else {
+                            all.clear();
+                            first.assign(last_origin - first_origin + 1, 0);
+                            for (std::size_t w = first_origin; w < last_origin; ++w) {
+                                first[w - first_origin] = all.size();
+                                for (lamp_detail::ExitRecord& x : records[w]) {
+                                    all.push_back(std::move(x));
+                                }
+                                std::vector<lamp_detail::ExitRecord>().swap(records[w]);
+                            }
+                            first[last_origin - first_origin] = all.size();
+                            stage_empty = all.empty() || !error.empty();
+                            if (!stage_empty) {
+                                const std::vector<int> key(all.size(), 0);
+                                r = lamp_detail::stage_shares(all, key, counts.share, sub,
+                                                              &ops.spread, nullptr, stage_number);
+                            }
+                        }
                     }
-                    std::vector<lamp_detail::ExitRecord>().swap(records[w]);
-                }
-                first[last_origin - first_origin] = all.size();
-                if (all.empty()) {
-                    break;
-                }
-                const std::vector<int> key(all.size(), 0);
-                const std::vector<Real> r = lamp_detail::stage_shares(all, key, counts.share, sub,
-                                                                      &ops.spread, nullptr, stage);
-#pragma omp parallel reduction(+ : lines_total, answers_total)
-                {
-                    lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
-                    follower.enable_kept(false);
-                    std::vector<lamp_detail::ExitRecord> local;
-                    follower.record_exits(&local);
+                    if (stage_empty) {
+                        break;
+                    }
 #pragma omp for schedule(dynamic, 1)
                     for (long wi = static_cast<long>(first_origin); wi < static_cast<long>(last_origin); ++wi) {
                         const std::size_t w = static_cast<std::size_t>(wi);
-                        const std::size_t from = first[w - first_origin], to = first[w - first_origin + 1];
+                        const bool shared_beams = counts.share == ShareSetting::NEEDED;
+                        std::vector<lamp_detail::ExitRecord> own;
+                        if (!shared_beams) {
+                            own = std::move(records[w]);
+                            records[w].clear();
+                        }
+                        const std::size_t from = shared_beams ? first[w - first_origin] : 0;
+                        const std::size_t to = shared_beams ? first[w - first_origin + 1] : own.size();
                         if (from == to) {
                             continue;
                         }
                         try {
+                            const Real constant = ray_share(counts.share, true, nullptr, 0.0);
                             for (std::size_t i = from; i < to; ++i) {
-                                const Colour weight = all[i].p.weight;
-                                if (r[i] < 1.0) {
-                                    rows[w].push_back({all[i].out, (1.0 - r[i]) * weight});
+                                const lamp_detail::ExitRecord& rec = shared_beams ? all[i] : own[i];
+                                const Real share = shared_beams ? r[i] : constant;
+                                const Colour weight = rec.p.weight;
+                                if (share < 1.0) {
+                                    rows[w].push_back({rec.out, (1.0 - share) * weight});
                                 }
-                                if (r[i] > 0.0) {
+                                if (share > 0.0) {
                                     lines_total += 1;
-                                    follower.follow_exit(all[i], r[i] * weight);
+                                    follower.follow_exit(rec, share * weight);
                                 }
                             }
                             answers_total += book(w, follower);
@@ -561,10 +591,13 @@ namespace bolt {
                         }
                     }
                 }
-                if (!error.empty()) {
-                    throw std::invalid_argument(error);
-                }
+                // The stage counter restarts with the next cell (one thread, between barriers).
+#pragma omp single
+                stage_number = 0;
             }
+        }
+        if (!error.empty()) {
+            throw std::invalid_argument(error);
         }
         std::vector<RelationValue> values;
         std::vector<Colour> kept(n_entries), lost(n_entries);

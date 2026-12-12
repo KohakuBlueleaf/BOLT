@@ -175,23 +175,42 @@ namespace bolt {
     }
 
     Real quarter_area(const Polygon& polygon, Vec2 median, int quarter) {
-        // The half-planes s >= median.x or s <= median.x, and the same in t.
+        // The half-planes s >= median.x or s <= median.x, and the same in t. A polygon whose
+        // bounding box lies on one side of a median line is wholly on it or wholly off it.
         const bool upper_s = (quarter & 1) != 0, upper_t = (quarter & 2) != 0;
-        Polygon p = clip(polygon, HalfPlane{Vec2{upper_s ? Real(1.0) : Real(-1.0), Real(0.0)}, Vec2{median.x, Real(0.0)}});
+        Vec2 lo, hi;
+        bounds(polygon, lo, hi);
+        if ((upper_s ? hi.x <= median.x : lo.x >= median.x) ||
+            (upper_t ? hi.y <= median.y : lo.y >= median.y)) {
+            return 0.0;
+        }
+        if ((upper_s ? lo.x >= median.x : hi.x <= median.x) &&
+            (upper_t ? lo.y >= median.y : hi.y <= median.y)) {
+            return area(polygon);
+        }
+        Polygon p = polygon;
+        if (!(upper_s ? lo.x >= median.x : hi.x <= median.x)) {
+            p = clip(p, HalfPlane{Vec2{upper_s ? Real(1.0) : Real(-1.0), Real(0.0)}, Vec2{median.x, Real(0.0)}});
+        }
         if (p.empty()) {
             return 0.0;
         }
-        p = clip(p, HalfPlane{Vec2{Real(0.0), upper_t ? Real(1.0) : Real(-1.0)}, Vec2{Real(0.0), median.y}});
+        if (!(upper_t ? lo.y >= median.y : hi.y <= median.y)) {
+            p = clip(p, HalfPlane{Vec2{Real(0.0), upper_t ? Real(1.0) : Real(-1.0)}, Vec2{Real(0.0), median.y}});
+        }
         return p.empty() ? 0.0 : area(p);
     }
 
     SubCells::SubCells(const CellGeometry& geometry, const CellEntries& entries)
         : geometry_(&geometry), entries_(&entries) {
-        median_.reserve(entries.pieces.size());
-        quarter_.reserve(entries.pieces.size());
-        for (const EntryPiece& pc : entries.pieces) {
+        const long pieces = static_cast<long>(entries.pieces.size());
+        median_.resize(entries.pieces.size());
+        quarter_.resize(entries.pieces.size());
+#pragma omp parallel for schedule(static)
+        for (long i = 0; i < pieces; ++i) {
+            const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(i)];
             const Vec2 m = piece_medians(pc.polygons);
-            median_.push_back(m);
+            median_[static_cast<std::size_t>(i)] = m;
             std::array<Real, 4> q{};
             Real total = 0.0;
             for (int k = 0; k < 4; ++k) {
@@ -203,7 +222,7 @@ namespace bolt {
             for (Real& v : q) {
                 v = total > 0.0 ? v / total : 0.25;
             }
-            quarter_.push_back(q);
+            quarter_[static_cast<std::size_t>(i)] = q;
         }
     }
 

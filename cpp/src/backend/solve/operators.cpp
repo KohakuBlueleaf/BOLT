@@ -338,16 +338,11 @@ namespace bolt {
             for (std::size_t o = 0; o < share.size(); ++o) {
                 share[o] = ops.share[static_cast<std::size_t>(scene.numbering.out_global[u][o])];
             }
-            if (share == built_shares(*built, counts.share, {})) {
-                ops.parts[u] = std::shared_ptr<const FieldPart>(built, &built->part);
-            } else {
-                auto& made = shared_parts[{built.get(), share}];
-                if (!made) {
-                    made = std::make_shared<const FieldPart>(
-                        make_field_part(*built, entries, share));
-                }
-                ops.parts[u] = made;
+            auto& made = shared_parts[{built.get(), share}];
+            if (!made) {
+                made = std::make_shared<const FieldPart>(make_field_part(*built, entries, share));
             }
+            ops.parts[u] = made;
             finish_cell(cell, u, entries, ops, converted, mode);
         }
         ops.builds = cache.misses;

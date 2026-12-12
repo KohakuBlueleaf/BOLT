@@ -1,6 +1,7 @@
 #include "follow.hpp"
 
 #include <algorithm>
+#include <unordered_map>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -57,14 +58,25 @@ namespace bolt {
                 SubShares measure{};
                 int cell = 0, piece = 0;
             };
-            std::map<std::pair<int, int>, Beam> beams;
-            // The same lines pooled over the entries of one piece, by position quarter.
-            std::map<std::array<int, 3>, BeamCount> pieces;
+            // By (key, out-entry) and, pooled over the entries of one piece by position quarter, by
+            // (key, cell, piece).
+            const auto pair_key = [](int a, int b) {
+                return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(a)) << 32) |
+                       static_cast<std::uint64_t>(static_cast<std::uint32_t>(b));
+            };
+            const auto piece_key = [](int key, int cell, int piece) {
+                std::uint64_t h = static_cast<std::uint64_t>(static_cast<std::uint32_t>(key));
+                h = h * 0x9E3779B97F4A7C15ULL + static_cast<std::uint64_t>(static_cast<std::uint32_t>(cell));
+                return h * 0x9E3779B97F4A7C15ULL + static_cast<std::uint64_t>(static_cast<std::uint32_t>(piece));
+            };
+            std::unordered_map<std::uint64_t, Beam> beams;
+            std::unordered_map<std::uint64_t, BeamCount> pieces;
+            beams.reserve(records.size() / 8 + 16);
             for (std::size_t i = 0; i < records.size(); ++i) {
                 const ExitRecord& x = records[i];
                 const Colour w = x.p.weight;
                 const SubCells& cells = *sub[static_cast<std::size_t>(x.p.cell)];
-                Beam& beam = beams[{beam_key[i], x.out}];
+                Beam& beam = beams[pair_key(beam_key[i], x.out)];
                 if (beam.count.sum == 0.0 && beam.count.square == 0.0) {
                     beam.measure = cells.measure(true, x.out_local);
                     beam.cell = x.p.cell;
@@ -73,21 +85,22 @@ namespace bolt {
                 const int at = cells.of(true, x.out_local, x.st, x.local_direction);
                 const Real weight = (w.x + w.y + w.z) / 3.0;
                 beam.count.add(at, weight);
-                pieces[{beam_key[i], beam.cell, beam.piece}].add(at % 4, weight);
+                pieces[piece_key(beam_key[i], beam.cell, beam.piece)].add(at % 4, weight);
             }
-            std::map<std::pair<int, int>, Real> share;
-            for (const auto& [key, beam] : beams) {
-                const BeamStat stat =
-                    beam_stat(beam.count, beam.measure, pieces.at({key.first, beam.cell, beam.piece}));
-                share[key] = ray_share(setting, true, &stat,
-                                       receiver ? (*receiver)[static_cast<std::size_t>(key.second)]
-                                                : 0.0);
+            std::unordered_map<std::uint64_t, Real> share;
+            share.reserve(beams.size());
+            for (const auto& [id, beam] : beams) {
+                const int key = static_cast<int>(id >> 32), out = static_cast<int>(id & 0xFFFFFFFFULL);
+                const BeamStat stat = beam_stat(beam.count, beam.measure,
+                                                pieces.at(piece_key(key, beam.cell, beam.piece)));
+                share[id] = ray_share(setting, true, &stat,
+                                      receiver ? (*receiver)[static_cast<std::size_t>(out)] : 0.0);
                 if (table) {
-                    (*table)[{key.first, stage, key.second}] = share[key];
+                    (*table)[{key, stage, out}] = share[id];
                 }
             }
             for (std::size_t i = 0; i < records.size(); ++i) {
-                r[i] = share[{beam_key[i], records[i].out}];
+                r[i] = share[pair_key(beam_key[i], records[i].out)];
             }
             return r;
         }

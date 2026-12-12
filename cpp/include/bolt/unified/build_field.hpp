@@ -130,8 +130,10 @@ namespace bolt {
     // The field part of a cell with a ray part, by lines. Throws std::invalid_argument
     // for a cell with no ray part or a count below 1. The cell's ray part is called
     // from several threads at once and must be const.
+    // `with_part` false: the exits, beams and hand-on lists only, `part` empty (the framework's
+    // cache: it makes the blocks with the shares of the neighbours, make_field_part).
     BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries,
-                                    const FieldBuildCounts& counts);
+                                    const FieldBuildCounts& counts, bool with_part = true);
 
     // What decides that two cells have the same field part: the words of their content
     // id (Declaration::content; a cell with content 0 is its own, by its address), the
@@ -156,7 +158,7 @@ namespace bolt {
                        const FieldBuildCounts& counts);
 
     // Builds once per key: a second cell with the same key gets the first one's
-    // product.
+    // product, without its blocks (`part` is empty: make_field_part makes them with the shares).
     class FieldCache {
     public:
         std::shared_ptr<const BuiltFieldPart> get(const UnifiedCell& cell,
