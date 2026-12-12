@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-#include "bolt/core/limiter.hpp"
+#include "bolt/core/slope_limit.hpp"
 #include "bolt/core/squares.hpp"
 
 namespace bolt {
@@ -358,7 +358,7 @@ namespace bolt {
                 }
                 const Real r = 0.5 * (axis == 0 ? a.extent.x : a.extent.y) + a.reach;
                 bound[axis] = r * Colour{1.0, 1.0, 1.0};
-                // The slope is limited MONOTONE (core/limiter.hpp): the linear light about u over the reach
+                // The slope is limited MONOTONE (core/slope_limit.hpp): the linear light about u over the reach
                 // (+- slope x r) stays within the range of u and its neighbours along the axis, so a plateau
                 // beside a jump (u at an end of the range) gets slope 0 and no overshoot is read.
                 for (int ch = 0; ch < 3; ++ch) {
