@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <array>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
@@ -34,6 +35,7 @@
 #include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/lamp/lamp_pencil.hpp"
 #include "bolt/backend/pencil/visibility_map.hpp"
+#include "bolt/unified/build_field.hpp"
 #include "bolt/unified/ray_share.hpp"
 
 namespace bolt {
@@ -44,8 +46,25 @@ namespace bolt {
     // positions x positions by direction_side x direction_side. A line is cut after
     // max_events events (of its sharp chain) and after max_steps answers; `stream` is
     // the run's key of the random numbers.
+    //
+    // The count of lines follows the scene when `lines` is 0 (the rule of 6.6): each
+    // effectively lit out-entry receives `lines_a_entry` lamp lines that stay in the scene,
+    // lines = lines_a_entry E_eff / (f_S f_stay), with E_eff = (sum S)^2 / sum S^2 the
+    // effective number of out-entries the lamp's first laying lands on, f_S the share of the
+    // emitted power in S and f_stay the share that does not go to the sink. They are
+    // measured by a pilot (a lamp end of its own, doubled in size until it is at least
+    // `pilot_fraction` of the lines the rule gives; the last one is the result when it
+    // already has them). `lines` > 0 is an explicit count and holds as given.
+    //
+    // `lines_a_entry` is the builder's lines of an in-entry (builder_lines_a_column: what the
+    // builder drew, never a formula of its counts). The first segments of a source's pencils
+    // (a source's own declared `pencils`: point, spot and directional lights) are the map's by
+    // default (RASTER), their lattice the count's: about `lines` x the pencil's share of the
+    // power lattice points; the cell draws lines only for the rest of its source.
     struct LampCounts {
         long lines = 0;
+        int lines_a_entry = 0;
+        Real pilot_fraction = 0.0625;
         int direction_side = 0;
         int max_events = 0;
         int max_steps = 0;
@@ -65,7 +84,7 @@ namespace bolt {
         // as without the map. A source's weight lost by a pass on the way to the first
         // meeting (a straight pass that absorbs) is not known to the map: the option is for
         // cells that pass what they do not meet.
-        PencilFirst pencil_first = PencilFirst::OFF;
+        PencilFirst pencil_first = PencilFirst::RASTER;
         // How a line that leaves a cell after a field-law event is shared between the field
         // (laid on S) and the rays (it goes on): ray_share, the beam one source's lines of one
         // stage in an out-entry.
@@ -99,6 +118,11 @@ namespace bolt {
         // entered a cell (the rest of such lines is in sink): a count of the ledger only.
         Colour entered{};
         long lines = 0, events = 0, steps = 0, passes = 0;
+        // The rule's count (LampCounts::lines 0): the lines of the pilots that were made and
+        // are not the result (counted in `lines` and the other counts above, which are the
+        // work done), the lines asked of the lamp end, and the numbers the rule took.
+        long pilot_lines = 0, asked_lines = 0;
+        Real effective_entries = 0.0, power_share = 0.0, stay_share = 0.0;
         long cut_by_weight = 0, cut_by_count = 0;
         // The events at which a line took one drawn line of several (6.5, the lines of an
         // event).
@@ -115,6 +139,8 @@ namespace bolt {
         Colour s_power() const { return s_field + s_rows + s_exits; }
         Colour out() const { return sink + absorbed + cut + lost + s_power() + laid_in; }
         void add(const LampLedger& other);
+        // Only the work of another lamp end (its lines, answers, draws), not its power.
+        void add_work(const LampLedger& other);
     };
 
     // The sequences of the never-mixed light (6.6): the light that took at least one ray
@@ -182,6 +208,10 @@ namespace bolt {
             return found == r.end() ? Real(0.0) : found->second;
         }
     };
+
+    // The lines of a builder's in-entry (its column) as the builder drew them: the mean over the
+    // columns of the cells it built (the parts `Operators::built`), rounded; 1 if it built none.
+    int builder_lines_a_column(const std::vector<std::shared_ptr<const BuiltFieldPart>>& built);
 
     struct LampSide {
         // By unknown (the assembly's numbering): the flux the lamp side puts on the

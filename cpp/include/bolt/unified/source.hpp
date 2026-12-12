@@ -50,6 +50,26 @@ namespace bolt {
         Colour power{};
     };
 
+    // A part of a source whose lines are a PENCIL (docs/implementation.md 7.2): one origin (a
+    // point or a spot) or one direction (a directional light), its lines laid on a regular
+    // lattice that the back end may take the first segments of as one map. In the cell's
+    // frame: SPHERE lines from `origin` in every direction; CONE lines from `origin` within
+    // `cone_angle` (radians, below pi / 2) of `axis`, power by the angular law `law` of the
+    // cosine to the axis (empty: 1); PARALLEL lines along `axis` across the disc of the sphere
+    // (`centre`, `radius`) that holds the scene. `strength` is the radiant intensity (power
+    // per steradian; SPHERE, CONE) or the irradiance on a surface across the lines (PARALLEL),
+    // a channel each; `power` the power the pencil stands for (its share of `bounds.power`).
+    struct SourcePencil {
+        enum class Shape { SPHERE, CONE, PARALLEL } shape = Shape::SPHERE;
+        Vec3 origin{}, axis{};
+        Real cone_angle = 0.0;
+        std::function<Real(Real)> law;
+        Colour strength{};
+        Vec3 centre{};
+        Real radius = 0.0;
+        Colour power{};
+    };
+
     struct Source {
         // Field part: the vectors.
         std::vector<SourceVector> field;
@@ -63,6 +83,15 @@ namespace bolt {
         std::function<SourceToward(Vec3 x, Vec2 u)> toward;
         // The bounds.
         SourceBounds bounds;
+        // The parts of the source that are pencils, and, for the part of it that is not a
+        // pencil's, its own lines: `emit_rest` is `emit` for the rest alone (its lines carry
+        // the rest's power over `of`) and `rest_power` its power (the bounds' power less the
+        // pencils'). A source with pencils and no `emit_rest` has no part that is not a
+        // pencil. Declared by a source whose lines may be taken as a pencil; the back end
+        // that does not take them draws `emit`, the whole.
+        std::vector<SourcePencil> pencils;
+        std::function<Line(int k, int of, Vec2 u, Vec2 v)> emit_rest;
+        Colour rest_power{};
         // The number of emitters that have an analytic description (the ability's
         // data).
         int analytic_count = 0;

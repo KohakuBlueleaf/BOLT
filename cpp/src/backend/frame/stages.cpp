@@ -34,7 +34,11 @@ namespace bolt {
         }
         stage.run = [counts, pencils = std::move(pencils), maps, name = stage.name](
                         StageContext& ctx, StageCost& cost) {
-            LampSide side = lamp_side(ctx.carrier, ctx.scene, counts, pencils,
+            LampCounts used = counts;
+            if (used.lines == 0 && used.lines_a_entry < 1) {
+                used.lines_a_entry = builder_lines_a_column(ctx.ops.built);
+            }
+            LampSide side = lamp_side(ctx.carrier, ctx.scene, used, pencils,
                                       &ctx.products.get<Channels>(product::CHANNELS),
                                       &ctx.ops.spread, &ctx.ops.fine);
             cost.channel = side.ledger.channel;
@@ -46,12 +50,23 @@ namespace bolt {
             const OpCount unknowns = static_cast<OpCount>(ctx.scene.numbering.unknown_count);
             cost.stored = {{"S", unknowns}, {"laid_in", unknowns}};
             cost.note = text("of the segments passes %ld", side.ledger.passes);
-            if (maps) {
+            if (side.ledger.asked_lines > 0) {
+                char rule[200];
+                std::snprintf(rule, sizeof rule,
+                              "; by the rule: %ld lines asked, pilots %ld lines, E_eff %.0f, f_S %.3f, "
+                              "f_stay %.3f",
+                              side.ledger.asked_lines, side.ledger.pilot_lines,
+                              static_cast<double>(side.ledger.effective_entries),
+                              static_cast<double>(side.ledger.power_share),
+                              static_cast<double>(side.ledger.stay_share));
+                cost.note += rule;
+            }
+            if (!side.light_maps.empty()) {
                 const PencilCounts& m = side.map_counts;
                 cost.note += text("; pencil %ld points", side.ledger.pencil_points,
                                   side.ledger.pencil_fallbacks) +
                              text(", %ld walked from the origin", side.ledger.pencil_fallbacks);
-                if (counts.pencil_first == PencilFirst::RASTER) {
+                if (used.pencil_first == PencilFirst::RASTER) {
                     // The map by raster: geometric operations, no line.
                     cost.geometric = {
                         {"map triangles submitted", static_cast<OpCount>(m.triangles_submitted)},

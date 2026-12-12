@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -112,17 +113,11 @@ namespace bolt {
         const Sphere scene = state_->scene;
         std::vector<std::shared_ptr<const Item>> sink;
         Colour power{};
-        std::vector<Real> cumulative{0.0};
         for (const auto& item : items) {
             power = power + item->power();
-            cumulative.push_back(cumulative.back() + sum(item->power()));
             if (item->at_sink()) {
                 sink.push_back(item);
             }
-        }
-        const Real total = cumulative.back();
-        for (Real& x : cumulative) {
-            x = total > 0.0 ? x / total : Real(0.0);
         }
         c.source.bounds.box_lo = scene.centre - Vec3{scene.radius, scene.radius,
                 scene.radius};
@@ -163,23 +158,49 @@ namespace bolt {
         // cumulative (so each source gets lines in proportion to its power, stratified
         // with the lattice), u.x then rescaled inside the source's share. Every line
         // carries the same scale, the total power over the count; the source's own
-        // share makes the colour.
-        c.source.emit = [items, cumulative, total](int, int of, Vec2 u, Vec2 v) {
-            const auto above = std::upper_bound(cumulative.begin(), cumulative.end(),
-                    u.x);
-            const std::size_t s = std::min<std::size_t>(
-                items.size() - 1,
-                static_cast<std::size_t>(std::max<std::ptrdiff_t>(
-                    0, above - cumulative.begin() - 1)));
-            const Real width = cumulative[s + 1] - cumulative[s];
-            const Real rest = width > 0.0
-                                  ? std::clamp<Real>((u.x - cumulative[s]) / width, 0.0,
-                                          1.0)
-                                  : Real(0.0);
-            Line l = items[s]->emit(Vec2{rest, u.y}, v);
-            l.weight = (total / static_cast<Real>(of)) * l.weight;
-            return l;
+        // share makes the colour. `emit_of(list)` is that for the sources of the list.
+        const auto emit_of = [](const std::vector<std::shared_ptr<const Item>>& list) {
+            std::vector<Real> cum{0.0};
+            for (const auto& item : list) {
+                cum.push_back(cum.back() + sum(item->power()));
+            }
+            const Real all = cum.back();
+            for (Real& x : cum) {
+                x = all > 0.0 ? x / all : Real(0.0);
+            }
+            return std::function<Line(int, int, Vec2, Vec2)>(
+                [list, cum, all](int, int of, Vec2 u, Vec2 v) {
+                    const auto above = std::upper_bound(cum.begin(), cum.end(), u.x);
+                    const std::size_t s = std::min<std::size_t>(
+                        list.size() - 1,
+                        static_cast<std::size_t>(
+                            std::max<std::ptrdiff_t>(0, above - cum.begin() - 1)));
+                    const Real width = cum[s + 1] - cum[s];
+                    const Real rest = width > 0.0
+                                          ? std::clamp<Real>((u.x - cum[s]) / width, 0.0, 1.0)
+                                          : Real(0.0);
+                    Line l = list[s]->emit(Vec2{rest, u.y}, v);
+                    l.weight = (all / static_cast<Real>(of)) * l.weight;
+                    return l;
+                });
         };
+        c.source.emit = emit_of(items);
+        // The sources whose lines are a pencil, declared; the lines of the others alone.
+        std::vector<std::shared_ptr<const Item>> others;
+        for (const auto& item : items) {
+            SourcePencil pencil;
+            if (item->pencil(&pencil)) {
+                c.source.pencils.push_back(std::move(pencil));
+            } else {
+                others.push_back(item);
+            }
+        }
+        if (!c.source.pencils.empty() && !others.empty()) {
+            c.source.emit_rest = emit_of(others);
+        }
+        for (const auto& item : others) {
+            c.source.rest_power = c.source.rest_power + item->power();
+        }
         // The connection: one source with equal probability, u.x rescaled inside it.
         const Real m = static_cast<Real>(items.size());
         c.source.toward = [items, m](Vec3 x, Vec2 u) {

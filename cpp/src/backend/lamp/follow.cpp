@@ -139,9 +139,11 @@ namespace bolt {
         std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
                                              int direction_side,
                                              const std::vector<SourceCarrier>* carriers,
-                                             const std::vector<char>* skip) {
+                                             const std::vector<char>* skip,
+                                             const std::vector<char>* rest) {
             std::vector<int> cells;
             std::vector<Real> power;
+            std::vector<char> cell_rest;
             // The shares are of the power of every source whose lines are lines, a source a
             // pencil draws included: the lines of the others do not depend on how the
             // pencil's are taken.
@@ -157,8 +159,14 @@ namespace bolt {
                 if (w > 0.0) {
                     total += w;
                     if (!(skip && (*skip)[static_cast<std::size_t>(c)])) {
-                        cells.push_back(c);
-                        power.push_back(w);
+                        const bool only_rest = rest && (*rest)[static_cast<std::size_t>(c)];
+                        const Colour q = cell.source.rest_power;
+                        const Real own = only_rest ? q.x + q.y + q.z : w;
+                        if (own > 0.0 && (!only_rest || cell.source.emit_rest)) {
+                            cells.push_back(c);
+                            power.push_back(own);
+                            cell_rest.push_back(only_rest ? 1 : 0);
+                        }
                     }
                 }
             }
@@ -170,6 +178,7 @@ namespace bolt {
                 SourcePlan plan;
                 plan.cell = cells[i];
                 plan.first = first;
+                plan.rest = cell_rest[i] != 0;
                 if (direction_side >= 1) {
                     const Real d2 = static_cast<Real>(direction_side) * direction_side;
                     plan.positions =
@@ -210,7 +219,8 @@ namespace bolt {
                 u = {jitter(PURPOSE_EMITTER_U), jitter(PURPOSE_EMITTER_V)};
                 v = {jitter(PURPOSE_DIRECTION_U), jitter(PURPOSE_DIRECTION_V)};
             }
-            return cell.source.emit(static_cast<int>(k), static_cast<int>(plan.of), u, v);
+            return (plan.rest ? cell.source.emit_rest : cell.source.emit)(static_cast<int>(k),
+                                                                       static_cast<int>(plan.of), u, v);
         }
 
         // Where a cell writes the row of an event: the out-entries and private

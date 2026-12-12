@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
     const int lp = key("lp", FieldBuildCounts().l_p), ld = key("ld", FieldBuildCounts().l_d);
     const int events = key("events", 0) > 0 ? key("events", 0) : walk_events;
     const int steps = key("steps", 0) > 0 ? key("steps", 0) : 4 * events;
-    const int lamp_lines = key("lamp", 200000), lamp_d = key("lampd", 4);
+    const int lamp_lines = key("lamp", 0), lamp_d = key("lampd", 4);
     const int rounds = key("rounds", 2000), coarse = key("coarse", COARSE_BY_COUNTS);
     const int stream = key("stream", 11);
     const bool run_field = e != 0.0 || key("force", 0) != 0;
@@ -172,6 +172,7 @@ int main(int argc, char** argv) {
         t0 = std::chrono::steady_clock::now();
         LampCounts lc;
         lc.lines = lamp_lines;
+        lc.lines_a_entry = builder_lines_a_column(ops.built);
         lc.direction_side = lamp_d;
         lc.max_events = events;
         lc.max_steps = steps;

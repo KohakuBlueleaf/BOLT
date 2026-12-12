@@ -33,17 +33,23 @@ namespace bolt {
             long of = 0;
             int positions = 0;
             long first = 0;
+            // The source draws only the part of its cell's light that is not a pencil's
+            // (`source.emit_rest`).
+            bool rest = false;
         };
 
         // The sources that draw lines (a cell with `source.emit` and power, and, when
         // `carriers` is given, in the RAYS carrier), their lines in proportion to their
-        // power; the cells marked in `skip` (a pencil draws their lines) are left out. With
+        // power; the cells marked in `skip` (a pencil draws their lines) are left out, and the cells
+        // marked in `rest` draw the lines of the part of their source that is no pencil's only
+        // (their power in the shares is still the whole's). With
         // direction_side >= 1 a lattice (positions x positions by direction_side x
         // direction_side lines, `of` the product); with 0 a count of random lines.
         std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
                                              int direction_side,
                                              const std::vector<SourceCarrier>* carriers,
-                                             const std::vector<char>* skip = nullptr);
+                                             const std::vector<char>* skip = nullptr,
+                                             const std::vector<char>* rest = nullptr);
 
         // Whether the cell has a field form of its source.
         bool field_form(const UnifiedCell& cell);

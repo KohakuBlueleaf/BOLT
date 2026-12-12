@@ -17,6 +17,7 @@
 
 #include "bolt/backend/pencil/pencil.hpp"
 #include "bolt/core/colour.hpp"
+#include "bolt/unified/source.hpp"
 
 namespace bolt {
 
@@ -54,8 +55,15 @@ namespace bolt {
         PencilDescription pencil;
     };
 
+    // The description of a source's declared pencil on a lattice of `size`, and the side
+    // that gives it about `points` lattice points with power (a cube's six views; a parallel
+    // pencil's lattice holds the disc in a square, pi / 4 of it carries light).
+    PencilDescription describe_pencil(const SourcePencil& source, int size);
+    int pencil_size(const SourcePencil& source, Real points);
+
     // The pencil of a description, and the power one lattice point carries: its solid angle (or its
-    // area) times the strength and the law (a PARALLEL point outside the disc carries none).
+    // area) times the strength and the law (a PARALLEL point carries the exact area of its lattice
+    // cell inside the disc, so the lattice's power is the disc's to rounding, and none outside).
     // Throws std::invalid_argument for a size below 1 or a cone that is not below pi / 2.
     Pencil make_pencil(const PencilDescription& description);
     Colour pencil_point_power(const PencilDescription& description, const PencilView& view,

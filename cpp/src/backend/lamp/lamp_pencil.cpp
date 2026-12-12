@@ -1,7 +1,9 @@
 #include "bolt/backend/lamp/lamp_pencil.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 #include "bolt/core/squares.hpp"
 
@@ -28,21 +30,92 @@ namespace bolt {
         return {};
     }
 
+    namespace {
+
+        // The integral of sqrt(1 - t^2) from 0 to x, |x| <= 1.
+        Real half_chord_integral(Real x) {
+            return 0.5 * (x * std::sqrt(std::max<Real>(0.0, 1.0 - x * x)) + std::asin(x));
+        }
+
+        // The area of the rectangle [x0, x1] x [y0, y1] inside the unit disc: the integral over
+        // x of the overlap of [y0, y1] with [-s, s], s = sqrt(1 - x^2), split where s crosses
+        // |y0| and |y1| so that each piece is one of s, y0, y1 (exact to rounding).
+        Real disc_overlap(Real x0, Real x1, Real y0, Real y1) {
+            x0 = std::max<Real>(x0, -1.0);
+            x1 = std::min<Real>(x1, 1.0);
+            if (!(x1 > x0)) {
+                return 0.0;
+            }
+            std::vector<Real> cuts{x0, x1};
+            for (const Real y : {y0, y1}) {
+                if (std::abs(y) < 1.0) {
+                    const Real x = std::sqrt(1.0 - y * y);
+                    for (const Real c : {-x, x}) {
+                        if (c > x0 && c < x1) {
+                            cuts.push_back(c);
+                        }
+                    }
+                }
+            }
+            std::sort(cuts.begin(), cuts.end());
+            Real area = 0.0;
+            for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
+                const Real a = cuts[i], b = cuts[i + 1];
+                const Real mid = 0.5 * (a + b);
+                const Real s = std::sqrt(std::max<Real>(0.0, 1.0 - mid * mid));
+                const Real chord = half_chord_integral(b) - half_chord_integral(a);
+                const bool upper_is_curve = s < y1, lower_is_curve = -s > y0;
+                const Real upper = std::min(y1, s), lower = std::max(y0, -s);
+                if (!(upper > lower)) {
+                    continue;
+                }
+                area += (upper_is_curve ? chord : y1 * (b - a)) -
+                        (lower_is_curve ? -chord : y0 * (b - a));
+            }
+            return area;
+        }
+
+    }  // namespace
+
     Colour pencil_point_power(const PencilDescription& d, const PencilView& view, int i,
                               int j) {
-        Real scale = view.measure(i, j);
         if (d.shape == PencilDescription::Shape::PARALLEL) {
-            // The lines of the disc of the scene's sphere carry the light; the rest of the
-            // square misses the scene.
-            const Vec3 across = view.start(i, j) - d.centre;
-            const Vec3 off = across - dot(across, d.axis) * d.axis;
-            if (dot(off, off) > d.radius * d.radius) {
-                return Colour{};
-            }
-        } else if (d.law) {
+            // The lines of the disc of the scene's sphere carry the light: the lattice cell's
+            // area inside the disc (lattice coordinates, the disc their unit disc).
+            const Real a = view.coord_a(static_cast<Real>(i)), b = view.coord_b(static_cast<Real>(j));
+            const Real da = 1.0 / static_cast<Real>(view.width),
+                       db = 1.0 / static_cast<Real>(view.height);
+            const Real overlap = disc_overlap(a - da, a + da, b - db, b + db);
+            return (length(view.ax) * length(view.ay) * overlap) * d.strength;
+        }
+        Real scale = view.measure(i, j);
+        if (d.law) {
             scale *= d.law(dot(view.direction(i, j), d.axis));
         }
         return scale * d.strength;
+    }
+
+    PencilDescription describe_pencil(const SourcePencil& s, int size) {
+        PencilDescription d;
+        d.shape = s.shape == SourcePencil::Shape::SPHERE
+                      ? PencilDescription::Shape::SPHERE
+                      : s.shape == SourcePencil::Shape::CONE ? PencilDescription::Shape::CONE
+                                                              : PencilDescription::Shape::PARALLEL;
+        d.origin = s.origin;
+        d.axis = s.axis;
+        d.cone_angle = s.cone_angle;
+        d.law = s.law;
+        d.strength = s.strength;
+        d.centre = s.centre;
+        d.radius = s.radius;
+        d.size = size;
+        return d;
+    }
+
+    int pencil_size(const SourcePencil& s, Real points) {
+        const Real views = s.shape == SourcePencil::Shape::SPHERE ? 6.0 : 1.0;
+        const Real lit = s.shape == SourcePencil::Shape::PARALLEL ? 0.25 * PI : 1.0;
+        return std::max(1, static_cast<int>(std::ceil(std::sqrt(points / (views * lit)))));
     }
 
 }  // namespace bolt

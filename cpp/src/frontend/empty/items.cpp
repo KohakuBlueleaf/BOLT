@@ -106,6 +106,13 @@ namespace bolt {
                     return delta_toward(s_.position, x, (1.0 / dot(d, d))
                             * s_.intensity);
                 }
+                bool pencil(SourcePencil* out) const override {
+                    out->shape = SourcePencil::Shape::SPHERE;
+                    out->origin = s_.position;
+                    out->strength = s_.intensity;
+                    out->power = power();
+                    return true;
+                }
 
             private:
                 PointSource s_;
@@ -153,6 +160,21 @@ namespace bolt {
                     return delta_toward(s_.position, x,
                                         (spot_attenuation(s_, cosine) / r2)
                                                 * s_.intensity);
+                }
+                // A cone of half angle below pi / 2 is a pencil; a wider spot is lines.
+                bool pencil(SourcePencil* out) const override {
+                    if (!(s_.outer_angle > 0.0 && s_.outer_angle < 0.5 * PI)) {
+                        return false;
+                    }
+                    const SpotSource spot = s_;
+                    out->shape = SourcePencil::Shape::CONE;
+                    out->origin = s_.position;
+                    out->axis = s_.axis;
+                    out->cone_angle = s_.outer_angle;
+                    out->law = [spot](Real cosine) { return spot_attenuation(spot, cosine); };
+                    out->strength = s_.intensity;
+                    out->power = power();
+                    return true;
                 }
 
             private:
@@ -214,6 +236,19 @@ namespace bolt {
                     return in_cap(d) ? 1.0 / solid_ : 0.0;
                 }
                 bool at_sink() const override { return disc(); }
+                // A delta in direction is one direction, a pencil; a disc is lines.
+                bool pencil(SourcePencil* out) const override {
+                    if (disc()) {
+                        return false;
+                    }
+                    out->shape = SourcePencil::Shape::PARALLEL;
+                    out->axis = s_.direction;
+                    out->strength = s_.irradiance;
+                    out->centre = scene_.centre;
+                    out->radius = scene_.radius;
+                    out->power = power();
+                    return true;
+                }
 
             private:
                 bool disc() const { return s_.half_angle > 0.0; }

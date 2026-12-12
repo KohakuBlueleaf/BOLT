@@ -36,6 +36,8 @@ namespace bolt {
             virtual Colour seen(Vec3) const { return {}; }
             virtual Real density(Vec3) const { return 0.0; }
             virtual bool at_sink() const { return false; }
+            // Whether its lines are a pencil, and then the pencil.
+            virtual bool pencil(SourcePencil*) const { return false; }
         };
 
         std::unique_ptr<Item> make_item(const PointSource& s, const Sphere& scene);

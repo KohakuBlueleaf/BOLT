@@ -1390,13 +1390,22 @@ cell is made of.
   A line the source starts on a face of its cell and sends outward (`Line::face >= 0`)
   leaves the cell at once; any other start is asked of the cell itself (start INSIDE); a
   source of the empty space is a world line.
-- **A pencil's first segment** (option `LampCounts::pencil_first`: OFF, LINES, RASTER; the
-  pencils given as `LampPencil`). A source whose lines are a PENCIL (7.2: one origin, a point
+- **A pencil's first segment** (option `LampCounts::pencil_first`: RASTER by default, LINES and OFF
+  the comparison). The pencils are those a source declares (`Source::pencils`: the empty space's
+  point lights, SPHERE, the cube; its spots of outer angle below pi / 2, CONE with the glTF law; its
+  directional lights that are a delta, PARALLEL, the disc of the scene's sphere) and those given as
+  `LampPencil`. A directional disc, the sky, the environment and every emitting surface are lines
+  (a declaring cell draws the lines of the rest of its source only: `Source::emit_rest` over
+  `rest_power`). A declared pencil's lattice is the count's: `lines` times its share of the power,
+  a square of `size` a view (six for a cube; a parallel square holds the disc, pi / 4 of it lit). A
+  source whose lines are a PENCIL (7.2: one origin, a point
   or a spot, or one direction, a directional light, its lines on a regular lattice) need not
   have its first segment walked line by line. With the option on, the cell's own lines are
   replaced by the pencil's lattice (one line a lattice point; its power the lattice point's
   solid angle, or area, times the strength and the angular law; a parallel lattice point
-  outside the disc of the scene's sphere carries none), the map of the pencil is made once (by
+  carries the exact area of its cell inside the disc of the scene's sphere, so the lattice's power is
+  the disc's to rounding, and a point that carries none is no line; the rule's pilots are coarse
+  lattices of the same pencil, their error the resolution), the map of the pencil is made once (by
   lines: the carrier's walk of each lattice line; by raster: the lent triangles rasterised, the
   cells that do not lend answered by lines and merged), and each line is resumed at the cell its
   map names, entered through the face the carrier's own slab rule gives (a line that starts
@@ -1542,6 +1551,19 @@ stays sharp through every sharp event.
   option of the lamp end's counts asks it for a source that has both. The lamp end returns
   the carrier of every cell with its products, and every later stage is given it and never
   derives it.
+  **The lamp end's count follows the scene** (`LampCounts::lines` 0, `lines_a_entry`): each
+  effectively lit out-entry receives as many lamp lines that stay in the scene as a builder
+  column has lines (`builder_lines_a_column`: the mean of the lines the builder drew a column, 18 for
+  a plain piece at the defaults, read from the built parts), `N = N_col E_eff / (f_S f_stay)`, with `E_eff = (sum S)^2 / sum S^2` the
+  effective number of out-entries the lamp's first laying lands on, `f_S` the share of the
+  emitted power in `S` and `f_stay` the share that does not go to the sink (the lamp end's own
+  ledger). They are measured by a pilot, a lamp end of its own of doubling size until it has
+  at least `pilot_fraction` (1/16) of the `N` it gives; `sum S^2` of `n` lines holds their own
+  weights' diagonal, which is taken out (`1 / E_eff = sum S^2 / (sum S)^2 - 1 / (n f_S)`), and a pilot
+  that cannot resolve the entries (`E_eff` not below the unknowns) is doubled. The pilot that
+  has `N` lines is the result; otherwise the lamp end of `N` lines is made and the pilots' lines
+  are not kept: they are counted in the lamp end's lines, segments and draws (`pilot_lines`).
+  An explicit count (`lines` > 0) holds as given.
 - **The loop**: `u = F H u + S`, a cell's whole field part (KEPT and MIXED blocks) on its
   in-field, except in the cells whose unmixed light goes by lines (6.7). The part of `M_RF` that is not smooth (a focusing body, an edge) stays in
   the bins of the KEPT block for now; its size is measured after this change (6.2's `D_dir`

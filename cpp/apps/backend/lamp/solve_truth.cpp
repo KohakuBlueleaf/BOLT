@@ -28,7 +28,7 @@
 //   SCENE: a name in extra_scenes() of solve_truth_scenes.hpp (a kind's own scenes: one entry
 //   a scene), else a name of scene/scenes.hpp or of the kit (the triangle kind), or with
 //   arrangement=1 a hand-written arrangement (frontend/handmade/arrangements).
-// Defaults (a run with no key takes seconds): n 8, K 4, hm 8, q 4, s 8, lp 3, ld 6, lamp 500000
+// Defaults (a run with no key takes seconds): n 8, K 4, hm 8, q 4, s 8, lp 3, ld 6, lamp by the rule (lines a lit entry = builder lines a column)
 // lines of direction side 16, batches 4 of 65536 particles (262144 particles: a face that carries
 // a hundredth of the light has an error near 0.4 %), minhits 30. list=1 prints the names of the
 // kinds' scenes and the kit's.
@@ -456,7 +456,24 @@ int main(int argc, char** argv) {
     const int hm = static_cast<int>(key("hm", 8)), q = static_cast<int>(key("q", 4)),
               s = static_cast<int>(key("s", 8));
     const int lp = static_cast<int>(key("lp", FieldBuildCounts().l_p)), ld = static_cast<int>(key("ld", FieldBuildCounts().l_d));
-    const long lamp_lines = key("lamp", 500000);
+    // lamp: an explicit count of lamp lines; 0 (the default) the rule's (lines a lit entry
+    // `lampcol`: 0, the default, the builder's own lines a column).
+    const long lamp_lines = key("lamp", 0);
+    const int lamp_col = static_cast<int>(key("lampcol", 0));
+    // pencil=raster|lines|off: how the first segments of a pencil source's lines are taken
+    // (default raster; the others are the comparison).
+    PencilFirst pencil_first = PencilFirst::RASTER;
+    if (keys.count("pencil")) {
+        const std::string& v = keys.at("pencil");
+        if (v == "lines") {
+            pencil_first = PencilFirst::LINES;
+        } else if (v == "off") {
+            pencil_first = PencilFirst::OFF;
+        } else if (v != "raster") {
+            std::fprintf(stderr, "pencil is raster, lines or off\n");
+            return 2;
+        }
+    }
     const int lamp_d = static_cast<int>(key("lampd", 16));
     const int batches = static_cast<int>(key("batches", 4));
     const long particles = key("particles", 1 << 16);
@@ -554,6 +571,8 @@ int main(int argc, char** argv) {
     // The frame without a read.
     LampCounts lamp;
     lamp.lines = lamp_lines;
+    lamp.lines_a_entry = lamp_col;
+    lamp.pencil_first = pencil_first;
     lamp.direction_side = lamp_d;
     lamp.max_events = events;
     lamp.max_steps = steps;
@@ -628,6 +647,9 @@ int main(int argc, char** argv) {
 
     // The lamp end and the solve again with another stream: the scatter of the model itself.
     LampCounts lamp2 = lamp;
+    if (lamp2.lines == 0 && lamp2.lines_a_entry < 1) {
+        lamp2.lines_a_entry = builder_lines_a_column(ops.built);
+    }
     lamp2.stream = stream + 77;
     const LampSide side2 = lamp_side(carrier, scene, lamp2, {}, nullptr, &ops.spread, &ops.fine);
 
