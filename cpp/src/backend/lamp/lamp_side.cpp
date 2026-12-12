@@ -178,6 +178,65 @@ namespace bolt {
             }
         }
 
+        // What a pencil's lattice must resolve (6.6, 7.2): the map answers lit or shadow for a
+        // lattice cell, so a cell about the size of the pieces the pencil lights leaves the
+        // answer unsure only where a silhouette crosses it. Scale free: the cell's area across
+        // the lines is the median area of the exposed pieces (the receivers' bins, from the
+        // interface), so a PARALLEL pencil over the disc of the scene's sphere needs
+        // pi R^2 / A points, a point's sphere 4 pi R^2 / A, a cone its solid angle's share of
+        // that (R the scene's half extent), and never fewer than MIN_LATTICE_SIDE^2 points or
+        // more than MAX_LATTICE_SIDE^2.
+        constexpr int MIN_LATTICE_SIDE = 8, MAX_LATTICE_SIDE = 192;
+
+        struct PieceScale {
+            Real area = 0.0, radius = 0.0;
+        };
+
+        PieceScale piece_scale(const AssembledScene& scene) {
+            const Interface& itf = scene.faces;
+            std::vector<Real> areas;
+            Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+            for (const PositionPiece& p : itf.pieces) {
+                if (!itf.parts[static_cast<std::size_t>(p.part)].shared && p.area > 0.0) {
+                    areas.push_back(p.area);
+                }
+            }
+            for (const Region& r : itf.regions) {
+                for (int f = 0; f < r.face_count(); ++f) {
+                    for (const Vec3 v : r.polygon(f)) {
+                        lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)};
+                        hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+                    }
+                }
+            }
+            PieceScale out;
+            if (!areas.empty()) {
+                std::nth_element(areas.begin(), areas.begin() + static_cast<long>(areas.size() / 2),
+                                 areas.end());
+                out.area = areas[areas.size() / 2];
+                out.radius = 0.5 * length(hi - lo);
+            }
+            return out;
+        }
+
+        Real pencil_points_to_resolve(const SourcePencil& sp, const PieceScale& scale) {
+            const Real floor_points = static_cast<Real>(MIN_LATTICE_SIDE) * MIN_LATTICE_SIDE;
+            if (!(scale.area > 0.0)) {
+                return floor_points;
+            }
+            const Real r2 = scale.radius * scale.radius;
+            Real points = floor_points;
+            if (sp.shape == SourcePencil::Shape::PARALLEL) {
+                points = PI * sp.radius * sp.radius / scale.area;
+            } else if (sp.shape == SourcePencil::Shape::SPHERE) {
+                points = 4.0 * PI * r2 / scale.area;
+            } else {
+                points = 2.0 * PI * (1.0 - std::cos(sp.cone_angle)) * r2 / scale.area;
+            }
+            return std::min(std::max(points, floor_points),
+                            static_cast<Real>(MAX_LATTICE_SIDE) * MAX_LATTICE_SIDE);
+        }
+
         Real channel_mean(Colour c) {
             return (c.x + c.y + c.z) / 3.0;
         }
@@ -246,6 +305,17 @@ namespace bolt {
                                                                             : counts.pencil_first;
                 LampSide side = lamp_side(carrier, scene, c, pencils, channels);
                 const RuleNumbers r = rule_numbers(side, n);
+                // A pilot's maps are by lines; the side returned has its maps by raster when the run
+                // asks for raster (nothing is traced twice that the raster gives).
+                const auto by_raster = [&](LampSide& made) {
+                    if (counts.pencil_first == PencilFirst::RASTER &&
+                        c.pencil_first != PencilFirst::RASTER) {
+                        work.add_work(made.ledger);
+                        work_maps.add(made.map_counts);
+                        c.pencil_first = PencilFirst::RASTER;
+                        made = lamp_side(carrier, scene, c, pencils, channels);
+                    }
+                };
                 const auto finish = [&](LampSide& made, long asked) {
                     made.ledger.add_work(work);
                     made.map_counts.add(work_maps);
@@ -256,6 +326,7 @@ namespace bolt {
                     made.ledger.stay_share = r.stay;
                 };
                 if (r.nothing) {
+                    by_raster(side);
                     finish(side, n);
                     return side;
                 }
@@ -263,6 +334,7 @@ namespace bolt {
                     const Real want = static_cast<Real>(counts.lines_a_entry) * r.entries /
                                       (r.power * r.stay);
                     if (static_cast<Real>(n) >= want) {
+                        by_raster(side);
                         finish(side, n);
                         return side;
                     }
@@ -359,6 +431,7 @@ namespace bolt {
         // share of the power has: a lattice of `size` per view), and its cell draws lines
         // only for the part of its source that is no pencil's.
         std::vector<LampPencil> all_pencils = pencils;
+        const PieceScale pieces = piece_scale(scene);
         std::vector<char> covered(static_cast<std::size_t>(carrier.count()), 0);
         std::vector<char> rest_only(static_cast<std::size_t>(carrier.count()), 0);
         if (counts.pencil_first != PencilFirst::OFF) {
@@ -395,7 +468,8 @@ namespace bolt {
                     world.centre = cell.placement.to_world(sp.centre);
                     world.axis = cell.placement.to_world_direction(sp.axis);
                     lp.pencil = describe_pencil(
-                        world, pencil_size(sp, static_cast<Real>(counts.lines) * power / all_power));
+                        world, pencil_size(sp, std::max(static_cast<Real>(counts.lines) * power / all_power,
+                                                        pencil_points_to_resolve(sp, pieces))));
                     all_pencils.push_back(std::move(lp));
                 }
             }
@@ -410,6 +484,8 @@ namespace bolt {
             long first = 0;
             std::vector<long> view_first;
             long points = 0;
+            // The factor that makes the lattice's powers sum to the declared power.
+            Colour scale{1.0, 1.0, 1.0};
         };
         std::vector<Lattice> lattices;
         if (use_pencils) {
@@ -443,6 +519,7 @@ namespace bolt {
             l.description = &all_pencils[out.light_maps[q].pencil].pencil;
             l.map = &out.light_maps[q].map;
             l.first = total;
+            l.scale = pencil_power_scale(*l.description, l.map->pencil);
             for (const PencilView& v : l.map->pencil.views) {
                 l.view_first.push_back(l.points);
                 l.points += static_cast<long>(v.width) * v.height;
@@ -484,7 +561,8 @@ namespace bolt {
                             const long local = k - l.view_first[view];
                             const int i = static_cast<int>(local % v.width),
                                       j = static_cast<int>(local / v.width);
-                            const Colour power = pencil_point_power(*l.description, v, i, j);
+                            const Colour raw = pencil_point_power(*l.description, v, i, j);
+                            const Colour power{raw.x * l.scale.x, raw.y * l.scale.y, raw.z * l.scale.z};
                             if (!(power.x > 0.0 || power.y > 0.0 || power.z > 0.0)) {
                                 // A lattice point that carries no light is no line.
                                 continue;

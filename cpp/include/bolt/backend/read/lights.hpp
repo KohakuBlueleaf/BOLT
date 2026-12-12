@@ -24,8 +24,11 @@ namespace bolt {
         // MAPPED when it has pencils, is not field-carried and every one of its pencils has a
         // map of the shape it declares (a point or a spot a perspective one, a directional
         // a parallel one).
+        // `edge`: a PARALLEL pencil that declares a width is read with its edge as a ramp (the map
+        // gives, once, the distance of each lattice cell to the nearest change of what the lines
+        // through it first meet).
         LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps,
-                  const std::vector<char>& field_carried);
+                  const std::vector<char>& field_carried, bool edge = true);
 
         bool mapped(int cell) const {
             return static_cast<std::size_t>(cell) < mapped_.size() && mapped_[static_cast<std::size_t>(cell)];
@@ -43,6 +46,19 @@ namespace bolt {
         const Carrier& carrier_;
         // By cell: its maps (in the order of its pencils), and whether it is mapped.
         std::vector<std::vector<const PencilMap*>> maps_;
+        // By cell and pencil: the edge field of its map (empty: the hard map).
+        struct EdgeField {
+            int width = 0, height = 0;
+            // By lattice cell: the offset (cells) to the nearest cell with a neighbour of another
+            // first meeting, and that cell's neighbour across the change.
+            std::vector<std::int16_t> dx, dy;
+            std::vector<int> partner;
+        };
+        std::vector<std::vector<EdgeField>> edges_;
+        // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
+        // whose map answered `t` (1 or 0): t where no change is within the ramp.
+        Real ramp(const EdgeField& field, const PencilMap& map, const SourcePencil& sp, Vec3 xw,
+                  Real t) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
     };

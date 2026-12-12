@@ -68,6 +68,11 @@ namespace bolt {
         Vec3 centre{};
         Real radius = 0.0;
         Colour power{};
+        // The angular width (radians) the pencil's direction stands for, PARALLEL: the node of a
+        // lattice of directions it is the centre of (the square root of its solid angle). 0: a
+        // true direction (a sun, a delta light): its shadow edge is hard in truth. The read turns
+        // the pencil's hard edge into the ramp of that width (docs/implementation.md 7.2).
+        Real width = 0.0;
     };
 
     struct Source {

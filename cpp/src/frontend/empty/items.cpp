@@ -269,8 +269,13 @@ namespace bolt {
             // lattice of midpoints of the node in (z, azimuth), uniform in solid angle) times the
             // node's solid angle, so the pencils together hold the sky's whole power into the
             // scene: pi R^2 times the integral of the radiance over the sphere.
+            // `total` is the exact integral of the radiance over the sphere: the nodes' strengths are
+            // scaled, a channel each, so that they hold it exactly (the 4 x 4 samples of a node
+            // would otherwise mis-integrate a map whose texels are not aligned with the node).
             template <typename Seen>
-            void sky_lattice(const Sphere& scene, int d, Seen seen, std::vector<SourcePencil>* out) {
+            void sky_lattice(const Sphere& scene, int d, Colour total, Seen seen,
+                             std::vector<SourcePencil>* out) {
+                const std::size_t first = out->size();
                 constexpr int SUB = 4;
                 const Real omega = 2.0 * PI / static_cast<Real>(d * d);
                 for (int i = 0; i < d; ++i) {
@@ -293,9 +298,24 @@ namespace bolt {
                         p.strength = omega * mean;
                         p.centre = scene.centre;
                         p.radius = scene.radius;
+                        p.width = std::sqrt(omega);
                         p.power = (PI * scene.radius * scene.radius) * p.strength;
                         out->push_back(std::move(p));
                     }
+                }
+                Colour held{};
+                for (std::size_t k = first; k < out->size(); ++k) {
+                    held = held + (*out)[k].strength;
+                }
+                const auto factor = [](Real exact, Real got) {
+                    return exact > 0.0 && got > 0.0 ? exact / got : Real(1.0);
+                };
+                const Colour scale{factor(total.x, held.x), factor(total.y, held.y),
+                                   factor(total.z, held.z)};
+                for (std::size_t k = first; k < out->size(); ++k) {
+                    SourcePencil& p = (*out)[k];
+                    p.strength = {p.strength.x * scale.x, p.strength.y * scale.y, p.strength.z * scale.z};
+                    p.power = (PI * scene.radius * scene.radius) * p.strength;
                 }
             }
 
@@ -331,7 +351,7 @@ namespace bolt {
                     if (sky_d < 1) {
                         return false;
                     }
-                    sky_lattice(scene_, sky_d, [this](Vec3 d) { return seen(d); }, out);
+                    sky_lattice(scene_, sky_d, (4.0 * PI) * s_.radiance, [this](Vec3 d) { return seen(d); }, out);
                     return true;
                 }
 
@@ -376,7 +396,7 @@ namespace bolt {
                     if (sky_d < 1) {
                         return false;
                     }
-                    sky_lattice(scene_, sky_d, [this](Vec3 d) { return seen(d); }, out);
+                    sky_lattice(scene_, sky_d, map_.integral(), [this](Vec3 d) { return seen(d); }, out);
                     return true;
                 }
 

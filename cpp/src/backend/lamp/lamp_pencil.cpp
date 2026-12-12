@@ -109,7 +109,24 @@ namespace bolt {
         d.centre = s.centre;
         d.radius = s.radius;
         d.size = size;
+        d.power = s.power;
         return d;
+    }
+
+    Colour pencil_power_scale(const PencilDescription& d, const Pencil& pencil) {
+        Colour sum{};
+        for (const PencilView& v : pencil.views) {
+            for (int j = 0; j < v.height; ++j) {
+                for (int i = 0; i < v.width; ++i) {
+                    const Colour p = pencil_point_power(d, v, i, j);
+                    sum = sum + p;
+                }
+            }
+        }
+        const auto channel = [](Real declared, Real held) {
+            return declared > 0.0 && held > 0.0 ? declared / held : Real(1.0);
+        };
+        return {channel(d.power.x, sum.x), channel(d.power.y, sum.y), channel(d.power.z, sum.z)};
     }
 
     int pencil_size(const SourcePencil& s, Real points) {

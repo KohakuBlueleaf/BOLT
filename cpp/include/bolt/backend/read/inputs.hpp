@@ -39,6 +39,9 @@ namespace bolt {
         // The lamp end's light maps, in the order it made them (the k-th map of a cell is its
         // k-th declared pencil's); empty: none, every source is connected to.
         std::vector<ReadLightMap> light_maps;
+        // The penumbra by the edge's position (7.2): a pencil that declares a width has its hard
+        // lit/shadow edge read as a linear ramp of that width; false: the hard maps.
+        bool edge = true;
         // The predicted bias (frame/predicted.hpp), read through the same rows as the picture: `bias`
         // is e-bar (predicted_bias_view), `share` the curvature s (predicted_share_view),
         // `no_estimate` by unknown the entries and unknowns with no estimate. Null: not made. They

@@ -286,6 +286,7 @@ int main(int argc, char** argv) {
 
     ReadInputs inputs;
     inputs.scene = solved ? &frame->scene() : assembled.get();
+    inputs.edge = key("edge", 1) != 0;
     inputs.solution = solved ? &frame->solution() : &empty_solution;
     if (solved) {
         for (const SourceCarrier c :

@@ -47,6 +47,10 @@ namespace bolt {
         Real radius = 0.0;
         // The side of the lattice (a view is size x size).
         int size = 0;
+        // The power the pencil declares it stands for, a channel each (0: not declared). The
+        // lattice's points carry it exactly: their powers are scaled by declared / sum, so a coarse
+        // lattice never mis-integrates the law.
+        Colour power{};
     };
 
     // The cell whose source the pencil is (its lines are drawn by that cell otherwise).
@@ -60,6 +64,11 @@ namespace bolt {
     // pencil's lattice holds the disc in a square, pi / 4 of it carries light).
     PencilDescription describe_pencil(const SourcePencil& source, int size);
     int pencil_size(const SourcePencil& source, Real points);
+
+    // The factor, a channel each, by which the points' powers (pencil_point_power) of `pencil`
+    // are scaled so that they sum to the declared power: declared / sum where both are positive,
+    // 1 where the pencil declares no power on that channel or its lattice holds none.
+    Colour pencil_power_scale(const PencilDescription& description, const Pencil& pencil);
 
     // The pencil of a description, and the power one lattice point carries: its solid angle (or its
     // area) times the strength and the law (a PARALLEL point carries the exact area of its lattice
