@@ -884,8 +884,21 @@ int main(int argc, char** argv) {
         const std::vector<Colour>& lamp_cross = frame.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS);
         std::vector<Colour> rel_cross(static_cast<std::size_t>(num.unknown_count), Colour{}),
             rel_cross2(static_cast<std::size_t>(num.unknown_count), Colour{});
-        apply_crossings(*frame_relation, sol.in_field, rel_cross);
-        apply_crossings(*frame_relation, sol2.in_field, rel_cross2);
+        // The relation's sources at a solution: the in-field on the in-entries (G's rows) and the
+        // private solution on the private unknowns (H's rows).
+        const auto sources_of = [&](const FieldSolution& s) {
+            std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count), Colour{});
+            for (std::size_t k = 0; k < x.size(); ++k) {
+                if (k < static_cast<std::size_t>(num.entry_count)) {
+                    x[k] = k < s.in_field.size() ? s.in_field[k] : Colour{};
+                } else {
+                    x[k] = k < s.u.size() ? s.u[k] : Colour{};
+                }
+            }
+            return x;
+        };
+        apply_crossings(*frame_relation, sources_of(sol), rel_cross);
+        apply_crossings(*frame_relation, sources_of(sol2), rel_cross2);
         for (std::size_t e = 0; e < entries; ++e) {
             const bool out = num.side_of[e] == SIDE_OUT;
             lamp_cross_m[e] = mean3(lamp_cross[e]);
