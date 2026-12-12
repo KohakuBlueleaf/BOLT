@@ -398,7 +398,13 @@ namespace bolt {
                 }
                 fs.block_ff = ff;
                 fs.block_fr = fr;
-                fs.block_rf = mean(l.S) + landed;
+                // Rays in -> field: the lamp end's S, its light laid on the in-entries of cells with
+                // no ray part, and what the relation landed.
+                Real laid = 0.0;
+                for (const Colour& v : laid_in) {
+                    laid += mean(v);
+                }
+                fs.block_rf = mean(l.S) + laid + landed;
                 fs.block_rr = crossings;
             }
             l.residual = l.S + l.laid_in - l.absorbed - l.cut - l.lost_in_cell - l.taken -

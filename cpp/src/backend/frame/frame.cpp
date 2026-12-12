@@ -257,12 +257,14 @@ namespace bolt {
                       r.products.get<std::vector<Colour>>(product::LAID_IN), counts.solve,
                       relation);
             // The fourth block: the lamp end's lines that went on unmixed (their crossings) join the
-            // relation's.
+            // relation's (added to every solution the frame keeps: the corrected one too).
+            Real lamp_crossings = 0.0;
             if (r.products.has(product::LAMP_CROSSINGS)) {
                 for (const Colour& c : r.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS)) {
-                    solution.block_rr += (c.x + c.y + c.z) / 3.0;
+                    lamp_crossings += (c.x + c.y + c.z) / 3.0;
                 }
             }
+            solution.block_rr += lamp_crossings;
             StageCost loop;
             loop.name = "loop";
             loop.seconds = seconds_since(t0);
@@ -341,6 +343,17 @@ namespace bolt {
                                               r.products.get<std::vector<Colour>>(product::LAID_IN),
                                               counts.solve, relation, std::move(solution), counts.order,
                                               &correction);
+                solution.block_rr += lamp_crossings;
+                {
+                    // The four blocks at the solution the frame keeps (the corrected one).
+                    char blocks[220];
+                    std::snprintf(blocks, sizeof blocks,
+                                  "blocks (flux) at the corrected solution: field in -> field out %.5g, field in -> "
+                                  "rays out %.5g, rays in -> field %.5g, rays in -> rays out %.5g",
+                                  static_cast<double>(solution.block_ff), static_cast<double>(solution.block_fr),
+                                  static_cast<double>(solution.block_rf), static_cast<double>(solution.block_rr));
+                    correction.note += (correction.note.empty() ? "" : "; ") + std::string(blocks);
+                }
                 settle_cost(correction);
             }
             r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");

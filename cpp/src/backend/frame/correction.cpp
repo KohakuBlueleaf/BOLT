@@ -49,7 +49,10 @@ namespace bolt {
                 const auto priv = products.find(product::CORRECTION_PRIVATE);
                 if (priv != products.end() && c < num.private_first.size() &&
                     !num.private_first[c].empty()) {
-                    for (std::size_t l = 0; l < priv->second.size(); ++l) {
+                    // The product is by the cell's first private set: never past the unknowns.
+                    for (std::size_t l = 0; l < priv->second.size() &&
+                                            static_cast<std::size_t>(num.private_first[c][0]) + l < source.size();
+                         ++l) {
                         source[static_cast<std::size_t>(num.private_first[c][0]) + l] =
                             source[static_cast<std::size_t>(num.private_first[c][0]) + l] + priv->second[l];
                     }
