@@ -194,12 +194,12 @@ int main(int argc, char** argv) {
         const FieldLedger& f = solution.ledger;
         std::printf("solve: %d rounds, %ld applications of T, coarse block %d (%d unknowns), "
                     "last change %.3e, %.1f s; ledger put in %.6g = absorbed %.4g + cut %.4g + "
-                    "lost %.4g + taken %.4g + sink %.4g + transport lost %.4g + to lines %.4g + "
+                    "lost %.4g + unresolved %.4g + taken %.4g + sink %.4g + transport lost %.4g + to lines %.4g + "
                     "lost by lines %.4g + residual %.3e\n",
                     solution.rounds, solution.t_applications, solution.coarse_block,
                     solution.coarse_unknowns, solution.last_change, seconds_since(t0),
                     sum3(f.S) + sum3(f.laid_in), sum3(f.absorbed), sum3(f.cut),
-                    sum3(f.lost_in_cell), sum3(f.taken), sum3(f.sink),
+                    sum3(f.lost_in_cell), sum3(f.unresolved), sum3(f.taken), sum3(f.sink),
                     sum3(f.lost_in_transport), sum3(f.to_lines), sum3(f.lost_by_lines),
                     sum3(f.residual));
 

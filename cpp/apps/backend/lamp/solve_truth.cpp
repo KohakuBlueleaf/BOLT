@@ -2227,6 +2227,7 @@ int main(int argc, char** argv) {
     p("absorbed", fl.absorbed);
     p("+ cut", fl.cut);
     p("+ lost in cells", fl.lost_in_cell);
+    p("+ unresolved", fl.unresolved);
     p("+ taken", fl.taken);
     p("+ sink", fl.sink);
     p("+ lost in transport", fl.lost_in_transport);

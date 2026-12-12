@@ -73,6 +73,10 @@ namespace bolt {
         std::vector<Colour> cut;
         // Weight that left by no entry (a point that no piece holds).
         std::vector<Colour> lost;
+        // Weight a line still carried when the cell's work budget ended it (Answer::unresolved: a line
+        // trapped in glass): neither absorbed nor cut nor lost, a term of its own. A column's fates are
+        // absorbed, cut, lost, unresolved and what leaves by the out-entries: they sum to 1.
+        std::vector<Colour> unresolved;
     };
 
     struct BuiltFieldPart {

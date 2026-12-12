@@ -76,6 +76,8 @@ namespace bolt {
             // Fine content met by the column's lines (Answer::Fine): holes crossed, boards met.
             long fine_passes = 0, fine_blocks = 0;
             Colour absorbed{}, cut{}, lost{};
+            // The weight a work budget ended (Answer::unresolved): its own fate, not absorbed.
+            Colour unresolved{};
             // The weight that reached an out-entry (kept and mixed together).
             Colour landed{};
             // The calls the column's lines made of the ray part: answers (the segments:
@@ -145,6 +147,15 @@ namespace bolt {
                     break;
                 }
                 case Answer::Kind::ENDED:
+                    if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
+                        // Ended by the cell's work budget (a line trapped in glass): the weight it still
+                        // carried is `unresolved`, what the cell took before it is absorbed.
+                        fate.unresolved = fate.unresolved + a.unresolved;
+                        fate.absorbed = fate.absorbed + (cur.line.weight - a.unresolved);
+                        break;
+                    }
+                    fate.absorbed = fate.absorbed + cur.line.weight;
+                    break;
                 case Answer::Kind::EMIT:
                     fate.absorbed = fate.absorbed + cur.line.weight;
                     break;
@@ -380,6 +391,7 @@ namespace bolt {
         built.losses.absorbed.assign(static_cast<std::size_t>(n_in), {});
         built.losses.cut = built.losses.absorbed;
         built.losses.lost = built.losses.absorbed;
+        built.losses.unresolved = built.losses.absorbed;
         built.rays.assign(static_cast<std::size_t>(n_in), 0);
         built.answers.assign(static_cast<std::size_t>(n_in), 0);
         built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
@@ -533,6 +545,7 @@ namespace bolt {
                     built.losses.absorbed[ce] = fate.absorbed;
                     built.losses.cut[ce] = fate.cut;
                     built.losses.lost[ce] = fate.lost;
+                    built.losses.unresolved[ce] = fate.unresolved;
                     built.rays[ce] = static_cast<int>(ray);
                     {
                         // y = sum x / sum s (the shares sum to 1); the error of the

@@ -363,8 +363,12 @@ namespace bolt {
                             l.absorbed = l.absorbed + L.absorbed[i] * w;
                             l.cut = l.cut + L.cut[i] * w;
                             l.lost_in_cell = l.lost_in_cell + L.lost[i] * w;
+                            if (i < L.unresolved.size()) {
+                                l.unresolved = l.unresolved + L.unresolved[i] * w;
+                            }
                         }
-                        booked = booked + (L.absorbed[i] + L.cut[i] + L.lost[i]) * w;
+                        booked = booked + (L.absorbed[i] + L.cut[i] + L.lost[i] +
+                                           (i < L.unresolved.size() ? L.unresolved[i] : Colour{})) * w;
                     }
                     if (own_sum) {
                         l.taken = l.taken + gone;
@@ -427,7 +431,7 @@ namespace bolt {
             // S and laid_in hold the correction's light; the residual is taken against the sources WITHOUT it,
             // so that a correction that makes or takes energy (its moments do not add to zero over all
             // its targets, the sink included) shows as the residual, not as put-in light.
-            l.residual = l.S + l.laid_in - l.correction - l.absorbed - l.cut - l.lost_in_cell - l.taken -
+            l.residual = l.S + l.laid_in - l.correction - l.absorbed - l.cut - l.lost_in_cell - l.unresolved - l.taken -
                          l.sink - l.lost_in_transport - l.to_lines - l.lost_by_lines;
         }
 

@@ -34,16 +34,17 @@ namespace bolt {
 
         // The solve's ledger (channel means): what was put in against every term the residual takes
         // out, so that the balance a reader sees closes: put in = correction + absorbed + cut + lost in
-        // cells + taken + sink + lost in transport + to lines + lost by lines + residual.
+        // cells + unresolved + taken + sink + lost in transport + to lines + lost by lines + residual.
         std::string ledger_text(const FieldLedger& l) {
             const auto mean = [](const Colour& c) { return static_cast<double>((c.x + c.y + c.z) / 3.0); };
             char text[420];
             std::snprintf(text, sizeof text,
                           "ledger (channel mean): put in %.6g = correction %.4g + absorbed %.4g + cut %.4g + "
-                          "lost in cells %.4g + taken %.4g + sink %.4g + lost in transport %.4g + to lines %.4g + "
+                          "lost in cells %.4g + unresolved %.4g + taken %.4g + sink %.4g + lost in transport %.4g + to lines %.4g + "
                           "lost by lines %.4g + residual %.3e",
                           mean(l.S) + mean(l.laid_in), mean(l.correction), mean(l.absorbed), mean(l.cut),
-                          mean(l.lost_in_cell), mean(l.taken), mean(l.sink), mean(l.lost_in_transport),
+                          mean(l.lost_in_cell), mean(l.unresolved), mean(l.taken), mean(l.sink),
+                          mean(l.lost_in_transport),
                           mean(l.to_lines), mean(l.lost_by_lines), mean(l.residual));
             return text;
         }

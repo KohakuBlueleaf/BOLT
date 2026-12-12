@@ -50,7 +50,8 @@ namespace bolt {
             cost.events = side.ledger.events;
             cost.draws = side.ledger.line_draws;
             const OpCount unknowns = static_cast<OpCount>(ctx.scene.numbering.unknown_count);
-            cost.stored = {{"S", unknowns}, {"laid_in", unknowns}};
+            cost.stored = {{"S", unknowns}, {"laid_in", unknowns},
+                           {"incident light of the rows (parallel to S)", unknowns}};
             cost.note = text("of the segments passes %ld", side.ledger.passes);
             if (side.ledger.asked_lines > 0) {
                 char rule[200];

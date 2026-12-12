@@ -1077,7 +1077,7 @@ one it started from. An in-entry with `in_fine` 1 receives no field. The carrier
 itself (`run_frame_bound`) the rule makes them once, keeps them in the operators (`Operators::carrier`, `::channels`)
 and the frame takes them as its own products (`Channels::rebind`: the cells' and the scene's buffers keep their
 places when the vector and the scene are moved, only the objects change place), so the pair is made once there too.
-The solve's note prints the ledger (`ledger_text`): put in = correction + absorbed + cut + lost in cells + taken + sink
+The solve's note prints the ledger (`ledger_text`): put in = correction + absorbed + cut + lost in cells + unresolved + taken + sink
 + lost in transport + to lines + lost by lines + residual. Each line's whole weight goes to the field of the out-entry or on as a ray, never both, never neither: the
 ledgers close as before. ALL_FIELD and ALL_RAYS, and every scene with no `in_fine` anywhere, are unchanged. NOT in
 this rule: what a cell does to the pattern of light that left fine content (the board's own reflection, handed back
@@ -1599,7 +1599,10 @@ and nothing of what a cell is made of.
   first solve's dark set (`SolveOptions::dark`): their sources are numerical and light every unknown they reach.
 - **The ledger** (`FieldLedger`): put in `sum S + sum laid_in`; taken out in the cells made
   by the builder, by the builder's own losses applied to the cell's input (in-field plus
-  laid-in, private values): `absorbed`, `cut`, `lost_in_cell`; taken out in the cells that
+  laid-in, private values): `absorbed`, `cut`, `lost_in_cell`, `unresolved` (the weight a line
+  still carried when the cell's work budget ended it, a line trapped in glass: `Answer::unresolved`, the
+  builder's `FieldLosses::unresolved`; a fate of its own, never absorbed, the column's fates being absorbed,
+  cut, lost, unresolved and what leaves by the out-entries); taken out in the cells that
   state no losses (`express`), their input less their output, `taken`; `sink` and
   `lost_in_transport` from the table and the hand-over's columns; and `residual`, put in
   less all of these, which is the convergence error and the builders' columns' gap

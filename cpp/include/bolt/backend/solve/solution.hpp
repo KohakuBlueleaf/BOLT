@@ -27,6 +27,10 @@ namespace bolt {
         // absorbed (a line ended or met an emitter), cut (a walk's cut weight), and
         // lost (left by no entry).
         Colour absorbed{}, cut{}, lost_in_cell{};
+        // The weight that lines still carried when a cell's work budget ended them (a line trapped in
+        // glass: Answer::unresolved, the builder's FieldLosses::unresolved), a term of its own: never
+        // absorbed. Zero for a cell that has no budget to end a line.
+        Colour unresolved{};
         // Taken out in the cells that stated no losses (`express`): their input less
         // their output, the cell's own sum.
         Colour taken{};
@@ -40,7 +44,7 @@ namespace bolt {
         // The light the relation G sent by lines that did not land in the field again
         // (absorbed on the way, sent to the sink, cut): zero without a relation.
         Colour lost_by_lines{};
-        // put in - taken out in the cells - sink - lost - to_lines: the solve's convergence error
+        // put in - taken out in the cells (absorbed, cut, lost, unresolved) - sink - lost - to_lines: the solve's convergence error
         // and the builders' columns' gap together.
         Colour residual{};
         // For the cells made by the builder: their input less their output less the
