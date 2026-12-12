@@ -22,10 +22,11 @@ namespace bolt {
     namespace {
 
         // A ball of base colour `c`, metallic and roughness in slot x of the stage.
-        void slot_ball(Kit& k, const std::string& name, Real x, Real r, int material) {
+        void slot_ball(Kit& k, const std::string& name, Real x, Real r, int material,
+                       std::initializer_list<Edge> edges = {}) {
             const std::size_t first = k.mark();
             k.ball({x, r, SLOT_Z}, r, material);
-            k.object(name, first, true);
+            k.object(name, first, true, MARGIN, edges);
         }
 
         // A closed ball (96 x 192 facets, the seam's positions equal) of radius r about the
@@ -151,9 +152,12 @@ namespace bolt {
             k.quad({-0.05, 2.47, 0.65}, 0.1 * X, 0.1 * Z, -1.0 * Y,
                    k.emissive({1.0, 0.95, 0.88}, 400.0), -1);
             k.region("small_lamp", {-0.06, 2.44, 0.64}, {0.06, 2.5, 0.76});
+            // The row's balls touch: ball i holds x from edge(i) to edge(i + 1), each edge written once.
+            const auto edge = [](int i) { return Real(-1.35 + 0.3 * i); };
             for (int i = 0; i < 9; ++i) {
                 slot_ball(k, "metal_row_" + std::to_string(i), -1.2 + 0.3 * i, 0.13,
-                          k.rough({0.9, 0.9, 0.9}, 1.0, 0.1 + 0.05 * i));
+                          k.rough({0.9, 0.9, 0.9}, 1.0, 0.1 + 0.05 * i),
+                          {{0, false, edge(i)}, {0, true, edge(i + 1)}});
             }
             k.camera({0.0, 0.8, 3.8}, {0.0, 0.3, 0.0}, 24.0, w, h);
             return k.scene;

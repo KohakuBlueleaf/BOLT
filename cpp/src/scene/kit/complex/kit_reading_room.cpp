@@ -90,17 +90,25 @@ namespace bolt {
                                       vec(-0.015, 0.0, -0.175), vec(0.015, 2.0, 0.175));
         Builder::Asset board_a = exact(one(box_shape(vec(-0.97, 0.0, -0.175), vec(0.97, 0.03, 0.175), 2.0), dark_wood),
                                        vec(-0.97, 0.0, -0.175), vec(0.97, 0.03, 0.175));
+        // A shelf's two inner faces are shared by a side and the boards (and the first book of a row stands on
+        // the left one): each is one number, written once per shelf, handed to every region that has the face.
+        const Real shelf_x[2] = {1.6, -1.6};
+        const Real inner_l[2] = {Real(shelf_x[0] - 0.97), Real(shelf_x[1] - 0.97)},
+                   inner_r[2] = {Real(shelf_x[0] + 0.97), Real(shelf_x[1] + 0.97)};
         int shelf_count = 0;
-        auto place_shelf = [&](Real cx, Real cz) {
+        auto place_shelf = [&](Real cz) {
+            const int s = shelf_count;
+            const Real cx = shelf_x[s];
             const std::string n = "shelf" + std::to_string(shelf_count++);
-            b.place(side_a, vec(cx - 0.985, 0.0, cz), 0, n + "_side_l");
-            b.place(side_a, vec(cx + 0.985, 0.0, cz), 0, n + "_side_r");
+            b.place(side_a, vec(cx - 0.985, 0.0, cz), 0, n + "_side_l", {{0, true, inner_l[s]}});
+            b.place(side_a, vec(cx + 0.985, 0.0, cz), 0, n + "_side_r", {{0, false, inner_r[s]}});
             for (int i = 0; i < 5; ++i) {
-                b.place(board_a, vec(cx, BOARD_Y[i], cz), 0, n + "_board_" + std::to_string(i));
+                b.place(board_a, vec(cx, BOARD_Y[i], cz), 0, n + "_board_" + std::to_string(i),
+                        {{0, false, inner_l[s]}, {0, true, inner_r[s]}});
             }
         };
-        place_shelf(1.6, -2.5 + 0.175);
-        place_shelf(-1.6, -5.0 + 0.175);
+        place_shelf(-2.5 + 0.175);
+        place_shelf(-5.0 + 0.175);
         const Real bh[3] = {0.28, 0.24, 0.3}, bt[3] = {0.035, 0.03, 0.045}, bd[3] = {0.2, 0.17, 0.21};
         const Rgb bc[3] = {{0.45, 0.08, 0.06}, {0.08, 0.18, 0.35}, {0.55, 0.48, 0.3}};
         Builder::Asset book[9];
@@ -129,11 +137,11 @@ namespace bolt {
         int jar_count = 0;
         for (int bi = 0; bi < 4; ++bi) {
             const Real y = BOARD_Y[bi] + 0.03;
-            const Real x = book_row(1.6 - 0.97, y, -2.5 + 0.175, 14 + 3 * (bi % 2), bi);
+            const Real x = book_row(inner_l[0], y, -2.5 + 0.175, 14 + 3 * (bi % 2), bi);
             b.place(jar_a, vec(x + 0.25, y, -2.5 + 0.175), 0, "jar_" + std::to_string(jar_count++));
             book_row(x + 0.45, y, -2.5 + 0.175, 8, bi + 4);
             if (bi < 3) {
-                const Real x2 = book_row(-1.6 - 0.97, y, -5.0 + 0.175, 10 + bi, bi + 7);
+                const Real x2 = book_row(inner_l[1], y, -5.0 + 0.175, 10 + bi, bi + 7);
                 b.place(jar_a, vec(x2 + 0.3, y, -5.0 + 0.175), 0, "jar_" + std::to_string(jar_count++));
             }
         }
@@ -144,16 +152,18 @@ namespace bolt {
         Builder::Asset arm_a;
         arm_a.parts = {{arm.body, fabric}, {arm.cushion, m.diffuse({0.6, 0.52, 0.38})}};
         arm_a = exact(arm_a, vec(-0.4, 0.0, -0.42), vec(0.4, 0.95, 0.42));
-        b.place(arm_a, vec(-2.58, 0.0, 1.6), 3, "armchair_0");
+        // The armchair and the side table touch: the plane z = side_edge is one number for both.
+        const Real side_z = 0.95, side_edge = side_z + 0.25;
+        b.place(arm_a, vec(-2.58, 0.0, 1.6), 3, "armchair_0", {{2, false, side_edge}});
         const TableParts side = kit_detail::table(0.5, 0.5, 0.55, 0.03, 0.02);
         Builder::Asset side_t;
         side_t.parts = {{side.top, dark_wood}, {side.legs, dark_wood}};
-        b.place(exact(side_t, vec(-0.25, 0.0, -0.25), vec(0.25, 0.55, 0.25)), vec(-2.6, 0.0, 0.95), 0, "side_table");
+        b.place(exact(side_t, vec(-0.25, 0.0, -0.25), vec(0.25, 0.55, 0.25)), vec(-2.6, 0.0, side_z), 0, "side_table", {{2, true, side_edge}});
         const LampParts lamp = kit_detail::table_lamp();
         Builder::Asset lamp_a;
         lamp_a.parts = {{lamp.body, m.metal({0.7, 0.6, 0.4}, 0.3)}, {lamp.shade, m.diffuse({0.85, 0.8, 0.65})},
                         {lamp.bulb, m.emissive({1.0, 0.8, 0.55}, 60.0)}};
-        b.place(margin(lamp_a, 0.005), vec(-2.6, 0.55, 0.95), 0, "table_lamp");
+        b.place(margin(lamp_a, 0.005), vec(-2.6, 0.55, side_z), 0, "table_lamp");
 
         // The second room: a rug and the same armchair on it, facing its shelf.
         const Tex rug_tex = stripes_texture(k, 256, 10, {0.55, 0.1, 0.08}, {0.8, 0.65, 0.35}, false);

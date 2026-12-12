@@ -35,8 +35,10 @@ namespace bolt {
             };
 
             // The asset placed at `at`, turned by `quarter` quarter turns about the vertical,
-            // its region named `name`.
-            void place(const Asset& a, Vec3 at, int quarter, const std::string& name) {
+            // its region named `name`. `edges` are bounds of the region (world coordinates) the scene
+            // writes itself: a face the region shares with another (the rule at the head of kit.hpp).
+            void place(const Asset& a, Vec3 at, int quarter, const std::string& name,
+                       std::initializer_list<Edge> edges = {}) {
                 static const Real C[4] = {1, 0, -1, 0}, S[4] = {0, 1, 0, -1};
                 const Real c = C[((quarter % 4) + 4) % 4], s = S[((quarter % 4) + 4) % 4];
                 auto place_point = [&](Vec3 p) {
@@ -81,6 +83,9 @@ namespace bolt {
                                                          part.material, false, mesh, sh.uv[i]});
                         }
                     }
+                }
+                for (const Edge& e : edges) {
+                    set_bound(rlo, rhi, e);
                 }
                 k.region(name, rlo, rhi);
             }

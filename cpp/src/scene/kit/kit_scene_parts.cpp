@@ -89,7 +89,7 @@ namespace bolt {
         }
 
         // The diffuse trio of the stage: a box, a ball, a drum in the three slots.
-        void trio(Kit& k) {
+        void trio(Kit& k, std::initializer_list<Edge> ball_edges) {
             const int m[3] = {k.diffuse({0.75, 0.45, 0.15}), k.diffuse({0.8, 0.8, 0.8}),
                               k.diffuse({0.15, 0.25, 0.65})};
             std::size_t first = k.mark();
@@ -98,7 +98,7 @@ namespace bolt {
             k.object("box", first, true);
             first = k.mark();
             k.ball({SLOT_X[1], 0.33, SLOT_Z}, 0.33, m[1]);
-            k.object("ball", first, true);
+            k.object("ball", first, true, MARGIN, ball_edges);
             first = k.mark();
             k.drum(SLOT_X[2], SLOT_Z, 0.25, 0.0, 0.7, m[2]);
             k.object("drum", first, true);

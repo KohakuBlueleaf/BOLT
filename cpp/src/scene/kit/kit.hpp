@@ -1,5 +1,13 @@
 // The kit's building blocks (private to scene/): the builder of a scene by slabs, regions,
 // closed meshes, lamps, fog and glTF-read parts; the small colour and image helpers.
+//
+// THE RULE OF THE MODULE, a relation between regions: a face that two regions share is ONE number, written by
+// ONE expression on both sides. A region's bound is the number a scene wrote (the lo and hi of a solid or a slab,
+// the c - r and c + r of a ball), never a corner read back from a mesh (a corner is made by 0.5 (lo + hi) and
+// 0.5 (hi - lo) and differs from what was written by an ulp or two, differently on each side); the margin of an
+// object is added to that number once; and where two regions are meant to touch, the scene writes the shared
+// coordinate once, as a variable, and hands it to both (Edge, below), with no margin on that side. A mesh's
+// bounding box is read back only where no written box exists (a surface of revolution, a height body).
 #pragma once
 
 #include <algorithm>
@@ -7,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -21,6 +30,19 @@ namespace bolt {
         constexpr Vec3 Y{0.0, 1.0, 0.0};
         constexpr Vec3 Z{0.0, 0.0, 1.0};
         constexpr Real MARGIN = 0.02;
+
+        // A bound of a region the scene writes itself: the coordinate `value` of the face along `axis` (0, 1, 2),
+        // its upper face when `high`. It takes the place of the bound the object would have by its meshes and
+        // its margin: the face is shared with another region, which is given the same variable.
+        struct Edge {
+            int axis;
+            bool high;
+            Real value;
+        };
+        inline void set_bound(Vec3& lo, Vec3& hi, const Edge& e) {
+            Vec3& v = e.high ? hi : lo;
+            (e.axis == 0 ? v.x : e.axis == 1 ? v.y : v.z) = e.value;
+        }
 
         struct Rgb {
             Real r, g, b;
@@ -123,8 +145,10 @@ namespace bolt {
             }
             void solid(Vec3 lo, Vec3 hi, int material, Real uv_per_metre = 0.0,
                        Vec3 uv_origin = {}) {
+                const std::size_t first = scene.triangles.size();
                 solid(0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo), material, uv_per_metre,
                       uv_origin);
+                written_.push_back({first, scene.triangles.size(), lo, hi});
             }
 
             // A slab: a closed box that is its own region.
@@ -201,6 +225,7 @@ namespace bolt {
             // With `textured`, the coordinates are the longitude (u, from the +x axis
             // towards +z) and the colatitude (v, 0 at the top).
             void ball(Vec3 c, Real r, int material, bool textured = false) {
+                const std::size_t first_triangle = scene.triangles.size();
                 const int mesh = meshes++;
                 constexpr int n_lat = 96, n_lon = 192;
                 auto ring = [&](int i, int j) {
@@ -237,6 +262,8 @@ namespace bolt {
                         }
                     }
                 }
+                written_.push_back({first_triangle, scene.triangles.size(), Vec3{c.x - r, c.y - r, c.z - r},
+                                    Vec3{c.x + r, c.y + r, c.z + r}});
             }
 
             // The surface of revolution of the profile (r, y) from its first point to its
@@ -306,19 +333,40 @@ namespace bolt {
                 }
             }
 
-            // The region round the triangles from `first` on: the box of their vertices
-            // grown by `margin` on every side, but the bottom when `standing`.
-            void object(const std::string& name, std::size_t first, bool standing,
-                        Real margin = MARGIN) {
-                Vec3 lo = scene.triangles[first].p[0], hi = lo;
+            // The region round the triangles from `first` on: the union of the boxes the scene wrote for them (a solid's
+            // lo and hi, a ball's c - r and c + r) and, for triangles no written box covers, the box of their vertices;
+            // grown by `margin` on every side, but the bottom when `standing`; where `edges` gives a bound, that number
+            // is the bound (no margin there): a face shared with another region (the rule at the head of this file).
+            void object(const std::string& name, std::size_t first, bool standing, Real margin = MARGIN,
+                        std::initializer_list<Edge> edges = {}) {
+                Vec3 lo{}, hi{};
+                bool any = false;
+                const auto include = [&](Vec3 a, Vec3 b) {
+                    lo = any ? Vec3{std::min(lo.x, a.x), std::min(lo.y, a.y), std::min(lo.z, a.z)} : a;
+                    hi = any ? Vec3{std::max(hi.x, b.x), std::max(hi.y, b.y), std::max(hi.z, b.z)} : b;
+                    any = true;
+                };
+                for (const WrittenBox& w : written_) {
+                    if (w.first >= first) {
+                        include(w.lo, w.hi);
+                    }
+                }
                 for (std::size_t i = first; i < scene.triangles.size(); ++i) {
-                    for (const Vec3& p : scene.triangles[i].p) {
-                        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-                        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                    bool covered = false;
+                    for (const WrittenBox& w : written_) {
+                        covered = covered || (w.first >= first && i >= w.first && i < w.last);
+                    }
+                    if (!covered) {
+                        for (const Vec3& p : scene.triangles[i].p) {
+                            include(p, p);
+                        }
                     }
                 }
                 lo = {lo.x - margin, standing ? lo.y : lo.y - margin, lo.z - margin};
                 hi = hi + Vec3{margin, margin, margin};
+                for (const Edge& e : edges) {
+                    set_bound(lo, hi, e);
+                }
                 region(name, lo, hi);
             }
             // A homogeneous medium filling the box lo..hi as a region of its own: its
@@ -413,6 +461,14 @@ namespace bolt {
             int meshes = 0;
 
         private:
+            // The boxes the scene wrote, with the triangles [first, last) made for each (a solid's lo and hi, a ball's
+            // c - r and c + r): what object() takes its region from.
+            struct WrittenBox {
+                std::size_t first, last;
+                Vec3 lo, hi;
+            };
+            std::vector<WrittenBox> written_;
+
             int add(Material m) {
                 scene.materials.push_back(m);
                 return static_cast<int>(scene.materials.size()) - 1;

@@ -56,8 +56,9 @@ namespace bolt {
 
         constexpr Real SLOT_Z = -0.3;
 
-        // The diffuse trio of the stage: a box, a ball, a drum in the three slots.
-        void trio(Kit& k);
+        // The diffuse trio of the stage: a box, a ball, a drum in the three slots; `ball_edges` are bounds of the
+        // ball's region the scene writes itself (a face it shares with another region).
+        void trio(Kit& k, std::initializer_list<Edge> ball_edges = {});
 
         Scene mat_diffuse(int w, int h);
 

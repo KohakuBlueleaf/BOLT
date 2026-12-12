@@ -55,10 +55,12 @@ namespace bolt {
             Kit k("blog_phen_metal");
             two_metre_room(k);
             const Real rough[5] = {0.05, 0.2, 0.4, 0.7, 1.0};
+            // The balls touch: ball i holds x from edge(i) to edge(i + 1), each edge written once.
+            const auto edge = [](int i) { return Real(-0.9 + 0.36 * i); };
             for (int i = 0; i < 5; ++i) {
                 const std::size_t first = k.mark();
                 k.ball(vec(-0.72 + 0.36 * i, 0.16, 0.0), 0.16, k.rough({1.0, 0.766, 0.336}, 1.0, rough[i]));
-                k.object("gold" + std::to_string(i), first, true);
+                k.object("gold" + std::to_string(i), first, true, MARGIN, {{0, false, edge(i)}, {0, true, edge(i + 1)}});
             }
             k.camera({0.0, 1.0, 2.9}, {0.0, 1.0, 0.0}, 40.0, w, h);
             return k.scene;
