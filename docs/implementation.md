@@ -1038,10 +1038,16 @@ leaves by an out-entry after a field-law event is followed ONE cell-to-cell step
 `f` the whole line goes on", the same in mean, nothing sampled; for `f = 1` the two are one). The same function in
 the builder's exits (`Operators::exit_fine`, the blocks made with `r_line`), the lamp end's and the relation's
 stages, the relation's stage 0 and the tally's label. The field of the out-entry then stands for the lines that were
-not continued, so its column of the transport is the landing of those: `T'[in <- E] = T (1 - f(in)) / (1 - S)`,
-`S = sum T f`, the sink and the lost scaled by the same denominator (a column with `S = 1` carries nothing and
-sums to 1 through its sink): made in the hand-over and the table themselves. An in-entry with `in_fine` 1 receives
-no field. Each line's whole weight goes to the field of the out-entry or on as a ray, never both, never neither: the
+not continued, so its column of the transport is the landing of those: `T'[in <- E] = T (1 - f(in)) / d`,
+`d = sum T (1 - f) + (1 - sum T)+` (what the field keeps: what lands on content that is not fine, and what lands
+nowhere, summed directly, never made as `1 - S` with `S = sum T f`, which loses its digits as `S` goes to 1), the sink,
+the lost and the table's first moments scaled by the same `d`: so every kept value is a part of `d`, every scaled value
+lies in `[0, 1]` and the column still sums to 1. A column with `d` at rounding has no field part to rescale: all its
+light lands on fine content and goes on as lines; it carries no field and no sink and is booked as what it is
+(`table.lines`, `Transport::lines`, `FieldLedger::to_lines`, taken out of the residual like the sink), the sky is not
+laid on it. All of it is made in the hand-over and the table themselves, BEFORE the receivers' spreads and the ray
+shares, which are made from the transport as the rule leaves it (the transport the solve applies), not from the
+one it started from. An in-entry with `in_fine` 1 receives no field. Each line's whole weight goes to the field of the out-entry or on as a ray, never both, never neither: the
 ledgers close as before. ALL_FIELD and ALL_RAYS, and every scene with no `in_fine` anywhere, are unchanged. NOT in
 this rule: what a cell does to the pattern of light that left fine content (the board's own reflection, handed back
 by the wall in place), and a wall piece that straddles the fine content's outline (its in-field is the average over

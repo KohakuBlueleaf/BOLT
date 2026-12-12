@@ -41,7 +41,8 @@ namespace bolt {
         // spread where the part is exposed PLUS what the receivers the table lands that out-entry's
         // light on hand on (the same weight x b_pos^2 x s2_eff, summed over the in-entries of the
         // table's column: the code adds it, in the same fixed point); 0 where the neighbour states
-        // none (a cell made by `express`).
+        // none (a cell made by `express`). The hand-over's and the table's weights are those of the
+        // transport the solve uses: made after the landing rule (below) has rescaled them.
         std::vector<Real> spread;
         // By global in-entry: the direct s2 (the cell's own lines); 0 on out-entries.
         std::vector<Real> spread_direct;

@@ -33,6 +33,12 @@ namespace bolt {
         std::vector<std::array<Real, 4>> M;
         std::vector<std::array<Real, 4>> sink_moment, lost_moment;
         std::vector<Real> sink;  // by entry: the share of an out-entry that meets nothing
+        // By out-entry, empty until the landing rule (operators.cpp) has run: the share of the
+        // column that no field stands for because all of its light lands on content finer than the
+        // entries and goes on as lines (1 for such a column, 0 for every other). The identity of a
+        // column is then sum_in G + sink + lost + lines = 1: such a column is booked as what it is,
+        // never as sink (the sink is light that meets nothing, and the sky is laid on it).
+        std::vector<Real> lines;
         // By entry: how much WHERE in an out-entry the light leaves changes WHERE it lands (the
         // receiver's unevenness s2 of ray_share.hpp, for an out-entry on an exposed part; 0
         // elsewhere): the dispersion across the position lattice of the piece of where its

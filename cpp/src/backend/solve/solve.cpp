@@ -367,6 +367,7 @@ namespace bolt {
                 const std::size_t i = static_cast<std::size_t>(e);
                 l.sink = l.sink + transport.sink[i] * u[i];
                 l.lost_in_transport = l.lost_in_transport + transport.lost[i] * u[i];
+                l.to_lines = l.to_lines + transport.lines[i] * u[i];
             }
             if (relation) {
                 for (int e = 0; e < num.unknown_count; ++e) {
@@ -413,7 +414,7 @@ namespace bolt {
             // so that a correction that makes or takes energy (its moments do not add to zero over all
             // its targets, the sink included) shows as the residual, not as put-in light.
             l.residual = l.S + l.laid_in - l.correction - l.absorbed - l.cut - l.lost_in_cell - l.taken -
-                         l.sink - l.lost_in_transport - l.lost_by_lines;
+                         l.sink - l.lost_in_transport - l.to_lines - l.lost_by_lines;
         }
 
         // What the relation landed on the private unknowns from the solved light, made once for the

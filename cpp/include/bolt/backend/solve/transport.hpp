@@ -27,6 +27,10 @@ namespace bolt {
         // sends to the sink; and the share no in-entry and no sink takes, 1 less the
         // column's sum less the sink (rounding on a scene whose pieces all exist).
         std::vector<Real> sink, lost;
+        // By global entry (nonzero on out-entries): the share of a column that goes on as lines
+        // (scene.table.lines: a column all of whose light the landing rule continues as rays); the
+        // column's identity is sum H + sink + lost + lines = 1, `lost` the rest as before.
+        std::vector<Real> lines;
         // The storage mode H is applied in (the cells' blocks' mode). SPARSE applies the
         // table H. DENSE and LOW_RANK apply `stored`: H converted by convert_block
         // (unified/storage.hpp) as a block whose columns are the scene's out-entries and

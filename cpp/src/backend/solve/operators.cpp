@@ -6,6 +6,7 @@
 #include "bolt/backend/solve/relation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <omp.h>
@@ -242,39 +243,85 @@ namespace bolt {
                     ops.exit_fine[u] = std::move(fine);
                 }
             }
-            // The columns.
-            std::vector<Real> denominator(n, 1.0);
-            for (std::size_t g = 0; g < n; ++g) {
-                denominator[g] = 1.0 - reach[g];
+            // The columns. The share of an out-entry's column that stays field is the denominator
+            //   d = sum T (1 - f) + (1 - sum T)+   (what lands on content that is not fine, and what
+            // lands nowhere: the sink and `lost`), summed directly and not made as 1 - reach, which
+            // loses all its digits where the reach is near 1. Every kept value is a part of d, so
+            // every rescaled value T (1 - f) / d, sink / d and lost / d lies in [0, 1] and the
+            // column's identity (sum T' + sink' + lost' = 1) holds by construction. A column with
+            // d <= epsilon has no field part to rescale: all its light lands on fine content and
+            // goes on as lines. It carries no field and no sink; it is booked as `lines` (table.lines).
+            const Real epsilon = std::numeric_limits<Real>::epsilon();
+            std::vector<Real> column(n, 0.0), rest(n, 0.0), denominator(n, 1.0);
+            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
+                const std::size_t col = static_cast<std::size_t>(scene.handover.cols[k]);
+                column[col] += scene.handover.vals[k];
             }
-            const auto scale = [&](Triplets& t) {
+            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
+                column[static_cast<std::size_t>(scene.table.G.cols[k])] += scene.table.G.vals[k];
+            }
+            std::vector<Real> kept(n, 0.0);
+            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
+                kept[static_cast<std::size_t>(scene.handover.cols[k])] +=
+                    scene.handover.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.handover.rows[k])]);
+            }
+            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
+                kept[static_cast<std::size_t>(scene.table.G.cols[k])] +=
+                    scene.table.G.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])]);
+            }
+            std::vector<char> all_lines(n, 0);
+            for (std::size_t g = 0; g < n; ++g) {
+                rest[g] = std::max(0.0, 1.0 - column[g]);
+                denominator[g] = kept[g] + rest[g];
+                all_lines[g] = reach[g] > 0.0 && !(denominator[g] > epsilon);
+            }
+            const auto factor = [&](std::size_t col, int row) {
+                if (!(reach[col] > 0.0)) {
+                    return Real(1.0);
+                }
+                return all_lines[col] ? Real(0.0)
+                                      : (1.0 - ops.fine[static_cast<std::size_t>(row)]) / denominator[col];
+            };
+            const auto scale = [&](Triplets& t, std::vector<std::array<Real, 4>>* moments) {
                 for (std::size_t k = 0; k < t.vals.size(); ++k) {
                     const std::size_t col = static_cast<std::size_t>(t.cols[k]);
-                    if (!(reach[col] > 0.0)) {
-                        continue;
+                    const Real s = factor(col, t.rows[k]);
+                    t.vals[k] *= s;
+                    // The table's first moments move with their values (second order, 4).
+                    if (moments && k < moments->size()) {
+                        for (Real& m : (*moments)[k]) {
+                            m *= s;
+                        }
                     }
-                    t.vals[k] = denominator[col] > 0.0
-                                    ? t.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(t.rows[k])]) / denominator[col]
-                                    : 0.0;
                 }
             };
-            scale(scene.handover);
-            scale(scene.table.G);
+            scale(scene.handover, nullptr);
+            scale(scene.table.G, &scene.table.M);
+            if (scene.table.lines.size() != n) {
+                scene.table.lines.assign(n, 0.0);
+            }
             for (std::size_t g = 0; g < n; ++g) {
-                if (!(reach[g] > 0.0) || g >= scene.table.sink.size()) {
+                if (!(reach[g] > 0.0)) {
                     continue;
                 }
-                if (denominator[g] > 0.0) {
-                    scene.table.sink[g] /= denominator[g];
-                    if (g < scene.table.lost.size()) {
-                        scene.table.lost[g] /= denominator[g];
+                const Real s = all_lines[g] ? Real(0.0) : Real(1.0) / denominator[g];
+                if (all_lines[g]) {
+                    scene.table.lines[g] = 1.0;
+                }
+                if (g < scene.table.sink.size()) {
+                    scene.table.sink[g] = std::min(Real(1.0), scene.table.sink[g] * s);
+                }
+                if (g < scene.table.lost.size()) {
+                    scene.table.lost[g] = std::min(Real(1.0), scene.table.lost[g] * s);
+                }
+                if (g < scene.table.sink_moment.size()) {
+                    for (Real& m : scene.table.sink_moment[g]) {
+                        m *= s;
                     }
-                } else {
-                    // No field stands on the entry: its column carries nothing; the identity of a
-                    // column (it sums to 1) puts it on the sink.
-                    scene.table.sink[g] = 1.0;
-                    if (g < scene.table.lost.size()) {
-                        scene.table.lost[g] = 0.0;
+                }
+                if (g < scene.table.lost_moment.size()) {
+                    for (Real& m : scene.table.lost_moment[g]) {
+                        m *= s;
                     }
                 }
             }
@@ -310,8 +357,25 @@ namespace bolt {
             }
         }
 
+        // FINE CONTENT (build_field.hpp, in_fine) by global in-entry (Operators::fine).
+        void fine_content(Operators& ops, const AssembledScene& scene) {
+            const EntryNumbering& num = scene.numbering;
+            ops.fine.assign(static_cast<std::size_t>(num.entry_count), 0.0);
+            for (std::size_t u = 0; u < ops.built.size(); ++u) {
+                if (!ops.built[u]) {
+                    continue;
+                }
+                for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
+                    ops.fine[static_cast<std::size_t>(num.in_global[u][e])] = ops.built[u]->in_fine[e];
+                }
+            }
+        }
+
         // The spread of what receives each out-entry's light and the ray share r there
-        // (Operators::spread, ::share).
+        // (Operators::spread, ::share). It is made from the transport the solve uses: after the
+        // landing rule has rescaled the hand-over's and the table's columns (the receivers of an
+        // out-entry are averaged with the weights of the rescaled columns, and a column the landing
+        // rule leaves with no field has no receivers).
         void shares_and_spreads(Operators& ops, const AssembledScene& scene,
                                 ShareSetting setting) {
             const EntryNumbering& num = scene.numbering;
@@ -431,16 +495,6 @@ namespace bolt {
             for (std::size_t g = 0; g < n; ++g) {
                 ops.spread[g] = eff[g];
             }
-            // FINE CONTENT (build_field.hpp, in_fine) by global in-entry.
-            ops.fine.assign(n, 0.0);
-            for (std::size_t u = 0; u < ops.built.size(); ++u) {
-                if (!ops.built[u]) {
-                    continue;
-                }
-                for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
-                    ops.fine[static_cast<std::size_t>(num.in_global[u][e])] = ops.built[u]->in_fine[e];
-                }
-            }
             ops.shares.none = ray_share(setting, true, nullptr, 0.0);
             ops.shares.slots.assign(num.out_global.size(), 1);
             ops.shares.r.assign(num.out_global.size(), {});
@@ -553,16 +607,21 @@ namespace bolt {
                 }
             }
         }
-        shares_and_spreads(ops, scene, counts.share);
+        // The landing rule comes BEFORE the spreads and the shares: they are made from the transport
+        // as the rule leaves it, the one the solve applies.
+        fine_content(ops, scene);
         // THE LANDING RULE (5.2). Light that will meet content finer than the entries must arrive as
         // a line: an exit line is continued one cell-to-cell step, and the in-entry it lands on says
         // (in_fine) how much of it goes on whole as a ray (r_line = f + (1 - f) r); and the field of
         // the out-entry then stands for the lines that were not continued, so its column of the
-        // transport is the landing of THOSE: T'[in <- E] = T (1 - f(in)) / (1 - sum T f), the sink and
-        // the lost scaled by the same denominator; an in-entry with in_fine 1 receives no field.
+        // transport is the landing of THOSE: T'[in <- E] = T (1 - f(in)) / d, d = sum T (1 - f) +
+        // (1 - sum T)+, the sink and the lost scaled by the same d (and the table's moments with
+        // their values); an in-entry with in_fine 1 receives no field; a column with d at rounding
+        // has all its light on lines and is booked as `lines`, not as sink.
         if (counts.share == ShareSetting::NEEDED) {
             landing_rule(cells, scene, ops);
         }
+        shares_and_spreads(ops, scene, counts.share);
         // The second pass: the builder's cells, with the ray shares of their out-entries.
         std::map<std::tuple<const BuiltFieldPart*, std::vector<Real>, std::vector<Real>>,
                  std::shared_ptr<const FieldPart>>

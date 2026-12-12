@@ -43,6 +43,7 @@ namespace bolt {
         t.H = csr(n, rows, cols, vals);
         t.sink.assign(static_cast<std::size_t>(n), 0.0);
         t.lost.assign(static_cast<std::size_t>(n), 0.0);
+        t.lines.assign(static_cast<std::size_t>(n), 0.0);
         std::vector<Real> column(static_cast<std::size_t>(n), 0.0);
         for (std::size_t k = 0; k < vals.size(); ++k) {
             column[static_cast<std::size_t>(cols[k])] += vals[k];
@@ -53,7 +54,8 @@ namespace bolt {
             }
             const std::size_t i = static_cast<std::size_t>(e);
             t.sink[i] = scene.table.sink.empty() ? Real(0) : scene.table.sink[i];
-            t.lost[i] = 1.0 - column[i] - t.sink[i];
+            t.lines[i] = scene.table.lines.empty() ? Real(0) : scene.table.lines[i];
+            t.lost[i] = 1.0 - column[i] - t.sink[i] - t.lines[i];
         }
         t.mode = mode;
         if (mode.format == BlockFormat::SPARSE) {

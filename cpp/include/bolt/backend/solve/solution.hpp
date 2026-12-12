@@ -33,10 +33,14 @@ namespace bolt {
         // Sent to the sink by the empty space's table, and sent by no hand-over and no
         // table (the share the transport does not place).
         Colour sink{}, lost_in_transport{};
+        // The light of the out-entries whose whole column the landing rule continues as lines
+        // (Transport::lines): taken out of the field, carried on by the rays; near zero when the
+        // exits' lines were all continued (a column of this kind receives no field).
+        Colour to_lines{};
         // The light the relation G sent by lines that did not land in the field again
         // (absorbed on the way, sent to the sink, cut): zero without a relation.
         Colour lost_by_lines{};
-        // put in - taken out in the cells - sink - lost: the solve's convergence error
+        // put in - taken out in the cells - sink - lost - to_lines: the solve's convergence error
         // and the builders' columns' gap together.
         Colour residual{};
         // For the cells made by the builder: their input less their output less the
