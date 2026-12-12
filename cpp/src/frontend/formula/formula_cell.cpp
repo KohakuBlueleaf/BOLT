@@ -103,6 +103,9 @@ namespace bolt {
                 l.ex_values += made->ex;
                 l.ez_values += made->ez;
                 l.stored_values += made->stored;
+                l.mass_branches += tau.mass_branches;
+                l.mass_wide += tau.mass_wide;
+                l.mass_narrow += tau.mass_narrow;
                 if (correction) {
                     l.moment_values += correction->stored_moments();
                     l.moment_residual = std::max<double>(l.moment_residual, correction->energy_residual());
@@ -124,6 +127,9 @@ namespace bolt {
     }
 
     namespace {
+
+        // The numbers of the narrow lobes' lattice shift (the keyed uniforms of the answer's line).
+        constexpr std::uint64_t PURPOSE_LATTICE_U = 41, PURPOSE_LATTICE_V = 42;
 
         // A collision in the medium is an event whose handle holds the point (three words) and
         // the direction of the line that met it (the octahedral map of the sphere, each
@@ -520,9 +526,27 @@ namespace bolt {
                 }
                 return a;
             }
+            // The response's split BY SCALE (5.5, formulation 9.1): the density lines whose lobe is
+            // narrower than a direction square go on as the lines of their regular lattice (shifted
+            // by the line's own key, so that neighbouring pixels do not share one set of directions:
+            // grain, not copies); the wide ones are the field's, read and written through the
+            // bilinear tent over the squares.
+            const detail::LawSplit split = detail::split_law(base, a.handle, n);
+            const std::uint32_t narrow =
+                detail::narrow_lines(base, a.handle, split, st.counts.l_u, st.lines.geometry.K);
+            a.handle.narrow = narrow;
+            int narrow_lines = 0;
+            for (const int t : split.density) {
+                narrow_lines += t < 32 && ((narrow >> t) & 1u) != 0 ? 1 : 0;
+            }
+            if (narrow != 0) {
+                const std::uint64_t key = flight_key(line, a.point);
+                a.handle.shift = {keyed_uniform(key, 0, 0, PURPOSE_LATTICE_U),
+                                  keyed_uniform(key, 0, 0, PURPOSE_LATTICE_V)};
+            }
             const detail::Response response =
-                detail::respond(base, a.handle, n, st.counts.l_u);
-            a.lines = static_cast<int>(detail::split_law(base, a.handle, n).branches.size());
+                detail::respond(base, a.handle, n, st.counts.l_u, nullptr, narrow);
+            a.lines = static_cast<int>(split.branches.size()) + narrow_lines * st.counts.l_u * st.counts.l_u;
             const Real unit = static_cast<Real>(patches.square_count()) / PI;
             std::vector<std::pair<int, Real>> support;
             if (!light) {
@@ -544,18 +568,19 @@ namespace bolt {
                     continue;
                 }
                 const Colour weight = d.weight * carried;
+                std::vector<std::pair<int, Real>> states;
                 if (light) {
-                    const int l = patches.leaving_state(q, d.direction);
-                    if (l >= 0) {
-                        row.add({{SetKind::PRIVATE, 0}, l}, weight);
+                    patches.tent(q, d.direction, true, &states);
+                    for (const auto& [l, tw] : states) {
+                        row.add({{SetKind::PRIVATE, 0}, l}, tw * weight);
                     }
                 } else {
                     patches.reconstruction(q, a.point, &support);
                     for (const auto& [r, w] : support) {
-                        const int s = patches.arriving_state(r, d.direction);
-                        if (s >= 0) {
+                        patches.tent(r, d.direction, false, &states);
+                        for (const auto& [s, tw] : states) {
                             row.add({{SetKind::PRODUCT, st.product_field}, s},
-                                    (w * (patches.patch(r).uniform ? Real(1.0 / PI) : unit)) * weight);
+                                    (w * tw * (patches.patch(r).uniform ? Real(1.0 / PI) : unit)) * weight);
                         }
                     }
                 }
@@ -604,7 +629,8 @@ namespace bolt {
         // weight nd times its own). A collision's line is the phase function's draw.
         const Colour albedo = medium != nullptr ? medium->albedo : Colour{};
         const Real phase_g = medium != nullptr ? medium->g : 0.0;
-        cell.rays.line = [base, albedo, phase_g](const Handle& h, int i, Vec2 u) {
+        const int l_u = counts.l_u;
+        cell.rays.line = [base, albedo, phase_g, l_u](const Handle& h, int i, Vec2 u) {
             if (h.collision) {
                 const Vec3 along = collision_along(h);
                 LineDraw d;
@@ -619,15 +645,36 @@ namespace bolt {
                 return base.line(h, i, u);
             }
             const detail::LawSplit split = detail::split_law(base, h, n);
-            if (i < static_cast<int>(split.branches.size())) {
+            const int nb = static_cast<int>(split.branches.size());
+            if (i < nb) {
                 LineDraw d = base.line(h, split.branches[static_cast<std::size_t>(i)], u);
                 d.weight = h.carried * d.weight;
                 return d;
             }
-            const int nd = static_cast<int>(split.density.size());
+            // The lattice of a narrow lobe: the lines after the branches, each lattice draw with its
+            // share 1 / l_u^2 of the lobe's weight.
+            std::vector<int> narrow_ids, wide_ids;
+            for (const int t : split.density) {
+                (t < 32 && ((h.narrow >> t) & 1u) != 0 ? narrow_ids : wide_ids).push_back(t);
+            }
+            const int per = l_u * l_u;
+            const int in_lattice = static_cast<int>(narrow_ids.size()) * per;
+            if (i < nb + in_lattice) {
+                const int k = i - nb;
+                const int t = narrow_ids[static_cast<std::size_t>(k / per)];
+                LineDraw d = base.line(h, t, detail::lattice_numbers(k % per, l_u, h.shift));
+                d.weight = (h.carried / static_cast<Real>(per)) * d.weight;
+                return d;
+            }
+            // The line after them: the wide density part drawn as one line, one of its lines by the
+            // first number (each of the nd lines with weight nd times its own).
+            const int nd = static_cast<int>(wide_ids.size());
+            if (nd == 0) {
+                return LineDraw{};
+            }
             const Real x = u.x * nd;
             const int t = std::min(nd - 1, static_cast<int>(x));
-            LineDraw d = base.line(h, split.density[static_cast<std::size_t>(t)], {x - t, u.y});
+            LineDraw d = base.line(h, wide_ids[static_cast<std::size_t>(t)], {x - t, u.y});
             d.weight = (h.carried * static_cast<Real>(nd)) * d.weight;
             return d;
         };

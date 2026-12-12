@@ -106,6 +106,8 @@ namespace bolt {
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
                 long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
                      law_draws = 0;
+                // The response's mass by part (the law's weights times the arrivals' weights).
+                Real mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
             };
 
             struct Discard : Receiver {
@@ -464,11 +466,20 @@ namespace bolt {
                 } else if (!event_at(piece, point, 0.5 * (other + point), travel, entering, &ans)) {
                     return;
                 }
-                const Response r = respond(lines.rays, ans.handle, ans.lines, counts.l_u, &c.law_draws);
+                // The response's split BY SCALE (5.5): the narrow density lines go by lines where the
+                // light comes from an in-entry (the relation carries them), so B_x holds the wide
+                // density only; light from inside the cell has no lines that start there, so B_z
+                // holds the whole response.
+                const LawSplit sp = split_law(lines.rays, ans.handle, ans.lines, &c.law_draws);
+                const std::uint32_t narrow =
+                    narrow_lines(lines.rays, ans.handle, sp, counts.l_u, K, &c.law_draws);
+                const Response r = respond(lines.rays, ans.handle, ans.lines, counts.l_u, &c.law_draws, narrow);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
-                for (const std::vector<LawLine>* set : {&r.branches, &r.density}) {
+                for (const std::vector<LawLine>* set : {&r.branches, &r.density, &r.narrow}) {
                     const bool density = set == &r.density;
+                    Real& mass = set == &r.branches ? c.mass_branches : density ? c.mass_wide : c.mass_narrow;
                     for (const LawLine& line : *set) {
+                        mass += w * (line.weight.x + line.weight.y + line.weight.z) / 3.0;
                         const int out_side = dot(line.direction, pc.frame.m) >= 0.0 ? 1 : -1;
                         const int q = out_side == side ? patch
                                                        : patches.find(piece, out_side, point, -1);
@@ -716,6 +727,9 @@ namespace bolt {
                 tau.arrivals += c.arrivals;
                 tau.law_lost += c.law_lost;
                 tau.law_draws += c.law_draws;
+                tau.mass_branches += c.mass_branches;
+                tau.mass_wide += c.mass_wide;
+                tau.mass_narrow += c.mass_narrow;
                 all.insert(all.end(), c.triples.begin(), c.triples.end());
                 for (const SinkEntry& s : c.sinks) {
                     sink[static_cast<std::size_t>(s.source)] += s.weight;

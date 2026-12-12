@@ -633,6 +633,9 @@ int main(int argc, char** argv) {
                     fl.cells > 0 ? fl.measure_gap_sum / static_cast<double>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
         std::printf("formula moments: %ld first-moment values kept; largest energy residual of an element's moments %.3e\n",
                     fl.moment_values, fl.moment_residual);
+        std::printf("formula response: mass by part (arrival-weighted): branches %.6g, wide density %.6g, narrow density %.6g, sum %.6g\n",
+                    fl.mass_branches, fl.mass_wide, fl.mass_narrow,
+                    fl.mass_branches + fl.mass_wide + fl.mass_narrow);
     }
 
     const std::vector<UnifiedCell>& bound = frame.cells();

@@ -31,15 +31,28 @@ namespace bolt {
         LawSplit split_law(const RayPart& rays, const Handle& handle, int lines,
                            long* drawn = nullptr);
 
+        // The density lines of the split BY SCALE (formulation 9.1): the bits (by the line's
+        // index) of those whose lobe is NARROWER than a direction square, Omega < pi / K^2, with
+        // Omega the reciprocal of the peak of the line's density over the regular lattice x lattice
+        // of its numbers (the solid angle the lobe's mass spreads over: the law's own, no length and
+        // no tuned number). The rest are wide: the field holds them.
+        std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split,
+                                   int lattice, int K, long* drawn = nullptr);
+
+        // The numbers of the k-th draw of the regular lattice shifted by `shift` (each in [0, 1)).
+        Vec2 lattice_numbers(int k, int lattice, Vec2 shift);
+
         // The response toward the leaving directions: the branches (each once) and the density
         // part's regular lattice of the law's numbers, lattice x lattice draws, each weighed by
         // 1 / lattice^2 (so the sum of the weights toward a set of directions is the response's
         // mass there). Lines of weight 0 are left out.
+        // `density` is the WIDE density part (the field's) and `narrow` the draws of the narrow
+        // lines (carried by lines): with `narrow` = 0 every density line is wide.
         struct Response {
-            std::vector<LawLine> branches, density;
+            std::vector<LawLine> branches, density, narrow;
         };
         Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                         long* drawn = nullptr);
+                         long* drawn = nullptr, std::uint32_t narrow = 0);
 
     }  // namespace detail
 

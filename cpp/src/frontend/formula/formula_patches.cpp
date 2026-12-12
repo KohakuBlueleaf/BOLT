@@ -574,6 +574,57 @@ namespace bolt {
             return first[static_cast<std::size_t>(p)] + face_square_of(patch.frame, away, K_);
         }
 
+        void PatchSet::tent(int p, Vec3 away, bool leaving, std::vector<std::pair<int, Real>>* out) const {
+            out->clear();
+            const Patch& patch = patches_[static_cast<std::size_t>(p)];
+            const int first = leaving ? leaving_first_[static_cast<std::size_t>(p)]
+                                      : arriving_first_[static_cast<std::size_t>(p)];
+            if (patch.uniform) {
+                out->push_back({first, 1.0});
+                return;
+            }
+            if (patch.box) {
+                const int s = state_of(p, away, leaving ? leaving_first_ : arriving_first_);
+                if (s >= 0) {
+                    out->push_back({s, 1.0});
+                }
+                return;
+            }
+            if (!(dot(away, patch.frame.m) > 0.0)) {
+                return;
+            }
+            const Vec2 sq = disc_to_square({dot(away, patch.frame.t1), dot(away, patch.frame.t2)});
+            const auto axis = [&](Real s, int* index, Real* weight) {
+                const Real x = s * K_ - 0.5;
+                const int i0 = static_cast<int>(std::floor(x));
+                const Real f = x - i0;
+                index[0] = std::clamp(i0, 0, K_ - 1);
+                index[1] = std::clamp(i0 + 1, 0, K_ - 1);
+                if (i0 < 0) {
+                    weight[0] = 0.0;
+                    weight[1] = 1.0;
+                } else if (i0 + 1 > K_ - 1) {
+                    weight[0] = 1.0;
+                    weight[1] = 0.0;
+                } else {
+                    weight[0] = 1.0 - f;
+                    weight[1] = f;
+                }
+            };
+            int iu[2], iv[2];
+            Real wu[2], wv[2];
+            axis(sq.x, iu, wu);
+            axis(sq.y, iv, wv);
+            for (int b = 0; b < 2; ++b) {
+                for (int a = 0; a < 2; ++a) {
+                    const Real w = wu[a] * wv[b];
+                    if (w > 0.0) {
+                        out->push_back({first + iu[a] + K_ * iv[b], w});
+                    }
+                }
+            }
+        }
+
         namespace {
             int owner_of(const std::vector<int>& first, int index) {
                 return static_cast<int>(std::upper_bound(first.begin(), first.end(), index) -

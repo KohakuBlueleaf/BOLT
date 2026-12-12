@@ -108,6 +108,8 @@ namespace bolt {
         // residual of the moments: |sum of an element's moments| over the sum of their absolute
         // values (rounding).
         long moment_values = 0;
+        // The response's mass by part (branches, wide density, narrow density).
+        double mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
         double moment_residual = 0.0;
         double seconds = 0.0;
         double measure_gap_max = 0.0, measure_gap_sum = 0.0;

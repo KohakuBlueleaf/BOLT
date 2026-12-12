@@ -143,6 +143,14 @@ namespace bolt {
             // hemisphere (the part of the light the squares do not hold).
             int leaving_state(int p, Vec3 away) const { return state_of(p, away, leaving_first_); }
             int arriving_state(int p, Vec3 away) const { return state_of(p, away, arriving_first_); }
+            // The states of a side of squares that hold the direction `away` (off the surface) through
+            // the BILINEAR TENT over the four nearest squares' centres (linear in direction: where a
+            // centre is missing, at the edge of the hemisphere's square, the one beside it takes the
+            // weight): the weights are non-negative and sum to one; none where the direction lies
+            // outside the patch's hemisphere. `leaving`: its leaving unknowns, else its arriving
+            // states. A uniform side has its one state (weight 1).
+            void tent(int p, Vec3 away, bool leaving, std::vector<std::pair<int, Real>>* out) const;
+
             // The patch of a leaving unknown and of an arriving state.
             int patch_of_leaving(int l) const;
             int patch_of_arriving(int a) const;

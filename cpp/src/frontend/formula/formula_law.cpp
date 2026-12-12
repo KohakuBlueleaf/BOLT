@@ -1,5 +1,9 @@
 #include "formula_law.hpp"
 
+#include <algorithm>
+
+#include "bolt/core/squares.hpp"
+
 namespace bolt {
 
     namespace detail {
@@ -34,8 +38,33 @@ namespace bolt {
             return split;
         }
 
+        std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split,
+                                   int lattice, int K, long* drawn) {
+            std::uint32_t mask = 0;
+            const Real square = PI / static_cast<Real>(K * K);
+            for (const int i : split.density) {
+                Real peak = 0.0;
+                for (int k = 0; k < lattice * lattice; ++k) {
+                    const LineDraw d = rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
+                    peak = std::max(peak, d.density);
+                }
+                if (drawn != nullptr) {
+                    *drawn += static_cast<long>(lattice) * lattice;
+                }
+                if (peak > 0.0 && 1.0 / peak < square && i < 32) {
+                    mask |= std::uint32_t(1) << i;
+                }
+            }
+            return mask;
+        }
+
+        Vec2 lattice_numbers(int k, int lattice, Vec2 shift) {
+            const int a = k % lattice, b = k / lattice;
+            return {(a + shift.x) / lattice, (b + shift.y) / lattice};
+        }
+
         Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                         long* drawn) {
+                         long* drawn, std::uint32_t narrow) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
             Response r;
             if (drawn != nullptr) {
@@ -50,13 +79,11 @@ namespace bolt {
             }
             const Real each = 1.0 / (static_cast<Real>(lattice) * lattice);
             for (const int i : split.density) {
-                for (int b = 0; b < lattice; ++b) {
-                    for (int a = 0; a < lattice; ++a) {
-                        const LineDraw d = rays.line(
-                            handle, i, {(a + NUMBER_SHIFT.x) / lattice, (b + NUMBER_SHIFT.y) / lattice});
-                        if (positive(d.weight)) {
-                            r.density.push_back({d.direction, each * d.weight});
-                        }
+                const bool is_narrow = i < 32 && ((narrow >> i) & 1u) != 0;
+                for (int k = 0; k < lattice * lattice; ++k) {
+                    const LineDraw d = rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
+                    if (positive(d.weight)) {
+                        (is_narrow ? r.narrow : r.density).push_back({d.direction, each * d.weight});
                     }
                 }
             }

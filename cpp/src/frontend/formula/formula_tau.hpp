@@ -77,6 +77,10 @@ namespace bolt {
             // The largest |sum of an element's moments| over the sum of their absolute values:
             // the energy residual of the first-moment correction (rounding).
             Real moment_residual = 0.0;
+            // The response's mass by part: branches (lines), the wide density (the field's) and the
+            // narrow density (lines), summed over the arrivals the law was asked at; their sum is the
+            // law's mass at them.
+            Real mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
         };
 
         // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`
