@@ -20,14 +20,15 @@ BOLT on GPUs is a separate repository, Tomoshibi.
 
 | folder | what it holds |
 | --- | --- |
-| `blog/` | the article, in Traditional Chinese and in English |
-| `paper/` | the technical article in the form of a paper (web edition) |
+| `blog/` | will hold the article, in Traditional Chinese and in English; the tree holds only its readme now |
+| `paper/` | will hold the technical article in the form of a paper (web edition); the tree holds only its readme now |
 | `docs/` | the formulation (`formulation.md`: notation, the operator of a cell, the contract, the mathematics), the cell contract in full (`contract.md`), and the specification of the C++ implementation (`implementation.md`: what each stage computes and by which identity it is checked) |
-| `figures/` | the program that makes each figure of the articles |
+| `figures/` | will hold the program that makes each figure of the articles; the tree holds only its readme now |
 | `reference/` | the reference implementation of the algorithm in Python, on toy scenes |
 | `cpp/` | the implementation of the algorithm in C++ on the CPU, written from `docs/formulation.md` and `docs/implementation.md`: a front end (a folder a kind of cell), the unified cell, a back end (a folder a stage), the earlier chain kept beside them, with the programs and the checks of each; [`cpp/README.md`](cpp/README.md) has the folders, the programs and how to build and render a picture |
 | `studies/` | one folder per result the articles quote: the question, the method, the figure, how to run it |
-| `build/` | the tools that build the articles' pages from their sources |
+| `build/` | will hold the tools that build the articles' pages from their sources; the tree holds only its readme now |
+| `configs/` | an example numerics file (`numerics_fp32.txt`): thresholds to start from in single precision, used as `--dtype=fp32 --numerics=FILE` (see `cpp/README.md`) |
 
 ## Status
 

@@ -276,9 +276,10 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 
 ### The scenes
 
-A scene name is looked up in this order (`apps/common/read_setup.hpp`, `load_scene`): the toy
-scenes, then the scene kit (and a path ending `.gltf` or `.glb`), then `scene_by_name`, which
-tries its own names and ends with the kit again. An unknown name throws. The programs that take a
+One function finds a scene by name for every program (`load_scene`,
+`include/bolt/scene/named_scenes.hpp`), in this order: the toy scenes, then the scene kit (and a
+path ending `.gltf` or `.glb`), then the scenes of `scene_by_name` (including `grid_K`). An
+unknown name throws, and the message lists the known names (`known_scene_names()`). The programs that take a
 hand-written arrangement (`render_unified`, `trace_handmade`, `arrangement_legal`, `read_scene`
 with `arrangement=1`) take the arrangement names listed in
 `include/bolt/frontend/handmade/arrangements.hpp` (`room`, `mirror_wall`, `room_rays_only`,

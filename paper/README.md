@@ -1,4 +1,7 @@
 # paper
 
-The technical article about BOLT in the form of a paper, as a web page (English). Each section is
-one source fragment; the page is built by the tools in `../build/`.
+The tree holds only this readme now; the source fragments and `../build/` are not in the tree yet.
+
+This folder will hold the technical article about BOLT in the form of a paper, as a web page
+(English). Each section will be one source fragment; the page will be built by the tools in
+`../build/`.
