@@ -260,8 +260,8 @@ namespace bolt {
                 const Vec2 sq = disc_to_square({dot(inward, f.t1), dot(inward, f.t2)});
                 const int iu = r.square % K, iv = r.square / K;
                 const Real inv = 1.0 / static_cast<Real>(K);
-                return Moment{w * dot(rel, f.t1), w * dot(rel, f.t2),
-                              w * (sq.x - (iu + 0.5) * inv), w * (sq.y - (iv + 0.5) * inv)};
+                return Moment{Real(w * dot(rel, f.t1)), Real(w * dot(rel, f.t2)),
+                              Real(w * (sq.x - (iu + 0.5) * inv)), Real(w * (sq.y - (iv + 0.5) * inv))};
             };
             const auto leave_moment = [&](int leaving, Vec3 point, Real w) {
                 const Patch& P = patches.patch(patches.patch_of_leaving(leaving));
