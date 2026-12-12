@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "bolt/backend/empty/table.hpp"
+#include "bolt/core/slope_limit.hpp"
 
 namespace bolt {
 
@@ -59,8 +60,9 @@ namespace bolt {
             shape[static_cast<std::size_t>(p)] = shape_of(itf.pieces[static_cast<std::size_t>(p)]);
         }
         const std::vector<std::vector<Neighbour>> neighbours = piece_neighbours(itf);
-        // By out-entry: the slope (s, t, x, y) of the radiance of each channel, limited by ONE scale
-        // for the three channels (so the correction does not change the colour where channels differ).
+        // By out-entry: the slope (s, t, x, y) of the radiance of each channel, limited (monotone_scale,
+        // core/slope_limit.hpp) by ONE scale for the three channels (so the correction does not change
+        // the colour where channels differ).
         std::vector<std::array<std::array<Real, 4>, 3>> slope(static_cast<std::size_t>(ne));
         const auto radiance = [&](int p, int k, int ch) {
             const int o = itf.entry(p, SIDE_OUT, k);
@@ -79,6 +81,9 @@ namespace bolt {
                 std::array<std::array<Real, 4>, 3> g{};
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real here = radiance(p, k, ch);
+                    // The range of the values of the entry and of the neighbours its slopes are
+                    // taken from: the linear light stays inside it (monotone_scale).
+                    Real lowest = here, highest = here;
                     Real axx = 0.0, axy = 0.0, ayy = 0.0, bx = 0.0, by = 0.0;
                     for (const Neighbour& nb : neighbours[static_cast<std::size_t>(p)]) {
                         const PositionPiece& q = itf.pieces[static_cast<std::size_t>(nb.piece)];
@@ -87,6 +92,8 @@ namespace bolt {
                         }
                         const Vec2 d = shape[static_cast<std::size_t>(nb.piece)].centre - me.centre;
                         const Real dl = radiance(nb.piece, k, ch) - here;
+                        lowest = std::min(lowest, here + dl);
+                        highest = std::max(highest, here + dl);
                         axx += d.x * d.x;
                         axy += d.x * d.y;
                         ayy += d.y * d.y;
@@ -117,6 +124,16 @@ namespace bolt {
                     }
                     const int ku = k % K, kv = k / K;
                     const auto difference = [&](bool lower, bool upper, int step) -> Real {
+                        if (lower) {
+                            const Real v = radiance(p, k - step, ch);
+                            lowest = std::min(lowest, v);
+                            highest = std::max(highest, v);
+                        }
+                        if (upper) {
+                            const Real v = radiance(p, k + step, ch);
+                            lowest = std::min(lowest, v);
+                            highest = std::max(highest, v);
+                        }
                         if (lower && upper) {
                             return (radiance(p, k + step, ch) - radiance(p, k - step, ch)) / (Real(2.0) * h);
                         }
@@ -130,13 +147,14 @@ namespace bolt {
                     };
                     gc[2] = difference(ku > 0, ku < K - 1, 1);
                     gc[3] = difference(kv > 0, kv < K - 1, K);
-                    // The largest drop of the linear light inside the entry: the position part from
-                    // the area centroid (the piece's reach), the direction part from the square's
-                    // centre (half its side).
+                    // The largest excursion of the linear light inside the entry: the position part
+                    // from the area centroid (the piece's reach), the direction part from the
+                    // square's centre (half its side); the slope is scaled so that the light stays
+                    // within [lowest, highest], the values of the entry and its neighbours (the
+                    // monotone limiter: a jump of the light is cut, it is the lines' work).
                     const Real spread = std::abs(gc[0]) * me.reach.x + std::abs(gc[1]) * me.reach.y +
                                         Real(0.5) * (std::abs(gc[2]) + std::abs(gc[3])) * h;
-                    const Real one = spread > here ? (here > 0.0 ? here / spread : Real(0.0)) : Real(1.0);
-                    scale = std::min(scale, one);
+                    scale = std::min(scale, monotone_scale(here, lowest, highest, spread));
                 }
                 for (auto& gc : g) {
                     for (Real& v : gc) {
