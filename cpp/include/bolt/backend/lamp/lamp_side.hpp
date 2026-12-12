@@ -120,6 +120,13 @@ namespace bolt {
         // all of it. -1 (the default): the share BY NEED, the exit's rule (ray_share) applied to the
         // arriving bundle over the event's patch, made from a pilot pass of the same lines
         // (make_event_shares); >= 0 forces a constant, for comparison only (0: the row takes all).
+        // THE PILOT of that table follows a regular sub-lattice of EVERY bundle's own lines (a pencil's
+        // lattice every second point along both sides, a source's ordinary lines every fourth, a bundle
+        // of fewer than four lines whole): thinned by bundle, never by block, so no bundle is unseen
+        // (the bundles with no record are counted in LampLedger::pilot_unseen_bundles and printed).
+        // It has `event_depth` ROUNDS, each following with the table of the one before (an event
+        // reached through an earlier event's field-law line is a bundle of its own, seen only once the
+        // line goes on); the table is made from the last round's records. Depth 1: one round.
         Real event_share = -1.0;
         int event_depth = 1;
         std::uint64_t stream = 0;
@@ -142,6 +149,10 @@ namespace bolt {
         // for the event's field-law line (`event_given`), and of it the weight no line carried on and
         // that was put back into S (`event_restored`; the line was not drawn: a leak it would have been).
         Colour event_given{}, event_restored{};
+        // The sources' bundles (a source cell with lines or a lattice) that the pilot of the event
+        // shares has no record of (it should be 0: every bundle is followed by a line in four of its
+        // own; a nonzero count is a bundle whose lines meet no event with a row, or a fault).
+        long pilot_unseen_bundles = 0;
         // Weight of a chain cut by its weight or by a count.
         Colour cut{};
         // The weight of lines a cell ended by its work budget (a line trapped in glass,

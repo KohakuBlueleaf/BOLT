@@ -29,6 +29,11 @@ namespace bolt {
         // does not depend on the number of threads.
         constexpr long BLOCK_LINES = 256;
 
+        // The bundle number of an event record is the bundle's own (the source's cell for the lamp
+        // end) plus this many for each event with a row its line had before: an event reached through
+        // the field-law line of an earlier one is a bundle of its own (a different arrival).
+        constexpr int EVENT_BUNDLE_PER_DEPTH = 1 << 24;
+
         // What one source draws: its cell, the number `of` of its lines, the side of
         // its position lattice and the index of its first line among all the lines.
         struct SourcePlan {

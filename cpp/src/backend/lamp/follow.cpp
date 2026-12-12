@@ -1668,7 +1668,7 @@ namespace bolt {
                                     const int piece = event_piece(p.cell, a.point, local_direction, &event_st);
                                     if (piece >= 0) {
                                         if (event_records_ != nullptr) {
-                                            event_records_->push_back({p.cell, piece, event_bundle_, event_st, p.weight});
+                                            event_records_->push_back({p.cell, piece, event_bundle_ + p.shared_events * EVENT_BUNDLE_PER_DEPTH, event_st, p.weight});
                                         }
                                         if (event_shares_ != nullptr) {
                                             event_r = event_shares_->at(p.cell, piece);

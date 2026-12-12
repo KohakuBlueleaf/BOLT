@@ -53,6 +53,7 @@ namespace bolt {
             cost.stored = {{"S", unknowns}, {"laid_in", unknowns},
                            {"incident light of the rows (parallel to S)", unknowns}};
             cost.note = text("of the segments passes %ld", side.ledger.passes);
+            cost.note += text("; event-share pilot: bundles with no record %ld", side.ledger.pilot_unseen_bundles);
             if (side.ledger.asked_lines > 0) {
                 char rule[200];
                 std::snprintf(rule, sizeof rule,

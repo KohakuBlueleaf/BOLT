@@ -963,6 +963,9 @@ namespace bolt {
         // The lines of one block of the lamp end: the main pass's, and the pilot's that records the
         // arriving bundles of the events with a row (`events` not null: the pilot's records, the bundle
         // of a line being its source's cell).
+        // `events` not null: the PILOT, which follows a regular sub-lattice of EVERY bundle's lines (a
+        // pencil's lattice: every second point along both sides; a source's ordinary lines: every
+        // fourth; a bundle of fewer than four lines whole), so that no bundle is unseen.
         const auto follow_block = [&](lamp_detail::Follower& follower, long block,
                                       std::vector<lamp_detail::EventRecord>* events) {
                     const long end = std::min(total, (block + 1) * lamp_detail::BLOCK_LINES);
@@ -983,6 +986,9 @@ namespace bolt {
                             const long local = k - l.view_first[view];
                             const int i = static_cast<int>(local % v.width),
                                       j = static_cast<int>(local / v.width);
+                            if (events != nullptr && l.points >= 4 && (i % 2 != 0 || j % 2 != 0)) {
+                                continue;
+                            }
                             const Colour raw = pencil_point_power(*l.description, v, i, j);
                             const Colour power{raw.x * l.scale.x, raw.y * l.scale.y, raw.z * l.scale.z};
                             if (!(power.x > 0.0 || power.y > 0.0 || power.z > 0.0)) {
@@ -1092,6 +1098,9 @@ namespace bolt {
                         }
                         const lamp_detail::SourcePlan& plan = plans[s];
                         const long k = g - plan.first;
+                        if (events != nullptr && plan.of >= 4 && k % 4 != 0) {
+                            continue;
+                        }
                         const Line line = lamp_detail::source_line(
                             carrier.cell(plan.cell), plan, k, counts.direction_side,
                             counts.stream);
@@ -1106,43 +1115,76 @@ namespace bolt {
         };
         // THE EVENT'S SHARE BY NEED (6.5): an event with a row is field and rays at once, and the share
         // of its field-law line that goes on as a line is the exit's rule (ray_share) applied to the
-        // arriving bundle over the event's patch: the same lines are followed once as a PILOT (one block
-        // in `pilot_stride`; its S and ledger are discarded) recording the arriving bundles, and the
-        // table of shares by (cell, piece) is made from them. `counts.event_share` >= 0 forces a
-        // constant (comparison only); with a share setting other than NEEDED the table is 0 or 1.
+        // arriving bundle over the event's patch. The same lines are followed as a PILOT (its S and
+        // ledger are discarded) recording the arriving bundles; the table of shares by (cell, piece) is
+        // made from them. THE PILOT'S THINNING IS BY BUNDLE, never by block: it follows a regular
+        // sub-lattice of each bundle's own lines (follow_block), so every bundle has a line in the pilot,
+        // and the bundles (source cells with lines or a lattice) that have no record after it are counted
+        // (`LampLedger::pilot_unseen_bundles`, printed in the stage's note; it should be 0). THE ROUNDS:
+        // round 1 follows with the rows taking all (only the events a line has first are seen); an
+        // event reached through the field-law line of an earlier one is a bundle of its own
+        // (EVENT_BUNDLE_PER_DEPTH), seen only when the line has gone on by the earlier table; so there
+        // are `event_depth` rounds, each following with the table of the one before (the default depth
+        // is 1: one round), and the table is made from the last round's records, which hold every depth
+        // below the round's number. `counts.event_share` >= 0 forces a constant (comparison only); with a
+        // share setting other than NEEDED the table is 0 or 1.
         lamp_detail::EventShares event_table;
         if (counts.event_share >= 0.0) {
             event_table.forced = counts.event_share;
         } else if (counts.share == ShareSetting::NEEDED) {
-            constexpr long pilot_stride = 4;
-            std::vector<std::vector<lamp_detail::EventRecord>> by_block(static_cast<std::size_t>(blocks));
-            std::string pilot_error;
+            std::vector<lamp_detail::EventRecord> pooled;
+            const std::vector<std::unique_ptr<SubCells>> event_sub = lamp_detail::make_sub_cells(carrier, scene);
+            const int rounds = std::max(1, counts.event_depth);
+            for (int round = 0; round < rounds; ++round) {
+                std::vector<std::vector<lamp_detail::EventRecord>> by_block(static_cast<std::size_t>(blocks));
+                std::string pilot_error;
+                const lamp_detail::EventShares* previous = round == 0 ? nullptr : &event_table;
 #pragma omp parallel
-            {
-                lamp_detail::Follower pilot(carrier, scene, locators, channels, counts);
+                {
+                    lamp_detail::Follower pilot(carrier, scene, locators, channels, counts);
+                    if (previous != nullptr) {
+                        pilot.set_event_shares(previous);
+                    }
 #pragma omp for schedule(dynamic, 1)
-                for (long block = 0; block < blocks; block += pilot_stride) {
-                    try {
-                        follow_block(pilot, block, &by_block[static_cast<std::size_t>(block)]);
-                    } catch (const std::exception& e) {
+                    for (long block = 0; block < blocks; ++block) {
+                        try {
+                            follow_block(pilot, block, &by_block[static_cast<std::size_t>(block)]);
+                        } catch (const std::exception& e) {
 #pragma omp critical(lamp_side_error)
-                        if (pilot_error.empty()) {
-                            pilot_error = e.what();
+                            if (pilot_error.empty()) {
+                                pilot_error = e.what();
+                            }
                         }
                     }
                 }
+                if (!pilot_error.empty()) {
+                    throw std::invalid_argument(pilot_error);
+                }
+                pooled.clear();
+                for (std::vector<lamp_detail::EventRecord>& v : by_block) {
+                    for (lamp_detail::EventRecord& r : v) {
+                        pooled.push_back(std::move(r));
+                    }
+                }
+                event_table = lamp_detail::make_event_shares(carrier, scene, pooled, counts.share, event_sub, receiver);
             }
-            if (!pilot_error.empty()) {
-                throw std::invalid_argument(pilot_error);
+            // The bundles with lines and no record.
+            std::vector<char> has_lines(static_cast<std::size_t>(carrier.count()), 0), seen(has_lines);
+            for (const lamp_detail::SourcePlan& p : plans) {
+                has_lines[static_cast<std::size_t>(p.cell)] = 1;
             }
-            std::vector<lamp_detail::EventRecord> pooled;
-            for (std::vector<lamp_detail::EventRecord>& v : by_block) {
-                for (lamp_detail::EventRecord& r : v) {
-                    pooled.push_back(std::move(r));
+            for (const Lattice& l : lattices) {
+                has_lines[static_cast<std::size_t>(l.cell)] = 1;
+            }
+            for (const lamp_detail::EventRecord& r : pooled) {
+                const int bundle = r.bundle % lamp_detail::EVENT_BUNDLE_PER_DEPTH;
+                if (bundle >= 0 && bundle < carrier.count()) {
+                    seen[static_cast<std::size_t>(bundle)] = 1;
                 }
             }
-            const std::vector<std::unique_ptr<SubCells>> event_sub = lamp_detail::make_sub_cells(carrier, scene);
-            event_table = lamp_detail::make_event_shares(carrier, scene, pooled, counts.share, event_sub, receiver);
+            for (std::size_t c = 0; c < has_lines.size(); ++c) {
+                out.ledger.pilot_unseen_bundles += has_lines[c] && !seen[c] ? 1 : 0;
+            }
         } else {
             const std::vector<std::unique_ptr<SubCells>> none;
             event_table = lamp_detail::make_event_shares(carrier, scene, {}, counts.share, none, nullptr);
