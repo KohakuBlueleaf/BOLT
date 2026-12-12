@@ -559,18 +559,21 @@ builder (regular lines over each in-entry through the cell's own ray part); a ce
 only a table re-expresses by area, which is its own limit.
 Every block says how its light **arrives** at an out-entry (section 6.2): `MIXED`, the
 default, means that what the block's columns send to an out-entry arrives as one light over
-the whole entry (a scatterer mixed it); `KEPT` means that each column's light keeps its own
-radiance on its own share of the out-entry's measure (free passage, a mirror image, refracted
-light: a patchwork of different lights). The framework's builder returns two blocks, `KEPT`
-first: a line's weight that reaches an out-entry without having gone through a field-law line
-(`i = n` of an event; only passes and the ray lines of events) goes to the `KEPT` block, one
-that went through a field-law line at least once to the `MIXED` block, and the sum of the two
-is the table of the whole operator; a cell that expresses its own field part declares the
+the whole entry (the cell's answer wrote it in a row); `KEPT` means that each column's light
+keeps its own radiance on its own share of the out-entry's measure (free passage, a mirror
+image, refracted light: a patchwork of different lights). In formulation 9.1's terms, on the
+field light that enters a cell, `KEPT` is the part the cell sends on as lines (`R2`: what its
+answer does not write in a row) and `MIXED` the part that stays field (`F2`); the attribute
+says how the light arrives, and the solve's split is 6.6's. The framework's builder returns
+two blocks, `KEPT` first: a line's weight that reaches an out-entry as a line (the lines of an
+event other than the line of the cell's row, `i = n`: passes and ray lines) goes to the `KEPT`
+block, one that went through the line of the cell's row at least once to the `MIXED` block,
+and the sum of the two is the table of the whole operator; a cell that expresses its own field part declares the
 value of each block it gives, and an `APPLY` block like any other. The back end reads the
 attribute only for 6.2 (the lights an out-entry is made of); the solve never does, and `legal()`
 checks that a `KEPT` block of a cell that has neither a pass nor a ray line is empty (the row
 `kept_block`). The statement is that a KEPT block may hold light only if the ray part lets light
-through unmixed: a pass, or the ray line of an event. Its witness is sufficient, not one probe an
+through as lines: a pass, or the ray line of an event. Its witness is sufficient, not one probe an
 entry: the probes at the entries' centres (a pass or a ray line seen is the witness); where they saw
 neither and a KEPT block holds light (a cell whose lines pass through a margin or a place the
 centres miss), `legal()` draws lines over the in-entries that hold KEPT light, in the order of
@@ -594,7 +597,7 @@ cell's own lines and at 16 times them: a column stands above 1 only when `sum - 
 (`check_legal_round`) times the lines it sums, and the row passes when there is no such column at
 either count. It does not ask a maximum of noisy sums to fall and does not count columns above 1.0
 exactly: a free-passage column sums to 1 plus rounding that grows with the lines summed, and an
-event whose two lines (a ray line and the field-law line) total above 1 in one draw while their
+event whose two lines (a ray line and the line of the cell's row) total above 1 in one draw while their
 mean is below 1 (the metallic-roughness law) leaves a lone outlier line a standard error above 1,
 which is sampling and not energy. The row prints, at both counts, the columns beyond the rule, the
 largest `(sum - 1)` in units of its column's error and the largest rounding excess.
@@ -603,10 +606,10 @@ then on. The back end's first stage after the assembly calls it once a cell, bef
 asks that cell for a row; one cell object is bound to one set of entries. The field part of
 an in-entry holds everything the cell sends on of the light that entered there, whatever the
 surface was (a diffuse part, a lobe, a mirror image, refracted light), averaged over the
-bins. What happens to the part of it that leaves the cell unmixed (its KEPT block) is the
-solve's choice by cell (6.7): by lines across the cells until it first takes a field-law line (the
-entry relation G; the default, the definition's), or in the cell's own bins, as the block says (the
-comparison). A field
+bins. What happens to the part of it that leaves the cell as lines (its KEPT block) is the
+solve's choice by cell (6.7): by lines across the cells until a cell's answer writes it in a row
+(the entry relation G; the default, the definition's), or in the cell's own bins, as the block says
+(the comparison). A field
 part a cell gives beside its ray part must equal the one the framework builds from that ray
 part, which follows every line.
 
@@ -668,28 +671,26 @@ but by that, which is what the evidence measures (the apply's error falls with t
   truth follow).
 - `kernel(handle, toward)`: the value of the cell's response toward a direction or a point,
   the density, and the segment that leaves the cell: what a connection needs. It holds
-  ONLY the part of the response that has no ray line (the field law's line, i = n): what the
+  ONLY the part of the response that has no ray line (the line of the cell's row, i = n): what the
   `n` ray lines carry is followed by the lines, which count the emission they meet, and a
   connection that took it too would count a lamp's light twice (7.1).
 - `transmit(segment)`: the transmittance of a straight segment.
 A cell without a ray part is legal: it has no edges, and a line that reaches it lands in its
 bins.
 
-> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
-
 **How the two sides use the ray part (the meaning of the solved field).** The lamp side
-walks a source's line through free passage (a pass that keeps the direction) to its first
-meeting of a surface, an event or a pass that turns the line, in a cell `c`; from there the
-light stays in `c`'s hands: the event's row is added to the right-hand side, the lines the
-row does not stand for (the ray lines; the field-law line too when the row is empty) are
-followed by `c`'s own answers until they leave `c`, and what leaves is added at the
-out-entry by which it leaves; a turning pass is added at its out-entry; nothing is carried
-into a second cell. So the solved field holds all light after its first meeting of a
-surface, from that cell's boundary on, and never unreflected light. The read takes the
-unreflected light by connection at an event and may read the field only on a line whose
-unreflected light was so taken and that nothing has turned since; every other line goes on
-to its next event or to an emitter, whose emission it counts. Reading the field and
-counting an emitter are the two exclusive ways one line's light is completed.
+carries a source's line as a line (6.6): through free passage (a pass that keeps the direction),
+through every pass and every ray line of every cell it meets, across cells, until a cell's
+answer writes its light in a row (the line of the cell's row, `i = n` of an event). There the
+light enters the field: the event's row is added to the right-hand side (the line of the row is
+then not followed: the row stands for it), or, where the cell writes no row, that line is
+followed by `c`'s own answers until it leaves `c` and what leaves is added at the out-entry by
+which it leaves; a line that enters a cell with no ray part is laid on its in-entry. So the solved
+field holds the light after a cell wrote it in a row, and never the light still carried as
+lines. The read takes the line-carried light by connection at an event and may read the field
+only on a line whose line-carried light was so taken and that nothing has turned since; every
+other line goes on to its next event or to an emitter, whose emission it counts. Reading the
+field and counting an emitter are the two exclusive ways one line's light is completed.
 
 **The source.** Field part: right-hand-side vectors on the cell's sets, one an arrival
 class. The vectors are data on entries, and a cell's entries are the assembly's, which do not exist
@@ -762,8 +763,8 @@ its weight booked as `cut` in the cell's ledger, so at most 1e-4 of an in-entry'
 by a chain, far inside the noise of the 18 lines a column is made of (the arithmetic of 5.2); a
 walk to 1e-9 costs `log(1e-9) / log(1e-4)`, 2.25 times the events of a chain, and as many again in
 the number of chains a tree of glass events makes.
-An event that leaves several lines (a smooth dielectric's two ray lines beside the field-law
-line) is followed by 6.5's rule: a line goes on by all of them only along its heaviest chain, and
+An event that leaves several lines (a smooth dielectric's two ray lines beside the line of the
+cell's row) is followed by 6.5's rule: a line goes on by all of them only along its heaviest chain, and
 any other line takes ONE of them, drawn in proportion to their weights and carrying their sum;
 nothing is cut or absorbed for it, so the mean is the tree's and a line's chain stays one line
 long where the tree of a glass body had hundreds of branches.
@@ -797,7 +798,7 @@ on as the line (the ray part) through the empty space and the next cells, and at
 same function splits it again, until the walk's cut; `r w + (1 - r) w = w`, so every ledger closes.
 The framework has two settings, one key (`ShareSetting`), and no other:
 - `ALL_FIELD` (`share=field`, the default): the line's light is LINE-CARRIED until a cell's answer
-  writes it in a row, FIELD-CARRIED after. A line that took the field-law line of an event in the
+  writes it in a row, FIELD-CARRIED after. A line that took the line of the cell's row in the
   cell it leaves (the line `i = n` of the contract: the line of the cell's row) has `r = 0`: its
   weight is laid on the out-entry. A line that took none has `r = 1`: it is still a line and goes on.
 - `ALL_RAYS` (`share=rays`, the baseline): `r = 1` at every exit; every line is followed and the
@@ -806,10 +807,10 @@ A cell with no ray part, and an event that writes a row with no exit line, have 
 send). The field's one error is the covariance inside each entry of the light it carries with the
 response of the cell that receives it (formulation 9.2); no rule of the framework removes it.
 The builder's two blocks are KEPT, the ray part of every exit binned at its out-entry (all of an
-exit with no field-law event, `r` of one after it), and MIXED, the field part; their sum is the
+exit with no event that writes a row, `r` of one after it), and MIXED, the field part; their sum is the
 whole operator, and with `ALL_FIELD` they are the earlier blocks bit for bit. The builder hands
 every exit on (`BuiltFieldPart::exits`: the out-entry, the face point, the direction, the weight,
-whether a field-law line was taken, the start weight for the cut, the key): the entry relation
+whether a line of the cell's row was taken, the start weight for the cut, the key): the entry relation
 continues their ray parts and never walks the entry's cell again (one walk).
 
 **The builder's default counts** (`l_p`, `l_d`) are a QUALITY KNOB; the default is `l_p 1, l_d 3`. A piece
@@ -977,22 +978,22 @@ owned pieces that lie in a face).
   fixed point); `value` is the emission seen (weight times the material's emitted radiance, on
   the side met); the visibility record is the point, the normal of the side and the piece. The
   event writes **no row**: what leaves a surface inside a region, over the region's faces, is
-  the cell's whole walk, which only its lines realise (5.1: the field-law line is then the
+  the cell's whole walk, which only its lines realise (5.1: the line of the cell's row is then the
   realisation of the row; the lamp side follows it). The surface's law gives the lines, by the
   functions of `material/`:
-  - *Lambert*: `n = 0`; the field-law line is the cosine draw about the side met, weight
+  - *Lambert*: `n = 0`; the line of the cell's row is the cosine draw about the side met, weight
     `rho`; the kernel is `rho cos / pi`.
-  - *mirror*: `n = 1`; the ray line is the reflected direction, weight `rho`; the field-law line
+  - *mirror*: `n = 1`; the ray line is the reflected direction, weight `rho`; the line of the cell's row
     has weight 0; the kernel is 0.
   - *metallic-roughness* (13.1): `n = 1`. The smooth part of the law is its diffuse base (the
     dielectric layer's coupling, `f_d`); every other term (the single-scattering specular, the
-    multiple scattering) is the sharp part. The field-law line is the cosine draw with weight
+    multiple scattering) is the sharp part. The line of the cell's row is the cosine draw with weight
     `pi f_d`, and the kernel is `f_d cos`; the ray line is the law's own mixture draw with
     weight `(f - f_d) cos / p`. The two forms sum to the law. `f_d` is made of the law itself:
     `f` is linear in `metallic`, and at `metallic = 0` the only term that depends on the base
     colour `c` is the diffuse base, linear in `c`, so `f_d = (1 - metallic) (f(metallic = 0, c)
     - f(metallic = 0, c = 0))`.
-  - *smooth dielectric* (13.2): `n = 2`, no field-law line (weight 0), no kernel. A surface of a
+  - *smooth dielectric* (13.2): `n = 2`, no line of the cell's row (weight 0), no kernel. A surface of a
     closed mesh is met from both sides (a dielectric's pieces are two-sided in the cell): the
     front is the outside (indices 1 and `n`), the back the inside (`n` and 1). The ray lines are
     the reflection (weight `F`, untinted) and the refraction (weight `(1 - F) sqrt(c)`, times the
@@ -1002,11 +1003,11 @@ owned pieces that lie in a face).
     line goes on inside the closed mesh to its next interface, an event of the same cell
     (a surface lying in a face lets the line into the region). Light that goes through the
     body is KEPT in the builder's table.
-  - *frosted dielectric* (13.3): `n = 1`, the field-law line weight 0, no kernel: the ray line
+  - *frosted dielectric* (13.3): `n = 1`, the line of the cell's row weight 0, no kernel: the ray line
     is the law's own draw (a visible normal, then the reflection by Fresnel's probability or the
     transmission) with its weight, times the volume inside. A smooth or a frosted surface is
     opaque to a shadow segment (`transmit`): the light through a body is found by the lines.
-  The kernel is the field-law line's part only: the ray lines count the emission they meet
+  The kernel is the part of the response that is the line of the cell's row only: the ray lines count the emission they meet
   (the classical rule of 11), so a connection must not count it too. The base colour is the
   scene's (`base_colour`: the texture at the point).
 - **A medium in the region** (13): the scene's medium of the region fills the cell. A line flies
@@ -1014,7 +1015,7 @@ owned pieces that lie in a face).
   flight ends before the line's first surface or its exit the line is cut by the medium: the
   scattering is an event (as the medium kind makes it for a region of no triangle): a lobe sharper
   than a direction square (half-power solid angle below `2 pi / K^2`) is one ray line (the whole
-  phase function) with the field-law line weight 0 and no kernel; any other is the field-law line
+  phase function) with the line of the cell's row weight 0 and no kernel; any other is the line of the cell's row
   (the phase function, weight albedo) with its kernel; the collision's emission is the event's
   value. A line that reaches the surface or the exit first goes on unchanged (the transmittance is
   its chance), and `transmit` multiplies the segment's transmittance over its length inside the
@@ -1041,8 +1042,6 @@ owned pieces that lie in a face).
 
 ## 6. The solve (CARRY)
 
-> **Superseded in one point by 6.6:** where this text ends a source line at its first meeting of a surface or at a face of that surface's cell, or says that light which has met a surface is carried by the field, read "never mixed" and "mixed" as 6.6 defines them: a line stays a ray through every sharp event, across cells, until its first field-law line.
-
 **The frame (module `backend/frame`, above the stages).** The back end's solve has three places and no
 fourth: ONCE BEFORE THE LOOP, THE LOOP, ONCE AFTER THE LOOP. Inside the loop only matrices act (the
 cells' blocks, the hand-over `H`, the empty space's table), so nothing else runs there; every other
@@ -1064,28 +1063,28 @@ read one solve. The cost table is by stage, in counts with the time beside, and 
 
 **The cost table's classes.** Cost is the count of computation; every stage is a row (assembly, builder, channels, lamp end, the entry relation `kept relation`, loop, differences, the read when given) and nothing a stage computes stands only in its note. LINES are walked through cells and their SEGMENTS are the cells' answers to them; of the segments the EVENTS (an answer at the cell's content, which gives lines) and the lines DRAWN at events are their own columns. GEOMETRIC operations that are not lines are one class counted by named unit: the interface's face pairs, subtractions and grid cells, the hand-over's directions looked up (an `m x m` lattice a square of both sides of a shared part), the table's directions landed, receiving faces examined, receivers clipped, fragment splits, receiving pieces intersected and sub-directions looked up, the channels' piece-face pairs, cone tests and blocker tests, the faces the lines' steps tested, a pencil's raster. Every count is an integer (`OpCount`, 64 bits). MULTIPLY-ADDS (a channel) are by matrix: in the loop, a round's of the cells' blocks, `G`, the transport (hand-over and table) and the unknowns times the applications, the coarse correction times the corrections, and once the right-hand side, the in-field after the loop, the ledger's application of the blocks, the coarse rows `R T` and the factorisation of `A_c` (`n_c^3 / 3`); after the loop the differences' reads of the KEPT values, the transport and the first differences. STORED values are by what holds them, each counted by the stage that makes it (the loop holds only the coarse level and the solution). The last row is the frame's totals by class (the geometric sum with its units listed).
 
-(CARRY) has two carriers: `y0`, the light that has met no surface since it was emitted, and
-`u`, the light that has been reflected at least once. They are carried in the two forms of
-the same light, each in the one that can hold it:
+(CARRY) carries the light in two forms (formulation 9.1, (TWO)); in this realisation (6.6) a
+light is LINE-CARRIED, `y0`, from its source until a cell's answer writes it in a row, and
+FIELD-CARRIED, `u`, after. Each is carried in the form that can hold it:
 
-- **Light that has met no surface is carried by lines.** Free passage is a sharp event: a bin
-  cannot hold it (a direction square would spread it over its whole width at every cell it
-  crosses). The lamp end `S = s^R + M^R H y0` is therefore made by lines: on every emitter a
-  lattice of positions (by the triangles' map, section 5) by directions about its normal,
-  uniform in projected solid angle, jittered and keyed inside the emitter; each line is
-  walked through the cells by the contract (free passage exact, the hand-over the identity
-  on rays) to its first surface event, in a cell `c`, and on by `c`'s own walk until it
+- **Line-carried light is carried by lines.** Free passage is not held by a bin (a direction
+  square would spread it over its whole width at every cell it crosses). The lamp end
+  `S = s^R + M^R H y0` is therefore made by lines: on every emitter a lattice of positions (by
+  the triangles' map, section 5) by directions about its normal, uniform in projected solid
+  angle, jittered and keyed inside the emitter; each line is walked through the cells by the
+  contract (free passage exact, the hand-over the identity on lines), through every pass and
+  ray line, to the cell `c` whose answer writes it in a row, and on by `c`'s own walk until it
   leaves `c` or is absorbed there. Its weight is added to `S` at the out-entry by which it
   leaves `c`. A line that reaches the sink first is booked to the sink, one absorbed to the
   absorbed. `S` is a source's field form: the framework asks the cells' ray form for it
   exactly where visibility is, and nothing else.
-- **Light that has met a surface is carried by the field:**
+- **Field-carried light is carried by the field:**
 
       u = F H u + S,        F = F0 + F1,   H the hand-over of sections 3.2 and 4
 
   solved by the two-level iteration of 6.1 until the change of a plain round is below 1e-7 (`solve_stop`: the rest of the solve stands at about a percent)
-  of the solution's sum. `xu = H u` is the in-field. `F0` here carries reflected light through the free
-  part of a cell: smooth light, which the bins hold to their own resolution.
+  of the solution's sum. `xu = H u` is the in-field. `F0` here carries the field light a cell
+  sends on without its row (6.7): smooth light, which the bins hold to their own resolution.
 
 No table carries `y0` in bins. Ledger, to rounding: the power emitted equals the lamp end's
 own (to the sink, absorbed before leaving the first cell) plus the power absorbed in the cells
@@ -1282,9 +1281,9 @@ and nothing of what a cell is made of.
 ### 6.5 The lamp side on unified cells
 
 The lamp end of section 6 on the unified cell (module `backend/lamp`, after
-`prepare_operators`), as 6.6 defines it. The mathematics is the formulation's: `b = s_F + M_FR
-(I - M_RR)^-1 s_R`, the light that has not been mixed carried by lines and entering the field
-at its first field-law line. The form is the cell's: the stage reads a source's `emit`, the
+`prepare_operators`), as 6.6 defines it. The mathematics is the formulation's (9.1, (ELIM)):
+`b = s_F + F1 H (I - R1 H)^-1 s_R`, the line-carried light carried by lines and entering the field
+where a cell's answer writes it in a row. The form is the cell's: the stage reads a source's `emit`, the
 ray part's `answer` and `line`, the assembly's entries and numbering, and nothing of what a
 cell is made of.
 
@@ -1342,22 +1341,22 @@ cell is made of.
   A source declares its pencils (`Source::pencils`: the shape, the law, the strength, the scene's sphere
   for a parallel one) and draws the lines of the rest of its source with `emit_rest`; pencils given to the lamp
   end (`LampPencil`) cover their cell's whole source.
-- **A line is never mixed until it takes a field-law line.** The carrier takes it from cell
+- **A line is LINE-CARRIED until a cell's answer writes it in a row.** The carrier takes it from cell
   to cell by the cells' answers: a PASS (free or turning: a mirror, a pane) goes on into the
   next cell with the answer's weight, a weight lost on the way booked absorbed; an EVENT's ray
-  lines (`i < n`; start LEAVE, the handle, the draw's `origin`) go on as never-mixed lines,
+  lines (`i < n`; start LEAVE, the handle, the draw's `origin`) go on as lines,
   inside the cell and through its faces into the next cells. A line that leaves every region
   goes to the sink. EMIT and ENDED absorb.
-- **It enters the field at its first field-law line**, in the cell `c` of that event:
+- **It enters the field where a cell's answer writes it in a row**, in the cell `c` of that event:
   - where the cell writes a row, the row (the cell's weights on its out-entries and private
-    unknowns, mapped to the assembly's numbering) is added to `S`, and the field-law line
+    unknowns, mapped to the assembly's numbering) is added to `S`, and the line of the cell's row
     (`i = n`) is not followed: the row stands for it;
-  - where it writes none, the field-law line is followed inside `c` by `c`'s own answers
-    (every line of that walk is mixed and stays in `c`): a PASS adds its weight to `S` at the
+  - where it writes none, the line of the cell's row is followed inside `c` by `c`'s own answers
+    (every line of that walk is field-carried and stays in `c`): a PASS adds its weight to `S` at the
     out-entry (`EntryLocator` on the answer's face, point and direction) by which it leaves
     `c`; another EVENT of the walk is the same again (its row, its lines); EMIT and ENDED
     absorb;
-  - a never-mixed line that enters a cell with no ray part (or a cell that gives the field
+  - a line-carried line that enters a cell with no ray part (or a cell that gives the field
     part only, whose ray part is the framework's table) lands in the in-entry that holds its
     point and direction and is added to `laid_in` (the solve applies that cell's field part
     to it); a line held by no piece is booked `lost`.
@@ -1371,29 +1370,29 @@ cell is made of.
   `LampCounts::field_sources` asks for it: its OUT and private vectors are added to `S`, its IN
   vectors to `laid_in`, and its lines are not drawn. A source's light is in one carrier,
   never both, so no light is counted twice (6.6). (Arrival classes are the solve's.)
-- **The sequences** (`LampSide::sequences`, made with `S`): the never-mixed light that took at
+- **The sequences** (`LampSide::sequences`, made with `S`): the line-carried light that took at
   least one ray line of an event or one PASS that turned it (the line is a RAY of the
   sequences) before it entered the field. By SEQUENCE: the source's cell and then, in order,
   the cells in which the line took a ray line or a turning pass (a cell appears once for every
   time); a sequence longer than `sequence_length` is the one sequence `{-1}`, `longer`. By
-  LANDING: the global in-entry by which the line entered the cell of its field-law event (or of
-  the cell with no ray part it was laid in; -1 for a line that started inside that cell). A
-  landing is `(sequence, in-entry, power)`, the power a channel each: a row's sum, the field-law
-  line's weight, the weight laid on the in-entry. `landed` is the power of all never-mixed
-  lines that entered the field, by rays or not. `summarize` gives the number of sequences,
+  LANDING: the global in-entry by which the line entered the cell whose answer wrote it in a row
+  (or the cell with no ray part it was laid in; -1 for a line that started inside that cell). A
+  landing is `(sequence, in-entry, power)`, the power a channel each: a row's sum, the weight of the
+  line of the cell's row, the weight laid on the in-entry. `landed` is the power of all
+  line-carried lines that entered the field, by rays or not. `summarize` gives the number of sequences,
   each one's power and the number of in-entries it reaches, and the share of `landed` that
   came through at least one ray line or turn. The sequences are the connectivity of the light
-  that rays carry: which entries receive sharp light, from which source, through which
-  sharp cells; they depend on the operators and their placement, not on the solved light. The
+  that lines carry: which entries receive line-carried light, from which source, through which
+  cells; they depend on the operators and their placement, not on the solved light. The
   landings are sorted by sequence and in-entry, and are the same for any number of threads.
-- **The lines of an event.** An event that leaves several lines (the two ray lines of a smooth dielectric, a ray line beside a field-law line that no row stands for) makes a tree of a line. Between interfaces that each reflect a part and pass a part, with nothing between them that mixes the light (two glass bodies touching in a plane, a glass body on a mirror: three or more such interfaces in a row), the branches above the weight cut are as many as the orders in which the reflections can be taken: their number is bounded only by `1 / walk_cut_weight` a depth, and they carry almost nothing. The rule: a line goes on by ALL the lines of its events only along its heaviest chain. At an event that leaves several lines the heaviest (by the largest channel, the first of equals) goes on as the line itself with its own weight, and each other one goes on, with its own weight, as a line that at each of ITS events takes ONE line, drawn in proportion to the lines' weights (one keyed number an event) and carrying their sum. The energy: the weight the undrawn lines would have carried is returned to the one drawn; nothing is cut and nothing is absorbed for it, the mean of everything the lines book (`S`, `laid_in`, the relation's rows, the ledger's lines) is the tree's, and no light is created (where the lines of an event differ in colour a channel of the drawn line may stand above its own share; the mean of each channel is exact); the ledger closes to rounding as before, and counts the events with a draw (`drawn`). The first line off the heaviest chain keeps its exact weight (a pane's reflection, the refraction of a grazing line): only the second order of a line's branches is drawn. A line's answers are then its heaviest chain's length times a drawn line's walk, not the number of its branches.
+- **The lines of an event.** An event that leaves several lines (the two ray lines of a smooth dielectric, a ray line beside a line of the cell's row that no row stands for) makes a tree of a line. Between interfaces that each reflect a part and pass a part, with nothing between them that mixes the light (two glass bodies touching in a plane, a glass body on a mirror: three or more such interfaces in a row), the branches above the weight cut are as many as the orders in which the reflections can be taken: their number is bounded only by `1 / walk_cut_weight` a depth, and they carry almost nothing. The rule: a line goes on by ALL the lines of its events only along its heaviest chain. At an event that leaves several lines the heaviest (by the largest channel, the first of equals) goes on as the line itself with its own weight, and each other one goes on, with its own weight, as a line that at each of ITS events takes ONE line, drawn in proportion to the lines' weights (one keyed number an event) and carrying their sum. The energy: the weight the undrawn lines would have carried is returned to the one drawn; nothing is cut and nothing is absorbed for it, the mean of everything the lines book (`S`, `laid_in`, the relation's rows, the ledger's lines) is the tree's, and no light is created (where the lines of an event differ in colour a channel of the drawn line may stand above its own share; the mean of each channel is exact); the ledger closes to rounding as before, and counts the events with a draw (`drawn`). The first line off the heaviest chain keeps its exact weight (a pane's reflection, the refraction of a grazing line): only the second order of a line's branches is drawn. A line's answers are then its heaviest chain's length times a drawn line's walk, not the number of its branches.
 - **The cut.** A line is cut when its largest channel is at most `walk_cut_weight` of the weight it
   was emitted with (a scene in other units cuts at the same relative weight), and after
   `max_events` events along a chain and `max_steps` answers; the weight is booked `cut`.
 - **The ledger**, to rounding (`check_lamp_ledger`): emitted = sink + absorbed + cut + lost +
   `S`'s power + `laid_in`'s power, with `S`'s power apart by how it got there: field forms,
-  rows, and exits (the weight of a mixed line at the out-entry it left its cell by, for a
-  field-law line the cell wrote no row for). An event's removed weight is its weight less its
+  rows, and exits (the weight of a field-carried line at the out-entry it left its cell by, for a
+  line of the cell's row that the cell wrote no row for). An event's removed weight is its weight less its
   row less the lines it goes on with.
 - **Determinism and threads.** The lines are cut into blocks of 256 lines in the order of the
   sources; each block is summed in its own order and the blocks are added in theirs: the
@@ -1403,11 +1402,11 @@ cell is made of.
   cells). Light particles from the same sources (random positions and directions, numbers
   keyed by run, batch, cell and particle; a source with a ray form has them, whatever carrier the
   lamp side gives its light, and one with a field form only has none) are followed by the
-  WHOLE ray form, the field-law line included, to the cut: the rays-only walk carrying light. A particle takes ONE line of every event, drawn among all the event's lines in proportion to their weights and carrying their sum (the mean is every line of every event followed; a particle's answers are its chain's length, where the tree of a body of glass in a closed room had hundreds of branches a particle). They are counted where they cross faces, by global entry,
-  in the flux they carry across it: `before` (the particle is never mixed: it has taken no
-  field-law line, only passes and ray lines, across cells), `after` (it is mixed), and by
+  WHOLE ray form, the line of the cell's row included, to the cut: the rays-only walk carrying light. A particle takes ONE line of every event, drawn among all the event's lines in proportion to their weights and carrying their sum (the mean is every line of every event followed; a particle's answers are its chain's length, where the tree of a body of glass in a closed room had hundreds of branches a particle). They are counted where they cross faces, by global entry,
+  in the flux they carry across it: `before` (the particle is still line-carried: it has taken no
+  line of a cell's row, only passes and ray lines, across cells), `after` (it has taken one), and by
   out-entry `first_exit`, the first exit of each particle from the cell of its first
-  field-law line, which is what `S` stands for. The batches are independent (each carries the
+  line of a cell's row, which is what `S` stands for. The batches are independent (each carries the
   sources' whole power) and give the mean and its standard error from their spread, for every
   entry and for any list of blocks of entries (summed per batch, so a block's error is the
   sum's). A batch is followed by one thread, so the result does not depend on their number.
@@ -2077,7 +2076,7 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   batches; the block header says it. The rulers that count cell-free particles (`ray_form_truth`,
   `field_truth`) read the store and trace nothing; a ruler with no store says in one sentence
   how to make it. The rulers that follow the cells' own ray form (`particle_tally`) do not
-  read it: their classes (mixed by a field-law line) are the cells'.
+  read it: their classes (line-carried, or past a line of a cell's row) are the cells'.
 - **Lines for the table.** `G` is held against dense deterministic lines from each out-entry.
 - **Analytic cases.** The furnace, a closed room with uniform emission and albedo: every
   pixel is `Le (1 - rho^N) / (1 - rho)` for walks cut after `N` events, to rounding, by the
@@ -2377,18 +2376,18 @@ half-power solid angle of its lobe) and writes no formula of the law itself.
   `transmit` of a whole segment is the law's transmittance over the length of the part that
   lies in the region (the planes of its faces clip the segment, however far outside it
   starts or ends).
-- **Which line is the field-law line.** The formulation (6.4) calls a lobe sharp when its
+- **Which line is the line of the cell's row.** The formulation (6.4) calls a lobe sharp when its
   half-power solid angle is below a direction bin, `2 pi / K^2` for a cell of `K x K`
   squares; the half-power solid angle of the Henyey-Greenstein lobe, from the law, is
   `2 pi (1 - c)` with `c` the cosine at which `p` falls to half its peak (`4 pi` while it
   never does: `|g|` below 0.119). A lobe wider than a square (the isotropic phase function,
   `g = 0.3` at `K = 4`: 3.0 against 0.39) is smooth and an event has `n = 0` lines: the
-  field-law line (`i = 0`) is the phase function drawn about the arrival direction, with
+  line of the cell's row (`i = 0`) is the phase function drawn about the arrival direction, with
   weight `alpha` and density `p`, and the kernel is given: what the connection stands for is
   that line, so its emission is counted by the connection and not again by the line. A
   lobe narrower than a square (`g = 0.9` at `K = 4`: 0.02; `g = -0.9`, a backward lobe, the
   same) is a sharp event: the whole phase function is one ray line (`n = 1`, `i = 0`, the
-  same draw, weight `alpha`, density `p`), the field-law line (`i = 1`) carries nothing,
+  same draw, weight `alpha`, density `p`), the line of the cell's row (`i = 1`) carries nothing,
   and no kernel is given (a connection would count again what the ray line meets). The
   rule is the formulation's and sits in the cell: the back end sees only `lines` and a
   kernel present or absent. A sharp lobe puts all scattered light into the KEPT block (the
@@ -2799,7 +2798,7 @@ surface; and a smooth-shaded ball of glass has no total reflection trapped betwe
 
 **Energy.** Every line carries the base law's own weight (`rho` for a Lambert surface, the metallic-roughness
 law's, the Fresnel branches'), at most its bound, and a direction the rule drops carries 0, so a line never
-carries more than arrives and no clamp is needed; the kernel is the field-law line's expectation (the base
+carries more than arrives and no clamp is needed; the kernel is the expectation of the line of the cell's row (the base
 law's cosine about the same normal), so lines and kernel are one law. The law is not reciprocal where the
 shading normal is tilted (the rule depends on the viewer's side); the energy rule is what is kept.
 
@@ -2851,7 +2850,7 @@ coverage that varies inside a piece (it is the texture's at the point the line m
 anti-aliasing (coverage by area at the scale of a texel).
 
 **Its kind of event** (docs 5.4): the surface's own event with every weight (its ray lines, its
-field-law line, its kernel, its emission) times `a`, plus ONE ray line that goes on straight,
+line of the cell's row, its kernel, its emission) times `a`, plus ONE ray line that goes on straight,
 weight `1 - a`, and no kernel for it; where `a = 0` the cell goes on as if the surface were not
 there (no event). A shadow segment that crosses the surface is multiplied by `1 - a` (and by 0
 where the surface is opaque). The field part is the framework's: the straight light is KEPT.
@@ -2908,7 +2907,7 @@ cosines).
 **Its kind of event.** The two forms of the law (docs 5.4, the rule of the rough metal's lobe):
 the coat's lobe is a RAY line: the coat's visible normal reflected, weight `k F_c(x) G2 / G1`
 (at most `k`, 0 below the surface), no kernel of its own; the base beneath keeps its own lines
-(the Lambert field-law line, the rough metal's ray line and its field-law line), each weight
+(the Lambert line of the cell's row, the rough metal's ray line and its line of the cell's row), each weight
 times `1 - k F_c(x)` at the direction the line was drawn along, and the base's kernel (a Lambert
 surface's, the rough metal's diffuse base) times the same factor toward its direction. The two
 forms sum to the law. The coat lobe is a ray line whatever its width: the kind has no width
