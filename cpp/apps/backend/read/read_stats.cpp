@@ -21,6 +21,11 @@
 // other_count=R3` (the same scene at a slightly different discretisation, n + 1 or one pencil more, read with no
 // reference): the low-pass rms of the difference of the two means over the mean, and its map OUT_moves.npy:
 // structure of ours moves, the scene's does not.
+// (b2) THE PERIODIC PART: with `band=Y0:Y1 cols=X0:X1` (rows and columns of a wall) and `other=`: the profile along the
+// columns (the mean of the rows of the band, a quadratic trend removed, a Hann window) of the picture at n and at
+// the other discretisation, its strongest periodic component (period in pixels, amplitude over the profile's mean) and
+// each one's amplitude at the other's period: the structure of ours has the period of the elements, which moves with n
+// (`PERIODIC`).
 // Usage: read_stats WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]
 // (the run i is P_b<i>: P_b<i>.npy, and P_b0_cell.npy for the classes of (c)). Writes OUT_BASE_{z,z0,bias,diff,var}.npy
 // (height x width), OUT_BASE_stats.txt (the table) and prints it and ONE line `STATS ...`.
@@ -41,6 +46,8 @@
 using namespace bolt;
 
 namespace {
+
+    constexpr double PI_VALUE = 3.14159265358979323846;
 
     // The regularised incomplete beta function I_x(a, b) by the continued fraction (modified
     // Lentz).
@@ -174,6 +181,82 @@ namespace {
         return out;
     }
 
+    struct Periodic {
+        double period = 0.0, amplitude = 0.0;
+        std::vector<double> profile;
+    };
+
+    // The profile of a picture along the columns x0..x1 averaged over the rows y0..y1, a quadratic trend removed.
+    std::vector<double> wall_profile(const std::vector<double>& v, int width, int x0, int x1, int y0, int y1) {
+        const int n = x1 - x0;
+        std::vector<double> p(static_cast<std::size_t>(n), 0.0);
+        for (int x = 0; x < n; ++x) {
+            for (int y = y0; y < y1; ++y) {
+                p[static_cast<std::size_t>(x)] += v[static_cast<std::size_t>(y * width + x0 + x)] / (y1 - y0);
+            }
+        }
+        // The quadratic fit by the normal equations (on t in [-1, 1]).
+        double s[5] = {0, 0, 0, 0, 0}, b[3] = {0, 0, 0};
+        for (int x = 0; x < n; ++x) {
+            const double t = 2.0 * x / std::max(1, n - 1) - 1.0;
+            for (int k = 0; k < 5; ++k) {
+                s[k] += std::pow(t, k);
+            }
+            for (int k = 0; k < 3; ++k) {
+                b[k] += std::pow(t, k) * p[static_cast<std::size_t>(x)];
+            }
+        }
+        double a[3][4] = {{s[0], s[1], s[2], b[0]}, {s[1], s[2], s[3], b[1]}, {s[2], s[3], s[4], b[2]}};
+        for (int i = 0; i < 3; ++i) {
+            for (int r = i + 1; r < 3; ++r) {
+                const double f = a[r][i] / a[i][i];
+                for (int c = i; c < 4; ++c) {
+                    a[r][c] -= f * a[i][c];
+                }
+            }
+        }
+        double coef[3];
+        for (int i = 2; i >= 0; --i) {
+            double sum = a[i][3];
+            for (int c = i + 1; c < 3; ++c) {
+                sum -= a[i][c] * coef[c];
+            }
+            coef[i] = sum / a[i][i];
+        }
+        for (int x = 0; x < n; ++x) {
+            const double t = 2.0 * x / std::max(1, n - 1) - 1.0;
+            p[static_cast<std::size_t>(x)] -= coef[0] + coef[1] * t + coef[2] * t * t;
+        }
+        return p;
+    }
+
+    // The amplitude of the profile at one period (a Hann window).
+    double amplitude_at(const std::vector<double>& p, double period) {
+        const int n = static_cast<int>(p.size());
+        double re = 0.0, im = 0.0, w_sum = 0.0;
+        for (int x = 0; x < n; ++x) {
+            const double w = 0.5 - 0.5 * std::cos(2.0 * PI_VALUE * (x + 0.5) / n);
+            const double ph = 2.0 * PI_VALUE * x / period;
+            re += w * p[static_cast<std::size_t>(x)] * std::cos(ph);
+            im -= w * p[static_cast<std::size_t>(x)] * std::sin(ph);
+            w_sum += w;
+        }
+        return 2.0 * std::sqrt(re * re + im * im) / w_sum;
+    }
+
+    Periodic strongest(const std::vector<double>& p) {
+        Periodic out;
+        out.profile = p;
+        for (double period = 12.0; period <= 0.5 * static_cast<double>(p.size()); period += 0.5) {
+            const double a = amplitude_at(p, period);
+            if (a > out.amplitude) {
+                out.amplitude = a;
+                out.period = period;
+            }
+        }
+        return out;
+    }
+
     double rms(const std::vector<double>& v) {
         double s = 0.0;
         for (const double x : v) {
@@ -207,8 +290,8 @@ int main(int argc, char** argv) {
     const int first = keys.count("first") ? std::atoi(keys["first"].c_str()) : 0;
     const std::string tag = keys.count("tag") ? keys["tag"] : prefix;
     const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-    if (R < 2) {
-        std::fprintf(stderr, "count is 2 or more\n");
+    if (R < 1) {
+        std::fprintf(stderr, "count is 1 or more (1: the instruments of scale and period only, no variance)\n");
         return 2;
     }
     std::vector<double> m(pixels, 0.0), m2(pixels, 0.0), bias(pixels, 0.0);
@@ -254,7 +337,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "the reference has another size\n");
         return 2;
     }
-    const double dof = R - 1;
+    const double dof = std::max(1, R - 1);
     // One analysis: the centre is the runs' `_centre` (f < 0) or f x (m - m_finer).
     const auto analyse = [&](const std::string& suffix, const std::string& label, double f) {
     std::vector<double> z(pixels), z0(pixels), diff(pixels), var(pixels), width_run(pixels), bias_mean(pixels);
@@ -264,7 +347,7 @@ int main(int argc, char** argv) {
     long estimated = 0;
     for (std::size_t p = 0; p < pixels; ++p) {
         const double mean = m[p] / R;
-        const double v = std::max(0.0, (m2[p] - R * mean * mean) / (R - 1));
+        const double v = std::max(0.0, (m2[p] - R * mean * mean) / std::max(1, R - 1));
         const double r = pixel_mean(ref, p);
         const double sr2 = (ref_error[3 * p] * ref_error[3 * p] + ref_error[3 * p + 1] * ref_error[3 * p + 1] +
                             ref_error[3 * p + 2] * ref_error[3 * p + 2]) / 9.0;
@@ -466,6 +549,45 @@ int main(int argc, char** argv) {
                             part(low2, 2), part(low2, 2) > 0.0 ? part(low, 2) / part(low2, 2) : 0.0);
             }
             std::printf("\n");
+        }
+        if (keys.count("band") && keys.count("cols") && keys.count("other") && keys.count("other_count")) {
+            const auto range = [&](const std::string& text, int* a, int* b) {
+                std::sscanf(text.c_str(), "%d:%d", a, b);
+            };
+            int y0, y1, x0, x1;
+            range(keys["band"], &y0, &y1);
+            range(keys["cols"], &x0, &x1);
+            const int R3 = std::atoi(keys["other_count"].c_str());
+            std::vector<double> mo(pixels, 0.0);
+            for (int i = 0; i < R3; ++i) {
+                const std::vector<Real> pic = read_npy_f8(keys["other"] + "_b" + std::to_string(i) + ".npy");
+                for (std::size_t p = 0; p < pixels; ++p) {
+                    mo[p] += pixel_mean(pic, p) / R3;
+                }
+            }
+            const std::vector<double> pa = wall_profile(mean_of, width, x0, x1, y0, y1),
+                                      pb = wall_profile(mo, width, x0, x1, y0, y1);
+            const Periodic ta = strongest(pa), tb = strongest(pb);
+            double level = 0.0;
+            for (int y = y0; y < y1; ++y) {
+                for (int x = x0; x < x1; ++x) {
+                    level += mean_of[static_cast<std::size_t>(y * width + x)] / ((y1 - y0) * (x1 - x0));
+                }
+            }
+            std::printf("PERIODIC %s wall rows %d..%d columns %d..%d (mean %.5f): this picture: strongest period %.1f px "
+                        "amplitude %.3e of the mean (%.3e at the other's period); the other (n + 1 or the next count): "
+                        "period %.1f px amplitude %.3e (%.3e at this one's period)\n",
+                        tag.c_str(), y0, y1, x0, x1, level, ta.period, ta.amplitude / level,
+                        amplitude_at(pa, tb.period) / level, tb.period, tb.amplitude / level,
+                        amplitude_at(pb, ta.period) / level);
+            std::vector<Real> prof;
+            for (std::size_t k = 0; k < pa.size(); ++k) {
+                prof.push_back(pa[k]);
+            }
+            for (std::size_t k = 0; k < pb.size(); ++k) {
+                prof.push_back(pb[k]);
+            }
+            write_npy(out + "_profiles.npy", prof, {2, pa.size()});
         }
         std::printf("SCALES %s lowpass_sigma=%g err_lowpass_rms=%.4e err_rest_rms=%.4e err_total_rms=%.4e (over the mean "
                     "of the reference %.5f) moves_lowpass_rms=%s%.4e\n",

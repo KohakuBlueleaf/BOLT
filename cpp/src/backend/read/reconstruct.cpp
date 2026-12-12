@@ -78,6 +78,17 @@ namespace bolt {
                 total += a;
             }
             axes_[p].centre = total > 0.0 ? (1.0 / total) * c : Vec2{};
+            Vec2 lo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()},
+                 hi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max()};
+            for (const Polygon& poly : piece.polygons) {
+                for (const Vec2& v : poly) {
+                    const Vec2 m = metric(v, scale);
+                    lo = {std::min(lo.x, m.x), std::min(lo.y, m.y)};
+                    hi = {std::max(hi.x, m.x), std::max(hi.y, m.y)};
+                }
+            }
+            axes_[p].extent = {hi.x - lo.x, hi.y - lo.y};
+            axes_[p].reach = 0.5 * std::sqrt(piece.area);
         }
         for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
             AxisInfo& info = axes_[p];
@@ -276,38 +287,64 @@ namespace bolt {
         };
         const EntryPiece& own = entries_.pieces[static_cast<std::size_t>(piece)];
         const Vec2 scale = scale_of(geometry_.faces[static_cast<std::size_t>(own.face)]);
-        const AxisInfo& info = axes_[static_cast<std::size_t>(piece)];
-        const Vec2 delta = metric(st, scale) - info.centre;
-        // The value of square k at the point's position: the convex combination of the pieces, and at a
-        // part's edge (no neighbour on the side the point lies toward) the continuation along that axis.
+        // The nodal function of piece q in square k at the point: u_q + g_q . (x - c_q), the slope per axis
+        // from the neighbours along it, limited (see EdgeMode).
+        const auto nodal = [&](int q, int k) {
+            const EntryGroup g = group(q);
+            const AxisInfo& a = axes_[static_cast<std::size_t>(q)];
+            const Colour u = at(g.first + k);
+            const Vec2 offset = metric(st, scale) - a.centre;
+            Colour slope[2];
+            Colour bound[2];
+            for (int axis = 0; axis < 2; ++axis) {
+                const bool have_lo = a.lo[axis] >= 0 && a.d_lo[axis] > 0.0 && group(a.lo[axis]).count == K * K;
+                const bool have_hi = a.hi[axis] >= 0 && a.d_hi[axis] > 0.0 && group(a.hi[axis]).count == K * K;
+                Colour u_lo = u, u_hi = u;
+                if (have_lo) {
+                    u_lo = at(group(a.lo[axis]).first + k);
+                }
+                if (have_hi) {
+                    u_hi = at(group(a.hi[axis]).first + k);
+                }
+                if (have_lo && have_hi) {
+                    slope[axis] = (1.0 / (a.d_lo[axis] + a.d_hi[axis])) * (u_hi - u_lo);
+                } else if (have_lo) {
+                    slope[axis] = (1.0 / a.d_lo[axis]) * (u - u_lo);
+                } else if (have_hi) {
+                    slope[axis] = (1.0 / a.d_hi[axis]) * (u_hi - u);
+                }
+                const Real r = 0.5 * (axis == 0 ? a.extent.x : a.extent.y) + a.reach;
+                const Colour m{std::max(std::fabs(u.x - u_lo.x), std::fabs(u.x - u_hi.x)),
+                               std::max(std::fabs(u.y - u_lo.y), std::fabs(u.y - u_hi.y)),
+                               std::max(std::fabs(u.z - u_lo.z), std::fabs(u.z - u_hi.z))};
+                bound[axis] = r * Colour{1.0, 1.0, 1.0};
+                // The slope's largest excursion on the reach, limited by the largest neighbour difference.
+                for (int ch = 0; ch < 3; ++ch) {
+                    const Real excursion = std::fabs(slope[axis][ch]) * r;
+                    if (excursion > m[ch]) {
+                        const Real keep = excursion > 0.0 ? m[ch] / excursion : Real(0.0);
+                        (ch == 0 ? slope[axis].x : ch == 1 ? slope[axis].y : slope[axis].z) *= keep;
+                    }
+                }
+            }
+            // Non-negative: the two axes' excursions together stay within u_q.
+            Colour result = u;
+            for (int ch = 0; ch < 3; ++ch) {
+                const Real total = std::fabs(slope[0][ch]) * bound[0][ch] + std::fabs(slope[1][ch]) * bound[1][ch];
+                Real keep = total > u[ch] ? (total > 0.0 ? std::max<Real>(0.0, u[ch]) / total : Real(0.0)) : Real(1.0);
+                const Real delta = keep * (slope[0][ch] * offset.x + slope[1][ch] * offset.y);
+                (ch == 0 ? result.x : ch == 1 ? result.y : result.z) += delta;
+            }
+            return result;
+        };
+        // The value of square k at the point's position: with linear precision (EXTRAPOLATED) the weighted
+        // sum of the pieces' nodal functions; HELD the convex combination of their values.
         const auto at_square = [&](int k) {
             Colour v{};
             for (const auto& [q, psi] : position) {
                 const EntryGroup g = group(q);
                 if (g.count == K * K) {
-                    v = v + (psi / total) * at(g.first + k);
-                }
-            }
-            if (edge == EdgeMode::EXTRAPOLATED) {
-                const EntryGroup own_group = group(piece);
-                if (own_group.count == K * K) {
-                    const Colour u0 = at(own_group.first + k);
-                    for (int axis = 0; axis < 2; ++axis) {
-                        const Real d = axis == 0 ? delta.x : delta.y;
-                        int opposite = -1;
-                        Real spacing = 0.0;
-                        if (d < 0.0 && info.lo[axis] < 0 && info.hi[axis] >= 0) {
-                            opposite = info.hi[axis];
-                            spacing = info.d_hi[axis];
-                        } else if (d > 0.0 && info.hi[axis] < 0 && info.lo[axis] >= 0) {
-                            opposite = info.lo[axis];
-                            spacing = info.d_lo[axis];
-                        }
-                        const EntryGroup og = opposite >= 0 ? group(opposite) : EntryGroup{};
-                        if (opposite >= 0 && og.count == K * K && spacing > 0.0) {
-                            v = v + (extrapolated(u0, at(og.first + k), spacing, std::fabs(d)) - u0);
-                        }
-                    }
+                    v = v + (psi / total) * (edge == EdgeMode::EXTRAPOLATED ? nodal(q, k) : at(g.first + k));
                 }
             }
             return v;

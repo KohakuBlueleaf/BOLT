@@ -1883,7 +1883,7 @@ configuration, a width; the test is statistical (formulation 9.4).
   SCALE: `m - r` split into its Gaussian low-pass part (`lowpass=` pixels, default 4: what no filter repairs) and the rest, the rms of
   each over the mean (`SCALES`, `_lowpass`, `_rest`). (b) WHAT MOVES WITH THE DISCRETISATION, with no reference: two pictures of the
   same scene at slightly different discretisations (`other=`: n and n + 1, a pencil count and the next): the low-pass rms of their
-  difference over the mean (`_moves`): structure of ours moves, the scene's does not. (c) THE ORDER: the low-pass error at n and 2n
+  difference over the mean (`_moves`): structure of ours moves, the scene's does not. (b2) THE PERIODIC PART (`band=`, `cols=`, `other=`): along a wall the profile of the picture at n and at n + 1: its strongest period and amplitude; the structure of ours has the period of the elements, which moves with n (`PERIODIC`). (c) THE ORDER: the low-pass error at n and 2n
   and its ratio (2 first order, 4 second), for the pixels within `edge_px` of a change of the cell met first (a part's edge) and the
   rest (`ORDER`). (e) ERROR AGAINST COST BESIDE PATH TRACING (`read_table`): per picture its cost (`_cost.txt`: line segments of the
   frame and of the read, geometric operations, multiply-adds, their combined count) and its low-pass and high-pass error against the
@@ -2018,27 +2018,24 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    The light the relation landed on a side of squares is leaving light, read as a row item on the kind's product
    `leaving_landed` (5.5): the landed radiance of the square the line leaves in, ONE VALUE A SQUARE (first order in
    direction); the read evaluates it as any named product's item (no line of its own).
-4. **The reconstruction (9.3).** The value of a field at a reading line is the convex combination of the values (radiances)
-   of the entries around it, in position and in direction: in position the pieces of the same part within the reach of the
-   entry's piece (its neighbours and theirs, `CellEntries::neighbours`, never across a part's boundary) with the weight
-   `psi_q = max(0, 1 - d_q / h_q)` (`d_q` the distance of the point to the piece `q`, `h_q` half the side of the square of its
-   area; the weights are `psi_q` over their sum: 1 inside a piece beyond its neighbours' reach, 1/2 and 1/2 on the border of two
-   equal pieces, continuous across borders); in direction the bilinear tent of the cell's `K x K` squares in the square
-   coordinates of the direction. INSIDE a part this is continuous and second order. At a part's EDGE (a piece with no neighbour
-   on the side the point lies toward: a room's corner, an object's edge; and the hemisphere's edge in direction) the nearest
-   value held would be first order, exactly where the light varies fastest (a red and blue pair along every corner in the
-   difference): the default continues linearly from the two values nearest the edge along that axis, `u = u_0 + g (x - x_0)`,
-   `g = (u_0 - u_1) / h`, limited to `[0, u_0 + |u_0 - u_1|]` (non-negative, no new extreme beyond one more step of the
-   difference), second order there; never across parts (a real discontinuity). `recon=` is 1 (this, the default), 0 (one value an
-   entry) or 2 (the edge held, for comparison). The function serves the in-entry rows, the out-field of a cell a line ends on and
-   the direction squares; it does NOT serve the formula kind's rows (their reconstruction over patches is the kind's own and is
-   held at a connected surface's edge) nor a medium's boxes (the kind's). When a cell gives the named product `slopes` (the
-   limited slope of each patch's leaving radiosity by axis, 5.5), the read of a patch will use the cell's slopes for the linear term,
-   the same slopes the solve was corrected with; the product is not on main yet, and until it is the differences above are used. The weights are not negative, sum to one, keep a
-   constant a constant and read no value above the largest. The reading line of an in-entry `j` of a row is the line from the
-   event's point along the centre of its direction square to the face of its piece, moved to the nearest point of the piece
-   when it meets the face's plane elsewhere. A line that ends on a face reads at its own point and direction. The
-   reconstruction changes the read's own term only.
+4. **The reconstruction (9.3), with linear precision.** The value of a field at a reading line is
+   `u(x) = sum_q phi_q(x) (u_q + g_q . (x - c_q))`, `phi_q = psi_q / sum psi`, over the entry's piece and the pieces of the same
+   part near it (its neighbours and theirs, `CellEntries::neighbours`, never across a part's boundary), `psi_q = max(0, 1 - d_q / h_q)`
+   (`d_q` the distance of the point to the piece `q`, `h_q` half the side of the square of its area), `c_q` the piece's centre and
+   `u_q` the entry's radiance; `g_q` its slope, per axis of the face from the neighbours found along it (the centres' line, the longest
+   shared edge): centred where both exist, one-sided where one is missing (a part's EDGE: a room's corner, an object's edge), 0 where
+   none, LIMITED so that `q`'s nodal function stays in `[0, u_q + max |u_q - u_neighbour|]` on the reach of `psi_q` (per axis by the
+   neighbour difference, the axes together by `u_q`). The weights alone (a convex combination) read an exactly linear field with an error
+   that is periodic with the pieces (0.083 of the difference of two neighbours at a quarter of a piece with this `psi`): a FIRST-order
+   ripple over every surface with a gradient; the nodal form is exact for every linear field (`sum phi = 1`), continuous, second order,
+   non-negative, and a jump is cut by the limiter; the one-sided slope is what continues the field linearly at a part's edge, where the
+   held nearest value was first order exactly where the light varies fastest. In direction the bilinear tent between the squares'
+   centres has linear precision and is kept (the product of the two); at the hemisphere's edge it continues linearly from the two nearest
+   squares, limited the same way. `recon=` is 1 (this, the default), 0 (one value an entry) or 2 (the earlier convex weights with the edge
+   held, for comparison). It serves the in-entry rows, the out-field of a cell a line ends on and the direction squares; it does NOT serve the
+   formula kind's rows (their reconstruction over patches is the kind's own and carries its own ripple: the camera's receiver adds weight x
+   value for ANY named product's unknowns, so the kind's `slopes` product, with the weights `phi_r (x - c_r)`, is read by the same row) nor a
+   medium's boxes (the kind's). The reconstruction changes the read's own term only.
 5. **No random number of the pencil.** In the default path the lines walked a pixel are the chains' (the lines an answer gives),
    the connections of a source with no map and no deposit, and, for an event with no row, the fallback's lattice; the output
    counts each, per pixel, beside the row entries a pixel.

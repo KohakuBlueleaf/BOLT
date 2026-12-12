@@ -44,12 +44,16 @@ namespace bolt {
         // piece and its neighbours' neighbours.
         void weights(bool in, int piece, Vec2 st, Vec2 sq, std::vector<Term>* out) const;
 
-        // How the reconstruction ends at a part's edge: HELD takes the nearest value (the convex
-        // combination of `weights`: first order there), EXTRAPOLATED continues linearly from the two
-        // values nearest the edge along that axis, u = u_0 + g (x - x_0), g = (u_0 - u_1) / h,
-        // limited to [0, u_0 + |u_0 - u_1|] (second order there, never across parts: where a piece has
-        // no neighbour on a side the part ends). The same along the direction squares at the
-        // hemisphere's edge. Inside a part the two are the same.
+        // The form of the reconstruction. EXTRAPOLATED (the default) is the one with linear precision:
+        //   u(x) = sum_q phi_q(x) (u_q + g_q . (x - c_q)),   phi_q = psi_q / sum psi,
+        // g_q the slope over q's neighbours of the same part in the face's two coordinates (per axis,
+        // from the neighbours found along it: centred where both exist, one-sided where one is
+        // missing, 0 where none: a part's edge; never across parts), limited so that q's nodal function
+        // stays in [0, u_q + max |u_q - u_neighbour|] on the reach of psi_q: exact for every linear
+        // field, continuous, second order, non-negative; a jump is cut by the limiter. In direction the
+        // bilinear tent between the squares' centres has linear precision; at the hemisphere's edge it
+        // continues linearly from the two nearest squares, limited the same way. HELD is the earlier
+        // form (the convex weights alone, the nearest value at an edge), for comparison.
         enum class EdgeMode { HELD, EXTRAPOLATED };
 
         // The value at the reading line (face coordinates `st`, square point `sq`, around `piece`),
@@ -74,6 +78,10 @@ namespace bolt {
             int lo[2] = {-1, -1}, hi[2] = {-1, -1};
             Real d_lo[2] = {0, 0}, d_hi[2] = {0, 0};
             Vec2 centre{};
+            // The piece's extent along the two axes (in lengths) and half the side of the square of its
+            // area: the reach of its weight beyond its polygon.
+            Vec2 extent{};
+            Real reach = 0.0;
         };
         std::vector<AxisInfo> axes_;
         const CellGeometry& geometry_;
