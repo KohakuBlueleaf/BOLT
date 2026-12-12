@@ -804,6 +804,36 @@ namespace bolt {
             };
             cell.abilities.flags &= ~(1u << static_cast<unsigned>(Ability::PASSES_UNCHANGED));
         }
+        // The density of the event's field-law line toward a direction (the read's gather asks it at an
+        // integrating event): the kind's kernel is the field-law part of the response (the diffuse term of
+        // a Lambert or rough surface, the phase function of a collision) as a weighted density, which is
+        // what the field-law line draws, times what the line carried into the event. Known only where the
+        // wide density part of the event is that line alone (a wide specular lobe is another line whose
+        // density the kernel does not hold: the read takes the cell's lines then).
+        {
+            const RayPart whole = cell.rays;
+            cell.rays.density = [base, whole](const Handle& h, Vec3 w) {
+                LawDensity out;
+                if (h.collision) {
+                    out.known = true;
+                    out.value = whole.kernel(h, Toward{false, w}).value;
+                    return out;
+                }
+                const int n = h.lines;
+                if (n >= 0) {
+                    const detail::LawSplit split = detail::split_law(base, h, n);
+                    for (const int t : split.density) {
+                        const bool narrow = t < 32 && ((h.narrow >> static_cast<unsigned>(t)) & 1u) != 0;
+                        if (!narrow && t != n) {
+                            return out;
+                        }
+                    }
+                }
+                out.known = true;
+                out.value = h.carried * base.kernel(h, Toward{false, w}).value;
+                return out;
+            };
+        }
         cell.declaration.gives = Gives::BOTH;
         // The emitters of the region are the `e` of the kind's equation (EXT-SYS) where every
         // surface that emits is a uniform side (the field form holds the whole source). They are

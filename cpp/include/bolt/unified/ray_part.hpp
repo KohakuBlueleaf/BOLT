@@ -200,6 +200,17 @@ namespace bolt {
         LineSegment leaving;
     };
 
+    // The field-law line of an event, as a density over directions (docs/implementation.md 7.1,
+    // the read's gather): `value` is the density with which the line draws a direction (per unit
+    // solid angle) times the weight the line carries there, a channel each, per unit weight of the
+    // arriving line, so that `value` x dOmega summed over the directions is the mass the field-law
+    // line stands for. `known` is false where the cell cannot say (the answer is then not a
+    // density the read may use; the read takes the cell's lines instead: no refusal).
+    struct LawDensity {
+        bool known = false;
+        Colour value{};
+    };
+
     // One of the leaving lines of a private unknown (RayPart::leaving): where it starts (a
     // point of the unknown's support, cell frame), its unit direction, its weight per unit of
     // the unknown, and the record with which the cell answers it as a LEAVE line from that
@@ -235,6 +246,11 @@ namespace bolt {
         // ray form of the unknown's exit. A cell that has private unknowns and leaves this
         // empty exits by its tables alone (field out only): legal, and said in its declaration.
         std::function<LeavingDraw(const Unknown& unknown, int i, int n, Vec2 u)> leaving;
+
+        // The density of the event's field-law line (the line `line(handle, n, u)` with n the
+        // number of lines the answer gave) toward a unit direction (the cell's frame): the
+        // question the gather of the read puts at an integrating event. Empty: the cell cannot say.
+        std::function<LawDensity(const Handle&, Vec3)> density;
 
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.
         bool present() const { return static_cast<bool>(answer); }
