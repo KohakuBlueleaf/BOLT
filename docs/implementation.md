@@ -2352,8 +2352,7 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
      depth. Where a neighbouring bin's centre map disagrees about `x` (one sees it, one does not), take each centre's
      signed angle to its map's edge (the `share` form's `theta`, positive where that map sees `x`, negative where not)
      and, in the bin's own plane, the linear field through its centre and its neighbours' centres (the least-squares
-     slope of the differences, the least-norm slope where the neighbours do not span the plane: a bin at the lamp's
-     border); the bin's `v_k` is the area of its triangle where that field is positive over its area. Where a centre's
+     slope of the differences, of at least two neighbours that span the plane); the bin's `v_k` is the area of its triangle where that field is positive over its area. Where a centre's
      angle is the same linear function of the lamp point, as it is for one straight edge (it is `theta + kappa delta`
      above), the border is the true one: EXACT for one straight edge across a bin and its neighbours, whatever the
      blocker's depth. The model is one linear field a bin (not continuous across bins); its error is the edge's
