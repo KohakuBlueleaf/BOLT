@@ -3183,7 +3183,11 @@ index.
 
 **Inside.** A line that has entered a body is inside it until it leaves by a refraction;
 over each of its segments inside it takes the Beer-Lambert factor `exp(-sigma l)` of the
-body's volume (a glass reflected from inside stays inside).
+body's volume (a glass reflected from inside stays inside). In the cells the same factor is taken
+over the WHOLE path inside the body, cell after cell: a line inside the body (it entered by a face
+at a point of the body's cross-section there, or left a transmitting surface toward its inside)
+takes `exp(-sigma l)` for its path `l` in the cell when it passes out by a face, and the surface
+it meets takes it for the path since it entered or started in that cell.
 
 **The direct light.** A shadow ray does not pass a sharp surface (section 11): the light that a
 glass body carries to a smoothing event is found by the line that leaves that event and passes

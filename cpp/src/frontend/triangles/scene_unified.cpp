@@ -75,7 +75,8 @@ namespace bolt {
             // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
             const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n, cell_K,
                                         blocked_sets(meshes, r), tolerance,
-                                        refusal.empty() ? nullptr : medium_of[c]);
+                                        refusal.empty() ? nullptr : medium_of[c],
+                                        body_sections(*scene, meshes, r));
             if (refusal.empty()) {
                 out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c],
                                                  kind.lattice, medium_of[c]));

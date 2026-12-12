@@ -14,6 +14,7 @@
 #include "surface_event.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/geometry/region.hpp"
+#include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/material/medium.hpp"
 
@@ -131,6 +132,10 @@ namespace bolt {
         RegionContent content;
         std::shared_ptr<const EmitterSet> emitters;
         std::optional<MediumLaw> medium;
+        // By face, the sections of the glass bodies that reach it (a line entering inside one
+        // is inside that body); whether any face has one.
+        std::vector<std::vector<BodySection>> bodies;
+        bool has_bodies = false;
         std::uint64_t id = 0;
 
         // The pieces of a dielectric are met from both sides (the back of a closed mesh is its
@@ -166,7 +171,8 @@ namespace bolt {
         }
 
         Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin,
-              CellGeometry geometry, Real tolerance, const Medium* in_region)
+              CellGeometry geometry, Real tolerance, const Medium* in_region,
+              std::vector<std::vector<BodySection>> in_bodies)
             : scene(std::move(s)),
               content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance,
                       partial_pieces(*scene, pieces), cover_function(scene, origin)),
@@ -174,7 +180,46 @@ namespace bolt {
               medium(in_region ? std::optional<MediumLaw>(medium_law(*in_region,
                                                                      content.geometry().K))
                                : std::nullopt),
-              id(content_id(*scene, content, medium)) {}
+              bodies(std::move(in_bodies)),
+              id(content_id(*scene, content, medium)) {
+            for (const std::vector<BodySection>& face : bodies) {
+                has_bodies = has_bodies || !face.empty();
+            }
+        }
+
+        // The material of the glass body the line is inside at its start, or -1: a line that
+        // enters inside the section of a body is inside it; a line that leaves a transmitting
+        // surface toward its back (the side of the closed mesh's inside) is inside the body that
+        // surface bounds, reflected from inside or refracted in.
+        int body_at_start(const Line& line) const {
+            switch (line.start) {
+                case Line::Start::ENTER:
+                    if (line.face >= 0 && static_cast<std::size_t>(line.face) < bodies.size()) {
+                        for (const BodySection& b : bodies[static_cast<std::size_t>(line.face)]) {
+                            for (const Polygon& poly : b.section) {
+                                if (inside_margin(poly, line.st) > 0.0) {
+                                    return b.material;
+                                }
+                            }
+                        }
+                    }
+                    return -1;
+                case Line::Start::LEAVE:
+                    if (!is_scatter(line.handle)) {
+                        const Piece& pc =
+                            content.pieces()[static_cast<std::size_t>(piece_of(line.handle))];
+                        if (transmits(surface_kind(
+                                scene->materials[static_cast<std::size_t>(pc.material)])) &&
+                            dot(line.direction, pc.frame.m) < 0.0) {
+                            return pc.material;
+                        }
+                    }
+                    return -1;
+                case Line::Start::INSIDE:
+                    return -1;
+            }
+            return -1;
+        }
 
         // The first meeting of the line and what the cell answers to it.
         Answer answer(const Line& line) const {
@@ -232,6 +277,16 @@ namespace bolt {
                     a.point = m.point;
                     a.direction = line.direction;
                     a.weight = line.weight;
+                    // A line inside a glass body takes the body's volume along its path in
+                    // this cell (a surface it meets takes the same factor over the same
+                    // path: the whole path inside the body is attenuated, cell after cell).
+                    if (has_bodies || line.start == Line::Start::LEAVE) {
+                        const int body = body_at_start(line);
+                        if (body >= 0) {
+                            a.weight = a.weight * volume_factor(
+                                scene->materials[static_cast<std::size_t>(body)], m.distance);
+                        }
+                    }
                     return a;
                 case Meeting::Kind::SURFACE:
                     break;
@@ -270,7 +325,7 @@ namespace bolt {
         parts_ = std::make_shared<const Parts>(
             scene, pieces, origin,
             region_geometry(r, origin, n, K, std::move(blocked), footprints(pieces, r)),
-            plane_tolerance, medium);
+            plane_tolerance, medium, std::move(bodies));
     }
 
     int TriangleRegion::piece_count() const {
@@ -289,8 +344,9 @@ namespace bolt {
 
         c.abilities.set(Ability::LENDS_TRIANGLES);
         // A line the cell does not meet passes unchanged unless a medium fills the region (it
-        // takes weight off the line and scatters it): then the cell is a meeting at its face.
-        if (!p->medium) {
+        // takes weight off the line and scatters it) or a glass body reaches a face (its
+        // volume takes weight off a line inside it): then the cell is a meeting at its face.
+        if (!p->medium && !p->has_bodies) {
             c.abilities.set(Ability::PASSES_UNCHANGED);
         }
         for (std::size_t i = 0; i < p->content.pieces().size(); ++i) {
