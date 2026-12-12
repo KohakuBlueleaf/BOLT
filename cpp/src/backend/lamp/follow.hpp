@@ -90,6 +90,7 @@ namespace bolt {
             // mixed line stays in the cell of that event until it leaves it; the tally
             // follows it on, `held` saying it has not left that cell yet.
             bool mixed = false, held = false;
+            enum class First { NONE, WORLD_IN, HOME_OUT } first = First::NONE;
             // The tally's label of a particle: the share of its weight that is FIELD (the rest
             // is RAY), and whether it took a field-law line in the visit of the cell it is in;
             // the share of its weight that is still the lamp end's (the source's light that
@@ -152,6 +153,7 @@ namespace bolt {
         };
 
         struct HomeExit : ExitRecord {
+            bool turns = false;
             Vec3 pass_from{};
         };
 
@@ -279,7 +281,16 @@ namespace bolt {
         // lines that are mixed, and by out-entry the first exit from the cell of a line's
         // first field-law line.
         struct TallyArrays {
-            std::vector<Colour> before, after, first;
+            std::vector<Colour> before, after, first, physical;
+            Colour world{}, miss{}, unmapped{};
+            void crossing(int g, Colour weight) {
+                if (g < 0) {
+                    unmapped = unmapped + weight;
+                } else {
+                    Colour& item = physical.at(static_cast<std::size_t>(g));
+                    item = item + weight;
+                }
+            }
             // By the particle's state: FIELD and RAY (see ParticleTally).
             std::vector<Colour> field, ray;
             // By out-entry, the four blocks of the visits the particle left the cell by (see

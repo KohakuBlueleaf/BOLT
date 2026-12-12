@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/backend/carry/goes_on.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
 #include "bolt/backend/carry/walk.hpp"
 #include "bolt/frontend/triangles/guard.hpp"
@@ -226,6 +227,86 @@ namespace {
         return c;
     }
 
+    // A connected smooth sample reaches a partly covered sheet. The straight
+    // child is covered by the existing connection, its near-collinear sibling
+    // is not. The emitter returns the weight it received, so both bookkeeping
+    // errors can be distinguished from the correct answer of 1/4.
+    void check_sheet() {
+        expect(!sharp_split(1, 0, 0) && !sharp_split(5, 4, 0) && !sharp_split(5, 4, 4) &&
+                   sharp_split(6, 4, 0) && sharp_split(6, 4, 1) && !sharp_split(6, 4, 2) &&
+                   !sharp_split(2, 0, 2),
+               "only multiple non-lattice ray branches are sampling candidates");
+        for (bool reverse : {false, true}) {
+            UnifiedCell c = box_cell({-1, -1, -1}, {1, 1, 1});
+            const Real co = std::cos(0.43), si = std::sin(0.43);
+            c.placement.axis = {Vec3{co, si, 0}, Vec3{-si, co, 0}, Vec3{0, 0, 1}};
+            c.source.toward = [](Vec3, Vec2) { return SourceToward{}; };
+            c.rays.kernel = [](const Handle&, const Toward&) { return KernelValue{}; };
+            Vec3 incoming{};
+            bool preserved = false;
+            c.rays.answer = [&](const Line& l, Receiver&) {
+                Answer a;
+                if (l.start == Line::Start::INSIDE) {
+                    a.kind = Answer::Kind::EVENT;
+                    a.handle.word[0] = 1;
+                    a.lines = 0;
+                } else if (l.handle.word[0] == 1) {
+                    incoming = l.direction;
+                    a.kind = Answer::Kind::EVENT;
+                    a.handle.word[0] = 2;
+                    a.lines = 2;
+                } else {
+                    a.kind = Answer::Kind::EMIT;
+                    a.radiance = l.weight;
+                    if (l.weight.x == 0.75) {
+                        preserved = continues_straight(l, incoming);
+                    }
+                }
+                return a;
+            };
+            c.rays.line = [&](const Handle& h, int i, Vec2) {
+                if (h.word[0] == 1) {
+                    return LineDraw{{}, {1, 0, 0}, {1, 1, 1}};
+                }
+                if (i == 2) {
+                    return LineDraw{};
+                }
+                if (i == static_cast<int>(reverse)) {
+                    return LineDraw{{}, incoming, {0.75, 0.75, 0.75}};
+                }
+                Vec3 turned = incoming;
+                turned.y += 8 * std::numeric_limits<Real>::epsilon();
+                return LineDraw{{}, turned, {0.25, 0.25, 0.25}};
+            };
+            CarryCamera cam;
+            cam.width = cam.height = 1;
+            Ledger ledger;
+            const Colour L = carry_sample(Carrier({&c}), cam, 0, 0, 0, {4, 8, 1}, &ledger);
+            expect(preserved && ledger.emitted.x == 1 && ledger.events == 2 &&
+                       L.x == 0.25 && L.y == 0.25 && L.z == 0.25,
+                   reverse ? "rotated sheet: tiny turn first, straight sibling stays connected"
+                           : "rotated sheet: straight first, tiny turn counts its emitter");
+            // Force p=1/2 on the turned sibling only. Retained samples must
+            // contribute exactly twice the enumerated value, with the original
+            // (not reweighted) throughput accounted for by the walk ledger.
+            const Carrier carrier({&c});
+            Ledger raw, sampled;
+            const Colour exact = carry_sample(carrier, cam, 0, 0, 0, {4, 8, 1, 0}, &raw);
+            constexpr int n = 4096;
+            int hits = 0;
+            for (int s = 0; s < n; ++s) {
+                const Colour v = carry_sample(carrier, cam, 0, 0, s, {4, 8, 1, 0.5}, &sampled);
+                if (v.x == 2 * exact.x && v.y == v.x && v.z == v.x) {
+                    ++hits;
+                }
+            }
+            expect(exact.x == 0.25 && raw.branch_trials == 0 && sampled.branch_trials == n &&
+                       hits + sampled.branch_skips == n && std::abs(hits - n/2) <= 6 * std::sqrt(n * 0.25) &&
+                       sampled.sampled_out.x == 0.25 * sampled.branch_skips && sampled.out().x == n,
+                   "sampled sheet: half-survival, compensated RGB, skipped weight closes without absorption");
+        }
+    }
+
     void check_carrier() {
         std::printf("the carrier\n");
         const Real eps = numerics().check_legal_round;
@@ -395,6 +476,7 @@ int main(int argc, char** argv) {
     std::printf("check_carry %d x %d, %d samples\n", w, h, samples);
 
     check_carrier();
+    check_sheet();
     check_table();
 
     std::printf("against the path tracer's picture of the scene\n");

@@ -4,13 +4,14 @@
 // point's solid angle or area times the strength and the law), and the first meeting of
 // every line comes from the map; from the first meeting on everything is as without it.
 //
-// For every scene and light, three lamp sides on the same lattice:
+// For every scene and light, compare the same shifted and bordered lattice:
 //   today   the lattice's lines as the cell's own lines, walked from the origin (the
 //           ordinary lamp side: the cell given a source whose `emit` is the lattice);
 //   LINES   pencil_first = LINES (the map by lines, then the walk from the first meeting);
 //   RASTER  pencil_first = RASTER.
 // (a) THE IDENTITY: LINES against today: S, laid_in, the ledger's weights and the channels
-//     bit for bit (the same lines, the same keys, the same answers).
+//     bit for bit with point deposits on both sides. The separate RASTER/LINES
+//     comparison retains full pencil footprints.
 // (b) RASTER against LINES: S, laid_in and the ledger equal to the bit when the map reports
 //     no lattice point as tied or in the band of an edge; otherwise the sum of |dS| over the
 //     entries is within twice the power of the lattice points that differ (the two maps
@@ -24,7 +25,7 @@
 // corner room with each of the empty space's point, spot and directional sources, and the
 // triangle scene `steps` with a point light.
 // (e) The frame: the lamp end's stage with the pencil in each mode (room_point): its row of the
-//     cost table gains the map's counts, product::LIGHT_MAPS is made, and its S is the direct
+//     cost table gains the map's counts, product::LAMP_MAPS is made, and its S is the direct
 //     call's, bit for bit.
 // Usage: check_lamp_pencil
 #include <algorithm>
@@ -88,9 +89,10 @@ namespace {
     // The cell `light` given, as its lines, the lattice of the description (the ordinary lamp
     // side then walks them: "today"). Lines beyond the lattice carry no power.
     std::vector<UnifiedCell> with_lattice_lines(const std::vector<UnifiedCell>& cells, int light,
-                                                const PencilDescription& d, Real* power) {
+                                                const PencilDescription& d, const Pencil& pencil,
+                                                Real* power) {
         std::vector<UnifiedCell> out = cells;
-        const Pencil pencil = make_pencil(d);
+        const Colour scale = pencil_power_scale(d, pencil);
         struct Ln {
             Vec3 o, d;
             Colour w;
@@ -100,7 +102,8 @@ namespace {
         for (const PencilView& v : pencil.views) {
             for (int j = 0; j < v.height; ++j) {
                 for (int i = 0; i < v.width; ++i) {
-                    const Colour w = pencil_point_power(d, v, i, j);
+                    const Colour raw = pencil_point_power(d, v, i, j);
+                    const Colour w{raw.x * scale.x, raw.y * scale.y, raw.z * scale.z};
                     lines->push_back({v.start(i, j), v.direction(i, j), w});
                     sum = sum + w;
                 }
@@ -165,8 +168,6 @@ namespace {
                         : d.shape == PencilDescription::Shape::CONE ? "cone" : "parallel",
                     d.size, d.size, make_pencil(d).views.size());
         Real lattice_power = 0.0;
-        const std::vector<UnifiedCell> today_cells =
-            with_lattice_lines(bound.cells, bound.light, d, &lattice_power);
         const auto carrier_of = [](const std::vector<UnifiedCell>& cells) {
             std::vector<const UnifiedCell*> p;
             for (const UnifiedCell& c : cells) {
@@ -174,11 +175,12 @@ namespace {
             }
             return Carrier(p);
         };
-        const Carrier today_carrier = carrier_of(today_cells);
         const Carrier pencil_carrier = carrier_of(bound.cells);
         // The lines of the run: the cell's share of them (by power) holds the lattice, so
         // that today's lines are all of its points.
-        const long lattice = static_cast<long>(make_pencil(d).lattice_points());
+        PencilDescription bordered = d;
+        bordered.border = true;
+        const long lattice = static_cast<long>(make_pencil(bordered).lattice_points());
         Real all_power = 0.0;
         for (const UnifiedCell& c : bound.cells) {
             all_power += tot(c.source.bounds.power);
@@ -188,18 +190,42 @@ namespace {
                                                          own_power)) + 1;
         const LampPencil lp{bound.light, d};
 
-        const LampSide today =
-            lamp_side(today_carrier, bound.scene, counts_for(points, PencilFirst::OFF));
         const LampSide lines =
             lamp_side(pencil_carrier, bound.scene, counts_for(points, PencilFirst::LINES), {lp});
+        // Replay the same keyed, shifted lattice as ordinary emitted lines. The
+        // reference walk uses neither map hits nor precomputed crossings.
+        const Pencil& emitted = lines.light_maps.at(0).map.pencil;
+        expect(static_cast<long>(emitted.lattice_points()) == lattice, name + ": bordered lattice size");
+        const std::vector<UnifiedCell> today_cells =
+            with_lattice_lines(bound.cells, bound.light, d, emitted, &lattice_power);
+        const Carrier today_carrier = carrier_of(today_cells);
+        const LampSide today =
+            lamp_side(today_carrier, bound.scene, counts_for(points, PencilFirst::OFF));
         const LampSide raster =
             lamp_side(pencil_carrier, bound.scene, counts_for(points, PencilFirst::RASTER), {lp});
 
-        // (a) the identity of LINES with today
-        expect(same_bits(lines.S, today.S) && same_bits(lines.laid_in, today.laid_in) &&
+        // (a) The OFF source emits points, not pencil cells. A grid may
+        // legitimately distribute a finite beam across several row entries.
+        // Run a second LINES walk with point receivers for this comparison.
+        auto point_cells = bound.cells;
+        for (UnifiedCell& cell : point_cells) {
+            if (cell.rays.answer) {
+                cell.rays.answer = [answer = cell.rays.answer](Line l, Receiver& row) {
+                    l.beam_u = l.beam_v = l.beam_growth_u = l.beam_growth_v = Vec3{};
+                    return answer(l, row);
+                };
+            }
+        }
+        const Carrier point_carrier = carrier_of(point_cells);
+        const LampSide point = lamp_side(point_carrier, bound.scene, counts_for(points, PencilFirst::LINES), {lp});
+        expect(same_bits(point.S, today.S) && same_bits(point.laid_in, today.laid_in) &&
+                   same_ledger(point.ledger, today.ledger) && same_sequences(point.sequences, today.sequences),
+               name + ": LINES with point receivers matches the ordinary walk bit for bit");
+        // A footprint may redistribute rows, not change which lines landed or their power.
+        expect(same_bits(lines.laid_in, today.laid_in) &&
                    same_ledger(lines.ledger, today.ledger) &&
                    same_sequences(lines.sequences, today.sequences),
-               name + ": the map by lines: S, laid_in, the ledger and the channels are today's, bit for bit");
+               name + ": finite beams preserve laid_in, ledger and channels bit for bit");
         Real worst = 0.0;
         long s_differs = 0;
         for (std::size_t u = 0; u < lines.S.size(); ++u) {
@@ -207,7 +233,7 @@ namespace {
             worst = std::max(worst, dd);
             s_differs += dd > 0.0 ? 1 : 0;
         }
-        std::printf("    LINES against today: S differs at %ld entries (worst %.3e of %.4e), laid_in %s, "
+        std::printf("    finite beam against point: S differs at %ld entries (worst %.3e of %.4e), laid_in %s, "
                     "ledger %s, channels %s; events %ld and %ld, steps %ld and %ld, cut %.3e and %.3e, "
                     "absorbed %.6g and %.6g, sink %.6g and %.6g\n",
                     s_differs, worst, tot(today.ledger.s_power()),
@@ -401,7 +427,8 @@ namespace {
             const Carrier carrier(b.pointers());
             const int light = static_cast<int>(b.cells.size()) - 1;
             const LampCounts lamp = counts_for(300000, first);
-            const LampSide direct = lamp_side(carrier, b.scene, lamp, {LampPencil{light, d}});
+            const LampSide direct = lamp_side(carrier, b.scene, lamp, {LampPencil{light, d}},
+                                              nullptr, &b.operators.spread, &b.operators.fine);
             // The frame.
             Arrangement a = make_arrangement("room_point", 8, 8, counts);
             std::vector<UnifiedCell> cells;
@@ -422,10 +449,9 @@ namespace {
                                 c.segments, c.note.c_str());
                 }
             }
-            expect(same_bits(S, direct.S) && frame.products.has(product::LIGHT_MAPS) ==
-                                                 (first != PencilFirst::OFF),
-                   std::string("the frame's S is the direct call's, bit for bit, and the maps are a product ") +
-                       "exactly when the pencil is asked (" + name + ")");
+            expect(same_bits(S, direct.S), std::string("the frame's S is the direct call's, bit for bit (") + name + ")");
+            expect(frame.products.has(product::LAMP_MAPS) == (first != PencilFirst::OFF),
+                   std::string("the lamp stage produces maps exactly when the pencil is asked (") + name + ")");
         }
     }
 

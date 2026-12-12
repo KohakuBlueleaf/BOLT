@@ -130,6 +130,13 @@ namespace bolt {
         std::uint64_t key = 0;
     };
 
+    // Straight PASS and straight-through event draws return the incoming
+    // Line::direction itself in cell coordinates (including through handles).
+    // Never infer continuity from proximity after a world-space round trip.
+    inline bool continues_straight(const Line& in, Vec3 out) {
+        return in.direction.x == out.x && in.direction.y == out.y && in.direction.z == out.z;
+    }
+
     // The answer to a line: one of four kinds, each with the distance along the line at
     // which it happens.
     struct Answer {

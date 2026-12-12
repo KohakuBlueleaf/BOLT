@@ -2,11 +2,39 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "bolt/core/real.hpp"
 
 namespace bolt {
+
+    inline constexpr std::uint64_t BRANCH_DRAW = 0xb407dc984c63fba2ULL;
+
+    // Only a split into multiple non-lattice ray branches grows the sharp
+    // tree. Never roulette a lone mirror line or a lobe's quadrature here.
+    inline bool sharp_split(int lines, int lattice, int index) {
+        const int branches = lines - std::clamp(lattice, 0, lines);
+        return branches > 1 && index < branches;
+    }
+
+    // Only thin sharp children, after the cell has answered. The absolute
+    // weight used by callbacks and by the hard cut stays unchanged. A survivor
+    // multiplies the SAMPLE, not the line, by 1/p. Re-use the cumulative gain
+    // in subsequent decisions so a long unit-transmission chain is not thinned
+    // again. A zero target requests complete enumeration.
+    inline Real branch_survival(Real weight, Real gain, Real target, Real cut) {
+        if (!(weight > cut && weight * gain < target)) {
+            return 1;
+        }
+        // keyed_uniform is discrete. Compensate with the actual fraction of
+        // representable draws below p, including when p is below one bin.
+        constexpr int bits = std::numeric_limits<Real>::digits;
+        constexpr Real bins = static_cast<Real>(std::uint64_t{1} << bits);
+        return std::max<Real>(1, std::ceil((weight * gain / target) * bins)) / bins;
+    }
 
     // A line an event gives that goes on: its index (the cell's `line(handle, i, u)`), the factor its weight
     // is multiplied by, and whether it is a line of a lobe's lattice (Handle::lattice).

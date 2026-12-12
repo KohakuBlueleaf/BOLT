@@ -1023,6 +1023,34 @@ static int run(int argc, char** argv) {
                 batches, particles, tally_seconds, tally.ledger.steps,
                 quotient(tally.ledger.steps, tally_seconds) / std::min(batches, omp_get_max_threads()) / 1e6,
                 std::min(batches, omp_get_max_threads()));
+    // The source RHS matches these bins only for isolated direct field
+    // sources. List both measures, never assume a shared carrier label.
+    {
+        const auto& rhs_in = frame.products.get<std::vector<Colour>>(product::LAID_IN);
+        Real model[2]{}, walk[2]{};
+        for (std::size_t j = 0; j < blocks.size(); ++j) {
+            const EntryBlock& b = blocks[j];
+            if (b.kind > 1) {
+                continue;
+            }
+            Real v = 0;
+            for (const int e : b.entries) {
+                v += mean3((b.kind ? rhs_in : S).at(static_cast<std::size_t>(e)));
+            }
+            const Real t = mean3(tally.block_physical.mean[j]);
+            if (v > 0 || t > 0) {
+                std::printf("physical face %d.%d %s: RHS %.9g first %.9g mean RGB stderr %.6g\n",
+                            b.cell, b.face, b.kind ? "IN" : "OUT", v, t, mean3(tally.block_physical.error[j]));
+            }
+            model[b.kind] += v;
+            walk[b.kind] += t;
+        }
+        std::printf("physical launches: exterior %.10g never entered %.10g ledger entered %.10g unmapped %.10g; "
+                    "world IN %.10g RHS %.10g; home OUT %.10g RHS %.10g\n",
+                    mean3(tally.world) / batches, mean3(tally.miss) / batches,
+                    mean3(tally.ledger.entered) / batches, mean3(tally.unmapped) / batches,
+                    walk[1], model[1], walk[0], model[0]);
+    }
     const Real power = mean3(lamp_ledger.emitted);
     const Real hit_scale = quotient(static_cast<Real>(batches) * static_cast<Real>(particles), power);
 
@@ -1056,7 +1084,7 @@ static int run(int argc, char** argv) {
     // source (p = S_priv + F_pp p by the cells' blocks, no G, no H; then out = S_out + F_op p, a
     // chosen cell's private -> out blocks scaled by exit_scale: the field part (1 - r) of the exit
     // that the tally's first exit holds). `source` is S by unknown.
-    const auto first_exit_model = [&](const std::vector<Colour>& source) {
+    const auto first_exit_model = [&](const std::vector<Colour>& source, bool physical = false) {
         std::vector<Real> model(entries, 0.0);
         std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count), Colour{}), y;
         for (int g = num.entry_count; g < num.unknown_count; ++g) {
@@ -1076,7 +1104,7 @@ static int run(int argc, char** argv) {
             }
             change = total_priv > 0.0 ? diff / total_priv : 0.0;
         }
-        y = apply_blocks(ops, scene, x, FORMAT_ALL, frame_relation);
+        y = apply_blocks(ops, scene, x, FORMAT_ALL, physical ? nullptr : frame_relation);
         for (std::size_t e = 0; e < entries; ++e) {
             if (num.side_of[e] == SIDE_OUT) {
                 model[e] = mean3(source[e]) + mean3(y[e]);
@@ -1086,6 +1114,22 @@ static int run(int argc, char** argv) {
     };
     const std::vector<Real> model_a = first_exit_model(S);
     const std::vector<Real> model_a2 = first_exit_model(side2.S);
+    const auto physical_out = first_exit_model(S, true);
+    for (std::size_t j = 0; j < blocks.size(); ++j) {
+        const auto& b = blocks[j];
+        if (b.kind != 0 && b.kind != 4) {
+            continue;
+        }
+        Real m = 0;
+        for (const int e : b.entries) {
+            m += physical_out.at(static_cast<std::size_t>(e));
+        }
+        const Real t = mean3(tally.block_physical.mean[j]);
+        if (m > 0 || t > 0) {
+            std::printf("physical home %d.%d: isolated %.10g walk %.10g mean RGB stderr %.6g\n",
+                        b.cell, b.face, m, t, mean3(tally.block_physical.error[j]));
+        }
+    }
     {
         Real on_out = 0.0, on_in = 0.0, on_private = 0.0, modelled = 0.0, first_out = 0.0;
         for (std::size_t g = 0; g < S.size(); ++g) {

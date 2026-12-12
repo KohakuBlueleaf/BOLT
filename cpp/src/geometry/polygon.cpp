@@ -129,9 +129,11 @@ namespace bolt {
 
     ConvexSet minus_convex(const Polygon& a, const Polygon& b) {
         ConvexSet pieces;
-        // Polygons whose overlap is under 1e-12 of a's area touch along an edge, left a
-        // rounding sliver: a is not cut (a cut there would split it along b's edge lines).
-        if (!boxes_overlap(a, b) || area(intersect_convex(a, b)) <= numerics().convex_touch_overlap * area(a)) {
+        // A shared edge can leave a rounding sliver. Measure it against the
+        // smaller polygon: an entire small contact inside a large face is not
+        // a sliver, or the contact and its complement would overlap.
+        if (!boxes_overlap(a, b) || area(intersect_convex(a, b)) <=
+                                        numerics().convex_touch_overlap * std::min(area(a), area(b))) {
             pieces.push_back(a);
             return pieces;
         }

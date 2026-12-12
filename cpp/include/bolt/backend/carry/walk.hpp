@@ -6,15 +6,16 @@
 // - PASS: the line goes on with the answer's weight.
 // - EVENT: its value, if it has one, is emission and counts by the rule of EMIT; the
 //   direct light is taken by connection (below); the line goes on along EVERY line of
-//   the event: its n ray lines (each as an unconnected line) and the field part drawn
-//   as one line by the cell's own law, line(h, n, u) (as a connected line). The cell's
+//   the event: its n ray lines (straight draws inherit the connection, turns lose it)
+//   and the field part drawn by line(h, n, u) (connected if a kernel exists). The cell's
 //   `costs.max_event_lines` bounds the branching; the weight cut bounds the rest. No
-//   Russian roulette.
+//   roulette on the field law. Sharp branches below branch_target use
+//   compensated sampling, with zero requesting a fully enumerated walk.
 // - EMIT: counted by the classical rule: the line counts the emission it meets unless
 //   its last event was smooth (its connection took the direct light of every source
 //   that has `toward`) and nothing since has turned it (a pass that keeps the
 //   direction does not); a source with no `toward`, a line that has met no event, and
-//   the ray lines of an event count it. The line ends (the emitter's body is the
+//   the turned ray lines of an event count it. The line ends (the emitter's body is the
 //   cell's own).
 // - ENDED: the line ends.
 // A line that has left every region is given to the empty space's cell (ability EMPTY;
@@ -49,6 +50,7 @@ namespace bolt {
         int max_steps = 0;
         // The run's key of the random numbers.
         std::uint64_t stream = 0;
+        Real branch_target = 1e-3;
     };
 
     // Where the weight of the lines went: the weight in (1 a channel a camera line) is
@@ -59,6 +61,9 @@ namespace bolt {
         // The weight of lines a cell ended by its work budget (a line trapped in glass:
         // Answer::unresolved): neither absorbed nor cut nor lost; and how many lines.
         Colour unresolved{};
+        // Unscaled path mass on unselected subtrees, not absorption.
+        Colour sampled_out{};
+        long branch_trials = 0, branch_skips = 0;
         long unresolved_lines = 0;
         long paths = 0, events = 0, steps = 0;
         // Connections made, and those blocked (transmittance 0).
@@ -66,7 +71,7 @@ namespace bolt {
         // Paths cut by weight, and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
 
-        Colour out() const { return absorbed + emitted + cut + left + unresolved; }
+        Colour out() const { return absorbed + emitted + cut + left + unresolved + sampled_out; }
         void add(const Ledger& other);
     };
 

@@ -173,12 +173,15 @@ namespace bolt {
         // line leaves along (a lattice of SKY_LATTICE x SKY_LATTICE midpoints of the square, the
         // concentric map being uniform in the square). It is laid on the in-entry, as the light of
         // a field-carried source that enters a cell by a face is; no line is drawn.
-        constexpr int SKY_LATTICE = 8;
+        constexpr int SKY_LATTICE = 32;
 
         void lay_sky(const std::vector<const std::function<Colour(Vec3)>*>& skies, const AssembledScene& scene,
                      LampSide* out) {
             const Interface& itf = scene.faces;
             const Real weight = 1.0 / static_cast<Real>(SKY_LATTICE * SKY_LATTICE);
+            // Sky radiance depends on direction, not on the position piece.
+            // Escape fractions are position dependent and must not be cached here.
+            std::map<std::array<int, 3>, Colour> radiance;
             for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
                 const PositionPiece& piece = itf.pieces[p];
                 if (itf.parts[static_cast<std::size_t>(piece.part)].shared) {
@@ -194,18 +197,22 @@ namespace bolt {
                     if (!(share > 0.0)) {
                         continue;
                     }
-                    Colour mean{};
-                    for (int j = 0; j < SKY_LATTICE; ++j) {
-                        for (int i = 0; i < SKY_LATTICE; ++i) {
-                            const Vec2 u{Real((rev % K + (i + 0.5) / SKY_LATTICE) / K),
-                                         Real((rev / K + (j + 0.5) / SKY_LATTICE) / K)};
-                            const Vec3 direction = face_square_direction(frame, u, true);
-                            for (const auto* sky : skies) {
-                                mean = mean + (*sky)(direction);
+                    const auto item = radiance.try_emplace({piece.cell, piece.face, rev}, Colour{});
+                    Colour& mean = item.first->second;
+                    if (item.second) {
+                        for (int j = 0; j < SKY_LATTICE; ++j) {
+                            for (int i = 0; i < SKY_LATTICE; ++i) {
+                                const Vec2 u{Real((rev % K + (i + 0.5) / SKY_LATTICE) / K),
+                                             Real((rev / K + (j + 0.5) / SKY_LATTICE) / K)};
+                                const Vec3 direction = face_square_direction(frame, u, true);
+                                for (const auto* sky : skies) {
+                                    mean = mean + (*sky)(direction);
+                                }
                             }
                         }
+                        mean = weight * mean;
                     }
-                    const Colour flux = (itf.measure(in) * share * weight) * mean;
+                    const Colour flux = (itf.measure(in) * share) * mean;
                     const std::size_t g = static_cast<std::size_t>(in);
                     out->laid_in[g] = out->laid_in[g] + flux;
                     out->ledger.laid_in = out->ledger.laid_in + flux;

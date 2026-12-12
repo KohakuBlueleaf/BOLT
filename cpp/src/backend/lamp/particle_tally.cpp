@@ -88,14 +88,15 @@ namespace bolt {
             lamp_detail::plan_sources(carrier, counts.particles, 0, nullptr);
 
         // Sums and sums of squares over the batches, added in the batches' order.
-        std::vector<Colour> sum[11], square[11];
-        for (int k = 0; k < 11; ++k) {
+        constexpr int channels_count = 12;
+        std::vector<Colour> sum[channels_count], square[channels_count];
+        for (int k = 0; k < channels_count; ++k) {
             sum[k].assign(entries, Colour{});
             square[k].assign(entries, Colour{});
         }
         // By block: sums and sums of squares of `before`, `after` and `first`.
-        std::vector<Colour> block_sum[11], block_square[11];
-        for (int k = 0; k < 11; ++k) {
+        std::vector<Colour> block_sum[channels_count], block_square[channels_count];
+        for (int k = 0; k < channels_count; ++k) {
             block_sum[k].assign(blocks.size(), Colour{});
             block_square[k].assign(blocks.size(), Colour{});
         }
@@ -115,6 +116,8 @@ namespace bolt {
                 arrays.before.assign(entries, Colour{});
                 arrays.after.assign(entries, Colour{});
                 arrays.first.assign(entries, Colour{});
+                arrays.physical.assign(entries, Colour{});
+                arrays.world = arrays.miss = arrays.unmapped = Colour{};
                 arrays.field.assign(entries, Colour{});
                 arrays.ray.assign(entries, Colour{});
                 arrays.ff.assign(entries, Colour{});
@@ -156,19 +159,22 @@ namespace bolt {
                     for (std::size_t i = 0; i < entries; ++i) {
                         total[i] = arrays.before[i] + arrays.after[i];
                     }
-                    const std::vector<Colour>* b[11] = {&arrays.before, &arrays.after,
+                    const std::vector<Colour>* b[channels_count] = {&arrays.before, &arrays.after,
                                                         &arrays.first, &arrays.field,
                                                         &arrays.ray, &total, &arrays.ff,
                                                         &arrays.fr, &arrays.rf, &arrays.rr,
-                                                        &arrays.unsplit};
-                    for (int k = 0; k < 11; ++k) {
+                                                        &arrays.unsplit, &arrays.physical};
+                    out.world = out.world + arrays.world;
+                    out.miss = out.miss + arrays.miss;
+                    out.unmapped = out.unmapped + arrays.unmapped;
+                    for (int k = 0; k < channels_count; ++k) {
                         for (std::size_t i = 0; i < entries; ++i) {
                             const Colour v = (*b[k])[i];
                             sum[k][i] = sum[k][i] + v;
                             square[k][i] = square[k][i] + v * v;
                         }
                     }
-                    for (int k = 0; k < 11; ++k) {
+                    for (int k = 0; k < channels_count; ++k) {
                         for (std::size_t j = 0; j < blocks.size(); ++j) {
                             Colour v{};
                             for (const int e : blocks[j]) {
@@ -196,6 +202,8 @@ namespace bolt {
         finish(sum[8], square[8], counts.batches, &out.rf);
         finish(sum[9], square[9], counts.batches, &out.rr);
         finish(sum[10], square[10], counts.batches, &out.unsplit);
+        finish(sum[11], square[11], counts.batches, &out.physical);
+        finish(block_sum[11], block_square[11], counts.batches, &out.block_physical);
         finish(block_sum[6], block_square[6], counts.batches, &out.block_ff);
         finish(block_sum[7], block_square[7], counts.batches, &out.block_fr);
         finish(block_sum[8], block_square[8], counts.batches, &out.block_rf);

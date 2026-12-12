@@ -569,12 +569,30 @@ namespace bolt {
     }
 
     Colour LightMaps::visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                                 PencilLookupCounts* counts) const {
+                                 PencilLookupCounts* counts, bool classify_only) const {
         const UnifiedCell& E = carrier_.cell(e);
         const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
-        const Visible v = visible_exact(*maps_[static_cast<std::size_t>(s)][k], carrier_, xw, e, key,
-                                        counts, &a.visibility.key);
-        Colour transmittance = v.transmittance;
+        const auto& pencil = *maps_[static_cast<std::size_t>(s)][k];
+        Colour transmittance{};
+        if (classify_only) {
+            // An uncertain centre classifies the entire patch as MIXED even
+            // if a line could resolve this one point. Do not fire that line.
+            const PencilTriangleId own{e, a.visibility.key};
+            const LookupResult hit = visible(pencil, carrier_, xw, &own);
+            ++counts->asked;
+            if (hit.sight == Sight::UNSURE) {
+                ++counts->unsure;
+                return {};
+            }
+            if (hit.sight == Sight::SEEN) {
+                ++counts->seen;
+                transmittance = {hit.factor, hit.factor, hit.factor};
+            } else {
+                ++counts->hidden;
+            }
+        } else {
+            transmittance = visible_exact(pencil, carrier_, xw, e, key, counts, &a.visibility.key).transmittance;
+        }
         const auto& field = edges_[static_cast<std::size_t>(s)];
         const auto& bins = bins_[static_cast<std::size_t>(s)];
         const bool ramped = direct_.form == DirectForm::RAMP || k >= bins.size() || bins[k].group < 0;
@@ -666,11 +684,11 @@ namespace bolt {
         PatchState state = PatchState::UNKNOWN;
         {
             PencilLookupCounts counts;
-            const Colour t = visibility(s, k, e, a, probes[6], key, &counts);
+            const Colour t = visibility(s, k, e, a, probes[6], key, &counts, true);
             stats->map_asked += counts.asked;
             stats->map_seen += counts.seen;
             stats->map_hidden += counts.hidden;
-            stats->map_unsure += counts.unsure;
+            stats->patch_unsure += counts.unsure;
             ++stats->patch_probes;
             state = counts.unsure > 0 ? PatchState::MIXED
                     : (t.x == 1.0 && t.y == 1.0 && t.z == 1.0) ? PatchState::LIT

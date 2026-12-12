@@ -48,6 +48,7 @@ namespace bolt {
         std::vector<Real> tail_light;
         // Paths cut by weight and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
+        long branch_trials = 0, branch_skips = 0;
         // Camera lines (and gather lines) a cell ended by its work budget (a line trapped in
         // glass, Answer::unresolved), counted: they read nothing beyond their end.
         long unresolved_lines = 0;
@@ -79,6 +80,7 @@ namespace bolt {
         // patch with no look-up (wholly lit, wholly in shadow), those with a change across the
         // patch (looked up), and the look-ups the lists' own making cost (a patch's probes, once).
         long patch_lit = 0, patch_shadow = 0, patch_mixed = 0, patch_probes = 0;
+        long patch_unsure = 0; // map-only classification, not a fallback dispatch
         // The not sure look-ups by reason (the order of Unsure in pencil/lookup.hpp).
         std::vector<long> map_reasons;
         // The gather (7.1): raster cells made (nodes x cells), fragments kept, fragment answers
@@ -136,6 +138,8 @@ namespace bolt {
             steps += o.steps;
             bare_steps += o.bare_steps;
             empty_stretches += o.empty_stretches;
+            branch_trials += o.branch_trials;
+            branch_skips += o.branch_skips;
             cut_by_weight += o.cut_by_weight;
             cut_by_count += o.cut_by_count;
             unresolved_lines += o.unresolved_lines;
@@ -164,6 +168,7 @@ namespace bolt {
             patch_shadow += o.patch_shadow;
             patch_mixed += o.patch_mixed;
             patch_probes += o.patch_probes;
+            patch_unsure += o.patch_unsure;
             map_seen += o.map_seen;
             map_hidden += o.map_hidden;
             map_unsure += o.map_unsure;

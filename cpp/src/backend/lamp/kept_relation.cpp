@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -502,58 +503,29 @@ namespace bolt {
         // field's, the blocks unscaled); ALL_RAYS: 1; NEEDED: the rule.
         const int leaving_lines = counts.l_p * counts.l_p * counts.l_d * counts.l_d;
         std::vector<std::vector<Real>> leaving_r(static_cast<std::size_t>(carrier.count()));
-        for (int c = 0; c < carrier.count(); ++c) {
-            std::vector<std::size_t> mine;
-            for (std::size_t w = 0; w < n_origins; ++w) {
-                if (origins[w].cell == c && origins[w].set >= 0) {
-                    mine.push_back(w);
+        // Keep the successful departures until their shares are known. The pilot
+        // and the row used to ask for exactly the same draw and departure twice.
+        // The first leg (including all failures) is now booked only here.
+        const auto depart = [&](lamp_detail::Follower& follower, std::size_t w, long long& issued) {
+            const Origin& o = origins[w];
+            const UnifiedCell& cell = carrier.cell(o.cell);
+            const std::uint64_t stream =
+                mix64(mix64(0x4c4541564e47ULL ^ counts.stream) ^ static_cast<std::uint64_t>(o.global));
+            const Unknown unknown{{SetKind::PRIVATE, o.set}, o.local};
+            for (int i = 0; i < leaving_lines; ++i) {
+                const Vec2 u{keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_U),
+                             keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_V)};
+                const LeavingDraw d = cell.rays.leaving(unknown, i, leaving_lines, u);
+                issued += d.geometry_probes;
+                lamp_detail::ExitRecord rec;
+                if (follower.leaving_exit(o.cell, d, mix64(stream ^ static_cast<std::uint64_t>(i + 1)), &rec)) {
+                    records[w].push_back(std::move(rec));
                 }
             }
-            if (mine.empty()) {
-                continue;
-            }
-            const UnifiedCell& cell = carrier.cell(c);
-            std::vector<std::vector<lamp_detail::ExitRecord>> by_origin(mine.size());
-            std::string pilot_error;
-#pragma omp parallel reduction(+ : pilots)
-            {
-                lamp_detail::Follower pilot_follower(carrier, scene, locators, channels, lc);
-#pragma omp for schedule(dynamic, 1)
-                for (long m = 0; m < static_cast<long>(mine.size()); ++m) {
-                    try {
-                        const Origin& o = origins[mine[static_cast<std::size_t>(m)]];
-                        const std::uint64_t stream =
-                            mix64(mix64(0x4c4541564e47ULL ^ counts.stream) ^ static_cast<std::uint64_t>(o.global));
-                        const Unknown unknown{{SetKind::PRIVATE, o.set}, o.local};
-                        for (int i = 0; i < leaving_lines; ++i) {
-                            const Vec2 u{keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_U),
-                                         keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_V)};
-                            const LeavingDraw d = cell.rays.leaving(unknown, i, leaving_lines, u);
-                            pilots += d.geometry_probes;
-                            lamp_detail::ExitRecord rec;
-                            if (pilot_follower.leaving_exit(c, d, mix64(stream ^ static_cast<std::uint64_t>(i + 1)), &rec)) {
-                                by_origin[static_cast<std::size_t>(m)].push_back(std::move(rec));
-                            }
-                        }
-                        pilots += pilot_follower.take_ledger().dispatched;
-                        (void)pilot_follower.take_dropped();
-                    } catch (const std::exception& ex) {
-#pragma omp critical(exit_relation_error)
-                        if (pilot_error.empty()) {
-                            pilot_error = ex.what();
-                        }
-                    }
-                }
-            }
-            if (!pilot_error.empty()) {
-                throw std::invalid_argument(pilot_error);
-            }
-            std::vector<lamp_detail::ExitRecord> pooled;
-            for (std::vector<lamp_detail::ExitRecord>& v : by_origin) {
-                for (lamp_detail::ExitRecord& r : v) {
-                    pooled.push_back(std::move(r));
-                }
-            }
+            dropped[w] = follower.take_dropped();
+            return book(w, follower, issued);
+        };
+        const auto share_departures = [&](int c, const std::vector<lamp_detail::ExitRecord>& pooled) {
             const std::vector<int> beam_key(pooled.size(), 0);
             const std::vector<Real> r_of = lamp_detail::stage_shares(pooled, beam_key, counts.share, sub, &ops.spread,
                                                                      nullptr, 0);
@@ -563,7 +535,7 @@ namespace bolt {
             for (std::size_t i = 0; i < pooled.size(); ++i) {
                 leaving_r[static_cast<std::size_t>(c)][static_cast<std::size_t>(pooled[i].out_local)] = r_of[i];
             }
-        }
+        };
         // One parallel region for the whole relation: each thread makes its follower once (its
         // buffers are three colours an unknown), the cells are taken one after another by all
         // threads, each cell's origins shared among them stage by stage, and the stage's shares are
@@ -584,7 +556,19 @@ namespace bolt {
         std::vector<Real> r;
         bool stage_empty = false;
         int stage_number = 0;
-#pragma omp parallel reduction(+ : lines_total, answers_total, dispatches)
+        std::exception_ptr pool_failure;
+        const auto pool_records = [&](std::size_t begin, std::size_t end) {
+            all.clear();
+            first.assign(end - begin + 1, 0);
+            for (std::size_t w = begin; w < end; ++w) {
+                for (auto& x : records[w]) {
+                    all.push_back(std::move(x));
+                }
+                std::vector<lamp_detail::ExitRecord>().swap(records[w]);
+                first[w + 1 - begin] = all.size();
+            }
+        };
+#pragma omp parallel reduction(+ : lines_total, answers_total, dispatches, pilots)
         {
             lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
             follower.enable_kept(false);
@@ -597,6 +581,42 @@ namespace bolt {
                 const std::size_t last_origin = cell_first[static_cast<std::size_t>(cell_index) + 1];
                 if (first_origin == last_origin) {
                     continue;
+                }
+                // Private origins follow IN origins. Pool in origin order, never
+                // in worker order; reuse the stage buffers for just this cell.
+                if (origins[last_origin - 1].set >= 0) {
+#pragma omp for schedule(dynamic, 1)
+                    for (long wi = static_cast<long>(first_origin); wi < static_cast<long>(last_origin); ++wi) {
+                        const auto w = static_cast<std::size_t>(wi);
+                        if (origins[w].set < 0) {
+                            continue;
+                        }
+                        try {
+                            answers_total += depart(follower, w, pilots);
+                            lines_total += leaving_lines;
+                        } catch (const std::exception& ex) {
+#pragma omp critical(exit_relation_error)
+                            if (error.empty()) {
+                                error = ex.what();
+                            }
+                        }
+                    }
+#pragma omp single
+                    {
+                        if (error.empty()) {
+                            try {
+                                pool_records(first_origin, last_origin);
+                                share_departures(cell_index, all);
+                            } catch (...) {
+                                // Do not throw through an OpenMP barrier or allocate a new error string.
+                                pool_failure = std::current_exception();
+                            }
+                        }
+                        stage_empty = pool_failure || !error.empty();
+                    }
+                    if (stage_empty) {
+                        break;
+                    }
                 }
                 // Stage 0: the builder's exits (the ray part of each carried on), or the lines of
                 // an in-entry of a cell the builder did not make.
@@ -613,21 +633,10 @@ namespace bolt {
                             // A private unknown's leaving lines: an event in its cell is dropped (the
                             // table's private -> private part), a pass through out-entry o goes on as
                             // a line with the share r_o of its weight (the rest is the scaled exit).
-                            const UnifiedCell& lcell = carrier.cell(o.cell);
-                            const std::uint64_t stream = mix64(mix64(0x4c4541564e47ULL ^ counts.stream) ^
-                                                               static_cast<std::uint64_t>(o.global));
-                            const Unknown unknown{{SetKind::PRIVATE, o.set}, o.local};
                             const std::vector<Real>& r_out = leaving_r[static_cast<std::size_t>(o.cell)];
-                            for (int i = 0; i < leaving_lines; ++i) {
-                                const Vec2 u{keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_U),
-                                             keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_V)};
-                                const LeavingDraw d = lcell.rays.leaving(unknown, i, leaving_lines, u);
-                                dispatches += d.geometry_probes;
-                                lines_total += 1;
-                                lamp_detail::ExitRecord rec;
-                                if (!follower.leaving_exit(o.cell, d, mix64(stream ^ static_cast<std::uint64_t>(i + 1)), &rec)) {
-                                    continue;
-                                }
+                            const auto k = w - first_origin;
+                            for (std::size_t i = first[k]; i < first[k + 1]; ++i) {
+                                const auto& rec = all[i];
                                 const Real r = r_out.empty() ? Real(0.0) : r_out[static_cast<std::size_t>(rec.out_local)];
                                 if (!(r > 0.0)) {
                                     continue;
@@ -635,7 +644,7 @@ namespace bolt {
                                 kept_of[w] = kept_of[w] + r * rec.p.weight;
                                 follower.follow_exit(rec, r * rec.p.weight);
                             }
-                            dropped[w] = follower.take_dropped();
+                            dropped[w] = dropped[w] + follower.take_dropped();
                         } else if (built) {
                             const CellEntries& oe = scene.cell_entries[static_cast<std::size_t>(o.cell)];
                             const int in_face =
@@ -761,21 +770,17 @@ namespace bolt {
                                 }
                             }
                         } else {
-                            all.clear();
-                            first.assign(last_origin - first_origin + 1, 0);
-                            for (std::size_t w = first_origin; w < last_origin; ++w) {
-                                first[w - first_origin] = all.size();
-                                for (lamp_detail::ExitRecord& x : records[w]) {
-                                    all.push_back(std::move(x));
+                            try {
+                                pool_records(first_origin, last_origin);
+                                stage_empty = all.empty() || !error.empty();
+                                if (!stage_empty) {
+                                    const std::vector<int> key(all.size(), 0);
+                                    r = lamp_detail::stage_shares(all, key, counts.share, sub,
+                                                                  &ops.spread, nullptr, stage_number);
                                 }
-                                std::vector<lamp_detail::ExitRecord>().swap(records[w]);
-                            }
-                            first[last_origin - first_origin] = all.size();
-                            stage_empty = all.empty() || !error.empty();
-                            if (!stage_empty) {
-                                const std::vector<int> key(all.size(), 0);
-                                r = lamp_detail::stage_shares(all, key, counts.share, sub,
-                                                              &ops.spread, nullptr, stage_number);
+                            } catch (...) {
+                                pool_failure = std::current_exception();
+                                stage_empty = true;
                             }
                         }
                     }
@@ -833,10 +838,16 @@ namespace bolt {
                         }
                     }
                 }
+                if (pool_failure) {
+                    break;
+                }
                 // The stage counter restarts with the next cell (one thread, between barriers).
 #pragma omp single
                 stage_number = 0;
             }
+        }
+        if (pool_failure) {
+            std::rethrow_exception(pool_failure);
         }
         if (!error.empty()) {
             throw std::invalid_argument(error);

@@ -196,7 +196,6 @@ namespace bolt::interface_build {
                             struct Sub {
                                 ConvexSet set;
                                 const OtherCell* other = nullptr;
-                                bool covered = false;
                             };
                             std::vector<Sub> subs;
                             for (const ConvexSet& klass : classes) {
@@ -205,7 +204,7 @@ namespace bolt::interface_build {
                                 continue;
                             }
                             if (others.empty()) {
-                                subs.push_back({in, nullptr, false});
+                                subs.push_back({in, nullptr});
                             } else {
                                 const Real whole = area(in);
                                 std::vector<Sub> parts;
@@ -217,13 +216,13 @@ namespace bolt::interface_build {
                                     ConvexSet part = intersect(in, ConvexSet{o.square});
                                     const Real a = area(part);
                                     if (a > 0.0) {
-                                        parts.push_back({std::move(part), &o, false});
+                                        parts.push_back({std::move(part), &o});
                                         part_area.push_back(a);
                                     }
                                 }
                                 if (parts.size() == 1 &&
                                     part_area[0] >= whole - numerics().piece_sliver * cell_st) {
-                                    subs.push_back({in, parts[0].other, true});
+                                    subs.push_back({in, parts[0].other});
                                 } else {
                                     for (std::size_t q = 0; q < parts.size(); ++q) {
                                         subs.push_back(std::move(parts[q]));
@@ -284,11 +283,11 @@ namespace bolt::interface_build {
                             }
                             // A piece is one connected component of the share; the
                             // components of one grid cell ordered by their canonical key.
-                            // With M3 a share cut by the other cell's grid cell is
-                            // dropped below 1e-12 of the smaller of the two leaves.
+                            // Both sides must use the smaller leaf's area, even when
+                            // one side required no clipping. Coverage is asymmetric.
                             const Real cell_world = cell_st * face_scale(pc);
                             const Real floor_world =
-                                (sub.other != nullptr && !sub.covered)
+                                sub.other != nullptr
                                     ? numerics().piece_sliver *
                                           std::min(cell_world, sub.other->world_area)
                                     : numerics().piece_sliver * cell_world;

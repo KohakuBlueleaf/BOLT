@@ -66,6 +66,9 @@ namespace bolt {
     struct ParticleTally {
         int batches = 0;
         TallyFlux before, after, first_exit;
+        // INSIDE and local LEAVE launches: first world IN or home OUT, regardless of label.
+        TallyFlux physical, block_physical;
+        Colour world{}, miss{}, unmapped{}; // batch sums, like ledger
         // The flux by the STATE of the particles (the cells chosen by TallyCounts::by_lines):
         // a particle starts RAY; when it leaves a cell it is FIELD if it took a field-law
         // line there during this visit; else, if the cell is chosen (its unmixed light is

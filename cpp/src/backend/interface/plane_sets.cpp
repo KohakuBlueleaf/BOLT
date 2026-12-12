@@ -98,7 +98,11 @@ namespace bolt {
                             Vec2 uhi{std::max(ahi.x, bhi.x), std::max(ahi.y, bhi.y)};
                             const Real uext = std::max(uhi.x - ulo.x, uhi.y - ulo.y);
                             Polygon m = join(p, i, q, j, uext);
-                            if (m.empty()) {
+                            // A short edge of a close tessellation can masquerade
+                            // as a shared edge. Joining is only an optimisation;
+                            // do not fill a hole or erase a small contact with it.
+                            if (m.empty() || std::fabs(area(m) - (area(p) + area(q))) >
+                                                 numerics().piece_sliver * std::min(area(p), area(q))) {
                                 continue;
                             }
                             s[a] = std::move(m);

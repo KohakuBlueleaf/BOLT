@@ -134,6 +134,8 @@ namespace bolt {
         // The reconstruction at a part's edge: the held value (the comparison) or the limited linear
         // extrapolation (reconstruct.hpp).
         Reconstruction::EdgeMode edge = Reconstruction::EdgeMode::EXTRAPOLATED;
+        // Sharp-branch sampling only; zero enumerates all branches.
+        Real branch_target = 1e-3;
     };
 
     // What the camera's pencil gave for one line (docs/implementation.md 7.2): its first

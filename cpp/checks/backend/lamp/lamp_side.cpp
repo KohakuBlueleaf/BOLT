@@ -570,8 +570,10 @@ namespace {
         cell.source.field.push_back(v);
         cell.abilities.set(Ability::SOURCE_FIELD);
         Real worst = 0.0;
-        // Both forms, the default: RAYS (the lines are exact and carry the lamp's edge).
-        const LampSide rays = w.run(counts_of(lines, d));
+        // Ask explicitly for the comparison carrier; AS_DECLARED is not RAYS.
+        LampCounts by_lines = counts_of(lines, d);
+        by_lines.field_sources = SOURCES_RAYS;
+        const LampSide rays = w.run(by_lines);
         print_ledger("both: RAYS", rays.ledger);
         bool others_none = true;
         for (std::size_t c = 0; c < w.cells.size(); ++c) {
@@ -583,7 +585,7 @@ namespace {
                "source has none, the ledger closes");
         // Both forms, FIELD asked: the field form is S, no line is drawn.
         LampCounts ask = counts_of(lines, d);
-        ask.field_sources = true;
+        ask.field_sources = SOURCES_FIELD;
         const LampSide field = w.run(ask);
         print_ledger("both: FIELD asked", field.ledger);
         Real diff = 0.0;

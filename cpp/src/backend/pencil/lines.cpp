@@ -24,7 +24,7 @@ namespace bolt {
         // when it ends the line's straight flight; false for a pass that keeps the
         // direction (the line goes on). o is the pencil line's start: distances are
         // measured from it.
-        bool stop_of(const UnifiedCell& c, int cell, const Answer& a, Vec3 entry,
+        bool stop_of(const UnifiedCell& c, int cell, const Line& line, const Answer& a, Vec3 entry,
                      Vec3 o, Vec3 d, PencilHit* hit) {
             hit->cell = cell;
             switch (a.kind) {
@@ -55,8 +55,7 @@ namespace bolt {
                     hit->distance = dot(entry - o, d) + a.distance;
                     return true;
                 case Answer::Kind::PASS: {
-                    const Vec3 turned = c.placement.to_world_direction(a.direction);
-                    if (length(turned - d) > numerics().carry_pass_straight) {
+                    if (!continues_straight(line, a.direction)) {
                         hit->kind = PencilHit::Kind::TURNED;
                         hit->distance = dot(c.placement.to_world(a.point) - o, d);
                         return true;
@@ -173,7 +172,7 @@ namespace bolt {
             if (counts != nullptr) {
  counts->answers += 1;
  }
-            if (stop_of(c, cell, a, point, o, d, &hit)) {
+            if (stop_of(c, cell, line, a, point, o, d, &hit)) {
                 return hit;
             }
             point = c.placement.to_world(a.point);
@@ -252,7 +251,7 @@ namespace bolt {
                 c.placement.to_local(entry));
         }
         const Answer a = c.rays.answer(line, row);
-        if (stop_of(c, cell, a, entry, o, d, &hit)) {
+        if (stop_of(c, cell, line, a, entry, o, d, &hit)) {
             return hit;
         }
         return {};

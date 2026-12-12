@@ -556,12 +556,19 @@ namespace bolt {
                         cell.geometry.faces[static_cast<std::size_t>(l.face)].point(l.st));
                     break;
                 case Line::Start::LEAVE:
+                    if (tally_ && cell.geometry.has_region()) {
+                        p.first = Packet::First::HOME_OUT;
+                    }
                     p.at = Packet::At::LEAVE;
                     p.handle = l.handle;
                     break;
                 case Line::Start::INSIDE: {
                     if (!cell.geometry.has_region()) {
                         // A source of the empty space: a world line.
+                        if (tally_) {
+                            p.first = Packet::First::WORLD_IN;
+                            tally_->world = tally_->world + l.weight;
+                        }
                         p.at = Packet::At::EMPTY;
                         p.cell = -1;
                         break;
@@ -581,10 +588,13 @@ namespace bolt {
                                 const std::size_t g = static_cast<std::size_t>(
                                     scene_.numbering.out_global[static_cast<std::size_t>(c)]
                                                                [static_cast<std::size_t>(out)]);
+                                tally_->crossing(static_cast<int>(g), l.weight);
                                 tally_->before[g] = tally_->before[g] + l.weight;
                                 tally_->ray[g] = tally_->ray[g] + l.weight;
                                 auto& emission = p.emit_field ? tally_->rf : tally_->rr;
                                 emission[g] = emission[g] + l.weight;
+                            } else {
+                                tally_->crossing(-1, l.weight);
                             }
                         } else {
                             const int out = locators_[static_cast<std::size_t>(c)]->find(
@@ -598,6 +608,9 @@ namespace bolt {
                         leave(&p, l.face, l.st);
                     } else {
                         p.at = Packet::At::INSIDE;
+                        if (tally_) {
+                            p.first = Packet::First::HOME_OUT;
+                        }
                     }
                     break;
                 }
@@ -756,10 +769,10 @@ namespace bolt {
             if (exit.out >= 0) {
                 cross(exit.out, weight);
             }
-            const Vec3 d = carrier_.cell(p.cell).placement.to_world_direction(exit.local_direction);
+            const Vec3 d = exit.turns ? carrier_.cell(p.cell).placement.to_world_direction(exit.local_direction)
+                                      : p.direction;
             p.point = exit.pass_from;
-            pass_to_next(p, exit.p.point, d, exit.face, exit.st,
-                         length(d - p.direction) > numerics().carry_pass_straight);
+            pass_to_next(p, exit.p.point, d, exit.face, exit.st, exit.turns);
             run(p); // A suspended PASS, not another dispatch or stage.
         }
 
@@ -1092,12 +1105,11 @@ namespace bolt {
                 }
                 const Answer a = c.rays.answer(line, rows);
                 if (a.kind == Answer::Kind::PASS) {
-                    const Vec3 d = c.placement.to_world_direction(a.direction);
-                    if (length(d - p.direction) > numerics().carry_pass_straight) {
+                    if (!continues_straight(line, a.direction)) {
                         note_turn(&p, p.cell);
+                        p.direction = c.placement.to_world_direction(a.direction);
                     }
                     p.point = c.placement.to_world(a.point);
-                    p.direction = d;
                     p.weight = a.weight;
                     leave(&p, a.face, a.st);
                     continue;
@@ -1142,7 +1154,11 @@ namespace bolt {
                     Packet child = p;
                     child.at = Packet::At::LEAVE;
                     child.point = c.placement.to_world(d.origin);
-                    child.direction = c.placement.to_world_direction(d.direction);
+                    const bool straight = continues_straight(line, d.direction);
+                    child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
+                    if (!straight) {
+                        note_turn(&child, p.cell);
+                    }
                     child.handle = a.handle;
                     child.weight = p.weight * d.weight;
                     child.events = p.events + 1;
@@ -1166,7 +1182,6 @@ namespace bolt {
                 }
                 Packet one = std::move(children[k]);
                 one.weight = (total / largest(one.weight)) * one.weight;
-                note_turn(&one, p.cell);
                 p = std::move(one);
             }
             ledger_ = saved;
@@ -1368,6 +1383,9 @@ namespace bolt {
                         advance_beam(&p, empty_from);
                         if (p.at == Packet::At::ENTER) {
                             ledger_.entered = ledger_.entered + p.weight;
+                        } else if (p.at == Packet::At::SINK && p.first == Packet::First::WORLD_IN) {
+                            tally_->miss = tally_->miss + p.weight;
+                            p.first = Packet::First::NONE;
                         }
                     }
                     if (p.at == Packet::At::SINK) {
@@ -1433,6 +1451,10 @@ namespace bolt {
                             in < 0 ? -1
                                    : scene_.numbering.in_global[static_cast<std::size_t>(p.cell)]
                                                                [static_cast<std::size_t>(in)];
+                        if (p.first == Packet::First::WORLD_IN) {
+                            tally_->crossing(p.in_entry, p.weight);
+                            p.first = Packet::First::NONE;
+                        }
                         if (tally_ && in >= 0) {
                             std::vector<Colour>& flux = p.mixed ? tally_->after : tally_->before;
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
@@ -1529,11 +1551,10 @@ namespace bolt {
                             ledger_.absorbed = ledger_.absorbed + p.weight;
                             break;
                         case Answer::Kind::PASS: {
-                            const Vec3 d = c.placement.to_world_direction(a.direction);
+                            const bool turns = !continues_straight(line, a.direction);
+                            const Vec3 d = turns ? c.placement.to_world_direction(a.direction) : p.direction;
                             ledger_.passes += 1;
                             ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
-                            const bool turns = length(d - p.direction) >
-                                               numerics().carry_pass_straight;
                             // A line of the lamp end or the relation that took a field-law line
                             // in this cell: its exit is shared (ray_share).
                             const bool exits_held = !tally_ && p.held;
@@ -1549,6 +1570,7 @@ namespace bolt {
                                     rec.p.point = c.placement.to_world(a.point);
                                     rec.local_direction = a.direction;
                                     rec.pass_from = p.point;
+                                    rec.turns = turns;
                                     rec.face = a.face;
                                     rec.st = a.st;
                                     rec.out = out < 0 ? -1 : scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
@@ -1588,6 +1610,10 @@ namespace bolt {
                                                       : scene_.numbering
                                                             .out_global[static_cast<std::size_t>(p.cell)]
                                                                        [static_cast<std::size_t>(out)];
+                                if (p.first == Packet::First::HOME_OUT && p.source == p.cell) {
+                                    tally_->crossing(g, a.weight);
+                                    p.first = Packet::First::NONE;
+                                }
                                 Real f = p.field_share, first = 0.0;
                                 // The model's share of lines for light that entered this visit as field (r_f)
                                 // and as the lamp's rays (r_r): after a field-law event the cell's own share and
@@ -1771,8 +1797,11 @@ namespace bolt {
                                     child.beam_u = child.beam_v = child.beam_growth_u = child.beam_growth_v = Vec3{};
                                     child.at = Packet::At::LEAVE;
                                     child.point = c.placement.to_world(d.origin);
-                                    child.direction =
-                                        c.placement.to_world_direction(d.direction);
+                                    const bool straight = i < a.lines && continues_straight(line, d.direction);
+                                    child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
+                                    if (!straight && !p.mixed && !tally_ && (i < a.lines || event_r > 0)) {
+                                        note_turn(&child, p.cell);
+                                    }
                                     child.handle = a.handle;
                                     child.weight = p.weight * d.weight;
                                     child.events = p.events + 1;
@@ -1852,10 +1881,6 @@ namespace bolt {
                                         child.mixed = true;
                                         child.visit_mixed = true;
                                         child.held = tally_ ? (!p.mixed || p.held) : true;
-                                    } else {
-                                        if (!p.mixed && !tally_) {
-                                            note_turn(&child, p.cell);
-                                        }
                                     }
                                     carried = carried + child.weight;
                                     stack.push_back(child);

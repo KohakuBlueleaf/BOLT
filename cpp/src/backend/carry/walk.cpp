@@ -18,6 +18,9 @@ namespace bolt {
         cut = cut + o.cut;
         left = left + o.left;
         unresolved = unresolved + o.unresolved;
+        sampled_out = sampled_out + o.sampled_out;
+        branch_trials += o.branch_trials;
+        branch_skips += o.branch_skips;
         unresolved_lines += o.unresolved_lines;
         paths += o.paths;
         events += o.events;
@@ -52,6 +55,7 @@ namespace bolt {
             Vec2 st;
             Handle handle;
             Colour weight{1.0, 1.0, 1.0};
+            Real gain = 1;
             // The line's last smooth event took the direct light by connection and no
             // event or turn has come since.
             bool connected = false;
@@ -113,7 +117,7 @@ namespace bolt {
                 while (!stack.empty()) {
                     Packet next = stack.back();
                     stack.pop_back();
-                    L = L + run(next, &stack, ledger);
+                    L = L + next.gain * run(next, &stack, ledger);
                 }
                 return L;
             }
@@ -294,14 +298,12 @@ namespace bolt {
                             ledger->emitted = ledger->emitted + p.weight;
                             return L;
                         case Answer::Kind::PASS: {
-                            const Vec3 d = c.placement.to_world_direction(a.direction);
                             ledger->absorbed = ledger->absorbed + (p.weight - a.weight);
-                            if (length(d - p.direction) >
-                                numerics().carry_pass_straight) {
+                            if (!continues_straight(line, a.direction)) {
                                 p.connected = false;
+                                p.direction = c.placement.to_world_direction(a.direction);
                             }
                             p.point = c.placement.to_world(a.point);
-                            p.direction = d;
                             p.weight = a.weight;
                             const Across x =
                                 carrier_.across(p.cell, a.face, p.point, p.key);
@@ -343,20 +345,31 @@ namespace bolt {
                             // The line starts at the draw's origin (a glass ball's
                             // exit point, a scatterer's point, else the event's).
                             child.point = c.placement.to_world(d.origin);
-                            child.direction =
-                                c.placement.to_world_direction(d.direction);
+                            const bool straight = i < a.lines && continues_straight(line, d.direction);
+                            child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
                             child.handle = a.handle;
                             child.weight = g.factor * (p.weight * d.weight);
                             // The smooth line (i = n) is what the connection stood for (a cell that gives
                             // no kernel made none). A line that passes the surface straight (a partly
                             // covered surface's pass line, weight 1 - a) is the line that arrived, still
                             // unturned: it keeps the flag it had (implementation 13.5).
-                            const bool straight =
-                                length(child.direction - p.direction) <= numerics().carry_pass_straight;
                             child.connected = (i == a.lines && static_cast<bool>(c.rays.kernel)) ||
                                               (straight && p.connected);
                             child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
                             carried = carried + child.weight;
+                            if (sharp_split(a.lines, a.handle.lattice, i)) {
+                                const Real prob = branch_survival(largest(child.weight), child.gain,
+                                                                  options_.branch_target, numerics().walk_cut_weight);
+                                if (prob < 1) {
+                                    ++ledger->branch_trials;
+                                    if (uniform(child, BRANCH_DRAW) >= prob) {
+                                        ++ledger->branch_skips;
+                                        ledger->sampled_out = ledger->sampled_out + child.weight;
+                                        continue;
+                                    }
+                                    child.gain /= prob;
+                                }
+                            }
                             stack->push_back(child);
                         }
                     }

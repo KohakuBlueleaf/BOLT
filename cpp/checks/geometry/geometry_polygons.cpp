@@ -150,7 +150,16 @@ int main(int argc, char** argv) {
         convex_pair(u, {{0.5, 0.5}, {1, 0}, {1, 1}}, "inside touching");
         expect("no overlap area", area(intersect_convex(u, rect(1, 0, 2, 1))), 0.0, 1.0);
         expect("identical minus", area(minus_convex(u, u)), 0.0, 1.0);
-        pairs += 12;
+        // A footprint much smaller than the support must still be removed
+        // from its complement. Scale the error by the contact, not the face.
+        const Real side = 0.5 * std::sqrt(numerics().convex_touch_overlap);
+        const Polygon contact = rect(0.25, 0.25, 0.25 + side, 0.25 + side);
+        const ConvexSet complement = minus_convex(u, contact);
+        expect("small contact disjoint from complement", area(intersect(complement, {contact})),
+               0.0, area(contact));
+        expect("small contact and complement cover face", area(complement) + area(contact),
+               area(u), area(u));
+        pairs += 14;
     }
     std::printf("areas: %d cases, worst relative %.3e\n", pairs, worst);
 

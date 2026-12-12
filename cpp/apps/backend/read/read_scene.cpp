@@ -295,6 +295,7 @@ static int program_main(int argc, char** argv) {
         std::printf("  per-patch list: (event, pencil) pairs answered by it: wholly lit %ld, wholly in shadow %ld; "
                     "looked up (a change across the patch or no list) %ld; the lists' own probes %ld look-ups\n",
                     stats.patch_lit, stats.patch_shadow, stats.patch_mixed, stats.patch_probes);
+        std::printf("  map-only uncertain centre probes (no line): %ld\n", stats.patch_unsure);
     }
     std::printf("  what ended the lines (counts of the run): cut by weight %ld, cut by count (events %ld or steps %ld budget) %ld, "
                 "ended by a cell's work budget %ld, ended on a cell with no ray part %ld; answers asked %ld (reader's own light's lines %ld), "
@@ -366,6 +367,8 @@ static int program_main(int argc, char** argv) {
     ReadCost read_cost;
     // Charge every executed repetition, but only one camera pencil.
     stats.add(repeat_work);
+    std::printf("  sharp branch sampling (pixels, all repetitions): %ld trials, %ld skipped; weight cuts %ld\n",
+                stats.branch_trials, stats.branch_skips, stats.cut_by_weight);
     read_cost.stats = stats;
     read_cost.built = reader.gather_stats();
     read_cost.primary_lines = lines;
@@ -501,6 +504,12 @@ static int program_main(int argc, char** argv) {
     if (solved) {
         // The cost of every frame by class, with the read (docs/implementation.md 6).
         print_cost_classes(stdout, *frame, &read_cost);
+    } else {
+        // Pure ray limit: no field frame, but every camera and secondary
+        // launch still counts. Cross-cell stretches are reported separately.
+        const long long issued = stats.read_launches() + read_cost.built.read_launches();
+        std::printf("RAY LIMIT: primary %lld outgoing %lld connect %ld TOTAL %lld PIXELS %ld\n",
+                    stats.primary_walks, stats.outgoing_walks, stats.connections, issued, read_cost.pixels);
     }
     if (solved && key("cost") != 0) {
         print_cost_table(stdout, *frame);

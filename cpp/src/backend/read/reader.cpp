@@ -86,6 +86,7 @@ namespace bolt {
         // The share of the pixel this line's whole subtree stands for (1 over the
         // lattice's lines for a line of a lattice).
         Real share = 1.0;
+        Real branch_gain = 1.0;
         // A line of a lattice (and of the draws that continue it): it may read.
         bool reader = false;
         // The weight the reader's event received, and the reader's own light per unit
@@ -482,6 +483,30 @@ namespace bolt {
         const auto uniform = [&](const Packet& q, std::uint64_t purpose) {
             return keyed_uniform(r.stream, r.sample, q.key, purpose);
         };
+        // Factor the estimator outside the physical line. The hard cut, cell
+        // answers, and subsequent lookup decisions see the enumerated weight.
+        const auto selected = [&](Packet& child) {
+            // The bare result controls a nonlinear read/continue decision.
+            // It must not depend on which branches survive in the estimator.
+            if (bare) {
+                return true;
+            }
+            const Real prob = branch_survival(largest(child.weight), child.branch_gain,
+                                              options_.branch_target, numerics().walk_cut_weight);
+            if (prob < 1) {
+                ++st.branch_trials;
+                if (r.tally != nullptr) {
+                    r.tally->random = true;
+                }
+                if (uniform(child, BRANCH_DRAW) >= prob) {
+                    ++st.branch_skips;
+                    return false;
+                }
+                child.branch_gain /= prob;
+                child.share /= prob;
+            }
+            return true;
+        };
         // Whether the emission met in `cell` is light the line's last event already took by a map.
         const auto taken_by_map = [&](const Packet& q, int cell_index) {
             if (!q.mapped_taken) {
@@ -662,9 +687,10 @@ namespace bolt {
                     return L;
                 case Answer::Kind::PASS: {
                     read_segment_row();
-                    const Vec3 d = c.placement.to_world_direction(a.direction);
+                    const bool straight = continues_straight(line, a.direction);
+                    const Vec3 d = straight ? p.direction : c.placement.to_world_direction(a.direction);
                     const Vec3 pw = c.placement.to_world(a.point);
-                    if (length(d - p.direction) > numerics().carry_pass_straight) {
+                    if (!straight) {
                         // The line is turned: what the last event took (a connection, a map) no longer
                         // stands for what it meets.
                         p.connected = false;
@@ -770,12 +796,17 @@ namespace bolt {
                     Packet child = p;
                     child.at = Packet::At::LEAVE;
                     child.point = c.placement.to_world(d.origin);
-                    child.direction = c.placement.to_world_direction(d.direction);
+                    const bool straight = continues_straight(line, d.direction);
+                    child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
                     child.handle = a.handle;
                     child.weight = g.factor * (p.weight * d.weight);
-                    child.connected = false;
+                    child.connected = straight && p.connected;
+                    child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    if (sharp_split(a.lines, a.handle.lattice, i) && !selected(child)) {
+                        continue;
+                    }
                     if (largest(child.weight) > largest(children.empty() ? Colour{} : children[heaviest].weight)) {
                         heaviest = children.size();
                     }
@@ -785,6 +816,9 @@ namespace bolt {
                     if (k != heaviest) {
                         L = L + run(children[k], r, bare);
                     }
+                }
+                if (children.empty()) {
+                    return L;
                 }
                 p = children[heaviest];
                 continue;
@@ -942,7 +976,8 @@ namespace bolt {
                     Packet child = p;
                     child.at = Packet::At::LEAVE;
                     child.point = c.placement.to_world(d.origin);
-                    child.direction = c.placement.to_world_direction(d.direction);
+                    const bool straight = continues_straight(line, d.direction);
+                    child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
                     child.handle = a.handle;
                     child.weight = g.factor * (p.weight * d.weight);
                     child.lattice_spent = p.lattice_spent || g.of_lattice;
@@ -953,12 +988,13 @@ namespace bolt {
                     // covered surface's pass line, weight 1 - a) is the line that arrived, still unturned:
                     // it keeps what the event it left took (a connection, a map) and does not count the
                     // emission of a source it meets (implementation 13.5); any other line was turned.
-                    const bool straight = length(child.direction - p.direction) <= numerics().carry_pass_straight;
                     child.connected = straight && p.connected;
                     child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
-                    r.stack.push_back(child);
+                    if (!sharp_split(a.lines, a.handle.lattice, i) || selected(child)) {
+                        r.stack.push_back(child);
+                    }
                 }
             }
             // The event's field part by look-up: its row times the solution; the line-carried
@@ -1090,6 +1126,8 @@ namespace bolt {
                 r.stats->bare_steps += bare_counts.steps;
                 r.stats->bare_walks += bare_counts.outgoing_walks;
                 r.stats->map_unsure += bare_counts.map_unsure;
+                r.stats->patch_unsure += bare_counts.patch_unsure;
+                r.stats->patch_probes += bare_counts.patch_probes;
                 r.stats->map_seen += bare_counts.map_seen;
                 r.stats->map_hidden += bare_counts.map_hidden;
                 r.stats->map_asked += bare_counts.map_asked;

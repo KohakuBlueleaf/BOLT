@@ -129,7 +129,7 @@ namespace bolt {
         // The transmittance of pencil k of cell s at the point of the event `a` of cell e: the
         // map's look-up (counted into *counts) and the penumbra ramp.
         Colour visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                          PencilLookupCounts* counts) const;
+                          PencilLookupCounts* counts, bool classify_only = false) const;
 
         // THE PER-PATCH LIST (7.2). The receiver's triangle is cut into split x split patches (a
         // regular subdivision, the triangle's own barycentric lattice). For a patch and a pencil,
