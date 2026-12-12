@@ -19,7 +19,10 @@ control_cull_pad = 0.000345266983
 owner_face_plane = 0.000345266983
 plane_group_distance = 0.000345266983
 plane_group_normal = 0.000345266983
-plane_group_grid = 2.3170475
+# plane_group_grid is the WIDTH of the grid cell over unit normals that finds the parallel triangles (a width, not a tolerance:
+# it must exceed sqrt(2 plane_group_normal) and is not scaled with the tolerances; a cell as wide as the unit cube makes every
+# triangle a candidate of every other and the grouping quadratic).
+plane_group_grid = 0.0527
 surface_twice_overlap = 0.000345266983
 owned_sliver = 5.36870912e-06
 check_squares_round = 0.000345266983
