@@ -70,6 +70,61 @@ namespace bolt {
             // displaces the region's medium: inside it the medium does not exist (a line that leaves
             // such a piece toward its back side flies inside it to its next event).
             std::vector<char> solid_piece;
+            // The pieces of those solids that lie in no face, in a tree (positions are piece indices), to find along
+            // any segment where it is inside a closed solid (the tables' test: the entering and leaving crossings of
+            // the same closed mesh, a mesh whose FIRST crossing along the segment is from behind began inside).
+            struct SolidIndex {
+                SolidIndex(std::vector<std::array<Vec3, 3>> t, std::vector<int> p, std::vector<int> members)
+                    : triangles(std::move(t)), plane(std::move(p)), tree(triangles, plane, std::move(members)) {}
+                std::vector<std::array<Vec3, 3>> triangles;
+                std::vector<int> plane;
+                detail::TriangleTree tree;
+            };
+            std::shared_ptr<const SolidIndex> solid_index;
+
+            // The intervals [t1, t2] of the segment from `origin` along `direction` for `length` (the cell's frame) that
+            // lie inside a closed solid that transmits, in increasing t, disjoint, clipped to [0, length]. The medium
+            // does not exist there: the connection's transmittance, the gather's medium row and the tables use the same
+            // optical length (the segment's length less these intervals).
+            void solid_intervals(Vec3 origin, Vec3 direction, Real length,
+                                 std::vector<std::pair<Real, Real>>* out) const {
+                out->clear();
+                if (!solid_index) {
+                    return;
+                }
+                std::vector<std::pair<Real, int>> hits;
+                solid_index->tree.all_hits(origin, direction, length, &hits);
+                if (hits.empty()) {
+                    return;
+                }
+                // A mesh whose first crossing is from behind began inside: its counter starts at 1.
+                std::map<int, int> counter;
+                int solid = 0;
+                for (const auto& hit : hits) {
+                    const int mesh = pieces[static_cast<std::size_t>(hit.second)].mesh;
+                    if (counter.find(mesh) == counter.end()) {
+                        const bool from_front = dot(direction, pieces[static_cast<std::size_t>(hit.second)].frame.m) < 0.0;
+                        counter[mesh] = from_front ? 0 : 1;
+                        solid += counter[mesh];
+                    }
+                }
+                Real opened = 0.0;
+                for (const auto& hit : hits) {
+                    const int mesh = pieces[static_cast<std::size_t>(hit.second)].mesh;
+                    const bool from_front = dot(direction, pieces[static_cast<std::size_t>(hit.second)].frame.m) < 0.0;
+                    const int before = solid;
+                    counter[mesh] += from_front ? 1 : -1;
+                    solid += from_front ? 1 : -1;
+                    if (before <= 0 && solid > 0) {
+                        opened = hit.first;
+                    } else if (before > 0 && solid <= 0) {
+                        out->push_back({opened, hit.first});
+                    }
+                }
+                if (solid > 0) {
+                    out->push_back({opened, length});
+                }
+            }
             // Whether the line begins inside a closed solid that transmits: it leaves an event of a
             // piece of such a mesh toward the piece's back side (the inside of a closed mesh). A line
             // that begins elsewhere (a face, a point of the region) is taken to begin outside; a
@@ -192,15 +247,42 @@ namespace bolt {
                 if (!(sigma > 0.0)) {
                     return;
                 }
+                std::vector<detail::PatchSet::BoxPiece> crossed;
+                patches.segment_boxes(start, direction, length, &crossed);
+                // The medium does not exist inside a closed solid that transmits: the pieces of the segment inside one
+                // are left out and the optical length counts only what lies outside (the tables' own rule).
+                std::vector<std::pair<Real, Real>> solids;
+                st.solid_intervals(start, direction, length, &solids);
+                const auto optical = [&](Real t) {
+                    Real inside = 0.0;
+                    for (const auto& interval : solids) {
+                        inside += std::max<Real>(0.0, std::min(t, interval.second) - interval.first);
+                    }
+                    return t - inside;
+                };
                 std::vector<detail::PatchSet::BoxPiece> boxes;
-                patches.segment_boxes(start, direction, length, &boxes);
+                for (const detail::PatchSet::BoxPiece& piece : crossed) {
+                    Real a = piece.t1;
+                    for (const auto& interval : solids) {
+                        if (interval.second <= a || interval.first >= piece.t2) {
+                            continue;
+                        }
+                        if (interval.first > a) {
+                            boxes.push_back({piece.box, a, interval.first});
+                        }
+                        a = std::max(a, interval.second);
+                    }
+                    if (a < piece.t2) {
+                        boxes.push_back({piece.box, a, piece.t2});
+                    }
+                }
                 const Colour albedo = patches.medium_albedo();
                 std::vector<std::pair<int, Real>> support;
                 for (const detail::PatchSet::BoxPiece& piece : boxes) {
                     if (piece.box < 0) {
                         continue;
                     }
-                    const Real collided = std::exp(-sigma * piece.t1) - std::exp(-sigma * piece.t2);
+                    const Real collided = std::exp(-sigma * optical(piece.t1)) - std::exp(-sigma * optical(piece.t2));
                     const Colour weight = collided * (albedo * line_weight);
                     const bool isotropic = patches.patch(piece.box).uniform;
                     if (light) {
@@ -404,7 +486,8 @@ namespace bolt {
         }
 
         // The length of the segment inside the region (a convex polyhedron of the geometry's faces).
-        Real chord_inside(const CellGeometry& geometry, const LineSegment& s) {
+        // The ends [lo, hi] of the part of the segment inside the region (hi <= lo: none).
+        void chord_range(const CellGeometry& geometry, const LineSegment& s, Real* lo_out, Real* hi_out) {
             Real lo = 0.0, hi = s.length;
             for (const FaceGeometry& f : geometry.faces) {
                 const Vec3 n = f.normal();
@@ -414,8 +497,14 @@ namespace bolt {
                 } else if (v < 0.0) {
                     lo = std::max(lo, -c / v);
                 } else if (c > 0.0) {
-                    return 0.0;
+                    hi = lo;
+                    break;
                 }
+            }
+            *lo_out = lo;
+            *hi_out = hi;
+        }
+
             }
             return std::max<Real>(0.0, hi - lo);
         }
@@ -521,6 +610,19 @@ namespace bolt {
             for (std::size_t i = 0; i < state->pieces.size(); ++i) {
                 const int mesh = state->pieces[i].mesh;
                 state->solid_piece[i] = mesh >= 0 && opaque.at(mesh) == 0 ? 1 : 0;
+            }
+            std::vector<std::array<Vec3, 3>> triangles;
+            std::vector<int> plane, members;
+            for (std::size_t i = 0; i < state->pieces.size(); ++i) {
+                triangles.push_back(state->pieces[i].p);
+                plane.push_back(state->pieces[i].plane);
+                if (state->solid_piece[i] != 0 && state->pieces[i].face < 0) {
+                    members.push_back(static_cast<int>(i));
+                }
+            }
+            if (!members.empty()) {
+                state->solid_index = std::make_shared<const State::SolidIndex>(std::move(triangles), std::move(plane),
+                                                                               std::move(members));
             }
         }
         state->lines = lines;
@@ -1023,7 +1125,19 @@ namespace bolt {
             const Real sigma = medium->extinction;
             cell.rays.transmit = [state, plain, sigma](const LineSegment& segment) {
                 const Colour surfaces = plain.transmit(segment);
-                const Real t = std::exp(-sigma * chord_inside(state->lines.geometry, segment));
+                // The optical length: the chord inside the region less what lies inside a closed solid that
+                // transmits (the medium does not exist there: the tables' own rule along the same segment).
+                Real lo = 0.0, hi = 0.0;
+                chord_range(state->lines.geometry, segment, &lo, &hi);
+                Real optical = std::max<Real>(0.0, hi - lo);
+                if (optical > 0.0) {
+                    std::vector<std::pair<Real, Real>> solids;
+                    state->solid_intervals(segment.origin, segment.direction, segment.length, &solids);
+                    for (const auto& interval : solids) {
+                        optical -= std::max<Real>(0.0, std::min(hi, interval.second) - std::max(lo, interval.first));
+                    }
+                }
+                const Real t = std::exp(-sigma * std::max<Real>(0.0, optical));
                 return t * surfaces;
             };
             // The response of a collision toward a direction or a point: the phase function times
