@@ -10,8 +10,10 @@ namespace bolt {
     namespace formula_constants {
 
         // The most sweeps of the balance of the tables (the program's key `bsweeps`) when none is
-        // asked: the lead's number; it fixes the accuracy of the candidate and no legality, since to
-        // any count the cell hands out a valid table.
+        // asked: a power of two of the checkpoints below, enough for the cells that converge (they
+        // end in a few hundred sweeps) and a bound on the work of those that converge only like 1/k;
+        // it fixes the accuracy of the candidate and no legality, since to any count the cell hands
+        // out a valid table.
         constexpr int BALANCE_SWEEPS_DEFAULT = 1024;
 
         // The sweeps stop when every row is within this of its exact measure: the rounding of the

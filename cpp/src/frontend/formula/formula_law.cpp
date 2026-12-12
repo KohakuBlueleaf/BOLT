@@ -39,6 +39,78 @@ namespace bolt {
                 return solid_angle * (weighted_cosine / sum);
             }
 
+            // What a lobe's lattice of draws is stored with (formula_law.hpp, THE BUDGETS).
+            struct LobeAccount {
+                bool known = false;
+                Colour budget{}, loss{}, excess{}, shortfall{}, dropped{};
+            };
+
+            std::vector<Colour> stored_weights(const std::vector<LineDraw>& draws, const LobeBudgetFn* lobe,
+                                               const Handle& handle, int line, int lattice, Vec2 shift,
+                                               LobeAccount* account) {
+                const std::size_t count = draws.size();
+                std::vector<Colour> stored(count, Colour{});
+                Colour budget{}, total{};
+                bool known = false;
+                std::vector<Colour> raw(count, Colour{});
+                if (lobe != nullptr && *lobe) {
+                    for (std::size_t k = 0; k < count; ++k) {
+                        Colour a{}, r{};
+                        if (!(*lobe)(handle, line, lattice_numbers(static_cast<int>(k), lattice, shift), &a, &r)) {
+                            known = false;
+                            break;
+                        }
+                        known = true;
+                        budget = a;
+                        raw[k] = r;
+                        total = total + r;
+                    }
+                }
+                if (!known) {
+                    const Real each = 1.0 / static_cast<Real>(count);
+                    for (std::size_t k = 0; k < count; ++k) {
+                        stored[k] = each * draws[k].weight;
+                    }
+                    return stored;
+                }
+                account->known = true;
+                account->budget = budget;
+                const Real n = static_cast<Real>(count);
+                const Real a[3] = {budget.x, budget.y, budget.z}, t[3] = {total.x, total.y, total.z};
+                Real loss[3] = {0.0, 0.0, 0.0}, excess[3] = {0.0, 0.0, 0.0}, shortfall[3] = {0.0, 0.0, 0.0};
+                Real scale[3] = {0.0, 0.0, 0.0}, dropped[3] = {0.0, 0.0, 0.0};
+                Colour kept{};
+                for (std::size_t k = 0; k < count; ++k) {
+                    kept = kept + draws[k].weight;
+                }
+                const Real w_total[3] = {kept.x, kept.y, kept.z};
+                for (int c = 0; c < 3; ++c) {
+                    const Real mean_raw = t[c] / n;
+                    excess[c] = std::max<Real>(0.0, mean_raw - a[c]);
+                    shortfall[c] = std::max<Real>(0.0, a[c] - mean_raw);
+                    if (a[c] > 0.0) {
+                        if (t[c] > 0.0) {
+                            scale[c] = a[c] / t[c];
+                            // The draws the law drops (a direction the shading normal puts on the other
+                            // side of the geometric surface) keep their share of the sum: it is flux the
+                            // law absorbs.
+                            dropped[c] = std::max<Real>(0.0, a[c] * (1.0 - w_total[c] / t[c]));
+                        } else {
+                            loss[c] = a[c];  // a budget no draw can carry: nothing on an arbitrary direction
+                        }
+                    }
+                }
+                for (std::size_t k = 0; k < count; ++k) {
+                    stored[k] = Colour{draws[k].weight.x * scale[0], draws[k].weight.y * scale[1],
+                                       draws[k].weight.z * scale[2]};
+                }
+                account->loss = Colour{loss[0], loss[1], loss[2]};
+                account->dropped = Colour{dropped[0], dropped[1], dropped[2]};
+                account->excess = Colour{excess[0], excess[1], excess[2]};
+                account->shortfall = Colour{shortfall[0], shortfall[1], shortfall[2]};
+                return stored;
+            }
+
         }  // namespace
 
         LawSplit split_law(const RayPart& rays, const Handle& handle, int lines, long* drawn) {
@@ -89,7 +161,7 @@ namespace bolt {
         }
 
         Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                         long* drawn, std::uint32_t narrow) {
+                         long* drawn, std::uint32_t narrow, const LobeBudgetFn* lobe) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
             Response r;
             if (drawn != nullptr) {
@@ -100,15 +172,31 @@ namespace bolt {
                 const LineDraw d = rays.line(handle, i, {0.5, 0.5});
                 if (positive(d.weight)) {
                     r.branches.push_back({d.direction, d.weight});
+                    r.branch_sum = r.branch_sum + d.weight;
                 }
             }
-            const Real each = 1.0 / (static_cast<Real>(lattice) * lattice);
+            std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
             for (const int i : split.density) {
                 const bool is_narrow = i < 32 && ((narrow >> i) & 1u) != 0;
                 for (int k = 0; k < lattice * lattice; ++k) {
-                    const LineDraw d = rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
-                    if (positive(d.weight)) {
-                        (is_narrow ? r.narrow : r.density).push_back({d.direction, each * d.weight});
+                    draws[static_cast<std::size_t>(k)] =
+                        rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
+                }
+                LobeAccount account;
+                const std::vector<Colour> stored = stored_weights(draws, lobe, handle, i, lattice, NUMBER_SHIFT, &account);
+                if (account.known) {
+                    r.budget = r.budget + account.budget;
+                    r.loss = r.loss + account.loss;
+                    r.excess = r.excess + account.excess;
+                    r.shortfall = r.shortfall + account.shortfall;
+                    r.dropped = r.dropped + account.dropped;
+                } else {
+                    r.all_known = false;
+                }
+                for (int k = 0; k < lattice * lattice; ++k) {
+                    if (positive(stored[static_cast<std::size_t>(k)])) {
+                        (is_narrow ? r.narrow : r.density)
+                            .push_back({draws[static_cast<std::size_t>(k)].direction, stored[static_cast<std::size_t>(k)]});
                     }
                 }
             }
@@ -116,7 +204,8 @@ namespace bolt {
         }
 
         Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count) {
+                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count,
+                                  const LobeBudgetFn* lobe) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
             Response r;
             if (drawn != nullptr) {
@@ -127,9 +216,9 @@ namespace bolt {
                 const LineDraw d = rays.line(handle, i, {0.5, 0.5});
                 if (positive(d.weight)) {
                     r.branches.push_back({d.direction, d.weight});
+                    r.branch_sum = r.branch_sum + d.weight;
                 }
             }
-            const Real each = 1.0 / (static_cast<Real>(lattice) * lattice);
             const Real square = PI / static_cast<Real>(K * K);
             std::uint32_t mask = 0;
             int count = 0;
@@ -145,9 +234,20 @@ namespace bolt {
                     mask |= std::uint32_t(1) << i;
                     ++count;
                 }
-                for (const LineDraw& d : draws) {
-                    if (positive(d.weight)) {
-                        (is_narrow ? r.narrow : r.density).push_back({d.direction, each * d.weight});
+                LobeAccount account;
+                const std::vector<Colour> stored = stored_weights(draws, lobe, handle, i, lattice, NUMBER_SHIFT, &account);
+                if (account.known) {
+                    r.budget = r.budget + account.budget;
+                    r.loss = r.loss + account.loss;
+                    r.excess = r.excess + account.excess;
+                    r.shortfall = r.shortfall + account.shortfall;
+                    r.dropped = r.dropped + account.dropped;
+                } else {
+                    r.all_known = false;
+                }
+                for (std::size_t k = 0; k < draws.size(); ++k) {
+                    if (positive(stored[k])) {
+                        (is_narrow ? r.narrow : r.density).push_back({draws[k].direction, stored[k]});
                     }
                 }
             }
@@ -158,6 +258,19 @@ namespace bolt {
                 *narrow_count = count;
             }
             return r;
+        }
+
+        LineDraw lattice_line(const RayPart& rays, const LobeBudgetFn* lobe, const Handle& handle, int line,
+                              int lattice, Vec2 shift, int k) {
+            std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
+            for (int j = 0; j < lattice * lattice; ++j) {
+                draws[static_cast<std::size_t>(j)] = rays.line(handle, line, lattice_numbers(j, lattice, shift));
+            }
+            LobeAccount account;
+            const std::vector<Colour> stored = stored_weights(draws, lobe, handle, line, lattice, shift, &account);
+            LineDraw out = draws[static_cast<std::size_t>(k)];
+            out.weight = stored[static_cast<std::size_t>(k)];
+            return out;
         }
 
     }  // namespace detail

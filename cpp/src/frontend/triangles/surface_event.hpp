@@ -135,6 +135,14 @@ namespace bolt {
         // The i-th line of the event (i < n a ray line, i = n the field-law line).
         LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i,
                               Vec2 u);
+        // The BUDGET of the event's line i and the law's weight of the draw u before a draw the
+        // shading normal drops is zeroed (frontend/formula/lobe_budget.hpp): true for a density lobe
+        // whose flux the material gives algebraically (a Lambert surface, the metallic-roughness law's
+        // reflected part and diffuse base) at an event with no clear coat; false for a branch, a
+        // frosted dielectric's draw, a coat's lobe and a covered surface's straight line, whose own
+        // weights stand.
+        bool surface_lobe(const MetSurface& surface, const Handle& handle, int i, Vec2 u, Colour* budget,
+                          Colour* raw);
         // The field-law part of the response toward a direction or a point, and the
         // segment that leaves the cell.
         KernelValue surface_kernel(const MetSurface& surface,

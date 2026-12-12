@@ -37,6 +37,7 @@
 #pragma once
 
 #include "bolt/frontend/formula/formula_constants.hpp"
+#include "bolt/frontend/formula/lobe_budget.hpp"
 
 #include <memory>
 #include <string>
@@ -98,7 +99,7 @@ namespace bolt {
         bool report = false;
         // The most sweeps of the balance of the tables (the program's key `bsweeps`): the damped
         // symmetric scaling of the edge weights, stopped earlier by the residual's decrease
-        // (formula_constants.hpp says what the default is).
+        // (formula_constants.hpp says what the default is and what it controls).
         int balance_sweeps = formula_constants::BALANCE_SWEEPS_DEFAULT;
     };
 
@@ -120,7 +121,8 @@ namespace bolt {
     // cell says when it declares a balance with no solution or refuses a table that is not finite.
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
                              const std::vector<Piece>& pieces, const FormulaCounts& counts,
-                             const Medium* medium = nullptr, const std::string& name = "");
+                             const Medium* medium = nullptr, const std::string& name = "",
+                             LobeBudgetFn lobe = {});
 
     // What the formula cells have computed so far in this process (the cost table's builder row
     // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried through the whole cell:
@@ -165,10 +167,13 @@ namespace bolt {
         // support graph (those that kept the raw table, those proven to have no exact scaling).
         double quad_loss = 0.0, quad_measure = 0.0, quad_loss_worst = 0.0;
         long balance_components = 0, balance_components_raw = 0, balance_components_unequal = 0;
-        // The material's columns of B that were cut to 1 (the lattice's estimate of a lobe passed
-        // it), the worst column's sum and the refused arrival weight.
-        long material_columns_cut = 0;
-        double material_cut_worst = 0.0, material_loss = 0.0;
+        // THE MATERIAL'S THREE ACCOUNTS (formula_law.hpp), summed over the cells: the arrival weight
+        // of the arrivals whose lobes all have budgets, the lattice's excess and shortfall against the
+        // budgets (a diagnostic, not light), the quadrature loss, the worst column of B_x and B_z, the
+        // largest sum of branches and budgets of an arrival and the largest MIXED share of an in-entry
+        // (the wide share the cell hands over, for the entry relation's `kept` to be added to).
+        double material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0;
+        double b_x_worst = 0.0, b_z_worst = 0.0, response_top = 0.0, in_mixed_worst = 0.0;
         // The fragments of a surface lying in a face that were dropped for being a sliver of the
         // piece's area (rounding of the clip, no measure to carry: no state is made of them).
         long dropped_slivers = 0;

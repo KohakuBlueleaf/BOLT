@@ -9,6 +9,7 @@
 
 #include <vector>
 
+#include "bolt/frontend/formula/lobe_budget.hpp"
 #include "bolt/unified/ray_part.hpp"
 
 namespace bolt {
@@ -53,17 +54,44 @@ namespace bolt {
         // mass there). Lines of weight 0 are left out.
         // `density` is the WIDE density part (the field's) and `narrow` the draws of the narrow
         // lines (carried by lines): with `narrow` = 0 every density line is wide.
+        //
+        // THE BUDGETS. A density lobe whose law gives a flux budget A per channel (LobeBudgetFn) is
+        // stored with the budget as its total: the lattice's draws estimate only the lobe's
+        // conditional DIRECTION distribution, and the stored weight of draw k is A v_k / sum_j v_j (v
+        // the law's weight of the draw before a dropped draw is zeroed), the same definition whether
+        // the raw estimate is above or below the budget. A lobe with a budget and no draw with
+        // weight (a zero denominator) books its budget as the material's quadrature LOSS: nothing is
+        // put on a direction. A lobe the law gives no budget for (`all_known` false) keeps the old
+        // estimate (each draw's weight over lattice^2). Three accounts, apart: `excess` and
+        // `shortfall`, the raw estimate's mean over the lattice against the budget (a diagnostic of
+        // the quadrature, both signs, per channel summed over the lobes: not light); `loss`, the
+        // budget no draw could carry; and what is not budget is the absorbed flux, 1 minus the
+        // branches and the budgets.
         struct Response {
             std::vector<LawLine> branches, density, narrow;
+            // The budgets of the known lobes and the weights of the branches, summed (a channel each),
+            // the quadrature loss, the excess and the shortfall of the raw estimates, the flux the law
+        // drops itself (draws on the other side of the geometric surface: absorbed); false when some
+            // density lobe has no budget.
+            Colour budget{}, branch_sum{}, loss{}, excess{}, shortfall{}, dropped{};
+            bool all_known = true;
         };
         Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                         long* drawn = nullptr, std::uint32_t narrow = 0);
+                         long* drawn = nullptr, std::uint32_t narrow = 0, const LobeBudgetFn* lobe = nullptr);
+
+        // The k-th draw of the lattice of the lobe `line` of the event, shifted by `shift`, with the
+        // weight it is STORED with (the budget's share above, or the old estimate's 1 / lattice^2
+        // share): what the cell sends for a narrow lobe, the same total as the table saw whatever the
+        // shift (a different shift changes the direction distribution only).
+        LineDraw lattice_line(const RayPart& rays, const LobeBudgetFn* lobe, const Handle& handle, int line,
+                              int lattice, Vec2 shift, int k);
 
         // The same response with the split by scale decided from its own draws (no draw twice):
         // the lines of the response are classed by `narrow_lines`' rule and `*narrow` takes the
         // bits. The draws, and so the response, are those of `respond` after `narrow_lines`.
         Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count);
+                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count,
+                                  const LobeBudgetFn* lobe = nullptr);
 
     }  // namespace detail
 

@@ -111,6 +111,12 @@ namespace bolt {
                 std::vector<Triple> triples;
                 std::vector<SinkEntry> sinks;
                 std::vector<Real> arrived, arrived_x, arrived_z;
+                // The material's accounts over the arrivals whose lobes all have budgets: the arrival
+                // weight, the lattice's excess and shortfall against the budgets, the quadrature
+                // loss, the largest sum of branches and budgets, and the first fault of the response's tests.
+                Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
+                     response_top = 0.0;
+                std::string response_fault;
                 std::vector<Colour> albedo;
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
                 long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
@@ -297,7 +303,7 @@ namespace bolt {
 
         Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin,
                         const PatchSet& patches, const std::vector<Piece>& pieces,
-                        const CellEntries& entries, const FormulaCounts& counts) {
+                        const CellEntries& entries, const FormulaCounts& counts, const LobeBudgetFn* lobe) {
             const CellGeometry& geometry = lines.geometry;
             const int K = geometry.K, l_p = counts.l_p, l_d = counts.l_d;
             const Real pi_over = PI / static_cast<Real>(K * K);
@@ -707,8 +713,11 @@ namespace bolt {
                 // not read: formula_law.cpp writes it through the pointer whatever it is)
                 std::uint32_t narrow_bits = 0;
                 const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
-                                                    P.frame.m, &c.law_draws, &narrow_bits, nullptr);
+                                                    P.frame.m, &c.law_draws, &narrow_bits, nullptr, lobe);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
+                // The response's accounts at this arrival: what was represented on a state, what no
+                // state holds (the line's direction falls in no square of its patch).
+                Colour represented{}, unrepresented{};
                 for (const std::vector<LawLine>* set : {&r.branches, &r.density, &r.narrow}) {
                     const bool density = set == &r.density;
                     Real& mass = set == &r.branches ? c.mass_branches : density ? c.mass_wide : c.mass_narrow;
@@ -720,8 +729,10 @@ namespace bolt {
                         const int l = q >= 0 ? patches.leaving_state(q, line.direction) : -1;
                         if (l < 0) {
                             c.law_lost += 1;
+                            unrepresented = unrepresented + line.weight;
                             continue;
                         }
+                        represented = represented + line.weight;
                         const std::uint64_t key =
                             (static_cast<std::uint64_t>(l) << 32) | static_cast<std::uint32_t>(a);
                         if (from_entry) {
@@ -732,6 +743,37 @@ namespace bolt {
                         } else {
                             Colour& v = c.law[key];
                             v = v + w * line.weight;
+                        }
+                    }
+                }
+                // THE THREE ACCOUNTS (formula_law.hpp): the lattice's excess and shortfall against the
+                // budgets (a diagnostic, not light), the material's quadrature LOSS (the budget no
+                // draw could carry, and what the lines placed on no state), and the passivity of the
+                // arrival's response: branches + budgets at most 1 per channel, and represented + loss
+                // = branches + budgets (the rest of 1 is absorbed). Where every lobe has a budget.
+                if (r.all_known) {
+                    const Real mean_excess = (r.excess.x + r.excess.y + r.excess.z) / 3.0;
+                    const Real mean_shortfall = (r.shortfall.x + r.shortfall.y + r.shortfall.z) / 3.0;
+                    const Colour lost = unrepresented + r.loss;
+                    c.material_weight += w;
+                    c.material_excess += w * mean_excess;
+                    c.material_shortfall += w * mean_shortfall;
+                    c.material_loss += w * (lost.x + lost.y + lost.z) / 3.0;
+                    const Colour expected = r.branch_sum + r.budget;
+                    const Real top = std::max({expected.x, expected.y, expected.z});
+                    c.response_top = std::max(c.response_top, top);
+                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(r.density.size() + r.narrow.size() + r.branches.size() + 4) *
+                                     std::numeric_limits<Real>::epsilon();
+                    const Colour gap = represented + lost + r.dropped - expected;
+                    if (c.response_fault.empty()) {
+                        if (!(top <= 1.0 + tol) || !(expected.x >= 0.0 && expected.y >= 0.0 && expected.z >= 0.0)) {
+                            c.response_fault = "the response of an arrival at state " + std::to_string(a) +
+                                               " has branches and budgets summing to " + std::to_string(top) +
+                                               " in a channel, above 1";
+                        } else if (!(std::abs(gap.x) <= tol && std::abs(gap.y) <= tol && std::abs(gap.z) <= tol)) {
+                            c.response_fault = "the response of an arrival at state " + std::to_string(a) +
+                                               " represents " + std::to_string(represented.x) + " and loses " +
+                                               std::to_string(lost.x) + " of " + std::to_string(expected.x) + " (channel 0)";
                         }
                     }
                 }
@@ -1188,6 +1230,14 @@ namespace bolt {
                 tau.open_ends += c.open_ends;
                 tau.open_weight += c.open_weight;
                 tau.below_weight += c.below_weight;
+                tau.material_weight += c.material_weight;
+                tau.material_excess += c.material_excess;
+                tau.material_shortfall += c.material_shortfall;
+                tau.material_loss += c.material_loss;
+                tau.response_top = std::max(tau.response_top, c.response_top);
+                if (tau.table_fault.empty() && !c.response_fault.empty()) {
+                    tau.table_fault = c.response_fault;
+                }
                 all.insert(all.end(), c.triples.begin(), c.triples.end());
                 for (const SinkEntry& s : c.sinks) {
                     sink[static_cast<std::size_t>(s.source)] += s.weight;
@@ -1759,41 +1809,30 @@ namespace bolt {
                     tau.matrix_x[static_cast<std::size_t>(a)].push_back({l, (1.0 / w) * v});
                 }
             }
-            // THE MATERIAL'S COLUMNS ARE PASSIVE. B's column of an arriving state is the mean over its
-            // arrivals (weighted by the lines' weights) of what the law's lattice of l_u x l_u draws
-            // finds the response to carry away: the integral of the density f cos over the leaving
-            // squares, a QUADRATURE of the lobe. The material's true albedo is at most 1 per channel
-            // (and approaches 1 at grazing arrivals, where the Fresnel part meets the diffuse part), but
-            // the estimate of a lobe from a finite lattice is not bounded by the integral it estimates:
-            // a column can pass 1 by the lattice's error (the draws that fall on the lobe's peak count
-            // more than their share). Nothing in the tables (reciprocal sub-measures: transfers, sink
-            // and loss sum to 1) can cause it. The column is therefore handed out like the tables: the
-            // part of a channel's column above 1 is refused, in proportion over its entries, and booked
-            // as the material's quadrature loss (`material_loss`, in the arrivals' weight; counted and
-            // its worst column named), never moved to another entry. A column at most 1 is untouched.
-            for (int which = 0; which < 2; ++which) {
-                auto& matrix = which == 0 ? tau.matrix_x : tau.matrix_z;
-                const std::vector<Real>& weight = which == 0 ? arrived_x : arrived_z;
-                for (int a = 0; a < nA; ++a) {
-                    auto& column = matrix[static_cast<std::size_t>(a)];
+            // What the cell hands over as MIXED, by in-entry (for the relation's `kept` to be added
+            // to), and the worst column sums of B_x and B_z (the largest channel).
+            tau.in_mixed.assign(static_cast<std::size_t>(nin), 0.0);
+            {
+                const auto column_top = [&](const std::vector<std::pair<int, Colour>>& column) {
                     Colour sum{};
                     for (const auto& [l, b] : column) {
                         sum = sum + b;
                     }
-                    const Real top = std::max({sum.x, sum.y, sum.z});
-                    if (!(top > 1.0)) {
-                        continue;
+                    return sum;
+                };
+                for (int a = 0; a < nA; ++a) {
+                    const Colour x = column_top(tau.matrix_x[static_cast<std::size_t>(a)]);
+                    const Colour z = column_top(tau.matrix_z[static_cast<std::size_t>(a)]);
+                    tau.b_x_worst = std::max({tau.b_x_worst, x.x, x.y, x.z});
+                    tau.b_z_worst = std::max({tau.b_z_worst, z.x, z.y, z.z});
+                }
+                for (int i = 0; i < nin; ++i) {
+                    const Column& col = tau.in_columns[static_cast<std::size_t>(i)];
+                    Colour mixed{};
+                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        mixed = mixed + col.arrive_tau[k] * column_top(tau.matrix_x[static_cast<std::size_t>(col.arrive[k])]);
                     }
-                    const Colour keep{sum.x > 1.0 ? Real(1.0) / sum.x : Real(1.0), sum.y > 1.0 ? Real(1.0) / sum.y : Real(1.0),
-                                      sum.z > 1.0 ? Real(1.0) / sum.z : Real(1.0)};
-                    for (auto& [l, b] : column) {
-                        b = Colour{b.x * keep.x, b.y * keep.y, b.z * keep.z};
-                    }
-                    tau.material_columns_cut += 1;
-                    tau.material_cut_worst = std::max<Real>(tau.material_cut_worst, top);
-                    tau.material_loss += weight[static_cast<std::size_t>(a)] *
-                                         ((sum.x - std::min<Real>(sum.x, 1.0)) + (sum.y - std::min<Real>(sum.y, 1.0)) +
-                                          (sum.z - std::min<Real>(sum.z, 1.0))) / 3.0;
+                    tau.in_mixed[static_cast<std::size_t>(i)] = std::max({mixed.x, mixed.y, mixed.z});
                 }
             }
             // THE KIND'S OWN HARD TESTS of what it hands out (the first fault is named; the cell
@@ -1924,7 +1963,9 @@ namespace bolt {
                         }
                     }
                 }
-                tau.table_fault = fault;
+                if (tau.table_fault.empty()) {
+                    tau.table_fault = fault;
+                }
             }
             return tau;
         }

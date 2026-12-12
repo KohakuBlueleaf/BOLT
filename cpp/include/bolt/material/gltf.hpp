@@ -53,6 +53,19 @@ namespace bolt {
     // tables of 13.1 give it, closed form.
     Colour rough_albedo(const Material& m, Real cos_o);
 
+    // The BUDGETS of the law's two parts at cos_o, a channel each: `reflected`, the flux of the
+    // single-scattering reflections and their multiple scattering (the part the ray line i = 0
+    // carries) and `diffuse`, the flux of the diffuse base under the layer (the field-law line).
+    // They are the albedos of the law's terms (13.1) and their sum is `rough_albedo`: at most 1 in
+    // every channel BY CONSTRUCTION (the tables' A1 and A5 are means of one set of draws with the same
+    // non-negative weights, so 0 <= A5 <= A1 <= 1, and the same weights interpolate them; the
+    // dielectric layer's reflected share E <= 1 leaves the base colour 1 - E; F_ms <= 1), not by
+    // measurement.
+    struct RoughBudgets {
+        Colour reflected, diffuse;
+    };
+    RoughBudgets rough_budgets(const Material& m, Real cos_o);
+
     // The largest albedo a material's walk may carry in a channel: rho for a Lambert
     // reflector or a mirror, the largest rough_albedo over a grid of cosines for the
     // glTF surface. It sets the walk's cut.

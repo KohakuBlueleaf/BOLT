@@ -62,6 +62,8 @@ namespace bolt {
         struct State {
             std::shared_ptr<const Scene> scene;
             std::string name;
+            // The budgets of the law's lobes (empty: the law gives none and the estimates stand).
+            LobeBudgetFn lobe;
             std::vector<Piece> pieces;
             Vec3 world_origin{};
             UnifiedCell lines;
@@ -346,7 +348,7 @@ namespace bolt {
                     *scene, pieces, world_origin, lines.geometry, *entries, medium,
                     counts.deposit == FormulaCounts::Deposit::WEIGHTS);
                 const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
-                                                            *entries, counts);
+                                                            *entries, counts, lobe ? &lobe : nullptr);
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
                 {
                     // Nothing that is not finite leaves `express`: the kind tests its own tables.
@@ -364,13 +366,21 @@ namespace bolt {
                     std::fprintf(stderr,
                                  "formula tables of cell '%s' (%d in-entries, %d states): sweeps %d, stop %d, residual %.3e -> %.3e; "
                                  "support components %ld (%ld kept the raw table, %ld proven unequal%s%s); quadrature loss / sum e "
-                                 "%.3e (worst element %.3e); material columns cut %ld (worst %.4f)\n%s",
+                                 "%.3e (worst element %.3e); material per unit of arrival weight: excess %.3e, shortfall %.3e, loss %.3e "
+                                 "(arrival weight %.3e), worst column of B_x %.6f and B_z %.6f, largest branches + budgets %.6f, "
+                                 "largest MIXED share of an in-entry %.6f\n%s",
                                  name.c_str(), entries->in_count(), set->leaving_count(), tau.balance_sweeps, tau.balance_stop,
                                  double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                                  tau.balance_components_raw, tau.balance_components_unequal, tau.balance_note.empty() ? "" : ": ",
                                  tau.balance_note.c_str(),
                                  tau.quad_measure > 0.0 ? double(tau.quad_loss / tau.quad_measure) : 0.0,
-                                 double(tau.quad_loss_worst), tau.material_columns_cut, double(tau.material_cut_worst),
+                                 double(tau.quad_loss_worst),
+                                 tau.material_weight > 0.0 ? double(tau.material_excess / tau.material_weight) : 0.0,
+                                 tau.material_weight > 0.0 ? double(tau.material_shortfall / tau.material_weight) : 0.0,
+                                 tau.material_weight > 0.0 ? double(tau.material_loss / tau.material_weight) : 0.0,
+                                 double(tau.material_weight), double(tau.b_x_worst), double(tau.b_z_worst),
+                                 double(tau.response_top),
+                                 tau.in_mixed.empty() ? 0.0 : double(*std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
                                  tau.report.c_str());
                 }
                 if (counts.order > 0) {
@@ -416,9 +426,16 @@ namespace bolt {
                 l.balance_sweeps = std::max(l.balance_sweeps, tau.balance_sweeps);
                 l.balance_weighted = std::max<double>(l.balance_weighted, tau.balance_residual_weighted);
                 l.balance_before = std::max<double>(l.balance_before, tau.balance_residual_before);
-                l.material_columns_cut += tau.material_columns_cut;
-                l.material_cut_worst = std::max<double>(l.material_cut_worst, tau.material_cut_worst);
+                l.material_weight += tau.material_weight;
+                l.material_excess += tau.material_excess;
+                l.material_shortfall += tau.material_shortfall;
                 l.material_loss += tau.material_loss;
+                l.b_x_worst = std::max<double>(l.b_x_worst, tau.b_x_worst);
+                l.b_z_worst = std::max<double>(l.b_z_worst, tau.b_z_worst);
+                l.response_top = std::max<double>(l.response_top, tau.response_top);
+                for (const Real v : tau.in_mixed) {
+                    l.in_mixed_worst = std::max<double>(l.in_mixed_worst, v);
+                }
                 l.quad_loss += tau.quad_loss;
                 l.quad_measure += tau.quad_measure;
                 l.quad_loss_worst = std::max<double>(l.quad_loss_worst, tau.quad_loss_worst);
@@ -611,7 +628,7 @@ namespace bolt {
 
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
                              const std::vector<Piece>& pieces, const FormulaCounts& counts,
-                             const Medium* medium, const std::string& name) {
+                             const Medium* medium, const std::string& name, LobeBudgetFn lobe) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.l_u < 1) {
             throw std::invalid_argument("formula cell: l_p, l_d and l_u are counts of 1 or more");
         }
@@ -625,6 +642,7 @@ namespace bolt {
         auto state = std::make_shared<State>();
         state->scene = scene;
         state->name = name;
+        state->lobe = lobe;
         state->world_origin = lines.placement.origin;
         state->counts = counts;
         state->medium = medium;
@@ -989,7 +1007,7 @@ namespace bolt {
             int narrow_lines = 0;
             const detail::Response response = detail::respond_by_scale(
                 base, a.handle, n, st.counts.l_u, st.lines.geometry.K, patches.patch(p).frame.m, nullptr, &narrow,
-                &narrow_lines);
+                &narrow_lines, st.lobe ? &st.lobe : nullptr);
             a.handle.narrow = narrow;
             if (narrow != 0) {
                 const std::uint64_t key = flight_key(line, a.point);
@@ -1071,7 +1089,11 @@ namespace bolt {
                 line.start = Line::Start::INSIDE;
             }
             Answer a = inner(line, row);
-            if (line.rows || !(sigma_medium > 0.0) || !state->patches) {
+            // The medium's free flight is the ray form's own (the closed solids' intervals come from the
+            // pieces the cell was made over, the flight from the line's key): it needs no patches, so a
+            // cell whose field form was never expressed (a bare carrier, path tracing under the cell
+            // contract) answers the same.
+            if (line.rows || !(sigma_medium > 0.0)) {
                 return a;
             }
             const Vec3 start =
@@ -1108,7 +1130,7 @@ namespace bolt {
         const Colour albedo = medium != nullptr ? medium->albedo : Colour{};
         const Real phase_g = medium != nullptr ? medium->g : 0.0;
         const int l_u = counts.l_u;
-        cell.rays.line = [base, albedo, phase_g, l_u](const Handle& h, int i, Vec2 u) {
+        cell.rays.line = [base, albedo, phase_g, l_u, lobe](const Handle& h, int i, Vec2 u) {
             if (h.collision) {
                 const Vec3 along = collision_along(h);
                 LineDraw d;
@@ -1143,8 +1165,10 @@ namespace bolt {
             if (i < nb + in_lattice) {
                 const int k = i - nb;
                 const int t = narrow_ids[static_cast<std::size_t>(k / per)];
-                LineDraw d = base.line(h, t, detail::lattice_numbers(k % per, l_u, h.shift));
-                d.weight = (h.carried / static_cast<Real>(per)) * d.weight;
+                // The stored weight of the lattice's draw: its lobe's budget over the lattice (the same
+                // total as the table saw, whatever the shift), or the old estimate's share.
+                LineDraw d = detail::lattice_line(base, lobe ? &lobe : nullptr, h, t, l_u, h.shift, k % per);
+                d.weight = h.carried * d.weight;
                 return d;
             }
             // The line after them: the wide density part drawn as one line, one of its lines by the

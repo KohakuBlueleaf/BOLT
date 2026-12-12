@@ -349,6 +349,16 @@ namespace bolt {
             plane_tolerance, medium, std::move(bodies));
     }
 
+    LobeBudgetFn TriangleRegion::lobe_of() const {
+        const std::shared_ptr<const Parts> p = parts_;
+        return [p](const Handle& h, int i, Vec2 u, Colour* budget, Colour* raw) {
+            if (is_scatter(h)) {
+                return false;
+            }
+            return surface_lobe(met_surface(*p->scene, p->content, h), h, i, u, budget, raw);
+        };
+    }
+
     int TriangleRegion::piece_count() const {
         return static_cast<int>(parts_->content.pieces().size());
     }

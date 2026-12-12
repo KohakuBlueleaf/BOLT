@@ -389,6 +389,12 @@ namespace bolt {
         return t.specular + t.scatter + t.diffuse;
     }
 
+    RoughBudgets rough_budgets(const Material& m, Real cos_o) {
+        const Layers l = layers_of(m);
+        const TermAlbedos t = term_albedos(l, layer_albedo(cos_o, l.roughness));
+        return {t.specular + t.scatter, t.diffuse};
+    }
+
     Real rough_weight_bound(const Material& m, Real cos_o) {
         const Layers l = layers_of(m);
         const TermAlbedos t = term_albedos(l, layer_albedo(cos_o, l.roughness));

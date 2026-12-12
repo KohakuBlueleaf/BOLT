@@ -455,6 +455,33 @@ namespace bolt {
             return d;
         }
 
+        bool surface_lobe(const MetSurface& s, const Handle& handle, int i, Vec2 u, Colour* budget,
+                          Colour* raw) {
+            const LineLayout& L = s.layout;
+            if (L.coat || (L.straight && i == L.straight_index)) {
+                return false;
+            }
+            const bool field_line = i == L.n;
+            switch (s.kind) {
+                case SurfaceKind::LAMBERT: {
+                    // The cosine draw of weight rho: the lobe's flux is the surface's coverage times rho.
+                    *budget = s.cover * s.material.rho;
+                    *raw = s.cover * own_line(s, handle, L.base, u).weight;
+                    return true;
+                }
+                case SurfaceKind::ROUGH: {
+                    const Vec3 wo = -1.0 * s.along;
+                    const Real cos_o = dot(wo, s.law.m);
+                    const RoughBudgets b = cos_o > 0.0 ? rough_budgets(s.material, cos_o) : RoughBudgets{};
+                    *budget = s.cover * (field_line ? b.diffuse : b.reflected);
+                    *raw = s.cover * own_line(s, handle, field_line ? L.base : i, u).weight;
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
         KernelValue surface_kernel(const MetSurface& s, const RegionContent& content,
                                    const Toward& to) {
             KernelValue k;

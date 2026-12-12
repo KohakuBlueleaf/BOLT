@@ -22,6 +22,7 @@
 #include <memory>
 #include <vector>
 
+#include "bolt/frontend/formula/lobe_budget.hpp"
 #include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/geometry/polygon.hpp"
@@ -52,6 +53,11 @@ namespace bolt {
         // The unified cell. Its closures share the region's content with this object
         // and with every other cell made from it.
         UnifiedCell unified_cell() const;
+
+        // The budgets of the law's lobes at an event of this region (lobe_budget.hpp): what the
+        // formula kind reads to build a passive response; an empty answer (false) for a medium's
+        // collision and for the laws that give none.
+        LobeBudgetFn lobe_of() const;
 
         int piece_count() const;
         int emitter_count() const;

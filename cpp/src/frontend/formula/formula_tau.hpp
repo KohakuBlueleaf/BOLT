@@ -122,11 +122,19 @@ namespace bolt {
             std::string report;
             // The first fault of the kind's own hard tests of the tables (empty when it has none).
             std::string table_fault;
-            // The material's columns that passed 1 in a channel (the lattice's estimate of a lobe is
-            // not bounded by its integral) and were handed out passive; the worst column's sum and the
-            // refused weight (the arrivals' weight times the part above 1).
-            long material_columns_cut = 0;
-            Real material_cut_worst = 0.0, material_loss = 0.0;
+            // THE MATERIAL'S THREE ACCOUNTS over the arrivals whose lobes all have budgets (their total
+            // arrival weight is `material_weight`): the lattice's EXCESS and SHORTFALL of the raw
+            // estimate against the budget (a diagnostic of the quadrature, not light), the
+            // quadrature LOSS (a legal budget no representable direction carried), and the largest
+            // sum of branches and budgets of an arrival (at most 1 by construction).
+            Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
+                 response_top = 0.0;
+            // By in-entry, the largest channel of what the cell hands over as MIXED (the wide share
+            // the matrix B_x makes of the entry's arrivals: sum over its arriving states of
+            // S_x * (the column sum of B_x)): the number the entry relation's `kept` is added to.
+            std::vector<Real> in_mixed;
+            // The worst sum of a column of B_x and of B_z (largest channel).
+            Real b_x_worst = 0.0, b_z_worst = 0.0;
             // The components of the support graph the balance declared (no solution) and the elements
             // in them: they keep the tables as the lines made them.
             // The components of the support graph, those that kept the raw table as their candidate
@@ -155,7 +163,8 @@ namespace bolt {
         // the scene and the world point of the cell's frame (the albedo at a point).
         Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin,
                         const PatchSet& patches, const std::vector<Piece>& pieces,
-                        const CellEntries& entries, const FormulaCounts& counts);
+                        const CellEntries& entries, const FormulaCounts& counts,
+                        const LobeBudgetFn* lobe = nullptr);
 
     }  // namespace detail
 
