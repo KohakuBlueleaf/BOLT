@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -60,6 +61,7 @@ namespace bolt {
         // patches, the operator): the ray part's answers read the patches from here.
         struct State {
             std::shared_ptr<const Scene> scene;
+            std::string name;
             std::vector<Piece> pieces;
             Vec3 world_origin{};
             UnifiedCell lines;
@@ -346,6 +348,24 @@ namespace bolt {
                 const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
                                                             *entries, counts);
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
+                {
+                    // Nothing that is not finite leaves `express`: the kind tests its own tables.
+                    const std::string bad = detail::first_non_finite(tau, *made);
+                    if (!bad.empty()) {
+                        throw std::runtime_error("formula cell '" + name + "': a number of its tables is not finite: " +
+                                                 bad);
+                    }
+                    if (tau.balance_components_declared > 0) {
+                        std::fprintf(stderr,
+                                     "formula cell '%s': the balance has NO SOLUTION on %ld component(s) of the support "
+                                     "graph (%ld elements of %d in-entries and %d states; first reason: %s); the tables "
+                                     "there stay as the lines made them, their rows off the targets by at most %.3e "
+                                     "(relative)\n",
+                                     name.c_str(), tau.balance_components_declared, tau.balance_elements_declared,
+                                     entries->in_count(), set->leaving_count(), tau.balance_note.c_str(),
+                                     double(tau.balance_declared_residual));
+                    }
+                }
                 if (counts.order > 0) {
                     correction = std::make_shared<const detail::Correction>(tau, *set, *entries, lines.geometry);
                 }
@@ -398,8 +418,9 @@ namespace bolt {
                 l.balance_no_solution += tau.balance_stop == 3 ? 1 : 0;
                 l.balance_rounded += tau.balance_stop == 0 ? 1 : 0;
                 l.balance_settled += tau.balance_stop == 1 ? 1 : 0;
-                l.balance_guard += tau.balance_stop == 2 ? 1 : 0;
+                l.balance_flat += tau.balance_stop == 2 ? 1 : 0;
                 l.unreached_states += tau.unreached_states;
+                l.dropped_slivers += set->dropped_slivers();
                 l.mass_branches += tau.mass_branches;
                 l.mass_wide += tau.mass_wide;
                 l.mass_narrow += tau.mass_narrow;
@@ -573,7 +594,7 @@ namespace bolt {
 
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
                              const std::vector<Piece>& pieces, const FormulaCounts& counts,
-                             const Medium* medium) {
+                             const Medium* medium, const std::string& name) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.l_u < 1) {
             throw std::invalid_argument("formula cell: l_p, l_d and l_u are counts of 1 or more");
         }
@@ -586,6 +607,7 @@ namespace bolt {
         }
         auto state = std::make_shared<State>();
         state->scene = scene;
+        state->name = name;
         state->world_origin = lines.placement.origin;
         state->counts = counts;
         state->medium = medium;

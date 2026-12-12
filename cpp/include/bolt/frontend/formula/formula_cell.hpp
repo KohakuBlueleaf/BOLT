@@ -106,10 +106,11 @@ namespace bolt {
     // std::invalid_argument for a count below 1 or content the kind refuses (`formula_refusal`).
     // `medium`, when a homogeneous medium fills the region (its entry of `scene.media`): `lines`
     // must then be the triangle kind's cell made WITHOUT the medium (the surfaces only); the
-    // cell adds the medium by (VOL) (formulation 9.5).
+    // cell adds the medium by (VOL) (formulation 9.5). `name` is the region's name, which the
+    // cell says when it declares a balance with no solution or refuses a table that is not finite.
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
                              const std::vector<Piece>& pieces, const FormulaCounts& counts,
-                             const Medium* medium = nullptr);
+                             const Medium* medium = nullptr, const std::string& name = "");
 
     // What the formula cells have computed so far in this process (the cost table's builder row
     // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried through the whole cell:
@@ -145,8 +146,12 @@ namespace bolt {
         long balance_no_solution = 0;
         // The cells by the reason their balance's sweeps ended (formula_tau.hpp, `balance_stop`):
         // within rounding, settled (a sweep moved no factor by more than the solve's own stop: the
-        // rest is the residual), at the guard (BALANCE_GUARD sweeps, neither), no solution.
-        long balance_rounded = 0, balance_settled = 0, balance_guard = 0;
+        // rest is the residual), flat (the residual no longer changes while the sweeps double); the
+        // cells with no solution are `balance_no_solution`.
+        long balance_rounded = 0, balance_settled = 0, balance_flat = 0;
+        // The fragments of a surface lying in a face that were dropped for being a sliver of the
+        // piece's area (rounding of the clip, no measure to carry: no state is made of them).
+        long dropped_slivers = 0;
         // The patch states no in-entry line reached, which made lines of their own.
         long unreached_states = 0;
         double moment_residual = 0.0;

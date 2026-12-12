@@ -31,14 +31,23 @@ namespace bolt {
             constexpr Vec2 DIRECTION_SHIFT{0.4142135623730951, 0.6180339887498949};
             // The balance of the tables is done when every row sum is within this of its exact
             // measure; or when a sweep moves no factor by more than the solve's own stop
-            // (numerics().solve_stop), the residual then being the answer; BALANCE_GUARD ends a
-            // sweep that does neither (reported as such, with the cells that ended each way, in the
-            // ledger and where the balance is printed). THE GUARD'S SIZE: each sweep is two passes over
-            // every non-zero of the cell's symmetric table, so a balance that neither converges nor
-            // settles costs BALANCE_GUARD x that, minutes for a large cell; a cell that reaches it is
-            // a fault to look at (an element nearly infeasible), not a setting to wait out.
+            // (numerics().solve_stop), the residual then being the answer; or when the residual's own
+            // decrease says so (gaining less than BALANCE_GAIN while the sweeps double: flat; not below
+            // where it began: no solution): no count of sweeps ends them. The cells
+            // that ended each way are in the ledger and printed with the balance.
             constexpr Real BALANCE_TOLERANCE = 1e-12;
-            constexpr int BALANCE_GUARD = 100000;
+            // The first checkpoint of the balance's sweeps (then every doubling of them).
+            constexpr int BALANCE_FIRST_CHECK = 16;
+            // What the balance is worth: the raw rows are off their targets by the lattice's count
+            // error, of order 1 (relative); the sweeps are continued while doubling them gains more
+            // than this in the residual. A scaling whose support has no total support converges only
+            // sub-geometrically (the residual like 1/k while the factors grow without bound: the
+            // residual halves per doubling of the sweeps, at a cost that doubles), and one at a gauge
+            // does not change at all: both end here, with the residual reported.
+            constexpr Real BALANCE_GAIN = 1e-4;
+            // A flat residual above this (ten times the gain's order) is not the end of a sub-geometric
+            // tail but a scaling with no solution.
+            constexpr Real BALANCE_STUCK = 10.0 * BALANCE_GAIN;
 
             struct Position2 {
                 Vec2 st;
@@ -1011,6 +1020,19 @@ namespace bolt {
             // The tables stay exactly reciprocal (G' is symmetric), every column sums to its
             // measure exactly (energy), and an element's arrival no longer carries the lattice's
             // count error of its own measure; no line is added. The moments take the same factors.
+            //
+            // THE SCALING HAS A SOLUTION ONLY WHERE THE LINES CAN MEET THE TARGETS: a set of elements
+            // whose lines all end on a set whose targets sum to less (a large element reached by a few
+            // lines that land only on elements far smaller) is out of reach of any positive factors,
+            // and the sweeps then drive the factors to zero and infinity. The sweeps are therefore
+            // judged by the residual's own decrease, at the sweeps 16, 32, 64, ... (each checkpoint
+            // against the one before, the doubling of the sweeps): the residual must be below the one
+            // the sweeps began with (else the scaling DIVERGES: no solution), and it must still change
+            // by more than BALANCE_GAIN (else it is FLAT: what the sweeps reached is the
+            // answer, and the residual is reported); a factor that is not a finite positive number is
+            // a divergence too. A cell whose scaling diverges is DECLARED and keeps its unbalanced
+            // tables (every factor 1): no factor is clamped to make a sum come out. An element with a
+            // target and no line at all has no row and takes no part (it is counted and declared).
             {
                 const int nodes = nin + nL;
                 std::vector<Real> exact(static_cast<std::size_t>(nodes), 0.0);
@@ -1022,72 +1044,248 @@ namespace bolt {
                 }
                 const auto node_of = [&](int d) { return d < nA ? nin + patches.leaving_of(d) : reverse_in(d - nA); };
                 std::vector<Real> scale(static_cast<std::size_t>(nodes), 1.0), row(static_cast<std::size_t>(nodes), 0.0);
+                // The elements the balance acts on: a target and a row (a line at all).
+                std::vector<char> active(static_cast<std::size_t>(nodes), 0);
+                const auto row_of = [&](int s) {
+                    const Column& col = column_of(s);
+                    Real r = sink[static_cast<std::size_t>(s)];
+                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        r += col.arrive_tau[k] * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
+                    }
+                    for (std::size_t k = 0; k < col.out.size(); ++k) {
+                        r += col.out_tau[k] * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
+                    }
+                    return r;
+                };
+                // The rows at the current factors and their largest relative distance from the
+                // targets (the active elements only; not finite when a row is not).
                 const auto rows = [&]() {
                     Real worst = 0.0;
                     for (int s = 0; s < nodes; ++s) {
-                        const Column& col = column_of(s);
-                        Real r = sink[static_cast<std::size_t>(s)];
-                        for (std::size_t k = 0; k < col.arrive.size(); ++k) {
-                            r += col.arrive_tau[k] * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
-                        }
-                        for (std::size_t k = 0; k < col.out.size(); ++k) {
-                            r += col.out_tau[k] * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
-                        }
-                        r *= scale[static_cast<std::size_t>(s)];
+                        const Real r = row_of(s) * scale[static_cast<std::size_t>(s)];
                         row[static_cast<std::size_t>(s)] = r;
-                        if (r > 0.0 && exact[static_cast<std::size_t>(s)] > 0.0) {
-                            worst = std::max(worst, Real(std::abs(r / exact[static_cast<std::size_t>(s)] - 1.0)));
-                        } else if (exact[static_cast<std::size_t>(s)] > 0.0) {
-                            // A state with a target and a row of zeros has no solution: the scaling
-                            // cannot give it any measure. It is a failure, counted with the worst
-                            // residual (the relative residual of a row of zero is 1), never left out.
-                            worst = std::max(worst, Real(1.0));
+                        if (active[static_cast<std::size_t>(s)]) {
+                            const Real d = std::abs(r / exact[static_cast<std::size_t>(s)] - 1.0);
+                            if (!(d <= worst)) {
+                                worst = d;  // also a d that is not a number
+                            }
                         }
                     }
                     return worst;
                 };
+                for (int s = 0; s < nodes; ++s) {
+                    active[static_cast<std::size_t>(s)] = exact[static_cast<std::size_t>(s)] > 0.0 && row_of(s) > 0.0 ? 1 : 0;
+                }
+                // THE SUPPORT GRAPH: the active elements, an edge where a table has a value. Its
+                // connected components are balanced apart. A component with no sink weight and no odd
+                // cycle (no self line: a bipartite one, the entries and the states a light goes
+                // between) has a scaling only if the targets of its two sides agree: the rows of one
+                // side sum to the columns of the other. A component that does not agree is DECLARED and
+                // kept as the lines made it.
+                std::vector<int> component(static_cast<std::size_t>(nodes), -1);
+                std::vector<std::vector<int>> members;
+                {
+                    std::vector<char> side(static_cast<std::size_t>(nodes), 0);
+                    std::vector<int> stack;
+                    for (int root = 0; root < nodes; ++root) {
+                        if (!active[static_cast<std::size_t>(root)] || component[static_cast<std::size_t>(root)] >= 0) {
+                            continue;
+                        }
+                        const int id = static_cast<int>(members.size());
+                        members.emplace_back();
+                        bool grounded = false;
+                        Real sum_side[2] = {0.0, 0.0};
+                        component[static_cast<std::size_t>(root)] = id;
+                        stack.assign(1, root);
+                        while (!stack.empty()) {
+                            const int s = stack.back();
+                            stack.pop_back();
+                            members[static_cast<std::size_t>(id)].push_back(s);
+                            sum_side[static_cast<int>(side[static_cast<std::size_t>(s)])] += exact[static_cast<std::size_t>(s)];
+                            grounded = grounded || sink[static_cast<std::size_t>(s)] > 0.0;
+                            const Column& col = column_of(s);
+                            const auto visit = [&](int t) {
+                                if (!active[static_cast<std::size_t>(t)]) {
+                                    return;
+                                }
+                                if (t == s) {
+                                    grounded = true;  // a self line: an odd cycle
+                                    return;
+                                }
+                                if (component[static_cast<std::size_t>(t)] < 0) {
+                                    component[static_cast<std::size_t>(t)] = id;
+                                    side[static_cast<std::size_t>(t)] = static_cast<char>(1 - side[static_cast<std::size_t>(s)]);
+                                    stack.push_back(t);
+                                } else if (side[static_cast<std::size_t>(t)] == side[static_cast<std::size_t>(s)]) {
+                                    grounded = true;  // an odd cycle
+                                }
+                            };
+                            for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                                visit(node_of(col.arrive[k]));
+                            }
+                            for (std::size_t k = 0; k < col.out.size(); ++k) {
+                                visit(node_of(col.out[k] + nA));
+                            }
+                        }
+                        if (!grounded && std::abs(sum_side[0] - sum_side[1]) > numerics().solve_stop * (sum_side[0] + sum_side[1])) {
+                            // No scaling: the component is declared and its elements take no part.
+                            for (const int s : members[static_cast<std::size_t>(id)]) {
+                                active[static_cast<std::size_t>(s)] = 0;
+                            }
+                            tau.balance_components_declared += 1;
+                            tau.balance_elements_declared += static_cast<long>(members[static_cast<std::size_t>(id)].size());
+                            if (tau.balance_note.empty()) {
+                                tau.balance_note = "a component of " + std::to_string(members[static_cast<std::size_t>(id)].size()) +
+                                                   " elements has no sink and no odd cycle and the targets of its two sides are " +
+                                                   std::to_string(sum_side[0]) + " and " + std::to_string(sum_side[1]);
+                            }
+                        }
+                    }
+                }
                 tau.balance_residual_before = rows();
                 Real worst = tau.balance_residual_before;
                 int sweeps = 0;
                 tau.balance_stop = 0;
-                while (worst > BALANCE_TOLERANCE) {
-                    if (sweeps >= BALANCE_GUARD) {
-                        tau.balance_stop = 2;
-                        break;
-                    }
-                    // A sweep sets each factor in turn (the others as they stand) to the one that
-                    // makes its own row exact, taken half way in the logarithm (the damping that
-                    // keeps the symmetric scaling from oscillating). The sweeps end when the rows
-                    // are exact or when a sweep moves no factor by more than the solve's own stop:
-                    // the scaling is at its fixed point and what is left is the residual (an element
-                    // the lines cannot make exact), reported.
-                    Real moved = 0.0;
+                // The residual of each component at the factors as they stand.
+                const auto component_worst = [&](std::vector<Real>* out) {
+                    out->assign(members.size(), 0.0);
                     for (int s = 0; s < nodes; ++s) {
-                        const Column& col = column_of(s);
-                        const Real e = exact[static_cast<std::size_t>(s)];
-                        if (!(e > 0.0) || !(row[static_cast<std::size_t>(s)] > 0.0)) {
-                            continue;
+                        if (active[static_cast<std::size_t>(s)]) {
+                            const Real d = std::abs(row[static_cast<std::size_t>(s)] / exact[static_cast<std::size_t>(s)] - 1.0);
+                            Real& w = (*out)[static_cast<std::size_t>(component[static_cast<std::size_t>(s)])];
+                            if (!(d <= w)) {
+                                w = d;
+                            }
                         }
-                        Real r = sink[static_cast<std::size_t>(s)];
-                        for (std::size_t k = 0; k < col.arrive.size(); ++k) {
-                            r += col.arrive_tau[k] * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
-                        }
-                        for (std::size_t k = 0; k < col.out.size(); ++k) {
-                            r += col.out_tau[k] * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
-                        }
-                        if (r > 0.0) {
+                    }
+                };
+                std::vector<Real> component_start;
+                component_worst(&component_start);
+                std::string diverged_why;
+                // The sweeps; where the scaling diverges, the components that diverge are declared
+                // and kept as the lines made them, and the sweeps begin again on the others.
+                for (;;) {
+                    Real previous = worst;  // the residual at the checkpoint before
+                    diverged_why.clear();
+                    tau.balance_stop = 0;
+                    sweeps = 0;
+                    while (worst > BALANCE_TOLERANCE && tau.balance_stop == 0) {
+                        // A sweep sets each factor in turn (the others as they stand) to the one
+                        // that makes its own row exact, taken half way in the logarithm (the damping
+                        // that keeps the symmetric scaling from oscillating).
+                        Real moved = 0.0;
+                        for (int s = 0; s < nodes; ++s) {
+                            if (!active[static_cast<std::size_t>(s)]) {
+                                continue;
+                            }
+                            const Real r = row_of(s);
                             const Real before = scale[static_cast<std::size_t>(s)];
-                            const Real after = std::sqrt(before * e / r);
+                            const Real after = std::sqrt(before * (exact[static_cast<std::size_t>(s)] / r));
+                            if (!(after > 0.0) || !std::isfinite(after)) {
+                                diverged_why = "a factor is not a finite positive number after " + std::to_string(sweeps + 1) + " sweeps";
+                                break;
+                            }
                             moved = std::max(moved, Real(std::abs(after / before - 1.0)));
                             scale[static_cast<std::size_t>(s)] = after;
                         }
+                        if (!diverged_why.empty()) {
+                            break;
+                        }
+                        worst = rows();
+                        ++sweeps;
+                        if (!std::isfinite(worst)) {
+                            diverged_why = "a row is not finite after " + std::to_string(sweeps) + " sweeps";
+                            break;
+                        }
+                        if (worst <= BALANCE_TOLERANCE) {
+                            break;
+                        }
+                        if (moved <= numerics().solve_stop) {
+                            tau.balance_stop = 1;  // settled: no factor moves
+                            break;
+                        }
+                        if (sweeps >= BALANCE_FIRST_CHECK && (sweeps & (sweeps - 1)) == 0) {
+                            if (!(worst < tau.balance_residual_before)) {
+                                diverged_why = "the residual " + std::to_string(worst) + " is not below its start " +
+                                               std::to_string(tau.balance_residual_before) + " after " +
+                                               std::to_string(sweeps) + " sweeps";
+                                break;
+                            }
+                            if (sweeps > BALANCE_FIRST_CHECK && previous - worst <= BALANCE_GAIN) {
+                                tau.balance_stop = 2;  // flat: the doubling of the sweeps gained less than BALANCE_GAIN
+                                break;
+                            }
+                            previous = worst;
+                        }
                     }
-                    worst = rows();
-                    ++sweeps;
-                    if (worst > BALANCE_TOLERANCE && moved <= numerics().solve_stop) {
-                        tau.balance_stop = 1;
+                    if (diverged_why.empty() && tau.balance_stop == 2) {
+                        // Flat. A component that is flat ABOVE the residual a converging sweep reaches
+                        // (the sub-geometric tail ends near BALANCE_GAIN) is stuck: the support has no
+                        // total support, only an approximate scaling exists and its factors grow without
+                        // bound. Such a component has no solution.
+                        std::vector<Real> now;
+                        component_worst(&now);
+                        for (const Real w : now) {
+                            if (w > BALANCE_STUCK) {
+                                diverged_why = "flat at the residual " + std::to_string(w) + " after " +
+                                               std::to_string(sweeps) + " sweeps (only an approximate scaling exists)";
+                                break;
+                            }
+                        }
+                    }
+                    if (diverged_why.empty()) {
                         break;
                     }
+                    // Which components diverge: those whose own residual is not below where it began
+                    // (a factor not finite: those with such a factor).
+                    std::vector<char> bad(members.size(), 0);
+                    {
+                        std::vector<Real> now;
+                        component_worst(&now);
+                        for (std::size_t c = 0; c < members.size(); ++c) {
+                            bad[c] = !(now[c] < component_start[c]) || (tau.balance_stop == 2 && now[c] > BALANCE_STUCK) ? 1 : 0;
+                        }
+                        for (int s = 0; s < nodes; ++s) {
+                            if (active[static_cast<std::size_t>(s)] &&
+                                !(scale[static_cast<std::size_t>(s)] > 0.0 && std::isfinite(scale[static_cast<std::size_t>(s)]))) {
+                                bad[static_cast<std::size_t>(component[static_cast<std::size_t>(s)])] = 1;
+                            }
+                        }
+                    }
+                    bool any = false;
+                    for (const char c : bad) {
+                        any = any || c != 0;
+                    }
+                    std::fill(scale.begin(), scale.end(), Real(1.0));
+                    for (std::size_t c = 0; c < members.size(); ++c) {
+                        if (any && !bad[c]) {
+                            continue;
+                        }
+                        bool live = false;
+                        for (const int s : members[c]) {
+                            live = live || active[static_cast<std::size_t>(s)];
+                            active[static_cast<std::size_t>(s)] = 0;
+                        }
+                        if (live) {
+                            tau.balance_components_declared += 1;
+                            tau.balance_elements_declared += static_cast<long>(members[c].size());
+                        }
+                    }
+                    if (tau.balance_note.empty()) {
+                        tau.balance_note = diverged_why;
+                    }
+                    worst = rows();
+                    bool left = false;
+                    for (const char a : active) {
+                        left = left || a != 0;
+                    }
+                    if (!left) {
+                        break;
+                    }
+                }
+                // NO SOLUTION (3) where a component was declared; the others stand as the sweeps ended.
+                if (tau.balance_components_declared > 0) {
+                    tau.balance_stop = 3;
                 }
                 tau.balance_sweeps = sweeps;
                 tau.balance_residual = worst;
@@ -1095,33 +1293,37 @@ namespace bolt {
                     // The residual weighted by the measure: sum |row - exact| over sum exact.
                     Real off = 0.0, total = 0.0;
                     for (int s = 0; s < nodes; ++s) {
+                        if (!active[static_cast<std::size_t>(s)]) {
+                            continue;
+                        }
                         off += std::abs(row[static_cast<std::size_t>(s)] - exact[static_cast<std::size_t>(s)]);
                         total += exact[static_cast<std::size_t>(s)];
                     }
                     tau.balance_residual_weighted = total > 0.0 ? off / total : 0.0;
-                    // The mass no row matches, in absolute terms (the measure of the states the scaling
-                    // leaves off their target: with a zero row all of it).
+                    // The mass no row matches, in absolute terms (the measure of the elements the
+                    // scaling leaves off their target).
                     tau.balance_unmatched_mass = off;
+                }
+                // How far the declared elements' rows stand from their targets (the tables as the lines
+                // made them).
+                for (int s = 0; s < nodes; ++s) {
+                    if (!active[static_cast<std::size_t>(s)] && component[static_cast<std::size_t>(s)] >= 0) {
+                        tau.balance_declared_residual = std::max<Real>(
+                            tau.balance_declared_residual,
+                            std::abs(row[static_cast<std::size_t>(s)] / exact[static_cast<std::size_t>(s)] - 1.0));
+                    }
                 }
                 Real lo = 1.0, hi = 1.0;
                 for (int s = 0; s < nodes; ++s) {
-                    const Real r = row[static_cast<std::size_t>(s)];
-                    if (r > 0.0 && exact[static_cast<std::size_t>(s)] > 0.0) {
+                    if (active[static_cast<std::size_t>(s)]) {
                         lo = std::min(lo, scale[static_cast<std::size_t>(s)]);
                         hi = std::max(hi, scale[static_cast<std::size_t>(s)]);
-                    } else if (exact[static_cast<std::size_t>(s)] > 0.0) {
+                    } else if (exact[static_cast<std::size_t>(s)] > 0.0 && component[static_cast<std::size_t>(s)] < 0) {
                         (s < nin ? tau.balance_unscaled_entries : tau.balance_unscaled_states) += 1;
                     }
                 }
                 tau.balance_factor_min = lo;
                 tau.balance_factor_max = hi;
-                // The balance has no solution where a state with a positive target has no row: the
-                // stop is 3 whatever else ended the sweeps. No state is removed for being small and
-                // nothing is rescaled to make a sum look right: the failure is reported (the largest
-                // relative residual 1 or more, the unmatched mass, the range of the factors above).
-                if (tau.balance_unscaled_entries + tau.balance_unscaled_states > 0) {
-                    tau.balance_stop = 3;
-                }
                 for (int s = 0; s < nodes; ++s) {
                     Column& col = column_of(s);
                     const Real ss = scale[static_cast<std::size_t>(s)];

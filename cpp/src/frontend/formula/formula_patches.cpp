@@ -190,7 +190,7 @@ namespace bolt {
             }
 
             // The geometry of a formula cell from its pieces and entries alone (see PatchShape).
-            std::shared_ptr<const PatchShape> build_shape(const Scene& scene,
+            std::shared_ptr<const PatchShape> build_shape(const Scene&,
                                                           const std::vector<Piece>& pieces,
                                                           const CellGeometry& geometry,
                                                           const CellEntries& entries,
@@ -317,11 +317,16 @@ namespace bolt {
                     }
                     const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(pc.face)];
                     const Polygon tri = counter_clockwise({pc.st[0], pc.st[1], pc.st[2]});
+                    const Real sliver = numerics().owned_sliver * area(tri);
                     for (const int e : entry_pieces[static_cast<std::size_t>(pc.face)]) {
                         for (const Polygon& cell : entries.pieces[static_cast<std::size_t>(e)].polygons) {
                             const Polygon part = intersect_convex(tri, cell);
                             const Real a2 = part.size() >= 3 ? area(part) : 0.0;
-                            if (!(a2 > 0.0)) {
+                            if (!(a2 > sliver)) {
+                                // No part, or a sliver of the triangle's area (rounding of the clip
+                                // at an entry piece's border): no fragment, so no state of a measure
+                                // no line can reach.
+                                S.dropped_slivers += a2 > 0.0 ? 1 : 0;
                                 continue;
                             }
                             Fragment f;
@@ -1446,7 +1451,12 @@ namespace bolt {
             if (P.box) {
                 return P.uniform ? P.area : P.area / static_cast<Real>(2 * K_ * K_);
             }
-            return PI * (P.uniform ? P.measure : P.area / static_cast<Real>(K_ * K_));
+            // The tables' basis is the patch's indicator function: every line lands on the patch it
+            // hits, so the measure of a state is pi times its AREA whatever the deposit's setting (the
+            // weights' measure `Patch::measure` is the second basis of the comparison; a target of it
+            // is not one the lines can meet: the entries whose lines all end on one state fix its row
+            // to their sum, so the balance of the tables to it has no solution).
+            return PI * (P.uniform ? P.area : P.area / static_cast<Real>(K_ * K_));
         }
 
         void PatchSet::reconstruction_nodes(int p, Vec3 point, std::vector<Node>* out) const {

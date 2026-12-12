@@ -120,6 +120,10 @@ namespace bolt {
             int K = 1;
             std::vector<Plane3> planes;
             std::vector<Fragment> fragments;
+            // The parts of a surface lying in a face that were dropped as slivers of the piece's area
+            // (below numerics().owned_sliver: the rounding of the clip against an entry piece's border),
+            // which would have been states of no measure that no line can reach.
+            long dropped_slivers = 0;
             // The patches of the surface, then the medium's boxes (from `first_box`), with their
             // geometric members only; and by patch the patches that share an edge with it.
             std::vector<Patch> patches;
@@ -177,12 +181,13 @@ namespace bolt {
             static bool uniform_surface(const Scene& scene, const Material& material,
                                         const Triangle& triangle);
 
-            // The exact measure of the state of leaving unknown `l`: pi times the patch's measure
-            // (Patch::measure: the AREA; the integral of its weight only under deposit=weights) for
-            // a uniform side, its share of the area for a square of the side's K x K, the collisions'
-            // measure of a box (its share of it for one of its 2 K x K squares). The tables'
-            // balance, the correction's densities, the emitters' flux and the arrival's division
-            // by the measure all use this one measure.
+            // The exact measure of the state of leaving unknown `l` IN THE TABLES' BASIS: pi times the
+            // patch's AREA for a uniform side (also under deposit=weights: the lines land on the
+            // patch's indicator function), its share of the area for a square of the side's K x K,
+            // the collisions' measure of a box (its share of it for one of its 2 K x K squares). The
+            // tables' balance, their own lines and the correction's densities use it; the emitters'
+            // flux and the arrival's division use Patch::measure (the area, the weights' integral
+            // only under deposit=weights).
             Real state_measure(int l) const;
 
             int count() const { return static_cast<int>(patches_.size()); }
@@ -190,6 +195,7 @@ namespace bolt {
             const std::vector<Patch>& patches() const { return patches_; }
             const std::vector<Fragment>& fragments() const { return shape_->fragments; }
             int planes() const { return static_cast<int>(shape_->planes.size()); }
+            long dropped_slivers() const { return shape_->dropped_slivers; }
 
             // The states of the patch sides. A side whose response is uniform in direction has
             // ONE leaving unknown and ONE arriving state; any other has K x K of each (the

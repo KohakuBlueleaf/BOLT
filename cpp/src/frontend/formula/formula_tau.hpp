@@ -27,6 +27,7 @@
 
 #include <array>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "formula_patches.hpp"
@@ -100,12 +101,22 @@ namespace bolt {
             // factors' range, and the elements with no line at all (no row to scale).
             // `balance_stop`: why the sweeps ended, 0 every row within rounding of its exact measure,
             // 1 settled (a sweep moved no factor by more than the solve's own stop: the rest is the
-            // residual, an element infeasible against the lines, `balance_residual`), 2 the guard
-            // that ends a sweep that neither settles nor converges, 3 NO SOLUTION: a state with a
-            // positive target and a row of zeros (counted in `balance_unscaled_*`, and as a residual
-            // of 1 in `balance_residual`); `balance_unmatched_mass` is the absolute sum of the rows'
-            // distances from their targets.
+            // residual, an element infeasible against the lines, `balance_residual`), 2 FLAT (the
+            // residual changed by no more than that stop while the sweeps doubled; the factors reached
+            // stand and the residual is reported), 3 NO SOLUTION (the scaling diverges: the residual is
+            // not below the one the sweeps began with, or a factor is not a finite positive number;
+            // the factors are all 1, the tables as the lines made them, and `balance_note` says why).
+            // `balance_unscaled_*` count the elements with a target and no line (no row: they take no
+            // part); `balance_unmatched_mass` is the absolute sum of the active rows' distances from
+            // their targets.
             int balance_sweeps = 0, balance_stop = 0;
+            // Why the cell has no solution (balance_stop 3), said once for the cell.
+            std::string balance_note;
+            // The components of the support graph the balance declared (no solution) and the elements
+            // in them: they keep the tables as the lines made them.
+            long balance_components_declared = 0, balance_elements_declared = 0;
+            // The largest relative distance of a declared element's row from its target.
+            Real balance_declared_residual = 0.0;
             Real balance_residual_weighted = 0.0;
             Real balance_residual_before = 0.0, balance_residual = 0.0, balance_factor_min = 1.0,
                  balance_factor_max = 1.0;

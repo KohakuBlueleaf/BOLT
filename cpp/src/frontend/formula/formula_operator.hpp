@@ -16,6 +16,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "formula_patches.hpp"
@@ -58,6 +59,11 @@ namespace bolt {
 
         Operator form_operator(const Tau& tau, const PatchSet& patches,
                                const CellEntries& entries);
+
+        // The first number of the cell's tables or blocks that is not finite, named by its table or
+        // block and the entry (an in-entry, a leaving state) it belongs to; empty when every number
+        // is finite. The kind tests its own build with it (no non-finite number leaves `express`).
+        std::string first_non_finite(const Tau& tau, const Operator& op);
 
     }  // namespace detail
 
