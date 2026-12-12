@@ -5,6 +5,7 @@
 // not given or given as -).
 #include <algorithm>
 #include <chrono>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -83,5 +84,33 @@ int main(int argc, char** argv) {
                 k.merge_seconds, cpu_seconds, std::chrono::duration<Real>(t2 - t1).count() > 0.0
                     ? cpu_seconds / std::chrono::duration<Real>(t2 - t1).count() : 0.0,
                 omp_get_max_threads());
+    // The moments' energy: for every exposed out-entry, sum over the in-entries of M plus the sink's and
+    // the lost share's moments is 0 (the integral of (y - y_o) over the entry is 0): the worst residual
+    // by axis (s, t, x, y), and the worst absolute moment for scale; the stored values.
+    {
+        std::vector<std::array<Real, 4>> sum(static_cast<std::size_t>(itf.entry_count()), std::array<Real, 4>{});
+        for (size_t kk = 0; kk < t.G.vals.size(); ++kk) {
+            for (int a = 0; a < 4; ++a) {
+                sum[static_cast<std::size_t>(t.G.cols[kk])][static_cast<std::size_t>(a)] += t.M[kk][static_cast<std::size_t>(a)];
+            }
+        }
+        std::array<Real, 4> residual{}, largest{};
+        for (int e = 0; e < itf.entry_count(); ++e) {
+            const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
+            if (itf.entry_side(e) != SIDE_OUT || itf.parts[p.part].shared) {
+                continue;
+            }
+            for (std::size_t a = 0; a < 4; ++a) {
+                const Real r = sum[static_cast<std::size_t>(e)][a] + t.sink_moment[static_cast<std::size_t>(e)][a] +
+                               t.lost_moment[static_cast<std::size_t>(e)][a];
+                residual[a] = std::max<Real>(residual[a], std::fabs(r));
+                largest[a] = std::max<Real>(largest[a], std::fabs(t.sink_moment[static_cast<std::size_t>(e)][a]));
+            }
+        }
+        std::printf("moments: %zu values x 4 (stored values x%.1f against G); worst |sum_e M + sink + lost| by axis "
+                    "s %.2e t %.2e x %.2e y %.2e (largest sink moment s %.2e t %.2e x %.2e y %.2e)\n",
+                    t.M.size(), 5.0, residual[0], residual[1], residual[2], residual[3], largest[0], largest[1],
+                    largest[2], largest[3]);
+    }
     return worst_leaf <= numerics().check_table_sum ? 0 : 1;
 }

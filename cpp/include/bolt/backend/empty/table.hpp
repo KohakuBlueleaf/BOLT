@@ -3,6 +3,7 @@
 // sum_in G + sink = 1 for every out-entry (TAU), computed without a line.
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "bolt/backend/empty/reach.hpp"
@@ -19,6 +20,17 @@ namespace bolt {
         // division, one node a square (the comparison's).
         Real c = 0.0;
         Triplets G;                // rows in-entries, columns out-entries on exposed parts
+        // The table's FIRST MOMENTS (section 4, the table at second order): for each value of G (the
+        // same order) the four numbers `integral over the lines of the out-entry that land in the
+        // in-entry of (y - y_o) d nu / nu_o`, y = (the out-piece's face coordinates s, t, the
+        // direction's square coordinates x, y), y_o the out-entry's centre in its measure (the
+        // piece's area centroid, the square's centre): the light inside the out-entry expanded as
+        // u = u_o + g . (y - y_o) lands on the in-entry as G u_o + nu_o M . g. Made by the same
+        // lines and sub-directions as G. By out-entry the moments of its sink and of its lost
+        // share too, so that for every column sum_e M + M_sink + M_lost = 0 (the integral of
+        // (y - y_o) over the entry is 0).
+        std::vector<std::array<Real, 4>> M;
+        std::vector<std::array<Real, 4>> sink_moment, lost_moment;
         std::vector<Real> sink;  // by entry: the share of an out-entry that meets nothing
         // By entry: the share that lands on a receiving face where it has no entry (a shared
         // part, a blocked set, a dropped piece): nothing from the empty space can, so this
@@ -76,6 +88,11 @@ namespace bolt {
         Real sink = 0.0, lost = 0.0;
         long faces_tested = 0, receivers = 0, receivers_idle = 0, splits = 0, splits_idle = 0,
              piece_tests = 0;
+        // By entry (as `shares`): the area centroid offset moment of the part of the piece whose
+        // lines land on it, sum of share x (centroid - piece centroid) in the face's (s, t); the
+        // same for the sink and the lost share.
+        std::vector<std::array<Real, 2>> pos;
+        std::array<Real, 2> sink_pos{}, lost_pos{};
     };
     Landing land(const Interface& itf, int piece, Vec3 d);
 
@@ -103,5 +120,16 @@ namespace bolt {
     // piece's bundle can meet; the receivers are those of them that d enters).
     Landing land(const Interface& itf, const ReceiverIndex& index,
                  const std::vector<FaceRef>& faces, int piece, Vec3 d);
+
+    // The correction of the second order (section 4): from the solved flux by out-entry
+    // `out_flux` (one channel), the slope of the radiance u / nu of every out-entry (in position the
+    // least-squares slope over the neighbouring pieces of the same part with the same square, one
+    // sided at the part's edge and never across parts; in direction over the neighbouring squares),
+    // LIMITED so that the linear light is not negative anywhere in the entry (the sum over the four
+    // axes of |g| h / 2 at most the radiance), and the flux the moments move between the in-entries:
+    // c_e = sum_o nu_o M[e, o] . g_o, by in-entry (entry numbering). The sum of c is 0 up to the
+    // sink and the lost share's moments (the term only moves light between receivers).
+    std::vector<Real> second_order_correction(const Interface& itf, const EmptyTable& table,
+                                              const std::vector<Real>& out_flux);
 
 }  // namespace bolt

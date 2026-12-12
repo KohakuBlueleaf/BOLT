@@ -106,6 +106,75 @@ namespace bolt {
             }
         };
 
+        // Sums by key of N values (the table's value and its moments).
+        template <std::size_t N>
+        struct SumsN {
+            std::vector<std::pair<int, std::array<Real, N>>> items;
+            void add(int key, const std::array<Real, N>& v) { items.emplace_back(key, v); }
+            std::vector<std::pair<int, std::array<Real, N>>> done() {
+                std::stable_sort(items.begin(), items.end(),
+                                 [](const auto& x, const auto& y) { return x.first < y.first; });
+                std::vector<std::pair<int, std::array<Real, N>>> out;
+                for (std::size_t i = 0; i < items.size();) {
+                    const int key = items[i].first;
+                    std::array<Real, N> sum = items[i].second;
+                    for (++i; i < items.size() && items[i].first == key; ++i) {
+                        for (std::size_t a = 0; a < N; ++a) {
+                            sum[a] += items[i].second[a];
+                        }
+                    }
+                    out.emplace_back(key, sum);
+                }
+                return out;
+            }
+        };
+
+        // The area and area centroid of a polygon (any winding: the centroid is the same).
+        Real polygon_area_centroid(const Polygon& p, Vec2* centroid) {
+            Real twice = 0.0;
+            Vec2 m{0.0, 0.0};
+            for (std::size_t i = 0; i < p.size(); ++i) {
+                const Vec2 u = p[i], v = p[(i + 1) % p.size()];
+                const Real cr = u.x * v.y - v.x * u.y;
+                twice += cr;
+                m = m + cr * (u + v);
+            }
+            if (twice == 0.0) {
+                *centroid = p.empty() ? Vec2{0.0, 0.0} : p[0];
+                return 0.0;
+            }
+            *centroid = (1.0 / (3.0 * twice)) * m;
+            return std::abs(0.5 * twice);
+        }
+
+        // The area and centroid of the convex `there` clipped by the convex counter-clockwise
+        // `poly` (Sutherland-Hodgman, as overlap_area).
+        Real overlap_centroid(const Polygon& there, const Polygon& poly, Vec2* centroid) {
+            Polygon from(there.begin(), there.end()), into;
+            const std::size_t n = poly.size();
+            for (std::size_t i = 0; i < n && from.size() >= 3; ++i) {
+                const HalfPlane h = left_of(poly[i], poly[(i + 1) % n]);
+                into.clear();
+                const std::size_t m = from.size();
+                for (std::size_t k = 0; k < m; ++k) {
+                    const Vec2 a = from[k], b = from[(k + 1) % m];
+                    const Real fa = h.value(a), fb = h.value(b);
+                    if (fa >= 0.0) {
+                        into.push_back(a);
+                    }
+                    if ((fa >= 0.0) != (fb >= 0.0)) {
+                        into.push_back(a + (fa / (fa - fb)) * (b - a));
+                    }
+                }
+                std::swap(from, into);
+            }
+            if (from.size() < 3) {
+                *centroid = {0.0, 0.0};
+                return 0.0;
+            }
+            return polygon_area_centroid(from, centroid);
+        }
+
         // The area of the convex `there` inside the convex counter-clockwise `poly`: with no
         // clipping when every vertex of `there` lies inside all of poly's edges (it is
         // `there`'s own area) or all lie outside one (none); otherwise the intersection.
@@ -426,20 +495,41 @@ namespace bolt {
                 out.receivers_idle += t ? 0 : 1;
             }
         }
+        // The piece's area centroid in its face's (s, t): the origin of the moments.
+        Vec2 cs{0.0, 0.0};
+        {
+            Real weight = 0.0;
+            for (const Polygon& poly : piece.polygons) {
+                Vec2 c;
+                const Real a = polygon_area_centroid(poly, &c);
+                cs = cs + a * c;
+                weight += a;
+            }
+            if (weight > 0.0) {
+                cs = (1.0 / weight) * cs;
+            }
+        }
         // Each owned fragment carried to its receiving face and divided by its pieces.
-        Sums shares;
+        SumsN<3> shares;
         std::vector<std::vector<std::pair<int, Real>>> squares_of(rec.size());
         std::vector<char> squares_made(rec.size(), 0);
         for (const Fragment& fr : frags) {
             const Real share = area(fr.poly) / piece_area;
+            Vec2 cfrag;
+            polygon_area_centroid(fr.poly, &cfrag);
+            const Vec2 frag_moment = share * (cfrag - cs);
             if (fr.owner < 0) {
                 out.sink += share;
+                out.sink_pos[0] += frag_moment.x;
+                out.sink_pos[1] += frag_moment.y;
                 continue;
             }
             // A fragment under 1e-12 of the piece is a rounding sliver of a shadow's edge
             // (as a piece): it stays in `lost`.
             if (share < numerics().landing_fragment_sliver) {
                 out.lost += share;
+                out.lost_pos[0] += frag_moment.x;
+                out.lost_pos[1] += frag_moment.y;
                 continue;
             }
             const Receiver& rv = rec[fr.owner];
@@ -448,12 +538,40 @@ namespace bolt {
             for (const Vec2 st : fr.poly) {
                 there.push_back(pr.coords(pe.point(st) + rv.depth(st) * d));
             }
+            // The affine map of the projection from the fragment's (s, t) to the receiving face's,
+            // by the fragment's first vertex and the two vertices that span the most area with it:
+            // `back` maps a point of the footprint to its preimage in the fragment.
+            const Vec2 x0 = fr.poly[0], y0 = there[0];
+            std::size_t ia = 1, ib = 2;
+            Real best = 0.0;
+            for (std::size_t i = 1; i < fr.poly.size(); ++i) {
+                for (std::size_t j = i + 1; j < fr.poly.size(); ++j) {
+                    const Vec2 u = fr.poly[i] - x0, v = fr.poly[j] - x0;
+                    const Real cr = std::abs(u.x * v.y - u.y * v.x);
+                    if (cr > best) {
+                        best = cr;
+                        ia = i;
+                        ib = j;
+                    }
+                }
+            }
+            const Vec2 xu = fr.poly[ia] - x0, xv = fr.poly[ib] - x0;
+            const Vec2 yu = there[ia] - y0, yv = there[ib] - y0;
+            const Real det_y = yu.x * yv.y - yu.y * yv.x;
             there = counter_clockwise(std::move(there));
             const Real there_area = area(there);
-            if (there_area <= 0.0) {
+            if (there_area <= 0.0 || !(best > 0.0) || det_y == 0.0) {
                 out.lost += share;
+                out.lost_pos[0] += frag_moment.x;
+                out.lost_pos[1] += frag_moment.y;
                 continue;
             }
+            const auto back = [&](Vec2 y) {
+                const Vec2 q = y - y0;
+                const Real a = (q.x * yv.y - q.y * yv.x) / det_y, b = (yu.x * q.y - yu.y * q.x) / det_y;
+                return x0 + a * xu + b * xv;
+            };
+            Vec2 landed_moment{0.0, 0.0};
             Vec2 lo, hi;
             bounds(there, lo, hi);
             const int fi = itf.face_index(rv.cell, rv.face);
@@ -484,9 +602,16 @@ namespace bolt {
                             continue;
                         }
                         Real a = 0.0, own = 0.0;
+                        Vec2 ov_moment{0.0, 0.0};
                         for (const Polygon& poly : rp.polygons) {
-                            a += overlap_area(there, there_area, poly);
+                            const Real part_a = overlap_area(there, there_area, poly);
+                            a += part_a;
                             own += area(poly);
+                            if (part_a > 0.0) {
+                                Vec2 cov;
+                                overlap_centroid(there, poly, &cov);
+                                ov_moment = ov_moment + part_a * back(cov);
+                            }
                         }
                         // Under 1e-12 of the smaller of the two: they touch along an edge,
                         // a rounding sliver (as a piece); it stays in `lost`.
@@ -494,17 +619,26 @@ namespace bolt {
                             continue;
                         }
                         landed += a;
+                        // The moment of the part of the piece whose lines land here: its fraction
+                        // of the piece times (its centroid - the piece's centroid).
+                        const Real fraction = share * (a / there_area);
+                        const Vec2 offset = (1.0 / a) * ov_moment - cs;
+                        landed_moment = landed_moment + fraction * offset;
                         for (const auto& [square, w] : squares) {
-                            shares.add(itf.entry(pid, SIDE_IN, square), w * share * (a / there_area));
+                            shares.add(itf.entry(pid, SIDE_IN, square),
+                                       {w * fraction, w * fraction * offset.x, w * fraction * offset.y});
                         }
                     }
                 }
             }
             out.lost += share * (1.0 - landed / there_area);
+            out.lost_pos[0] += frag_moment.x - landed_moment.x;
+            out.lost_pos[1] += frag_moment.y - landed_moment.y;
         }
         for (const auto& [e, sum] : shares.done()) {
             out.entries.push_back(e);
-            out.shares.push_back(sum);
+            out.shares.push_back(sum[0]);
+            out.pos.push_back({sum[1], sum[2]});
         }
         return out;
     }
@@ -930,19 +1064,31 @@ namespace bolt {
         // square (ascending). It depends on the face (its frame and K) and on the
         // directions only, so one landing computes it once for every piece it lands on
         // the face.
-        using SquareWeights = std::vector<std::pair<int, Real>>;
+        // A sub-direction: its unit vector, its weight and its point of the SENDING square's
+        // coordinates relative to the sending square's centre (the direction moment).
+        struct SubDirection {
+            Vec3 d;
+            Real weight;
+            Vec2 offset;
+        };
+        // By square: the sum of the weights (the table's value) and of weight x offset (the
+        // direction's moment).
+        using SquareWeights = std::vector<std::pair<int, std::array<Real, 3>>>;
 
-        SquareWeights square_weights(const Frame& fr, int Kr,
-                                     const std::vector<std::pair<Vec3, Real>>& dirs) {
+        SquareWeights square_weights(const Frame& fr, int Kr, const std::vector<SubDirection>& dirs) {
             // Dense by square, the directions' values added in their order.
             const std::size_t squares = static_cast<std::size_t>(Kr) * Kr;
-            std::vector<Real> sum(squares, 0.0);
+            std::vector<std::array<Real, 3>> sum(squares, std::array<Real, 3>{0.0, 0.0, 0.0});
             std::vector<char> hit(squares, 0);
             std::pair<int, Real> held[4];
-            for (const auto& [d, ds] : dirs) {
-                const int n = squares_holding_into(fr, d, Kr, held);
+            for (const SubDirection& sd : dirs) {
+                const int n = squares_holding_into(fr, sd.d, Kr, held);
                 for (int i = 0; i < n; ++i) {
-                    sum[static_cast<std::size_t>(held[i].first)] += ds * held[i].second;
+                    std::array<Real, 3>& a = sum[static_cast<std::size_t>(held[i].first)];
+                    const Real w = sd.weight * held[i].second;
+                    a[0] += w;
+                    a[1] += w * sd.offset.x;
+                    a[2] += w * sd.offset.y;
                     hit[static_cast<std::size_t>(held[i].first)] = 1;
                 }
             }
@@ -962,7 +1108,7 @@ namespace bolt {
             long lookups = 0;
 
             const SquareWeights& of(const Interface& itf, const PositionPiece& r,
-                                    const std::vector<std::pair<Vec3, Real>>& dirs) {
+                                    const std::vector<SubDirection>& dirs) {
                 const auto key = std::make_pair(r.cell, r.face);
                 auto it = by_face.find(key);
                 if (it == by_face.end()) {
@@ -993,6 +1139,9 @@ namespace bolt {
         t.lost.assign(ne, 0.0);
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<Triplets> by_piece(P);
+        std::vector<std::vector<std::array<Real, 4>>> moments_by_piece(P);
+        t.sink_moment.assign(ne, std::array<Real, 4>{});
+        t.lost_moment.assign(ne, std::array<Real, 4>{});
         std::vector<EmptyTable::Counts> counted(P);
         const auto clock0 = std::chrono::steady_clock::now();
         const ReceiverIndex index(itf);
@@ -1015,8 +1164,10 @@ namespace bolt {
                 // The faces the bundle can meet, once; the nodes of the square by the bound.
                 of_piece.square(k, &faces);
                 rule.nodes(k % K, k / K, faces, &leaves);
-                Sums column;
+                SumsN<5> column;
                 Real sink = 0.0, lost = 0.0;
+                std::array<Real, 4> sink_m{}, lost_m{};
+                const Vec2 centre{Real((k % K + 0.5) / K), Real((k / K + 0.5) / K)};
                 for (const Leaf& leaf : leaves) {
                     // The faces of the square's list that this node's one direction can meet.
                     const Vec3 d_node = face_square_direction(frame, leaf.point, true);
@@ -1037,7 +1188,8 @@ namespace bolt {
                     // square's two sides takes ceil(s a) x ceil(s b) of them, at least one (a
                     // ratio within strata_count_tie of an integer above it counts as that
                     // integer); at s 1 the rectangle's centre.
-                    std::vector<std::pair<Vec3, Real>> dirs;
+                    std::vector<SubDirection> dirs;
+                    Vec2 dir_moment{0.0, 0.0};
                     const Real keep = 1.0 - numerics().strata_count_tie;
                     for (const Rect& rc : leaf.rects) {
                         const int nx = std::max(1, static_cast<int>(std::ceil(s * (rc.x1 - rc.x0) * K * keep)));
@@ -1046,8 +1198,9 @@ namespace bolt {
                             for (int i = 0; i < nx; ++i) {
                                 const Vec2 u{Real(rc.x0 + (rc.x1 - rc.x0) * (i + 0.5) / nx),
                                              Real(rc.y0 + (rc.y1 - rc.y0) * (j + 0.5) / ny)};
-                                dirs.push_back({face_square_direction(frame, u, true),
-                                                rc.share / static_cast<Real>(nx * ny)});
+                                const Real w = rc.share / static_cast<Real>(nx * ny);
+                                dirs.push_back({face_square_direction(frame, u, true), w, u - centre});
+                                dir_moment = dir_moment + w * (u - centre);
                             }
                         }
                     }
@@ -1056,22 +1209,42 @@ namespace bolt {
                         const int rp = itf.entry_piece(l.entries[i]);
                         const PositionPiece& r = itf.pieces[rp];
                         for (const auto& [sq, sw] : weights.of(itf, r, dirs)) {
-                            column.add(itf.entry(rp, SIDE_IN, sq), leaf.weight * sw * l.shares[i]);
+                            // The value, the position moment (the fraction of the piece landing
+                            // here moves with its centroid; the sub-directions are independent of
+                            // it) and the direction moment (the sub-directions that fall in this
+                            // square, times the fraction landing here).
+                            column.add(itf.entry(rp, SIDE_IN, sq),
+                                       {leaf.weight * sw[0] * l.shares[i],
+                                        leaf.weight * sw[0] * l.pos[i][0],
+                                        leaf.weight * sw[0] * l.pos[i][1],
+                                        leaf.weight * l.shares[i] * sw[1],
+                                        leaf.weight * l.shares[i] * sw[2]});
                         }
                     }
                     n.sub_directions += weights.lookups;
                     sink += leaf.weight * l.sink;
                     lost += leaf.weight * l.lost;
+                    sink_m[0] += leaf.weight * l.sink_pos[0];
+                    sink_m[1] += leaf.weight * l.sink_pos[1];
+                    sink_m[2] += leaf.weight * l.sink * dir_moment.x;
+                    sink_m[3] += leaf.weight * l.sink * dir_moment.y;
+                    lost_m[0] += leaf.weight * l.lost_pos[0];
+                    lost_m[1] += leaf.weight * l.lost_pos[1];
+                    lost_m[2] += leaf.weight * l.lost * dir_moment.x;
+                    lost_m[3] += leaf.weight * l.lost * dir_moment.y;
                 }
                 n.strata_samples += static_cast<long>(std::count_if(
                     leaves.begin(), leaves.end(), [](const Leaf& lf) { return lf.divided; }) > 0);
                 const int col = itf.entry(p, SIDE_OUT, k);
                 t.sink[col] = sink;
                 t.lost[col] = lost;
+                t.sink_moment[col] = sink_m;
+                t.lost_moment[col] = lost_m;
                 for (const auto& [row, v] : column.done()) {
                     by_piece[p].rows.push_back(row);
                     by_piece[p].cols.push_back(col);
-                    by_piece[p].vals.push_back(v);
+                    by_piece[p].vals.push_back(v[0]);
+                    moments_by_piece[p].push_back({v[1], v[2], v[3], v[4]});
                 }
             }
         }
@@ -1092,6 +1265,9 @@ namespace bolt {
             t.counts.visits += n.visits;
             t.counts.decision_lines += n.decision_lines;
             t.counts.decision_finds += n.decision_finds;
+        }
+        for (const std::vector<std::array<Real, 4>>& m : moments_by_piece) {
+            t.M.insert(t.M.end(), m.begin(), m.end());
         }
         for (const Triplets& b : by_piece) {
             t.G.rows.insert(t.G.rows.end(), b.rows.begin(), b.rows.end());
