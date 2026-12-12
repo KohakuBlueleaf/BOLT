@@ -18,6 +18,15 @@ namespace bolt {
     // gives it back to the same cell.
     struct Handle {
         std::array<std::uint64_t, 4> word{};
+        // Two typed fields beside the words, for a cell whose record holds more than the
+        // words say (the back end copies them with the words and reads neither): `lines`, the
+        // number of lines of the cell's own law at the event when the answer gives fewer
+        // (an event whose density part the cell writes as a row keeps the law's number, so
+        // that `line` tells its branches from the density part), -1 where the cell sets none;
+        // `collision`, that the record is a collision in a medium, not a surface event (the
+        // words then hold its point and the direction of the line that met it).
+        int lines = -1;
+        bool collision = false;
     };
 
     // A line that the cell is asked about.
