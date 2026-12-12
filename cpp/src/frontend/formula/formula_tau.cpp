@@ -48,9 +48,6 @@ namespace bolt {
             // residual halves per doubling of the sweeps, at a cost that doubles), and one at a gauge
             // does not change at all: both end here, with the residual reported.
             constexpr Real BALANCE_GAIN = 1e-4;
-            // A flat residual above this (ten times the gain's order) is not the end of a sub-geometric
-            // tail but a scaling with no solution.
-            constexpr Real BALANCE_STUCK = 10.0 * BALANCE_GAIN;
 
             struct Position2 {
                 Vec2 st;
@@ -122,7 +119,7 @@ namespace bolt {
             struct Collector {
                 std::vector<Triple> triples;
                 std::vector<SinkEntry> sinks;
-                std::vector<Real> arrived, arrived_x;
+                std::vector<Real> arrived, arrived_x, arrived_z;
                 std::vector<Colour> albedo;
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
                 long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
@@ -395,6 +392,7 @@ namespace bolt {
             for (Collector& c : collectors) {
                 c.arrived.assign(static_cast<std::size_t>(nA), 0.0);
                 c.arrived_x.assign(static_cast<std::size_t>(nA), 0.0);
+                c.arrived_z.assign(static_cast<std::size_t>(nA), 0.0);
                 c.albedo.assign(static_cast<std::size_t>(nA), Colour{});
             }
 
@@ -685,6 +683,8 @@ namespace bolt {
                 c.arrived[static_cast<std::size_t>(a)] += w;
                 if (from_entry) {
                     c.arrived_x[static_cast<std::size_t>(a)] += w;
+                } else {
+                    c.arrived_z[static_cast<std::size_t>(a)] += w;
                 }
                 const Patch& P = patches.patch(patch);
                 if (P.uniform) {
@@ -702,6 +702,8 @@ namespace bolt {
                     c.arrived[static_cast<std::size_t>(a)] -= w;
                     if (from_entry) {
                         c.arrived_x[static_cast<std::size_t>(a)] -= w;
+                    } else {
+                        c.arrived_z[static_cast<std::size_t>(a)] -= w;
                     }
                     c.law_lost += 1;
                     return;
@@ -1085,7 +1087,7 @@ namespace bolt {
             std::vector<Moment> sink_mom(static_cast<std::size_t>(nin + nL), Moment{});
             std::vector<Real> arrived(static_cast<std::size_t>(nA), 0.0);
             std::vector<Colour> albedo(static_cast<std::size_t>(nA), Colour{});
-            std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0);
+            std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0), arrived_z(static_cast<std::size_t>(nA), 0.0);
             std::map<std::uint64_t, Colour> law, law_x;
             for (Collector& c : collectors) {
                 tau.lines += c.lines;
@@ -1126,6 +1128,7 @@ namespace bolt {
                 }
                 for (int a = 0; a < nA; ++a) {
                     arrived_x[static_cast<std::size_t>(a)] += c.arrived_x[static_cast<std::size_t>(a)];
+                    arrived_z[static_cast<std::size_t>(a)] += c.arrived_z[static_cast<std::size_t>(a)];
                 }
                 c = Collector{};
             }
@@ -1181,364 +1184,378 @@ namespace bolt {
                 }
                 k = m;
             }
-            // THE BALANCE. The tables are measures of pairs of elements made by a quadrature (the
-            // lines' weights between two elements: in-entries, patch states, boxes); every element
-            // has an EXACT total, an in-entry's measure, a patch's pi times its area (a side of
-            // squares: its states' shares, a box's collisions). A line's weight is the same at both
-            // its ends, so the pair table is symmetric, and ONE positive factor an element,
-            // G'[a, b] = s_a G[a, b] s_b (the sink's weight s_a times its own), makes every row sum
-            // to the element's exact measure: the symmetric scaling, by sweeps of
-            // s_a <- s_a sqrt(exact_a / row_a) until the largest relative residual is rounding.
-            // The tables stay exactly reciprocal (G' is symmetric), every column sums to its
-            // measure exactly (energy), and an element's arrival no longer carries the lattice's
-            // count error of its own measure; no line is added. The moments take the same factors.
-            //
-            // THE SCALING HAS A SOLUTION ONLY WHERE THE LINES CAN MEET THE TARGETS: a set of elements
-            // whose lines all end on a set whose targets sum to less (a large element reached by a few
-            // lines that land only on elements far smaller) is out of reach of any positive factors,
-            // and the sweeps then drive the factors to zero and infinity. The sweeps are therefore
-            // judged by the residual's own decrease, at the sweeps 16, 32, 64, ... (each checkpoint
-            // against the one before, the doubling of the sweeps): the residual must be below the one
-            // the sweeps began with (else the scaling DIVERGES: no solution), and it must still change
-            // by more than BALANCE_GAIN (else it is FLAT: what the sweeps reached is the
-            // answer, and the residual is reported); a factor that is not a finite positive number is
-            // a divergence too. A cell whose scaling diverges is DECLARED and keeps its unbalanced
-            // tables (every factor 1): no factor is clamped to make a sum come out. An element with a
-            // target and no line at all has no row and takes no part (it is counted and declared).
+            // THE TABLES ARE HANDED OUT AS A RECIPROCAL SUB-MEASURE of the exact measures, the loss
+            // booked. The lines made a symmetric table G (a line adds its weight at both its ends),
+            // a sink weight sigma and, for every element a, an EXACT measure e_a (an in-entry's, pi
+            // times a uniform side's area, a square's share of it, a box's collisions). The candidate
+            // J is G after finitely many sweeps of the damped symmetric scaling, written on the EDGES
+            // in the logarithm (u_a = 1/2 log(e_a / r_a), r_a the row with the sink; log J_ab += u_a +
+            // u_b, log sigma_a += u_a: no end factor is accumulated, so nothing can diverge; the rows by
+            // a stable log-sum-exp), up to `FormulaCounts::balance_sweeps`, stopped earlier by the
+            // residual's own decrease. From any finite symmetric J the cell hands out
+            //     D_ab = e_a J_ab / r_a,   h_a = e_a sigma_a / r_a,
+            //     H_ab = min(D_ab, D_ba),  l_a = sum_b (D_ab - H_ab),
+            // and the transfer P(b <- a) = H_ab / e_a: H = H^T >= 0 is the largest reciprocal table below
+            // both directions' estimates; what is refused goes to the quadrature LOSS l, never back to
+            // the source and never to another edge; H 1 + h + l = e, so no element sends more than
+            // it receives and the uniform furnace F_b = (1 / e_b) sum_a e_a P(b <- a) = 1 - (h_b + l_b) /
+            // e_b <= 1 never brightens. Where the exact balance holds H is the balanced table and l = 0;
+            // an element with a target and no line at all has l = e. Per connected component of the
+            // support graph the candidate of least loss is kept among the raw table and the checkpoints
+            // 16, 32, 64, ... of the sweeps. balance_stop: 0 rounded, 1 settled, 2 flat, 3 not
+            // decreasing, 4 at the limit.
+            const SlotGraph graph = slot_graph(tau, nin, nodes, nA, node_of);
+            const std::size_t slot_count = graph.to.size();
+            const Real NEG = -std::numeric_limits<Real>::infinity();
+            std::vector<Real> raw(slot_count, 0.0), log_j(slot_count, NEG), log_s(static_cast<std::size_t>(nodes), NEG),
+                log_e(static_cast<std::size_t>(nodes), NEG), row_ratio(static_cast<std::size_t>(nodes), 0.0);
+            long unmatched = 0;
+            for (int s = 0; s < nodes; ++s) {
+                const Column& col = column_of(s);
+                int slot = graph.start[static_cast<std::size_t>(s)];
+                for (const Real v : col.arrive_tau) {
+                    raw[static_cast<std::size_t>(slot++)] = v;
+                }
+                for (const Real v : col.out_tau) {
+                    raw[static_cast<std::size_t>(slot++)] = v;
+                }
+                if (exact[static_cast<std::size_t>(s)] > 0.0) {
+                    log_e[static_cast<std::size_t>(s)] = std::log(exact[static_cast<std::size_t>(s)]);
+                }
+                if (sink[static_cast<std::size_t>(s)] > 0.0) {
+                    log_s[static_cast<std::size_t>(s)] = std::log(sink[static_cast<std::size_t>(s)]);
+                }
+            }
+            for (std::size_t slot = 0; slot < slot_count; ++slot) {
+                const int back = graph.rev[slot];
+                unmatched += back < 0 ? 1 : 0;
+                // The table is symmetric by its construction; the two sums of one pair differ by the
+                // rounding of the order they were added in: the candidate takes their mean.
+                const Real w = back >= 0 ? Real(0.5) * (raw[slot] + raw[static_cast<std::size_t>(back)]) : raw[slot];
+                log_j[slot] = w > 0.0 ? std::log(w) : NEG;
+            }
+            const std::vector<Real> log_j0 = log_j;
+            const auto log_row = [&](const std::vector<Real>& lj, const std::vector<Real>& ls, int s) {
+                Real m = ls[static_cast<std::size_t>(s)];
+                for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                    m = std::max(m, lj[static_cast<std::size_t>(slot)]);
+                }
+                if (!(m > NEG)) {
+                    return NEG;
+                }
+                Real sum = ls[static_cast<std::size_t>(s)] > NEG ? std::exp(ls[static_cast<std::size_t>(s)] - m) : Real(0.0);
+                for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                    if (lj[static_cast<std::size_t>(slot)] > NEG) {
+                        sum += std::exp(lj[static_cast<std::size_t>(slot)] - m);
+                    }
+                }
+                return m + std::log(sum);
+            };
+            // The elements the hand-out acts on: a target and a row (a line at all).
+            std::vector<char> active(static_cast<std::size_t>(nodes), 0);
+            std::vector<Real> log_r(static_cast<std::size_t>(nodes), NEG);
+            for (int s = 0; s < nodes; ++s) {
+                log_r[static_cast<std::size_t>(s)] = log_row(log_j, log_s, s);
+                active[static_cast<std::size_t>(s)] = exact[static_cast<std::size_t>(s)] > 0.0 && log_r[static_cast<std::size_t>(s)] > NEG ? 1 : 0;
+                if (exact[static_cast<std::size_t>(s)] > 0.0 && log_r[static_cast<std::size_t>(s)] > NEG) {
+                    row_ratio[static_cast<std::size_t>(s)] = std::exp(log_r[static_cast<std::size_t>(s)] - log_e[static_cast<std::size_t>(s)]);
+                } else if (exact[static_cast<std::size_t>(s)] > 0.0) {
+                    (s < nin ? tau.balance_unscaled_entries : tau.balance_unscaled_states) += 1;
+                }
+            }
+            // THE SUPPORT GRAPH of the active elements (an edge where J > 0): its connected components
+            // are kept apart. A component with no sink and no odd cycle (no self line: bipartite)
+            // whose two sides' targets differ has no exact scaling at all (any symmetric table has
+            // the same total on its two sides), its relative residual is at least the difference over
+            // the sum: PROVEN, counted and said. Nothing else is claimed about a component's
+            // feasibility (a flat residual is "not converged", never a proof).
+            std::vector<int> component(static_cast<std::size_t>(nodes), -1);
+            std::vector<std::vector<int>> comp_members;
             {
-                std::vector<Real> scale(static_cast<std::size_t>(nodes), 1.0), row(static_cast<std::size_t>(nodes), 0.0);
-                // The elements the balance acts on: a target and a row (a line at all).
-                std::vector<char> active(static_cast<std::size_t>(nodes), 0);
-                const auto row_of = [&](int s) {
-                    const Column& col = column_of(s);
-                    Real r = sink[static_cast<std::size_t>(s)];
-                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
-                        r += col.arrive_tau[k] * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
+                std::vector<char> side(static_cast<std::size_t>(nodes), 0);
+                std::vector<int> stack;
+                for (int root = 0; root < nodes; ++root) {
+                    if (!active[static_cast<std::size_t>(root)] || component[static_cast<std::size_t>(root)] >= 0) {
+                        continue;
                     }
-                    for (std::size_t k = 0; k < col.out.size(); ++k) {
-                        r += col.out_tau[k] * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
-                    }
-                    return r;
-                };
-                // The rows at the current factors and their largest relative distance from the
-                // targets (the active elements only; not finite when a row is not).
-                const auto rows = [&]() {
-                    Real worst = 0.0;
-                    for (int s = 0; s < nodes; ++s) {
-                        const Real r = row_of(s) * scale[static_cast<std::size_t>(s)];
-                        row[static_cast<std::size_t>(s)] = r;
-                        if (active[static_cast<std::size_t>(s)]) {
-                            const Real d = std::abs(r / exact[static_cast<std::size_t>(s)] - 1.0);
-                            if (!(d <= worst)) {
-                                worst = d;  // also a d that is not a number
-                            }
-                        }
-                    }
-                    return worst;
-                };
-                for (int s = 0; s < nodes; ++s) {
-                    active[static_cast<std::size_t>(s)] = exact[static_cast<std::size_t>(s)] > 0.0 && row_of(s) > 0.0 ? 1 : 0;
-                }
-                // THE SUPPORT GRAPH: the active elements, an edge where a table has a value. Its
-                // connected components are balanced apart. A component with no sink weight and no odd
-                // cycle (no self line: a bipartite one, the entries and the states a light goes
-                // between) has a scaling only if the targets of its two sides agree: the rows of one
-                // side sum to the columns of the other. A component that does not agree is DECLARED and
-                // kept as the lines made it.
-                std::vector<int> component(static_cast<std::size_t>(nodes), -1);
-                std::vector<std::vector<int>> members;
-                {
-                    std::vector<char> side(static_cast<std::size_t>(nodes), 0);
-                    std::vector<int> stack;
-                    for (int root = 0; root < nodes; ++root) {
-                        if (!active[static_cast<std::size_t>(root)] || component[static_cast<std::size_t>(root)] >= 0) {
-                            continue;
-                        }
-                        const int id = static_cast<int>(members.size());
-                        members.emplace_back();
-                        bool grounded = false;
-                        Real sum_side[2] = {0.0, 0.0};
-                        component[static_cast<std::size_t>(root)] = id;
-                        stack.assign(1, root);
-                        while (!stack.empty()) {
-                            const int s = stack.back();
-                            stack.pop_back();
-                            members[static_cast<std::size_t>(id)].push_back(s);
-                            sum_side[static_cast<int>(side[static_cast<std::size_t>(s)])] += exact[static_cast<std::size_t>(s)];
-                            grounded = grounded || sink[static_cast<std::size_t>(s)] > 0.0;
-                            const Column& col = column_of(s);
-                            const auto visit = [&](int t) {
-                                if (!active[static_cast<std::size_t>(t)]) {
-                                    return;
-                                }
-                                if (t == s) {
-                                    grounded = true;  // a self line: an odd cycle
-                                    return;
-                                }
-                                if (component[static_cast<std::size_t>(t)] < 0) {
-                                    component[static_cast<std::size_t>(t)] = id;
-                                    side[static_cast<std::size_t>(t)] = static_cast<char>(1 - side[static_cast<std::size_t>(s)]);
-                                    stack.push_back(t);
-                                } else if (side[static_cast<std::size_t>(t)] == side[static_cast<std::size_t>(s)]) {
-                                    grounded = true;  // an odd cycle
-                                }
-                            };
-                            for (std::size_t k = 0; k < col.arrive.size(); ++k) {
-                                visit(node_of(col.arrive[k]));
-                            }
-                            for (std::size_t k = 0; k < col.out.size(); ++k) {
-                                visit(node_of(col.out[k] + nA));
-                            }
-                        }
-                        if (!grounded && std::abs(sum_side[0] - sum_side[1]) > numerics().solve_stop * (sum_side[0] + sum_side[1])) {
-                            // No scaling: the component is declared and its elements take no part.
-                            for (const int s : members[static_cast<std::size_t>(id)]) {
-                                active[static_cast<std::size_t>(s)] = 0;
-                            }
-                            tau.balance_components_declared += 1;
-                            tau.balance_elements_declared += static_cast<long>(members[static_cast<std::size_t>(id)].size());
-                            if (tau.balance_note.empty()) {
-                                tau.balance_note = "a component of " + std::to_string(members[static_cast<std::size_t>(id)].size()) +
-                                                   " elements has no sink and no odd cycle and the targets of its two sides are " +
-                                                   std::to_string(sum_side[0]) + " and " + std::to_string(sum_side[1]);
-                            }
-                        }
-                    }
-                }
-                tau.balance_residual_before = rows();
-                Real worst = tau.balance_residual_before;
-                int sweeps = 0;
-                tau.balance_stop = 0;
-                // The residual of each component at the factors as they stand.
-                const auto component_worst = [&](std::vector<Real>* out) {
-                    out->assign(members.size(), 0.0);
-                    for (int s = 0; s < nodes; ++s) {
-                        if (active[static_cast<std::size_t>(s)]) {
-                            const Real d = std::abs(row[static_cast<std::size_t>(s)] / exact[static_cast<std::size_t>(s)] - 1.0);
-                            Real& w = (*out)[static_cast<std::size_t>(component[static_cast<std::size_t>(s)])];
-                            if (!(d <= w)) {
-                                w = d;
-                            }
-                        }
-                    }
-                };
-                std::vector<Real> component_start;
-                component_worst(&component_start);
-                std::string diverged_why;
-                // The sweeps; where the scaling diverges, the components that diverge are declared
-                // and kept as the lines made them, and the sweeps begin again on the others.
-                for (;;) {
-                    Real previous = worst;  // the residual at the checkpoint before
-                    diverged_why.clear();
-                    tau.balance_stop = 0;
-                    sweeps = 0;
-                    while (worst > BALANCE_TOLERANCE && tau.balance_stop == 0) {
-                        // A sweep sets each factor in turn (the others as they stand) to the one
-                        // that makes its own row exact, taken half way in the logarithm (the damping
-                        // that keeps the symmetric scaling from oscillating).
-                        Real moved = 0.0;
-                        for (int s = 0; s < nodes; ++s) {
-                            if (!active[static_cast<std::size_t>(s)]) {
+                    const int id = static_cast<int>(comp_members.size());
+                    comp_members.emplace_back();
+                    bool grounded = false;
+                    Real sum_side[2] = {0.0, 0.0};
+                    component[static_cast<std::size_t>(root)] = id;
+                    stack.assign(1, root);
+                    while (!stack.empty()) {
+                        const int s = stack.back();
+                        stack.pop_back();
+                        comp_members[static_cast<std::size_t>(id)].push_back(s);
+                        sum_side[static_cast<int>(side[static_cast<std::size_t>(s)])] += exact[static_cast<std::size_t>(s)];
+                        grounded = grounded || sink[static_cast<std::size_t>(s)] > 0.0;
+                        for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                            const int t = graph.to[static_cast<std::size_t>(slot)];
+                            if (!(log_j[static_cast<std::size_t>(slot)] > NEG) || !active[static_cast<std::size_t>(t)]) {
                                 continue;
                             }
-                            const Real r = row_of(s);
-                            const Real before = scale[static_cast<std::size_t>(s)];
-                            const Real after = std::sqrt(before * (exact[static_cast<std::size_t>(s)] / r));
-                            if (!(after > 0.0) || !std::isfinite(after)) {
-                                diverged_why = "a factor is not a finite positive number after " + std::to_string(sweeps + 1) + " sweeps";
-                                break;
-                            }
-                            moved = std::max(moved, Real(std::abs(after / before - 1.0)));
-                            scale[static_cast<std::size_t>(s)] = after;
-                        }
-                        if (!diverged_why.empty()) {
-                            break;
-                        }
-                        worst = rows();
-                        ++sweeps;
-                        if (!std::isfinite(worst)) {
-                            diverged_why = "a row is not finite after " + std::to_string(sweeps) + " sweeps";
-                            break;
-                        }
-                        if (worst <= BALANCE_TOLERANCE) {
-                            break;
-                        }
-                        if (moved <= numerics().solve_stop) {
-                            tau.balance_stop = 1;  // settled: no factor moves
-                            break;
-                        }
-                        if (sweeps >= BALANCE_FIRST_CHECK && (sweeps & (sweeps - 1)) == 0) {
-                            if (!(worst < tau.balance_residual_before)) {
-                                diverged_why = "the residual " + std::to_string(worst) + " is not below its start " +
-                                               std::to_string(tau.balance_residual_before) + " after " +
-                                               std::to_string(sweeps) + " sweeps";
-                                break;
-                            }
-                            if (sweeps > BALANCE_FIRST_CHECK && previous - worst <= BALANCE_GAIN) {
-                                tau.balance_stop = 2;  // flat: the doubling of the sweeps gained less than BALANCE_GAIN
-                                break;
-                            }
-                            previous = worst;
-                        }
-                    }
-                    if (diverged_why.empty() && tau.balance_stop == 2) {
-                        // Flat. A component that is flat ABOVE the residual a converging sweep reaches
-                        // (the sub-geometric tail ends near BALANCE_GAIN) is stuck: the support has no
-                        // total support, only an approximate scaling exists and its factors grow without
-                        // bound. Such a component has no solution.
-                        std::vector<Real> now;
-                        component_worst(&now);
-                        for (const Real w : now) {
-                            if (w > BALANCE_STUCK) {
-                                diverged_why = "flat at the residual " + std::to_string(w) + " after " +
-                                               std::to_string(sweeps) + " sweeps (only an approximate scaling exists)";
-                                break;
+                            if (t == s) {
+                                grounded = true;  // a self line: an odd cycle
+                            } else if (component[static_cast<std::size_t>(t)] < 0) {
+                                component[static_cast<std::size_t>(t)] = id;
+                                side[static_cast<std::size_t>(t)] = static_cast<char>(1 - side[static_cast<std::size_t>(s)]);
+                                stack.push_back(t);
+                            } else if (side[static_cast<std::size_t>(t)] == side[static_cast<std::size_t>(s)]) {
+                                grounded = true;  // an odd cycle
                             }
                         }
                     }
-                    if (diverged_why.empty()) {
-                        break;
-                    }
-                    // Which components diverge: those whose own residual is not below where it began
-                    // (a factor not finite: those with such a factor).
-                    std::vector<char> bad(members.size(), 0);
-                    {
-                        std::vector<Real> now;
-                        component_worst(&now);
-                        for (std::size_t c = 0; c < members.size(); ++c) {
-                            bad[c] = !(now[c] < component_start[c]) || (tau.balance_stop == 2 && now[c] > BALANCE_STUCK) ? 1 : 0;
+                    if (!grounded && std::abs(sum_side[0] - sum_side[1]) > numerics().solve_stop * (sum_side[0] + sum_side[1])) {
+                        tau.balance_components_unequal += 1;
+                        if (tau.balance_note.empty()) {
+                            tau.balance_note = "a component of " + std::to_string(comp_members[static_cast<std::size_t>(id)].size()) +
+                                               " elements has no sink and no odd cycle and the targets of its two sides are " +
+                                               std::to_string(sum_side[0]) + " and " + std::to_string(sum_side[1]) +
+                                               ": no exact scaling exists (proven)";
                         }
-                        for (int s = 0; s < nodes; ++s) {
-                            if (active[static_cast<std::size_t>(s)] &&
-                                !(scale[static_cast<std::size_t>(s)] > 0.0 && std::isfinite(scale[static_cast<std::size_t>(s)]))) {
-                                bad[static_cast<std::size_t>(component[static_cast<std::size_t>(s)])] = 1;
-                            }
-                        }
-                    }
-                    bool any = false;
-                    for (const char c : bad) {
-                        any = any || c != 0;
-                    }
-                    std::fill(scale.begin(), scale.end(), Real(1.0));
-                    for (std::size_t c = 0; c < members.size(); ++c) {
-                        if (any && !bad[c]) {
-                            continue;
-                        }
-                        bool live = false;
-                        for (const int s : members[c]) {
-                            live = live || active[static_cast<std::size_t>(s)];
-                            active[static_cast<std::size_t>(s)] = 0;
-                        }
-                        if (live) {
-                            tau.balance_components_declared += 1;
-                            tau.balance_elements_declared += static_cast<long>(members[c].size());
-                        }
-                    }
-                    if (tau.balance_note.empty()) {
-                        tau.balance_note = diverged_why;
-                    }
-                    worst = rows();
-                    bool left = false;
-                    for (const char a : active) {
-                        left = left || a != 0;
-                    }
-                    if (!left) {
-                        break;
-                    }
-                }
-                // NO SOLUTION (3) where a component was declared; the others stand as the sweeps ended.
-                if (tau.balance_components_declared > 0) {
-                    tau.balance_stop = 3;
-                }
-                tau.balance_sweeps = sweeps;
-                tau.balance_residual = worst;
-                {
-                    // The residual weighted by the measure: sum |row - exact| over sum exact.
-                    Real off = 0.0, total = 0.0;
-                    for (int s = 0; s < nodes; ++s) {
-                        if (!active[static_cast<std::size_t>(s)]) {
-                            continue;
-                        }
-                        off += std::abs(row[static_cast<std::size_t>(s)] - exact[static_cast<std::size_t>(s)]);
-                        total += exact[static_cast<std::size_t>(s)];
-                    }
-                    tau.balance_residual_weighted = total > 0.0 ? off / total : 0.0;
-                    // The mass no row matches, in absolute terms (the measure of the elements the
-                    // scaling leaves off their target).
-                    tau.balance_unmatched_mass = off;
-                }
-                // How far the declared elements' rows stand from their targets (the tables as the lines
-                // made them).
-                for (int s = 0; s < nodes; ++s) {
-                    if (!active[static_cast<std::size_t>(s)] && component[static_cast<std::size_t>(s)] >= 0) {
-                        tau.balance_declared_residual = std::max<Real>(
-                            tau.balance_declared_residual,
-                            std::abs(row[static_cast<std::size_t>(s)] / exact[static_cast<std::size_t>(s)] - 1.0));
-                    }
-                }
-                Real lo = 1.0, hi = 1.0;
-                for (int s = 0; s < nodes; ++s) {
-                    if (active[static_cast<std::size_t>(s)]) {
-                        lo = std::min(lo, scale[static_cast<std::size_t>(s)]);
-                        hi = std::max(hi, scale[static_cast<std::size_t>(s)]);
-                    } else if (exact[static_cast<std::size_t>(s)] > 0.0 && component[static_cast<std::size_t>(s)] < 0) {
-                        (s < nin ? tau.balance_unscaled_entries : tau.balance_unscaled_states) += 1;
-                    }
-                }
-                tau.balance_factor_min = lo;
-                tau.balance_factor_max = hi;
-                for (int s = 0; s < nodes; ++s) {
-                    Column& col = column_of(s);
-                    const Real ss = scale[static_cast<std::size_t>(s)];
-                    col.nu = 0.0;
-                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
-                        const Real f = ss * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
-                        col.arrive_tau[k] *= f;
-                        for (Real& q : col.arrive_mom[k]) {
-                            q *= f;
-                        }
-                        col.nu += col.arrive_tau[k];
-                    }
-                    for (std::size_t k = 0; k < col.out.size(); ++k) {
-                        const Real f = ss * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
-                        col.out_tau[k] *= f;
-                        for (Real& q : col.out_mom[k]) {
-                            q *= f;
-                        }
-                        col.nu += col.out_tau[k];
-                    }
-                    sink[static_cast<std::size_t>(s)] *= ss;
-                    for (Real& q : sink_mom[static_cast<std::size_t>(s)]) {
-                        q *= ss;
                     }
                 }
             }
-            std::vector<Real> row_ratio(static_cast<std::size_t>(nodes), 0.0);
-            for (int s = 0; s < nin + nL; ++s) {
-                Column& col = column_of(s);
-                col.sink = sink[static_cast<std::size_t>(s)];
-                col.sink_mom = sink_mom[static_cast<std::size_t>(s)];
-                col.nu += col.sink;
-                row_ratio[static_cast<std::size_t>(s)] =
-                    exact[static_cast<std::size_t>(s)] > 0.0 ? col.nu / exact[static_cast<std::size_t>(s)] : Real(0.0);
-                if (col.nu > 0.0) {
-                    // The moments about the mean place of the element's lines: the raw sums less
-                    // the weight times the mean, so that over every destination and the sink they
-                    // add to zero (the correction moves light and makes none).
-                    Moment total = col.sink_mom;
-                    for (const Moment& mm : col.arrive_mom) {
-                        for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
-                            total[q] += mm[q];
+            const int component_count = static_cast<int>(comp_members.size());
+            tau.balance_components = component_count;
+            // The rows at the candidate and its residual; the loss of each component.
+            Real worst = 0.0;
+            const auto rows_pass = [&](const std::vector<Real>& lj, const std::vector<Real>& ls) {
+                worst = 0.0;
+                for (int s = 0; s < nodes; ++s) {
+                    if (!active[static_cast<std::size_t>(s)]) {
+                        continue;
+                    }
+                    log_r[static_cast<std::size_t>(s)] = log_row(lj, ls, s);
+                    const Real d = std::abs(std::expm1(log_r[static_cast<std::size_t>(s)] - log_e[static_cast<std::size_t>(s)]));
+                    if (!(d <= worst)) {
+                        worst = d;  // also a d that is not a number
+                    }
+                }
+            };
+            const auto loss_pass = [&](const std::vector<Real>& lj, std::vector<Real>* by_component) {
+                by_component->assign(static_cast<std::size_t>(component_count), 0.0);
+                for (int s = 0; s < nodes; ++s) {
+                    if (!active[static_cast<std::size_t>(s)]) {
+                        continue;
+                    }
+                    Real l = 0.0;
+                    for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                        if (!(lj[static_cast<std::size_t>(slot)] > NEG)) {
+                            continue;
+                        }
+                        const int t = graph.to[static_cast<std::size_t>(slot)];
+                        const int back = graph.rev[static_cast<std::size_t>(slot)];
+                        const Real dab = exact[static_cast<std::size_t>(s)] *
+                                         std::exp(lj[static_cast<std::size_t>(slot)] - log_r[static_cast<std::size_t>(s)]);
+                        const Real dba = back >= 0 && active[static_cast<std::size_t>(t)] && lj[static_cast<std::size_t>(back)] > NEG
+                                             ? exact[static_cast<std::size_t>(t)] *
+                                                   std::exp(lj[static_cast<std::size_t>(back)] - log_r[static_cast<std::size_t>(t)])
+                                             : Real(0.0);
+                        l += dab - std::min(dab, dba);
+                    }
+                    (*by_component)[static_cast<std::size_t>(component[static_cast<std::size_t>(s)])] += l;
+                }
+            };
+            std::vector<Real> candidate_loss;
+            rows_pass(log_j, log_s);
+            tau.balance_residual_before = worst;
+            std::vector<Real> best_j = log_j, best_s = log_s, best_loss;
+            std::vector<int> best_at(static_cast<std::size_t>(component_count), 0);
+            loss_pass(log_j, &best_loss);
+            const auto keep = [&](int sweeps) {
+                loss_pass(log_j, &candidate_loss);
+                for (int c = 0; c < component_count; ++c) {
+                    if (candidate_loss[static_cast<std::size_t>(c)] < best_loss[static_cast<std::size_t>(c)]) {
+                        best_loss[static_cast<std::size_t>(c)] = candidate_loss[static_cast<std::size_t>(c)];
+                        best_at[static_cast<std::size_t>(c)] = sweeps;
+                        for (const int s : comp_members[static_cast<std::size_t>(c)]) {
+                            best_s[static_cast<std::size_t>(s)] = log_s[static_cast<std::size_t>(s)];
+                            for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                                best_j[static_cast<std::size_t>(slot)] = log_j[static_cast<std::size_t>(slot)];
+                            }
                         }
                     }
-                    for (const Moment& mm : col.out_mom) {
-                        for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
-                            total[q] += mm[q];
+                }
+            };
+            {
+                std::vector<Real> u(static_cast<std::size_t>(nodes), 0.0);
+                const int limit = std::max(0, counts.balance_sweeps);
+                int sweeps = 0;
+                Real previous = worst;
+                tau.balance_stop = 0;
+                bool kept_last = true;
+                while (sweeps < limit && worst > BALANCE_TOLERANCE) {
+                    Real moved = 0.0;
+                    bool bad = false;
+                    for (int s = 0; s < nodes; ++s) {
+                        u[static_cast<std::size_t>(s)] = 0.0;
+                        if (active[static_cast<std::size_t>(s)]) {
+                            const Real v = Real(0.5) * (log_e[static_cast<std::size_t>(s)] - log_r[static_cast<std::size_t>(s)]);
+                            if (!std::isfinite(v)) {
+                                bad = true;
+                                break;
+                            }
+                            u[static_cast<std::size_t>(s)] = v;
+                            moved = std::max(moved, std::abs(std::expm1(v)));
                         }
                     }
+                    if (bad) {
+                        tau.balance_stop = 3;
+                        tau.balance_note = tau.balance_note.empty() ? "a row left the finite range after " + std::to_string(sweeps) + " sweeps" : tau.balance_note;
+                        break;
+                    }
+                    for (int s = 0; s < nodes; ++s) {
+                        log_s[static_cast<std::size_t>(s)] += u[static_cast<std::size_t>(s)];
+                        for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                            log_j[static_cast<std::size_t>(slot)] += u[static_cast<std::size_t>(s)] + u[static_cast<std::size_t>(graph.to[static_cast<std::size_t>(slot)])];
+                        }
+                    }
+                    ++sweeps;
+                    rows_pass(log_j, log_s);
+                    kept_last = false;
+                    if (!std::isfinite(worst)) {
+                        tau.balance_stop = 3;
+                        break;
+                    }
+                    if (worst <= BALANCE_TOLERANCE) {
+                        break;
+                    }
+                    if (moved <= numerics().solve_stop) {
+                        tau.balance_stop = 1;  // settled: no factor moves
+                        break;
+                    }
+                    if (sweeps >= BALANCE_FIRST_CHECK && (sweeps & (sweeps - 1)) == 0) {
+                        keep(sweeps);
+                        kept_last = true;
+                        if (!(worst < tau.balance_residual_before)) {
+                            tau.balance_stop = 3;  // not decreasing: the candidates stand
+                            break;
+                        }
+                        if (sweeps > BALANCE_FIRST_CHECK && previous - worst <= BALANCE_GAIN) {
+                            tau.balance_stop = 2;  // flat: the doubling of the sweeps gained less than BALANCE_GAIN
+                            break;
+                        }
+                        previous = worst;
+                    }
+                }
+                if (tau.balance_stop == 0 && worst > BALANCE_TOLERANCE && sweeps >= limit) {
+                    tau.balance_stop = 4;  // the sweeps' own limit (FormulaCounts::balance_sweeps)
+                }
+                if (!kept_last && std::isfinite(worst)) {
+                    keep(sweeps);
+                }
+                tau.balance_sweeps = sweeps;
+                tau.balance_residual = worst;
+            }
+            // THE HAND-OUT from the kept candidates.
+            {
+                for (int s = 0; s < nodes; ++s) {
+                    log_r[static_cast<std::size_t>(s)] = active[static_cast<std::size_t>(s)] ? log_row(best_j, best_s, s) : NEG;
+                }
+                Real edge_lo = 1.0, edge_hi = 1.0;
+                for (std::size_t slot = 0; slot < slot_count; ++slot) {
+                    if (log_j0[slot] > NEG && best_j[slot] > NEG) {
+                        const Real f = std::exp(best_j[slot] - log_j0[slot]);
+                        edge_lo = std::min(edge_lo, f);
+                        edge_hi = std::max(edge_hi, f);
+                    }
+                }
+                tau.balance_factor_min = edge_lo;
+                tau.balance_factor_max = edge_hi;
+                for (int c = 0; c < component_count; ++c) {
+                    tau.balance_components_raw += best_at[static_cast<std::size_t>(c)] == 0 ? 1 : 0;
+                }
+                Real off = 0.0, total = 0.0, residual_weighted_total = 0.0;
+                for (int s = 0; s < nodes; ++s) {
+                    Column& col = column_of(s);
+                    const Real e = exact[static_cast<std::size_t>(s)];
+                    col.nu = e > 0.0 ? e : Real(0.0);
+                    col.sink = 0.0;
+                    col.loss = 0.0;
+                    col.loss_mom = Moment{};
+                    col.sink_mom = Moment{};
+                    if (!(e > 0.0)) {
+                        std::fill(col.arrive_tau.begin(), col.arrive_tau.end(), Real(0.0));
+                        std::fill(col.out_tau.begin(), col.out_tau.end(), Real(0.0));
+                        for (Moment& m : col.arrive_mom) {
+                            m = Moment{};
+                        }
+                        for (Moment& m : col.out_mom) {
+                            m = Moment{};
+                        }
+                        continue;
+                    }
+                    total += e;
+                    if (!active[static_cast<std::size_t>(s)]) {
+                        // A target and no line at all: the whole measure is quadrature loss.
+                        std::fill(col.arrive_tau.begin(), col.arrive_tau.end(), Real(0.0));
+                        std::fill(col.out_tau.begin(), col.out_tau.end(), Real(0.0));
+                        for (Moment& m : col.arrive_mom) {
+                            m = Moment{};
+                        }
+                        for (Moment& m : col.out_mom) {
+                            m = Moment{};
+                        }
+                        col.loss = 1.0;
+                        tau.quad_loss += e;
+                        tau.quad_loss_worst = std::max<Real>(tau.quad_loss_worst, 1.0);
+                        continue;
+                    }
+                    const Real lr = log_r[static_cast<std::size_t>(s)];
+                    Moment accepted_total{}, refused_total{};
+                    Real loss_weight = 0.0;
+                    const int first = graph.start[static_cast<std::size_t>(s)];
+                    const int arrive_count = static_cast<int>(col.arrive.size());
+                    const auto hand = [&](int slot, Real* tau_value, Moment* mom) {
+                        const int t = graph.to[static_cast<std::size_t>(slot)];
+                        const int back = graph.rev[static_cast<std::size_t>(slot)];
+                        Real h = 0.0, d = 0.0;
+                        if (best_j[static_cast<std::size_t>(slot)] > NEG) {
+                            d = e * std::exp(best_j[static_cast<std::size_t>(slot)] - lr);
+                            const Real dba = back >= 0 && active[static_cast<std::size_t>(t)] && best_j[static_cast<std::size_t>(back)] > NEG
+                                                 ? exact[static_cast<std::size_t>(t)] *
+                                                       std::exp(best_j[static_cast<std::size_t>(back)] - log_r[static_cast<std::size_t>(t)])
+                                                 : Real(0.0);
+                            h = std::min(d, dba);
+                        }
+                        const Real w = raw[static_cast<std::size_t>(slot)];
+                        // The moments of the raw lines scale with the weight handed out: the accepted
+                        // part H, the refused part D - H (the loss's).
+                        Moment accepted{}, refused{};
+                        if (w > 0.0) {
+                            for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
+                                accepted[q] = (*mom)[q] * (h / w);
+                                refused[q] = (*mom)[q] * ((d - h) / w);
+                            }
+                        }
+                        for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
+                            accepted_total[q] += accepted[q];
+                            refused_total[q] += refused[q];
+                        }
+                        loss_weight += d - h;
+                        *mom = accepted;
+                        *tau_value = h;
+                    };
+                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        hand(first + static_cast<int>(k), &col.arrive_tau[k], &col.arrive_mom[k]);
+                    }
+                    for (std::size_t k = 0; k < col.out.size(); ++k) {
+                        hand(first + arrive_count + static_cast<int>(k), &col.out_tau[k], &col.out_mom[k]);
+                    }
+                    const Real h_sink = best_s[static_cast<std::size_t>(s)] > NEG ? e * std::exp(best_s[static_cast<std::size_t>(s)] - lr) : Real(0.0);
+                    Moment sink_moment{};
+                    if (sink[static_cast<std::size_t>(s)] > 0.0) {
+                        for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
+                            sink_moment[q] = sink_mom[static_cast<std::size_t>(s)][q] * (h_sink / sink[static_cast<std::size_t>(s)]);
+                        }
+                    }
+                    // The moments about the mean place of the element's lines: over every destination,
+                    // the sink and the loss they add to zero (the correction moves light and makes none).
                     Moment mean{};
                     for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
-                        mean[q] = total[q] / col.nu;
+                        mean[q] = (accepted_total[q] + sink_moment[q] + refused_total[q]) / e;
                     }
                     col.mean = mean;
                     if (s < nin) {
@@ -1550,25 +1567,31 @@ namespace bolt {
                             mm[q] -= weight * mean[q];
                         }
                     };
-                    for (std::size_t k2 = 0; k2 < col.arrive.size(); ++k2) {
-                        centre(col.arrive_mom[k2], col.arrive_tau[k2]);
+                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        centre(col.arrive_mom[k], col.arrive_tau[k]);
+                        col.arrive_tau[k] /= e;
                     }
-                    for (std::size_t k2 = 0; k2 < col.out.size(); ++k2) {
-                        centre(col.out_mom[k2], col.out_tau[k2]);
+                    for (std::size_t k = 0; k < col.out.size(); ++k) {
+                        centre(col.out_mom[k], col.out_tau[k]);
+                        col.out_tau[k] /= e;
                     }
-                    centre(col.sink_mom, col.sink);
-                    for (Real& v : col.arrive_tau) {
-                        v /= col.nu;
-                    }
-                    for (Real& v : col.out_tau) {
-                        v /= col.nu;
-                    }
-                    col.sink /= col.nu;
+                    col.sink_mom = sink_moment;
+                    centre(col.sink_mom, h_sink);
+                    col.sink = h_sink / e;
+                    col.loss_mom = refused_total;
+                    centre(col.loss_mom, loss_weight);
+                    col.loss = loss_weight / e;
+                    tau.quad_loss += loss_weight;
+                    tau.quad_loss_worst = std::max<Real>(tau.quad_loss_worst, col.loss);
+                    const Real r = std::exp(lr);
+                    off += std::abs(r - e);
+                    residual_weighted_total += e;
                 }
+                tau.quad_measure = total;
+                tau.balance_residual_weighted = residual_weighted_total > 0.0 ? off / residual_weighted_total : 0.0;
+                tau.balance_unmatched_mass = off;
             }
-
             if (counts.report) {
-                const SlotGraph graph = slot_graph(tau, nin, nodes, nA, node_of);
                 std::vector<Real> transfer(graph.to.size(), 0.0), lost(static_cast<std::size_t>(nodes), 0.0);
                 std::vector<char> klass(static_cast<std::size_t>(nodes), 0);
                 long unmatched = 0;
@@ -1583,6 +1606,7 @@ namespace bolt {
                     }
                     klass[static_cast<std::size_t>(s)] =
                         s < nin ? 0 : patches.patch(patches.patch_of_leaving(s - nin)).box ? 2 : 1;
+                    lost[static_cast<std::size_t>(s)] = col.loss * exact[static_cast<std::size_t>(s)];
                 }
                 for (const int back : graph.rev) {
                     unmatched += back < 0 ? 1 : 0;
@@ -1631,7 +1655,7 @@ namespace bolt {
             }
             for (const auto& [key, v] : law) {
                 const int l = static_cast<int>(key >> 32), a = static_cast<int>(key & 0xFFFFFFFFULL);
-                const Real w = arrived[static_cast<std::size_t>(a)] - arrived_x[static_cast<std::size_t>(a)];
+                const Real w = arrived_z[static_cast<std::size_t>(a)];
                 if (w > 0.0) {
                     tau.matrix_z[static_cast<std::size_t>(a)].push_back({l, (1.0 / w) * v});
                 }
@@ -1642,6 +1666,136 @@ namespace bolt {
                 if (w > 0.0) {
                     tau.matrix_x[static_cast<std::size_t>(a)].push_back({l, (1.0 / w) * v});
                 }
+            }
+            // THE KIND'S OWN HARD TESTS of what it hands out (the first fault is named; the cell
+            // throws with its name). Tolerances are the rounding of the sums only: eight units of the
+            // last place of the type for each term added.
+            {
+                const Real eps = std::numeric_limits<Real>::epsilon();
+                std::string fault;
+                const auto fail = [&](const std::string& what) {
+                    if (fault.empty()) {
+                        fault = what;
+                    }
+                };
+                const auto where = [&](int s) {
+                    return s < nin ? "in-entry " + std::to_string(s) : "leaving state " + std::to_string(s - nin);
+                };
+                std::vector<Real> furnace(static_cast<std::size_t>(nodes), 0.0);
+                for (int s = 0; s < nodes && fault.empty(); ++s) {
+                    const Column& col = column_of(s);
+                    const Real e = exact[static_cast<std::size_t>(s)];
+                    if (!(e > 0.0)) {
+                        continue;
+                    }
+                    Real sum = col.sink + col.loss;
+                    if (!(col.sink >= 0.0) || !(col.loss >= 0.0)) {
+                        fail("the sink or the quadrature loss of " + where(s) + " is negative or not a number");
+                    }
+                    const int first = graph.start[static_cast<std::size_t>(s)];
+                    const int arrive_count = static_cast<int>(col.arrive.size());
+                    for (std::size_t k = 0; k < col.arrive_tau.size() + col.out_tau.size(); ++k) {
+                        const Real v = k < col.arrive_tau.size() ? col.arrive_tau[k] : col.out_tau[k - col.arrive_tau.size()];
+                        if (!(v >= 0.0)) {
+                            fail("a transfer of " + where(s) + " is negative or not a number");
+                        }
+                        sum += v;
+                        furnace[static_cast<std::size_t>(graph.to[static_cast<std::size_t>(first) + k])] += e * v;
+                    }
+                    const Real tol = 8.0 * static_cast<Real>(col.arrive_tau.size() + col.out_tau.size() + 2) * eps;
+                    if (!(std::abs(sum - 1.0) <= tol)) {
+                        fail("the transfers, the sink and the loss of " + where(s) + " sum to " + std::to_string(sum) + ", not 1");
+                    }
+                    (void)arrive_count;
+                }
+                for (int s = 0; s < nodes && fault.empty(); ++s) {
+                    const Column& col = column_of(s);
+                    const Real e = exact[static_cast<std::size_t>(s)];
+                    if (!(e > 0.0)) {
+                        continue;
+                    }
+                    const int first = graph.start[static_cast<std::size_t>(s)];
+                    for (std::size_t k = 0; k < col.arrive_tau.size() + col.out_tau.size(); ++k) {
+                        const int slot = first + static_cast<int>(k);
+                        const int back = graph.rev[static_cast<std::size_t>(slot)];
+                        const int t = graph.to[static_cast<std::size_t>(slot)];
+                        const Real v = k < col.arrive_tau.size() ? col.arrive_tau[k] : col.out_tau[k - col.arrive_tau.size()];
+                        if (back < 0) {
+                            if (v > 0.0) {
+                                fail("a transfer of " + where(s) + " to " + where(t) + " has no reverse pair");
+                            }
+                            continue;
+                        }
+                        const Column& other = column_of(t);
+                        const std::size_t kb = static_cast<std::size_t>(back - graph.start[static_cast<std::size_t>(t)]);
+                        const Real vb = kb < other.arrive_tau.size() ? other.arrive_tau[kb] : other.out_tau[kb - other.arrive_tau.size()];
+                        const Real x = e * v, y = exact[static_cast<std::size_t>(t)] * vb;
+                        if (!(std::abs(x - y) <= 8.0 * eps * (x + y))) {
+                            fail("the pair " + where(s) + " and " + where(t) + " is not reciprocal in the measure: " +
+                                 std::to_string(x) + " against " + std::to_string(y));
+                        }
+                    }
+                }
+                for (int s = 0; s < nodes && fault.empty(); ++s) {
+                    const Real e = exact[static_cast<std::size_t>(s)];
+                    if (!(e > 0.0)) {
+                        continue;
+                    }
+                    const Column& col = column_of(s);
+                    const Real f = furnace[static_cast<std::size_t>(s)] / e;
+                    const Real tol = 8.0 * static_cast<Real>(graph.start[static_cast<std::size_t>(s) + 1] - graph.start[static_cast<std::size_t>(s)] + 2) * eps;
+                    if (!(f >= 0.0 && f <= 1.0 + tol)) {
+                        fail("the geometric furnace of " + where(s) + " is " + std::to_string(f) + ", outside [0, 1]");
+                    } else if (!(std::abs(f - (1.0 - col.sink - col.loss)) <= 4.0 * tol)) {
+                        fail("the geometric furnace of " + where(s) + " is " + std::to_string(f) + ", not 1 - sink - loss = " +
+                             std::to_string(1.0 - col.sink - col.loss));
+                    }
+                }
+                // The material's matrix: per channel non-negative, a column at most 1, and what a source
+                // sends (the out-entries and the arrivals through B) at most 1.
+                const auto channel = [](const Colour& c, int q) { return q == 0 ? c.x : q == 1 ? c.y : c.z; };
+                for (int which = 0; which < 2 && fault.empty(); ++which) {
+                    const auto& matrix = which == 0 ? tau.matrix_x : tau.matrix_z;
+                    for (int a = 0; a < nA && fault.empty(); ++a) {
+                        Colour column{};
+                        for (const auto& [l, b] : matrix[static_cast<std::size_t>(a)]) {
+                            if (!(b.x >= 0.0 && b.y >= 0.0 && b.z >= 0.0)) {
+                                fail(std::string("B_") + (which == 0 ? "x" : "z") + " of arriving state " + std::to_string(a) +
+                                     " is negative or not a number");
+                            }
+                            column = column + b;
+                        }
+                        const Real tol = 8.0 * static_cast<Real>(matrix[static_cast<std::size_t>(a)].size() + 2) * eps;
+                        for (int q = 0; q < 3; ++q) {
+                            if (!(channel(column, q) <= 1.0 + tol)) {
+                                fail(std::string("the column of B_") + (which == 0 ? "x" : "z") + " of arriving state " +
+                                     std::to_string(a) + " sums to " + std::to_string(channel(column, q)) + " in channel " +
+                                     std::to_string(q) + ", above 1");
+                            }
+                        }
+                    }
+                }
+                for (int s = 0; s < nodes && fault.empty(); ++s) {
+                    const Column& col = column_of(s);
+                    const auto& matrix = s < nin ? tau.matrix_x : tau.matrix_z;
+                    Colour sent{};
+                    for (const Real v : col.out_tau) {
+                        sent = sent + Colour{v, v, v};
+                    }
+                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        for (const auto& [l, b] : matrix[static_cast<std::size_t>(col.arrive[k])]) {
+                            sent = sent + col.arrive_tau[k] * b;
+                        }
+                    }
+                    const Real tol = 8.0 * static_cast<Real>(col.arrive.size() + col.out.size() + 2) * eps;
+                    for (int q = 0; q < 3; ++q) {
+                        if (!(channel(sent, q) <= 1.0 + tol)) {
+                            fail("what " + where(s) + " sends (exits and B S) is " + std::to_string(channel(sent, q)) +
+                                 " in channel " + std::to_string(q) + ", above 1");
+                        }
+                    }
+                }
+                tau.table_fault = fault;
             }
             return tau;
         }

@@ -71,7 +71,13 @@ namespace bolt {
             Moment mean{}, exact_mean{};
             // The measure nu_hat of the state (every segment that leaves it, the sink's
             // included) and the part of it that ended in the sink.
-            Real nu = 0.0, sink = 0.0;
+            // Now nu is the element's EXACT measure e (what every transfer is a share of), `sink` the
+            // share that goes to the geometric sink and `loss` the share the quadrature could not
+            // pair (the refused part of the two directions' estimates; the whole measure of an
+            // element with no line): transfers + sink + loss = 1. `loss_mom` is the moments of the
+            // refused part.
+            Real nu = 0.0, sink = 0.0, loss = 0.0;
+            Moment loss_mom{};
         };
 
         struct Tau {
@@ -114,11 +120,16 @@ namespace bolt {
             std::string balance_note;
             // The measurement of the tables as they are handed out (FormulaCounts::report).
             std::string report;
+            // The first fault of the kind's own hard tests of the tables (empty when it has none).
+            std::string table_fault;
             // The components of the support graph the balance declared (no solution) and the elements
             // in them: they keep the tables as the lines made them.
-            long balance_components_declared = 0, balance_elements_declared = 0;
-            // The largest relative distance of a declared element's row from its target.
-            Real balance_declared_residual = 0.0;
+            // The components of the support graph, those that kept the raw table as their candidate
+            // (no sweep lowered their loss) and those PROVEN to have no exact scaling (no sink, no
+            // odd cycle, the targets of the two sides differ); the quadrature loss, in measure,
+            // its total, the largest share of an element's measure and the measure it is of.
+            long balance_components = 0, balance_components_raw = 0, balance_components_unequal = 0;
+            Real quad_loss = 0.0, quad_loss_worst = 0.0, quad_measure = 0.0;
             Real balance_residual_weighted = 0.0;
             Real balance_residual_before = 0.0, balance_residual = 0.0, balance_factor_min = 1.0,
                  balance_factor_max = 1.0;

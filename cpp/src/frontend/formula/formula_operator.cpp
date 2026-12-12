@@ -195,7 +195,7 @@ namespace bolt {
             // The first non-finite number of a column of the tables, named; empty when none.
             std::string non_finite_column(const Column& col, const char* kind, std::size_t index) {
                 const std::string at = std::string(kind) + " " + std::to_string(index);
-                if (!finite(col.nu) || !finite(col.sink)) {
+                if (!finite(col.nu) || !finite(col.sink) || !finite(col.loss)) {
                     return "the measure or the sink of " + at;
                 }
                 for (std::size_t k = 0; k < col.arrive_tau.size(); ++k) {

@@ -350,25 +350,27 @@ namespace bolt {
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
                 {
                     // Nothing that is not finite leaves `express`: the kind tests its own tables.
+                    if (!tau.table_fault.empty()) {
+                        throw std::runtime_error("formula cell '" + name + "': a table fails the kind's own test: " +
+                                                 tau.table_fault);
+                    }
                     const std::string bad = detail::first_non_finite(tau, *made);
                     if (!bad.empty()) {
                         throw std::runtime_error("formula cell '" + name + "': a number of its tables is not finite: " +
                                                  bad);
                     }
-                    if (tau.balance_components_declared > 0) {
-                        std::fprintf(stderr,
-                                     "formula cell '%s': the balance has NO SOLUTION on %ld component(s) of the support "
-                                     "graph (%ld elements of %d in-entries and %d states; first reason: %s); the tables "
-                                     "there stay as the lines made them, their rows off the targets by at most %.3e "
-                                     "(relative)\n",
-                                     name.c_str(), tau.balance_components_declared, tau.balance_elements_declared,
-                                     entries->in_count(), set->leaving_count(), tau.balance_note.c_str(),
-                                     double(tau.balance_declared_residual));
-                    }
                 }
                 if (counts.report) {
-                    std::fprintf(stderr, "formula tables of cell '%s' (%d in-entries, %d states):\n%s", name.c_str(),
-                                 entries->in_count(), set->leaving_count(), tau.report.c_str());
+                    std::fprintf(stderr,
+                                 "formula tables of cell '%s' (%d in-entries, %d states): sweeps %d, stop %d, residual %.3e -> %.3e; "
+                                 "support components %ld (%ld kept the raw table, %ld proven unequal%s%s); quadrature loss / sum e "
+                                 "%.3e (worst element %.3e)\n%s",
+                                 name.c_str(), entries->in_count(), set->leaving_count(), tau.balance_sweeps, tau.balance_stop,
+                                 double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
+                                 tau.balance_components_raw, tau.balance_components_unequal, tau.balance_note.empty() ? "" : ": ",
+                                 tau.balance_note.c_str(),
+                                 tau.quad_measure > 0.0 ? double(tau.quad_loss / tau.quad_measure) : 0.0,
+                                 double(tau.quad_loss_worst), tau.report.c_str());
                 }
                 if (counts.order > 0) {
                     correction = std::make_shared<const detail::Correction>(tau, *set, *entries, lines.geometry);
@@ -413,6 +415,12 @@ namespace bolt {
                 l.balance_sweeps = std::max(l.balance_sweeps, tau.balance_sweeps);
                 l.balance_weighted = std::max<double>(l.balance_weighted, tau.balance_residual_weighted);
                 l.balance_before = std::max<double>(l.balance_before, tau.balance_residual_before);
+                l.quad_loss += tau.quad_loss;
+                l.quad_measure += tau.quad_measure;
+                l.quad_loss_worst = std::max<double>(l.quad_loss_worst, tau.quad_loss_worst);
+                l.balance_components += tau.balance_components;
+                l.balance_components_raw += tau.balance_components_raw;
+                l.balance_components_unequal += tau.balance_components_unequal;
                 l.balance_after = std::max<double>(l.balance_after, tau.balance_residual);
                 l.balance_min = std::min<double>(l.balance_min, tau.balance_factor_min);
                 l.balance_max = std::max<double>(l.balance_max, tau.balance_factor_max);
@@ -423,6 +431,7 @@ namespace bolt {
                 l.balance_rounded += tau.balance_stop == 0 ? 1 : 0;
                 l.balance_settled += tau.balance_stop == 1 ? 1 : 0;
                 l.balance_flat += tau.balance_stop == 2 ? 1 : 0;
+                l.balance_limit += tau.balance_stop == 4 ? 1 : 0;
                 l.unreached_states += tau.unreached_states;
                 l.dropped_slivers += set->dropped_slivers();
                 l.mass_branches += tau.mass_branches;

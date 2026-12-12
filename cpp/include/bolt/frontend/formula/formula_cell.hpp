@@ -94,6 +94,11 @@ namespace bolt {
         // `breport`): by class of element the row sum over the measure, the geometric furnace, the
         // two directions' gap and the refused part.
         bool report = false;
+        // The most sweeps of the balance of the tables (the program's key `bsweeps`): the damped
+        // symmetric scaling of the edge weights, stopped earlier by the residual's decrease. 1024 is
+        // the lead's number; it controls the estimate's accuracy and no legality (to the count the
+        // cell hands out a valid table).
+        int balance_sweeps = 1024;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a
@@ -144,15 +149,21 @@ namespace bolt {
         double balance_weighted = 0.0;
         double balance_before = 0.0, balance_after = 0.0, balance_min = 1.0, balance_max = 1.0;
         long balance_unscaled_entries = 0, balance_unscaled_states = 0;
-        // The mass no row matches (absolute, summed over the cells) and the cells whose balance has no
-        // solution (a state with a target and no row).
+        // The mass the rows of the kept candidates do not match (absolute, summed over the cells) and
+        // the cells whose sweeps did not decrease the residual (the candidates of least loss stand).
         double balance_unmatched = 0.0;
         long balance_no_solution = 0;
         // The cells by the reason their balance's sweeps ended (formula_tau.hpp, `balance_stop`):
         // within rounding, settled (a sweep moved no factor by more than the solve's own stop: the
         // rest is the residual), flat (the residual no longer changes while the sweeps double); the
-        // cells with no solution are `balance_no_solution`.
-        long balance_rounded = 0, balance_settled = 0, balance_flat = 0;
+        // cells whose residual did not decrease are `balance_no_solution`.
+        long balance_rounded = 0, balance_settled = 0, balance_flat = 0, balance_limit = 0;
+        // THE QUADRATURE LOSS the tables hand out beside the sink (formula_tau.hpp): the refused
+        // part of the two directions' estimates, summed in measure over the cells, the measure the
+        // elements have, the largest share of one element's measure, and the components of the
+        // support graph (those that kept the raw table, those proven to have no exact scaling).
+        double quad_loss = 0.0, quad_measure = 0.0, quad_loss_worst = 0.0;
+        long balance_components = 0, balance_components_raw = 0, balance_components_unequal = 0;
         // The fragments of a surface lying in a face that were dropped for being a sliver of the
         // piece's area (rounding of the clip, no measure to carry: no state is made of them).
         long dropped_slivers = 0;
