@@ -512,6 +512,15 @@ namespace bolt {
                     box.rho = medium->albedo;
                     box.centroid = (1.0 / static_cast<Real>(acc.count)) * acc.sum;
                     box.samples = acc.points;
+                    {
+                        Vec3 box_lo = acc.points.front(), box_hi = box_lo;
+                        for (const Vec3& x : acc.points) {
+                            box_lo = {std::min(box_lo.x, x.x), std::min(box_lo.y, x.y), std::min(box_lo.z, x.z)};
+                            box_hi = {std::max(box_hi.x, x.x), std::max(box_hi.y, x.y), std::max(box_hi.z, x.z)};
+                        }
+                        box.extent = Vec3{Real(box_hi.x - box_lo.x + h.x), Real(box_hi.y - box_lo.y + h.y),
+                                          Real(box_hi.z - box_lo.z + h.z)};
+                    }
                     Real far = 0.0;
                     for (const Vec3& x : acc.points) {
                         far = std::max(far, length(x - box.centroid));

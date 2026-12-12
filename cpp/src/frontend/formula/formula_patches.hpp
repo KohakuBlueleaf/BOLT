@@ -85,6 +85,9 @@ namespace bolt {
             // volume and centroid were counted on), in the order of the sample's sweep: the places
             // of the lines its leaving states start (formula_leaving.hpp).
             std::vector<Vec3> samples;
+            // A box: its width along the cell frame's three axes (the samples' extent and one
+            // lattice cell), for the limiter of its slopes.
+            Vec3 extent{};
         };
 
         class PatchSet {

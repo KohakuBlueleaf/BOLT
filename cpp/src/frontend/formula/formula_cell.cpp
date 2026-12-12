@@ -80,7 +80,7 @@ namespace bolt {
                                    {"formula: B values formed", made->matrix}};
                 cost.stored = {{"formula: arrival tables S_x, S_z", made->sx + made->sz}};
                 if (correction) {
-                    cost.stored.push_back({"formula: first moments of S_x, E_x (4) and S_z, E_z (2)",
+                    cost.stored.push_back({"formula: first moments of S_x, E_x (4) and S_z, E_z (5 slots)",
                                            correction->stored_moments()});
                 }
                 patches = set;

@@ -269,15 +269,38 @@ namespace bolt {
                 const int iu = r.square % K, iv = r.square / K;
                 const Real inv = 1.0 / static_cast<Real>(K);
                 return Moment{Real(w * dot(rel, f.t1)), Real(w * dot(rel, f.t2)),
-                              Real(w * (sq.x - (iu + 0.5) * inv)), Real(w * (sq.y - (iv + 0.5) * inv))};
+                              Real(w * (sq.x - (iu + 0.5) * inv)), Real(w * (sq.y - (iv + 0.5) * inv)),
+                              Real(0.0)};
             };
-            const auto leave_moment = [&](int leaving, Vec3 point, Real w) {
-                const Patch& P = patches.patch(patches.patch_of_leaving(leaving));
-                if (P.box) {
-                    return Moment{};
-                }
+            // The moment at a leaving state, the line leaving its place `point` along `away`: the
+            // place relative to the support's centroid along the slots 0, 1 (a box: 0, 1, 2 of the
+            // cell frame) and, for a state of a side or a box of squares, the direction's place in
+            // its square relative to the square's centre along the slots 3, 4.
+            const auto leave_moment = [&](int leaving, Vec3 point, Vec3 away, Real w) {
+                const int pi = patches.patch_of_leaving(leaving);
+                const Patch& P = patches.patch(pi);
                 const Vec3 rel = point - P.centroid;
-                return Moment{w * dot(rel, P.frame.t1), w * dot(rel, P.frame.t2), 0.0, 0.0};
+                Moment m{};
+                if (P.box) {
+                    m[0] = w * rel.x;
+                    m[1] = w * rel.y;
+                    m[2] = w * rel.z;
+                } else {
+                    m[0] = w * dot(rel, P.frame.t1);
+                    m[1] = w * dot(rel, P.frame.t2);
+                }
+                if (!P.uniform) {
+                    static const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+                    static const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
+                    const int s = leaving - patches.leaving_first(pi);
+                    const int local = s % (K * K);
+                    const Frame& f = P.box ? (s < K * K ? up : down) : P.frame;
+                    const Vec2 sq = disc_to_square({dot(away, f.t1), dot(away, f.t2)});
+                    const Real inv = 1.0 / static_cast<Real>(K);
+                    m[3] = Real(w * (sq.x - (local % K + 0.5) * inv));
+                    m[4] = Real(w * (sq.y - (local / K + 0.5) * inv));
+                }
+                return m;
             };
             // The moment of the segment's weight at the source end `e` placed at `point`, the line
             // travelling `inward` (into the cell, for an in-entry).
@@ -286,7 +309,7 @@ namespace bolt {
                     return in_moment(e.index, point, inward, w);
                 }
                 if (e.kind == Kind::LEAVE) {
-                    return leave_moment(e.index, point, w);
+                    return leave_moment(e.index, point, inward, w);
                 }
                 return Moment{};
             };
@@ -296,7 +319,7 @@ namespace bolt {
                     return in_moment(reverse_in(b.index), point, -1.0 * travel, w);
                 }
                 if (b.kind == Kind::ARRIVE) {
-                    return leave_moment(patches.leaving_of(b.index), point, w);
+                    return leave_moment(patches.leaving_of(b.index), point, -1.0 * travel, w);
                 }
                 return Moment{};
             };
@@ -353,17 +376,28 @@ namespace bolt {
                     }
                 }
                 const auto e = [&](Real x) { return std::exp(-sigma * x); };
+                // The mean depth, from the start of a stretch, of a collision whose free flight has
+                // the density sigma e^(-sigma s) on [s1, s2]: the place of a box's end of a segment
+                // from (or to) a surface, exact for that density.
+                const auto mean_depth = [&](Real s1, Real s2) {
+                    const Real m = e(s1) - e(s2);
+                    return m > 0.0 ? Real((s1 * e(s1) - s2 * e(s2) + m / sigma) / m) : Real(0.5 * (s1 + s2));
+                };
+                // Where two boxes of one line meet each other the places are the middles of their
+                // chords (the first moment is then approximate there; the energy is not: the moments
+                // of an element are centred over all its lines).
                 for (std::size_t i = 0; i < boxes.size(); ++i) {
                     const Real t1 = boxes[i].t1, t2 = boxes[i].t2;
-                    add_gap(c, a, arrive[i], w * (e(t1) - e(t2)), {o, o, d, true, false});
+                    const Vec3 middle_i = o + (0.5 * (t1 + t2)) * d;
+                    add_gap(c, a, arrive[i], w * (e(t1) - e(t2)), {o, o + mean_depth(t1, t2) * d, d, true, true});
                     add_gap(c, leave[i], b, w * (e(length - t2) - e(length - t1)),
-                            {o, o + length * d, d, false, true});
-                    add_gap(c, leave[i], arrive[i], w * series(sigma * (t2 - t1)), {o, o, d, false, false});
+                            {o + (length - mean_depth(length - t2, length - t1)) * d, o + length * d, d, true, true});
+                    add_gap(c, leave[i], arrive[i], w * series(sigma * (t2 - t1)), {middle_i, middle_i, d, true, true});
                     for (std::size_t j = i + 1; j < boxes.size(); ++j) {
                         const Real t3 = boxes[j].t1, t4 = boxes[j].t2;
                         add_gap(c, leave[i], arrive[j],
                                 w * (e(t3 - t2) - e(t4 - t2) - e(t3 - t1) + e(t4 - t1)),
-                                {o, o, d, false, false});
+                                {middle_i, o + (0.5 * (t3 + t4)) * d, d, true, true});
                     }
                 }
             };
@@ -767,7 +801,7 @@ namespace bolt {
                 all.insert(all.end(), c.triples.begin(), c.triples.end());
                 for (const SinkEntry& s : c.sinks) {
                     sink[static_cast<std::size_t>(s.source)] += s.weight;
-                    for (int k = 0; k < 4; ++k) {
+                    for (std::size_t k = 0; k < MOMENT_COMPONENTS; ++k) {
                         sink_mom[static_cast<std::size_t>(s.source)][static_cast<std::size_t>(k)] +=
                             s.mom[static_cast<std::size_t>(k)];
                     }
@@ -806,7 +840,7 @@ namespace bolt {
                 while (m < all.size() && all[m].source == all[k].source &&
                        all[m].destination == all[k].destination) {
                     w += all[m].weight;
-                    for (std::size_t q = 0; q < 4; ++q) {
+                    for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                         mom[q] += all[m].mom[q];
                     }
                     ++m;
@@ -953,22 +987,22 @@ namespace bolt {
                     // add to zero (the correction moves light and makes none).
                     Moment total = col.sink_mom;
                     for (const Moment& mm : col.arrive_mom) {
-                        for (std::size_t q = 0; q < 4; ++q) {
+                        for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                             total[q] += mm[q];
                         }
                     }
                     for (const Moment& mm : col.out_mom) {
-                        for (std::size_t q = 0; q < 4; ++q) {
+                        for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                             total[q] += mm[q];
                         }
                     }
                     Moment mean{};
-                    for (std::size_t q = 0; q < 4; ++q) {
+                    for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                         mean[q] = total[q] / col.nu;
                     }
                     Moment sum{}, scale{};
                     const auto centre = [&](Moment& mm, Real weight) {
-                        for (std::size_t q = 0; q < 4; ++q) {
+                        for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                             mm[q] -= weight * mean[q];
                             sum[q] += mm[q];
                             scale[q] += std::abs(mm[q]);
@@ -981,7 +1015,7 @@ namespace bolt {
                         centre(col.out_mom[k2], col.out_tau[k2]);
                     }
                     centre(col.sink_mom, col.sink);
-                    for (std::size_t q = 0; q < 4; ++q) {
+                    for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                         // (an element whose lines all lie at one place has moments of rounding only)
                         if (scale[q] > MOMENT_FLOOR * col.nu) {
                             tau.moment_residual = std::max<Real>(tau.moment_residual,

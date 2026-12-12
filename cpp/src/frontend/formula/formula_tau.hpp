@@ -42,8 +42,13 @@ namespace bolt {
         // element E, x_E the mean of the places of ALL the element's lines (so the moments of all
         // its destinations and the sink sum to zero): the two axes of a patch's surface (position)
         // for a leaving state; for an in-entry also the two axes of its square (direction), in
-        // the square's own coordinates [0, 1]. Components 2 and 3 are 0 for a leaving state.
-        using Moment = std::array<Real, 4>;
+        // the square's own coordinates [0, 1]. An in-entry's components are 0 to 3 (position,
+        // direction); a leaving state's are the slots of the product `neighbours` (PatchSet::AXES):
+        // 0, 1 the patch's surface axes (a medium box: the cell frame's x, y), 2 a box's z, 3, 4
+        // the two axes of the direction square of a state of a side or box of squares (0 for a
+        // state that holds the whole hemisphere or the whole sphere).
+        constexpr std::size_t MOMENT_COMPONENTS = 5;
+        using Moment = std::array<Real, MOMENT_COMPONENTS>;
 
         struct Column {
             std::vector<int> arrive, out;

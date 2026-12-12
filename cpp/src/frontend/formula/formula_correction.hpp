@@ -10,8 +10,10 @@
 //                                                             of E that reach t
 //
 // the response's first moment in the element, a by-product of the lines that make the tables
-// (Column::*_mom): two components for a patch (its surface's two axes), four for an in-entry (two
-// of position on its piece, two of direction in its square). The moments of ALL the targets of an
+// (Column::*_mom): for a leaving state the slots of the product `neighbours` (a patch's two surface
+// axes, a medium box's three of the cell frame, and for a state of a side or box of squares the two
+// axes of its direction square), four for an in-entry (two of position on its piece, two of
+// direction in its square). The moments of ALL the targets of an
 // element and the sink sum to zero, so the correction only MOVES light between targets. g_E is the
 // slope of the solved light along each axis, from the neighbours of the element (central
 // difference by their spacings, the one-sided difference where one neighbour is missing),
@@ -73,9 +75,14 @@ namespace bolt {
             int nin_ = 0, nl_ = 0, na_ = 0, nout_ = 0;
             // By element: its true measure (flux per unit of density) and the quadrature's.
             std::vector<Real> nu_in_, nu_in_hat_, nu_l_, nu_l_hat_;
-            // By element: the stencils of its axes (0, 1 position, 2, 3 direction) and its widths.
-            std::vector<std::array<Stencil, 4>> in_stencil_, l_stencil_;
-            std::vector<std::array<Real, 4>> in_width_, l_width_;
+            // By in-entry: the stencils of its axes (0, 1 position, 2, 3 direction) and its widths.
+            std::vector<std::array<Stencil, 4>> in_stencil_;
+            std::vector<std::array<Real, 4>> in_width_;
+            // By leaving state: the same by the slots of the product `neighbours` (PatchSet::AXES):
+            // 0, 1 the patch's surface axes (a medium box: the cell frame's x, y), 2 a box's z, 3, 4 the
+            // two axes of the direction square (a side or box of squares).
+            std::vector<std::array<Stencil, PatchSet::AXES>> l_stencil_;
+            std::vector<std::array<Real, PatchSet::AXES>> l_width_;
             std::vector<Entry> sx_, ex_, sz_, ez_;
             std::vector<std::vector<std::pair<int, Colour>>> bx_, bz_;
             long stored_ = 0;

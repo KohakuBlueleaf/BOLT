@@ -72,13 +72,13 @@ namespace bolt {
             // The slopes of one element (`axes` of them) limited so that the linear light stays
             // non-negative on it: per channel, the sum of |g_a| h_a / 2 at most the element's density;
             // ONE scale for the three channels (the smallest), so the limiter never changes a colour.
-            void limit(const Colour& own, const std::array<Real, 4>& width, int axes, Colour* g) {
+            void limit(const Colour& own, const Real* width, int axes, Colour* g) {
                 Real scale = 1.0;
                 for (int c = 0; c < 3; ++c) {
                     const auto at = [&](const Colour& v) -> Real { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
                     Real reach = 0.0;
                     for (int a = 0; a < axes; ++a) {
-                        reach += std::abs(at(g[a])) * width[static_cast<std::size_t>(a)] * 0.5;
+                        reach += std::abs(at(g[a])) * width[a] * 0.5;
                     }
                     const Real have = std::max<Real>(at(own), 0.0);
                     if (reach > have) {
@@ -182,38 +182,44 @@ namespace bolt {
             patches.neighbour_table(&nb);
             for (int p = 0; p < patches.count(); ++p) {
                 const Patch& P = patches.patch(p);
+                // The widths along the spatial axes: a patch's, the extent of its fragments along
+                // its two tangents; a medium box's, its extent along the cell frame's three axes.
+                Real width[3] = {0.0, 0.0, 0.0};
                 if (P.box) {
-                    continue;
-                }
-                // The widths along the surface axes: the extent of its fragments.
-                Real lo_a[2] = {std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()};
-                Real hi_a[2] = {-lo_a[0], -lo_a[1]};
-                for (const int fi : P.fragments) {
-                    for (const Vec3& v : patches.fragments()[static_cast<std::size_t>(fi)].poly) {
-                        const Real t[2] = {dot(v, P.frame.t1), dot(v, P.frame.t2)};
-                        for (int a = 0; a < 2; ++a) {
-                            lo_a[a] = std::min(lo_a[a], t[a]);
-                            hi_a[a] = std::max(hi_a[a], t[a]);
+                    width[0] = P.extent.x;
+                    width[1] = P.extent.y;
+                    width[2] = P.extent.z;
+                } else {
+                    Real lo_a[2] = {std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()};
+                    Real hi_a[2] = {-lo_a[0], -lo_a[1]};
+                    for (const int fi : P.fragments) {
+                        for (const Vec3& v : patches.fragments()[static_cast<std::size_t>(fi)].poly) {
+                            const Real t[2] = {dot(v, P.frame.t1), dot(v, P.frame.t2)};
+                            for (int a = 0; a < 2; ++a) {
+                                lo_a[a] = std::min(lo_a[a], t[a]);
+                                hi_a[a] = std::max(hi_a[a], t[a]);
+                            }
                         }
                     }
+                    width[0] = Real(hi_a[0] - lo_a[0]);
+                    width[1] = Real(hi_a[1] - lo_a[1]);
                 }
-                const int states = P.uniform ? 1 : K * K;
+                const int states = P.uniform ? 1 : (P.box ? 2 * K * K : K * K);
                 for (int s = 0; s < states; ++s) {
                     const int l = patches.leaving_first(p) + s;
-                    nu_l_[static_cast<std::size_t>(l)] = PI * P.area / (P.uniform ? 1.0 : static_cast<Real>(K * K));
-                    std::array<Stencil, 4>& st = l_stencil_[static_cast<std::size_t>(l)];
-                    // The product's axes 0, 1 (position) and 3, 4 (direction) are the stencils' 0, 1, 2, 3.
-                    for (int slot = 0; slot < 4; ++slot) {
-                        const int axis = slot < 2 ? slot : slot + 1;
+                    nu_l_[static_cast<std::size_t>(l)] = patches.state_measure(l);
+                    std::array<Stencil, PatchSet::AXES>& st = l_stencil_[static_cast<std::size_t>(l)];
+                    // The slots of the product `neighbours`: its axes are the stencils'.
+                    for (int axis = 0; axis < PatchSet::AXES; ++axis) {
                         const std::size_t at = static_cast<std::size_t>(2 * (PatchSet::AXES * l + axis));
                         const Colour u = nb[at], h = nb[at + 1];
-                        Stencil& q = st[static_cast<std::size_t>(slot)];
+                        Stencil& q = st[static_cast<std::size_t>(axis)];
                         q.lo = static_cast<int>(std::lround(u.x));
                         q.hi = static_cast<int>(std::lround(u.y));
                         q.d_lo = h.x;
                         q.d_hi = h.y;
                     }
-                    l_width_[static_cast<std::size_t>(l)] = {Real(hi_a[0] - lo_a[0]), Real(hi_a[1] - lo_a[1]),
+                    l_width_[static_cast<std::size_t>(l)] = {width[0], width[1], width[2],
                                                              P.uniform ? Real(0.0) : inv,
                                                              P.uniform ? Real(0.0) : inv};
                 }
@@ -242,14 +248,15 @@ namespace bolt {
             }
             bx_ = tau.matrix_x;
             bz_ = tau.matrix_z;
-            stored_ = 4 * static_cast<long>(sx_.size() + ex_.size()) + 2 * static_cast<long>(sz_.size() + ez_.size());
+            stored_ = 4 * static_cast<long>(sx_.size() + ex_.size()) +
+                      static_cast<long>(PatchSet::AXES) * static_cast<long>(sz_.size() + ez_.size());
         }
 
         void Correction::run(const std::vector<Colour>& in_flux, const std::vector<Colour>& z,
                              Result* out) const {
             // The slopes, limited, of the in-entries and of the patch states.
-            std::vector<std::array<Colour, 4>> g_in(static_cast<std::size_t>(nin_)),
-                g_l(static_cast<std::size_t>(nl_));
+            std::vector<std::array<Colour, 4>> g_in(static_cast<std::size_t>(nin_));
+            std::vector<std::array<Colour, PatchSet::AXES>> g_l(static_cast<std::size_t>(nl_));
             for (int i = 0; i < nin_; ++i) {
                 const Colour own = density(in_flux, nu_in_, i);
                 std::array<Colour, 4>& g = g_in[static_cast<std::size_t>(i)];
@@ -258,7 +265,7 @@ namespace bolt {
                         slope_of(in_stencil_[static_cast<std::size_t>(i)][static_cast<std::size_t>(a)], in_flux,
                                  nu_in_, own);
                 }
-                limit(own, in_width_[static_cast<std::size_t>(i)], 4, g.data());
+                limit(own, in_width_[static_cast<std::size_t>(i)].data(), 4, g.data());
             }
             out->slopes.assign(static_cast<std::size_t>(5 * nl_), Colour{});
             for (int l = 0; l < nl_; ++l) {
@@ -266,18 +273,17 @@ namespace bolt {
                     continue;
                 }
                 const Colour own = density(z, nu_l_, l);
-                std::array<Colour, 4>& g = g_l[static_cast<std::size_t>(l)];
-                for (int a = 0; a < 4; ++a) {
+                std::array<Colour, PatchSet::AXES>& g = g_l[static_cast<std::size_t>(l)];
+                for (int a = 0; a < PatchSet::AXES; ++a) {
                     g[static_cast<std::size_t>(a)] =
                         slope_of(l_stencil_[static_cast<std::size_t>(l)][static_cast<std::size_t>(a)], z, nu_l_,
                                  own);
                 }
-                limit(own, l_width_[static_cast<std::size_t>(l)], 4, g.data());
-                // The product's slots: 0, 1 the surface axes, 3, 4 the square's.
-                out->slopes[static_cast<std::size_t>(5 * l + 0)] = g[0];
-                out->slopes[static_cast<std::size_t>(5 * l + 1)] = g[1];
-                out->slopes[static_cast<std::size_t>(5 * l + 3)] = g[2];
-                out->slopes[static_cast<std::size_t>(5 * l + 4)] = g[3];
+                limit(own, l_width_[static_cast<std::size_t>(l)].data(), PatchSet::AXES, g.data());
+                // The product's slots (0, 1 the surface axes, 2 a box's z, 3, 4 the square's).
+                for (int a = 0; a < PatchSet::AXES; ++a) {
+                    out->slopes[static_cast<std::size_t>(5 * l + a)] = g[static_cast<std::size_t>(a)];
+                }
             }
 
             // The arrivals' and the out-entries' correction: (nu / nu_hat) M . g, by source element.
@@ -286,10 +292,10 @@ namespace bolt {
             out->out.assign(static_cast<std::size_t>(nout_), Colour{});
             out->priv.assign(static_cast<std::size_t>(nl_), Colour{});
             const auto factor = [](Real nu, Real hat) { return nu > 0.0 && hat > 0.0 ? nu / hat : Real(0.0); };
-            const auto along = [](const Moment& m, const std::array<Colour, 4>& g, int axes) {
+            const auto along = [](const Moment& m, const Colour* g, int axes) {
                 Colour sum{};
                 for (int a = 0; a < axes; ++a) {
-                    sum = sum + m[static_cast<std::size_t>(a)] * g[static_cast<std::size_t>(a)];
+                    sum = sum + m[static_cast<std::size_t>(a)] * g[a];
                 }
                 return sum;
             };
@@ -297,25 +303,25 @@ namespace bolt {
                 const std::size_t i = static_cast<std::size_t>(e.col);
                 out->arrival_x[static_cast<std::size_t>(e.row)] =
                     out->arrival_x[static_cast<std::size_t>(e.row)] +
-                    factor(nu_in_[i], nu_in_hat_[i]) * along(e.m, g_in[i], 4);
+                    factor(nu_in_[i], nu_in_hat_[i]) * along(e.m, g_in[i].data(), 4);
             }
             for (const Entry& e : ex_) {
                 const std::size_t i = static_cast<std::size_t>(e.col);
                 out->out[static_cast<std::size_t>(e.row)] =
                     out->out[static_cast<std::size_t>(e.row)] +
-                    factor(nu_in_[i], nu_in_hat_[i]) * along(e.m, g_in[i], 4);
+                    factor(nu_in_[i], nu_in_hat_[i]) * along(e.m, g_in[i].data(), 4);
             }
             for (const Entry& e : sz_) {
                 const std::size_t l = static_cast<std::size_t>(e.col);
                 out->arrival_z[static_cast<std::size_t>(e.row)] =
                     out->arrival_z[static_cast<std::size_t>(e.row)] +
-                    factor(nu_l_[l], nu_l_hat_[l]) * along(e.m, g_l[l], 2);
+                    factor(nu_l_[l], nu_l_hat_[l]) * along(e.m, g_l[l].data(), PatchSet::AXES);
             }
             for (const Entry& e : ez_) {
                 const std::size_t l = static_cast<std::size_t>(e.col);
                 out->out[static_cast<std::size_t>(e.row)] =
                     out->out[static_cast<std::size_t>(e.row)] +
-                    factor(nu_l_[l], nu_l_hat_[l]) * along(e.m, g_l[l], 2);
+                    factor(nu_l_[l], nu_l_hat_[l]) * along(e.m, g_l[l].data(), PatchSet::AXES);
             }
             // B applied to the arrivals' correction: the leaving light it makes.
             for (int a = 0; a < na_; ++a) {
