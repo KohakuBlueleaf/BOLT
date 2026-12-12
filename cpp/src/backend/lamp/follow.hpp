@@ -155,6 +155,44 @@ namespace bolt {
             std::function<int(Vec3 origin)> start_cell;
         };
 
+        // An event with a row on a face's surface, as the arriving bundle sees it: the cell, the
+        // entry piece that holds the event's point (the patch's bin), the point in the face's
+        // coordinates, the weight that arrived and the bundle it belongs to (the source's own cell
+        // for the lamp end, the origin in-entry for the relation).
+        struct EventRecord {
+            int cell = -1, piece = -1, bundle = 0;
+            Vec2 st;
+            Colour weight{};
+        };
+
+        // The share e of an event with a row, by cell and entry piece (empty: none known): the
+        // same ray_share as an exit's, NEEDED: the smallest share at which the field share's bias
+        // (the arriving bundle's unevenness over the piece's sub-cells times the receivers'
+        // spread) is down to the lines' noise. `forced` >= 0 is a constant for comparison only.
+        struct EventShares {
+            std::vector<std::vector<Real>> r;
+            Real forced = -1.0;
+            Real at(int cell, int piece) const {
+                if (forced >= 0.0) {
+                    return forced;
+                }
+                const std::size_t c = static_cast<std::size_t>(cell);
+                if (c >= r.size() || piece < 0 || static_cast<std::size_t>(piece) >= r[c].size()) {
+                    return 0.0;
+                }
+                return r[c][static_cast<std::size_t>(piece)];
+            }
+        };
+
+        // The shares of the events of `records` (one pilot pass of the lines): the arriving
+        // bundles' weights by the sub-cells of each entry piece and the pooled grid of the piece
+        // (beam_stat), the receivers' spread `receiver` (by global out-entry: the mean over the
+        // piece's out-entries; null: 0), then ray_share(setting, true, beam, spread) per piece.
+        EventShares make_event_shares(const Carrier& carrier, const AssembledScene& scene,
+                                      const std::vector<EventRecord>& records, ShareSetting setting,
+                                      const std::vector<std::unique_ptr<SubCells>>& sub,
+                                      const std::vector<Real>* receiver);
+
         // The sub-cells of every cell with a region (ray_share's beams), in the cells' order.
         std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier,
                                                               const AssembledScene& scene);
@@ -207,6 +245,14 @@ namespace bolt {
             // and is binned there (the cell's own KEPT block; for the identity check).
             // The tally's cells chosen (their unmixed light is rays); null: none.
             void set_chosen(const std::vector<char>* chosen) { chosen_ = chosen; }
+            // The shares of the events with a row (the pilot's, make_event_shares; null: the
+            // counts' constant). With `records` the follower appends every first event with a row
+            // of a never-mixed line (the pilot pass of that function).
+            void set_event_shares(const EventShares* shares) { event_shares_ = shares; }
+            void record_events(std::vector<EventRecord>* records, int bundle) {
+                event_records_ = records;
+                event_bundle_ = bundle;
+            }
             void enable_kept(bool cut_at_exit) {
                 kept_ = true;
                 cut_at_exit_ = cut_at_exit;
@@ -374,6 +420,12 @@ namespace bolt {
             std::vector<char> marked_;
             std::vector<std::size_t> touched_;
             const std::vector<char>* chosen_ = nullptr;
+            const EventShares* event_shares_ = nullptr;
+            std::vector<EventRecord>* event_records_ = nullptr;
+            int event_bundle_ = 0;
+            // The entry piece that holds the point of an event on a face's surface (the patch's
+            // bin) and the point in the face's coordinates; -1 where the event is not on a face.
+            int event_piece(int cell, Vec3 local_point, Vec3 direction, Vec2* st) const;
             bool kept_ = false, cut_at_exit_ = false;
             std::vector<ExitRecord>* records_ = nullptr;
             ShareSetting setting_ = ShareSetting::ALL_FIELD;

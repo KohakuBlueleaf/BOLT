@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #include "bolt/unified/ray_share.hpp"
@@ -22,7 +23,7 @@ namespace bolt {
     // max_events has none.
     struct FieldBuildCounts {
         // Positions: l_p x l_p for a piece of average shape (a piece's triangles get
-        // lattices in proportion to their share of the leaf's area, never less than one
+        // lattices in proportion to their share of the piece's area, never less than one
         // point).
         int l_p = 1;
         // Directions: l_d x l_d sub-squares of an entry's square.
@@ -156,7 +157,7 @@ namespace bolt {
     // What decides that two cells have the same field part: the words of their content
     // id (Declaration::content; a cell with content 0 is its own, by its address), the
     // counts, the cell's K, every face's hand, grid and leaves, and every piece's face,
-    // grid cell and leaf, EXACTLY (integers); and, up to a rounding allowance, the
+    // grid cell and polygon, EXACTLY (integers); and, up to a rounding allowance, the
     // cell's own-frame geometry: every face's origin and axes, the polygons of the
     // faces, the blocked sets and the pieces, and the pieces' areas. A moved or turned
     // cell has the same operator in its own frame, but its own-frame numbers may differ
@@ -187,6 +188,8 @@ namespace bolt {
         long lines = 0, answers = 0, events = 0, line_draws = 0;
 
     private:
+        // `get` may be called from several threads: one lookup or build at a time.
+        std::mutex mutex_;
         // By the key's exact words; the keys that share them are compared within the
         // allowance.
         std::map<

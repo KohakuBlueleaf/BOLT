@@ -234,7 +234,8 @@ namespace bolt {
         }
 
         // The loop: the plain round, the stop, the correction.
-        std::vector<Colour> u = b, hu, x(N), next, d(N);
+        std::vector<Colour> u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b,
+            hu, x(N), next, d(N);
         const Real stop = numerics().solve_stop;
         for (int it = 1;; ++it) {
             apply_transport(transport, u, hu);

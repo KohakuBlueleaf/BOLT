@@ -157,9 +157,8 @@ namespace bolt {
                                   int group_count);
 
     // The triplets of a block of any stored format (SPARSE as it is; DENSE and LOW_RANK
-    // as their values, an entry with all three channels 0 left out), kept by the group
-    // of their column when `group_of_column` (by column, with `group_count`) is given.
-    // An APPLY block has no stored values: std::logic_error.
+    // as their values, an entry with all three channels 0 left out), in the order the
+    // format stores them. An APPLY block has no stored values: std::logic_error.
     SparseBlock triplets_of(const Block& block);
 
     // One column of a block: the rows it has values on and the values (an entry with

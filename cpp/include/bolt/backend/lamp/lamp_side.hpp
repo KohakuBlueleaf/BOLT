@@ -122,6 +122,10 @@ namespace bolt {
         Colour sink{};
         // Weight a pass or an event removed, and lines that ended or met an emitter.
         Colour absorbed{};
+        // The events that are field and rays at once, COUNTED: the weight the rows gave back out of S
+        // for the event's field-law line (`event_given`), and of it the weight no line carried on and
+        // that was put back into S (`event_restored`; the line was not drawn: a leak it would have been).
+        Colour event_given{}, event_restored{};
         // Weight of a chain cut by its weight or by a count.
         Colour cut{};
         // Weight that fell on no piece (of a cell with no ray part, or at an exit):

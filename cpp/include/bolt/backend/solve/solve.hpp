@@ -35,6 +35,9 @@ namespace bolt {
         // find every unknown the correction reaches lit; darkness is a property of the operators
         // and the sources.
         const std::vector<char>* dark = nullptr;
+        // The start of the iteration (by unknown, N places; null: u = b): a corrected solve starts from
+        // the solution it corrects, not from its right-hand side.
+        const std::vector<Colour>* initial = nullptr;
     };
 
     // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|

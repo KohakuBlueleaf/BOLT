@@ -1850,6 +1850,10 @@ row (6.7); with `share=rays` every part is `R`.
   weight times `e`; it enters the field at its next event with a row. The two shares never count a light
   twice: what `e` sends on is not in the row, and what the row holds leaves by the tables and by `r_o`.
 
+**The share of an event with a row, by need (rays in, rays and field out).** An event with a row is field and rays at once by the same function as an exit: `e = ray_share(setting, true, bundle, spread)` (NEEDED: the smallest share at which the field share's bias is down to the lines' noise; ALL_FIELD 0; ALL_RAYS 1). The bundle is the arriving light on the patch's bin: the lines that land in one entry piece of the cell on a face's surface, from one source cell (the lamp end) or one origin in-entry (the relation), their landing weights over the piece's sub-cells and pooled grid (`BeamStat`, as for an exit's beam), and the spread is the mean over the piece's out-entries of the receivers' spread; the pilot pass (`make_event_shares`) gives `e` by cell and piece before the pass that carries the shares. A narrow bundle (a beam narrower than the piece) has `e` near 1 and goes on as the line it is; a bundle that covers the piece has `e = 0` and the row takes all. The key `eshare=F` is a forced constant for comparison only; `edepth` bounds the chain. The row gives back exactly what the field-law line carries on: `give_back` returns the weight taken out of `S`, the line carries that weight, and where the line is not drawn the weight is put back (`LampLedger::event_given`, `event_restored`: counted, so that a leak shows in the ledger).
+
+**The correction's solves.** A corrected solve starts from the solution it corrects (`SolveOptions::initial`) and has the first solve's structurally dark unknowns except those the correction itself lays light on; the sum of what the corrections lay over the targets is zero by construction and is printed in the stage's note.
+
 ### 6.7 The field light that a cell sends on as lines: the entry relation G
 
 The elimination (ELIM, 6.6) has the second term of `A`, `F1 H (I - R1 H)^-1 R2 H`: field light that

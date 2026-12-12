@@ -820,7 +820,6 @@ namespace bolt {
         w.exact(counts.l_d);
         w.exact(counts.max_events);
         w.exact(counts.stream);
-        w.exact(static_cast<int>(counts.share));
         w.exact(cell.geometry.K);
         w.exact(static_cast<int>(cell.geometry.faces.size()));
         // The cell's scale: its longest face axis.
@@ -867,6 +866,7 @@ namespace bolt {
     std::shared_ptr<const BuiltFieldPart>
     FieldCache::get(const UnifiedCell& cell, const CellEntries& entries,
                     const FieldBuildCounts& counts) {
+        const std::lock_guard<std::mutex> lock(mutex_);
         FieldKey key = field_key(cell, entries, counts);
         auto& bucket = built_[key.words];
         for (const auto& [other, part] : bucket) {
@@ -876,9 +876,8 @@ namespace bolt {
             }
         }
         ++misses;
-        // The cache keeps what the neighbours do not change (the exits, the beams, the hand-on
-        // lists) and not the blocks: they depend on the shares, which need the neighbours, and
-        // the framework makes them (make_field_part) for each distinct share vector.
+        // The cache keeps the exits and the losses, which no neighbour changes, and not the blocks:
+        // the framework makes them (make_field_part) once for each built part.
         BuiltFieldPart built = build_field_part(cell, entries, counts, false);
         auto made = std::make_shared<const BuiltFieldPart>(std::move(built));
         bucket.emplace_back(std::move(key), made);

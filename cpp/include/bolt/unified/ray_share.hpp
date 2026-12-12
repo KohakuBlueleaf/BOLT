@@ -37,7 +37,7 @@ namespace bolt {
     // The side q of the grid of a piece for `lines` pooled lines: the largest q for which a cell
     // expects at least CHI_SQUARE_MIN_EXPECTED of them (`rows_per_cell`: the rows each cell is
     // cut into, 1 for a beam's position, 4 for a receiver's table with the direction quarters),
-    // never below 2 (the lines' count bounds it above: a cell holds at least that many).
+    // never below 2 (a grid of fewer than two cells a side has no position to test).
     int grid_side(Real lines, int rows_per_cell);
 
     // The lines of a beam that land in one entry: their weights by sub-cell, the sum and the

@@ -1,6 +1,7 @@
 #include "bolt/backend/frame/correction.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 
 #include "bolt/backend/empty/table.hpp"
@@ -16,12 +17,15 @@ namespace bolt {
         const auto t0 = std::chrono::steady_clock::now();
         const EntryNumbering& num = scene.numbering;
         FieldSolution solution = std::move(first);
-        // The corrections' sources are numerical: the structurally dark unknowns are the first solve's.
+        // The structurally dark unknowns are the first solve's (the correction's sources are numerical
+        // and would light everything they reach), except where the correction itself lays light: an
+        // unknown it lays light on is lit (its light is not dropped).
         const std::vector<char> dark = solution.dark;
-        SolveOptions with_dark = options;
-        with_dark.dark = &dark;
         OpCount multiply_adds = 0, rounds = 0;
         long values = 0;
+        // What the corrections lay in all, summed over the targets (a channel mean): the correction
+        // moves light between targets and makes none, so this is zero by construction (printed).
+        Real laid_sum = 0.0, laid_abs = 0.0;
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
@@ -70,6 +74,23 @@ namespace bolt {
             if (values == 0) {
                 break;  // no cell gives a correction: the field is what it was
             }
+            std::vector<char> dark_k = dark;
+            const auto mean_of = [](const Colour& c) { return (c.x + c.y + c.z) / 3.0; };
+            for (std::size_t g = 0; g < source.size() && g < dark_k.size(); ++g) {
+                const Real extra = mean_of(source[g] - S[g]) + (g < laid.size() ? mean_of(laid[g] - laid_in[g]) : 0.0);
+                laid_sum += extra;
+                laid_abs += std::abs(extra);
+                if (source[g].x != S[g].x || source[g].y != S[g].y || source[g].z != S[g].z ||
+                    (g < laid.size() && (laid[g].x != laid_in[g].x || laid[g].y != laid_in[g].y ||
+                                         laid[g].z != laid_in[g].z))) {
+                    dark_k[g] = 0;
+                }
+            }
+            // The corrected solve starts from the solution it corrects.
+            const std::vector<Colour> start = solution.u;
+            SolveOptions with_dark = options;
+            with_dark.dark = &dark_k;
+            with_dark.initial = &start;
             solution = solve(cells, ops, scene, source, laid, with_dark, relation);
             multiply_adds += solution.blocks_multiply_adds * solution.rounds;
             rounds += solution.rounds;
@@ -86,6 +107,12 @@ namespace bolt {
         std::snprintf(note, sizeof note, "%d corrections, %ld rounds in all; last solve %d rounds", order,
                       static_cast<long>(rounds), solution.rounds);
         cost->note = note;
+        {
+            char sums[160];
+            std::snprintf(sums, sizeof sums, "; the corrections laid %.3e in all (sum over the targets; %.3e in absolute value): zero by construction",
+                          static_cast<double>(laid_sum), static_cast<double>(laid_abs));
+            cost->note += sums;
+        }
         (void)multiply_adds;
         return solution;
     }

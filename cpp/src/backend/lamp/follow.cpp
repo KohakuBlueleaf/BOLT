@@ -132,6 +132,81 @@ namespace bolt {
             return r;
         }
 
+        EventShares make_event_shares(const Carrier& carrier, const AssembledScene& scene,
+                                      const std::vector<EventRecord>& records, ShareSetting setting,
+                                      const std::vector<std::unique_ptr<SubCells>>& sub,
+                                      const std::vector<Real>* receiver) {
+            EventShares out;
+            out.r.assign(static_cast<std::size_t>(carrier.count()), {});
+            for (int c = 0; c < carrier.count(); ++c) {
+                out.r[static_cast<std::size_t>(c)].assign(
+                    scene.cell_entries[static_cast<std::size_t>(c)].pieces.size(),
+                    ray_share(setting, true, nullptr, 0.0));
+            }
+            if (setting != ShareSetting::NEEDED) {
+                return out;
+            }
+            struct Bundle {
+                BeamCount count;
+                SubShares measure{};
+                BinCount pooled;
+                std::vector<Real> pooled_measure;
+            };
+            // Pass 1: the pooled sums by (bundle, cell, piece), for the grid's side.
+            std::map<std::array<int, 3>, std::array<Real, 2>> sums;
+            const auto mean_weight = [](const Colour& w) { return (w.x + w.y + w.z) / 3.0; };
+            for (const EventRecord& e : records) {
+                std::array<Real, 2>& sq = sums[{e.bundle, e.cell, e.piece}];
+                const Real w = mean_weight(e.weight);
+                sq[0] += w;
+                sq[1] += w * w;
+            }
+            std::map<std::array<int, 3>, Bundle> bundles;
+            for (const EventRecord& e : records) {
+                const std::array<int, 3> key{e.bundle, e.cell, e.piece};
+                const SubCells& cells = *sub[static_cast<std::size_t>(e.cell)];
+                const CellEntries& en = scene.cell_entries[static_cast<std::size_t>(e.cell)];
+                const int first_out = en.out_group[static_cast<std::size_t>(e.piece)].first;
+                Bundle& b = bundles[key];
+                const std::array<Real, 2>& sq = sums.at(key);
+                const PieceGrid& grid = cells.grid(e.piece, grid_side(sq[0] * sq[0] / sq[1], 1));
+                if (b.pooled.bin.empty()) {
+                    b.measure = cells.measure(true, first_out);
+                    b.pooled = BinCount(grid.side * grid.side);
+                    b.pooled_measure = grid.measure;
+                }
+                const Real w = mean_weight(e.weight);
+                // The bundle is placed by position: its weight is shared over the four direction
+                // quarters of the sub-cell (the event is a point of the piece; its arriving direction
+                // is the lines', not the patch's).
+                const int position = cells.of(true, first_out, e.st, Vec3{0.0, 0.0, 1.0}) % 4;
+                for (int quarter = 0; quarter < 4; ++quarter) {
+                    b.count.add(position + 4 * quarter, 0.25 * w);
+                }
+                b.pooled.add(grid.cell(e.st), w);
+            }
+            for (const auto& [key, b] : bundles) {
+                const int cell = key[1], piece = key[2];
+                const BeamStat stat = beam_stat(b.count, b.measure, b.pooled, b.pooled_measure);
+                const CellEntries& en = scene.cell_entries[static_cast<std::size_t>(cell)];
+                Real spread = 0.0;
+                if (receiver != nullptr) {
+                    const EntryGroup g = en.out_group[static_cast<std::size_t>(piece)];
+                    for (int k = 0; k < g.count; ++k) {
+                        spread += (*receiver)[static_cast<std::size_t>(
+                            scene.numbering.out_global[static_cast<std::size_t>(cell)]
+                                                      [static_cast<std::size_t>(g.first + k)])];
+                    }
+                    spread = g.count > 0 ? spread / static_cast<Real>(g.count) : 0.0;
+                }
+                // Several bundles on one piece (several pencils, several origins): the largest share
+                // any of them needs (a sharp bundle must go on as lines whatever the others do).
+                Real& r = out.r[static_cast<std::size_t>(cell)][static_cast<std::size_t>(piece)];
+                r = std::max(r, ray_share(setting, true, &stat, spread));
+            }
+            return out;
+        }
+
         bool field_form(const UnifiedCell& cell) {
             return cell.abilities.has(Ability::SOURCE_FIELD) &&
                    (!cell.source.field.empty() || static_cast<bool>(cell.source.sky));
@@ -248,12 +323,25 @@ namespace bolt {
                 written.clear();
             }
             // Takes the share r of the rows written since begin() back out of S (that share goes
-            // on as the event's field-law line).
-            void give_back(Real r) {
+            // on as the event's field-law line) and returns exactly the weight taken, a channel each:
+            // the line carries that weight on, no more and no less.
+            Colour give_back(Real r) {
+                Colour taken{};
                 for (const auto& [g, w] : written) {
                     f_.buffer_[g] = f_.buffer_[g] - r * w;
+                    taken = taken + r * w;
                 }
-                sum = (1.0 - r) * sum;
+                sum = sum - taken;
+                return taken;
+            }
+            // Puts `taken` (a give_back no line carried on) back into S where it was taken from.
+            void restore(Real r) {
+                Colour taken{};
+                for (const auto& [g, w] : written) {
+                    f_.buffer_[g] = f_.buffer_[g] + r * w;
+                    taken = taken + r * w;
+                }
+                sum = sum + taken;
             }
             void add(const Unknown& u, Colour weight) override {
                 if (f_.tally_ || discard) {
@@ -568,6 +656,28 @@ namespace bolt {
             }
             const int in = landing_->in_entry(cell, face, st, point, direction, key);
             return in < 0 ? Real(0.0) : (*fine_)[static_cast<std::size_t>(in)];
+        }
+
+        int Follower::event_piece(int cell, Vec3 local_point, Vec3 direction, Vec2* st) const {
+            const UnifiedCell& c = carrier_.cell(cell);
+            const CellEntries& en = scene_.cell_entries[static_cast<std::size_t>(cell)];
+            for (std::size_t f = 0; f < c.geometry.faces.size(); ++f) {
+                const FaceGeometry& face = c.geometry.faces[f];
+                const Real height = dot(face.normal(), local_point - face.origin);
+                if (std::abs(height) > numerics().entry_settle) {
+                    continue;
+                }
+                const Vec2 at = face.coords(local_point);
+                bool leaving = false;
+                const int e = locators_[static_cast<std::size_t>(cell)]->find(static_cast<int>(f), at, direction, &leaving);
+                if (e < 0) {
+                    continue;
+                }
+                *st = at;
+                return leaving ? en.out_ref[static_cast<std::size_t>(e)].piece
+                               : en.in_ref[static_cast<std::size_t>(e)].piece;
+            }
+            return -1;
         }
 
         int Follower::in_face_of(const Packet& p) const {
@@ -1356,14 +1466,33 @@ namespace bolt {
                             const bool has_row = rows.calls > 0;
                             // The event is field and rays at once: the row keeps (1 - r), the
                             // field-law line goes on with r as a never-mixed line.
-                            const Real event_r =
-                                !tally_ && !home_visit && !p.mixed && has_row && c.rays.line &&
-                                        p.shared_events < counts_.event_depth
-                                    ? counts_.event_share
-                                    : 0.0;
-                            if (event_r > 0.0) {
-                                rows.give_back(event_r);
+                            Real event_r = 0.0;
+                            if (!tally_ && !home_visit && !p.mixed && has_row && c.rays.line &&
+                                p.shared_events < counts_.event_depth) {
+                                // By need: the arriving bundle's unevenness over the patch's bin and the
+                                // receivers' spread, by ray_share as an exit's share (the table of the
+                                // pilot pass, make_event_shares); the counts' constant is a forced
+                                // value for comparison only.
+                                event_r = counts_.event_share;
+                                if (event_shares_ != nullptr || event_records_ != nullptr) {
+                                    Vec2 event_st;
+                                    const int piece = event_piece(p.cell, a.point, local_direction, &event_st);
+                                    if (piece >= 0) {
+                                        if (event_records_ != nullptr) {
+                                            event_records_->push_back({p.cell, piece, event_bundle_, event_st, p.weight});
+                                        }
+                                        if (event_shares_ != nullptr) {
+                                            event_r = event_shares_->at(p.cell, piece);
+                                        }
+                                    }
+                                }
                             }
+                            Colour event_taken{};
+                            if (event_r > 0.0) {
+                                event_taken = rows.give_back(event_r);
+                                ledger_.event_given = ledger_.event_given + event_taken;
+                            }
+                            bool event_line_made = false;
                             if (!tally_ && !home_visit) {
                                 ledger_.s_rows = ledger_.s_rows + rows.sum;
                                 if (!p.mixed && has_row) {
@@ -1405,13 +1534,22 @@ namespace bolt {
                                     child.key = mix64(answer_key ^ (KEY_LINE * (i + 1)));
                                     if (i == a.lines && event_r > 0.0) {
                                         // The ray share of the event's field law: it goes on as a
-                                        // line like the event's ray lines (not mixed, not held).
-                                        child.weight = event_r * child.weight;
+                                        // line like the event's ray lines (not mixed, not held), and
+                                        // carries EXACTLY the weight the rows gave back.
+                                        child.weight = event_taken;
                                         child.shared_events = p.shared_events + 1;
+                                        event_line_made = true;
                                     } else if (i == a.lines) {
                                         field_law = static_cast<int>(lines.size());
                                     }
                                     lines.push_back(std::move(child));
+                                }
+                                if (event_r > 0.0 && !event_line_made) {
+                                    // The event's field-law line was not drawn (no weight): what the rows
+                                    // gave back stays the field's, counted, never lost.
+                                    rows.restore(event_r);
+                                    ledger_.event_restored = ledger_.event_restored + event_taken;
+                                    ledger_.s_rows = ledger_.s_rows + event_taken;
                                 }
                                 // The lines of an event (6.5): a particle of the tally, and a
                                 // line that was not the heaviest of an event of its chain, takes
