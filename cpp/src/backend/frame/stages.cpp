@@ -1,5 +1,6 @@
 #include "bolt/backend/frame/stage.hpp"
 
+#include <cstdio>
 #include <utility>
 
 #include "bolt/backend/solve/differences.hpp"
@@ -117,7 +118,14 @@ namespace bolt {
             // measures: what a field of one radiance in every in-entry of the chosen
             // cells does (shares of the emitted flux).
             Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, laid{};
-            for (std::size_t e = 0; e < ledger.emitted.size(); ++e) {
+            // The in-entries (G) first; the private unknowns' rows (H) come after them, per unit of the
+            // unknown (their kept shares are summed apart).
+            Colour h_kept{};
+            const std::size_t entry_count = static_cast<std::size_t>(ctx.scene.numbering.entry_count);
+            for (std::size_t g = entry_count; g < ledger.kept.size(); ++g) {
+                h_kept = h_kept + ledger.kept[g];
+            }
+            for (std::size_t e = 0; e < ledger.emitted.size() && e < entry_count; ++e) {
                 const Real m = ctx.scene.measure(static_cast<int>(e));
                 emitted = emitted + m * ledger.emitted[e];
                 dropped = dropped + m * ledger.dropped[e];
@@ -141,13 +149,22 @@ namespace bolt {
                           ledger.passes, share(dropped), share(absorbed), share(sink), share(cut),
                           share(laid), share(landed), share(kept));
             cost.note = buffer;
+            if (ctx.scene.numbering.unknown_count > ctx.scene.numbering.entry_count) {
+                // H: the share of the private unknowns' exits that goes on as lines (a unit of each).
+                char h_note[160];
+                std::snprintf(h_note, sizeof h_note,
+                              "; H (the private unknowns' exits as lines): kept, summed over the unknowns, %.4g "
+                              "(per unit of each)",
+                              static_cast<double>((h_kept.x + h_kept.y + h_kept.z) / 3.0));
+                cost.note += h_note;
+            }
             cost.lines = relation.made.lines;
             cost.segments = relation.made.segments;
             cost.events = ledger.events;
             cost.draws = ledger.line_draws;
             cost.entries = ledger.in_entries;
             cost.channel = ledger.channel;
-            cost.stored = {{"G (rows, kept and lost by entry)", static_cast<OpCount>(relation.stored())}};
+            cost.stored = {{"G and H (rows, kept and lost by unknown)", static_cast<OpCount>(relation.stored())}};
             ctx.products.make(product::KEPT_RELATION, std::move(relation), name);
         };
         return stage;

@@ -46,6 +46,7 @@ namespace bolt {
         ShareSetting share = ShareSetting::NEEDED;
     };
 
+    // (exit_relation: by global UNKNOWN, an in-entry's or a private unknown's; kept_relation: by entry.)
     // Where the flux of each in-entry went (by global entry; zero on out-entries), a channel
     // each, per unit flux entering: emitted = dropped + absorbed + cut + sink + lost +
     // landed + laid_in, to rounding; kept = the weight that left the cell unmixed (the part
@@ -76,6 +77,13 @@ namespace bolt {
     // part) has its in-entries' lines walked as kept_relation walks them (its field-law
     // lines are its own field part). The rays' crossings of every entry are counted into the
     // relation's cross_*. `kept` is the ray part that left the in-entry's cell.
+    // FIELD IN, RAYS OUT (the definition: every exit of a cell is field and rays at once): the
+    // private unknowns of a chosen cell that gives their leaving lines (RayPart::leaving) are
+    // sources of the same relation (H): per unknown n = l_p^2 l_d^2 leaving lines, each asked of its
+    // cell as a LEAVE line; an event there is dropped (the table's private -> private part), a pass
+    // through out-entry o goes on with the share r_o of its weight (ray_share, by a pilot pass of
+    // the same lines for the beam) through the cells until its first event with a row, and (1 - r_o)
+    // stays the field's: EntryRelation::exit_scale holds it. share=field: no H, no scale.
     EntryRelation exit_relation(const Carrier& carrier, const AssembledScene& scene,
                                 const Operators& ops, const std::vector<char>& by_lines,
                                 const KeptCounts& counts, KeptLedger* ledger,

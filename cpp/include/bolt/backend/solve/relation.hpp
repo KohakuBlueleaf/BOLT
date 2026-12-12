@@ -42,9 +42,10 @@ namespace bolt {
         // The number of global entries (in and out together: the assembly's numbering), and
         // the number of unknowns of the field (the entries, then the cells' private unknowns).
         int entries = 0, unknowns = 0;
-        // Sparse rows by global in-entry (CSR: `row_start` has entries + 1 places): the
-        // unknowns it lands on (`row_out`: an entry or a private unknown) and the weights, a
-        // channel each.
+        // Sparse rows by global SOURCE unknown (CSR: `row_start` has unknowns + 1 places): an
+        // in-entry (G: field in, rays out) or a private unknown of a cell that gives its leaving
+        // lines (H: its exit, field and rays at once); the unknowns it lands on (`row_out`: an
+        // entry or a private unknown) and the weights, a channel each.
         std::vector<int> row_start, row_out;
         std::vector<Colour> row_weight;
         // The same by global unknown (CSR, `col_start` has unknowns + 1 places; made with the
@@ -52,18 +53,26 @@ namespace bolt {
         // parallel.
         std::vector<int> col_start, col_in;
         std::vector<Colour> col_weight;
-        // By global entry (zero on out-entries): `kept`, the share of the in-entry's flux
-        // that leaves its cell unmixed; `lost`, of that what never lands in an
-        // out-entry (absorbed on the way, sent to the sink, cut): kept = the row's sum +
-        // lost, per channel, to rounding.
+        // By global unknown (zero on out-entries): `kept`, the share of the source's flux
+        // that leaves its cell as lines (an in-entry's unmixed light, a private unknown's ray
+        // share of its exit); `lost`, of that what never lands (absorbed on the way, sent to
+        // the sink, cut): kept = the row's sum + lost, per channel, to rounding.
         std::vector<Colour> kept, lost;
+        // By global out-entry (`entries` places, or empty: 1 everywhere): the share (1 - r) of a
+        // chosen cell's private -> out-entry values that stays the field's; r goes on as lines
+        // (H). The ONE place of the shares of an expressed cell's exits: apply_blocks,
+        // apply_from_cell and the coarse level read it, nothing else holds a scaled copy.
+        std::vector<Real> exit_scale;
+        Real scale_of(int out) const {
+            return exit_scale.empty() ? Real(1.0) : exit_scale[static_cast<std::size_t>(out)];
+        }
         // By cell: whether the cell's KEPT blocks are replaced by G in the loop (the
         // cells whose unmixed light goes by lines).
         std::vector<char> by_lines;
         RelationMaking made;
-        // The rays' crossings by global in-entry (CSR, `cross_start` has entries + 1 places or
-        // is empty): of the flux that enters by the in-entry, what crosses each global entry as
-        // a ray (the light the field does not hold where it crosses); empty where not made.
+        // The rays' crossings by global source unknown (CSR, `cross_start` has unknowns + 1 places
+        // or is empty): of the flux of the source, what crosses each global entry as a ray (the
+        // light the field does not hold where it crosses); empty where not made.
         std::vector<int> cross_start, cross_entry;
         std::vector<Colour> cross_weight;
 
@@ -78,16 +87,16 @@ namespace bolt {
         }
     };
 
-    // The relation of `values` (`in` is a global entry, `out` any global unknown, below
+    // The relation of `values` (`in` any global unknown, `out` any global unknown, both below
     // `unknowns`; several values of one pair are kept as given), with `kept` and `lost` by
-    // global entry and the cells chosen. Throws std::invalid_argument for an index out of
+    // global unknown and the cells chosen. Throws std::invalid_argument for an index out of
     // range or vectors of another size.
     EntryRelation make_relation(int entries, int unknowns, const std::vector<RelationValue>& values,
                                 std::vector<Colour> kept, std::vector<Colour> lost,
                                 std::vector<char> by_lines, const RelationMaking& made);
 
-    // y += G x by unknown: for every global unknown the sum over its in-entries of
-    // weight x[in]; x has at least `entries` places and y at least `unknowns`. Parallel over
+    // y += (G, H) x by unknown: for every global unknown the sum over its source unknowns of
+    // weight x[source]; x and y have at least `unknowns` places (x is the loop's whole vector). Parallel over
     // the unknowns (each y place is written by one thread).
     void apply_relation(const EntryRelation& relation, const std::vector<Colour>& x,
                         std::vector<Colour>& y);
@@ -98,7 +107,8 @@ namespace bolt {
     long apply_relation_private(const EntryRelation& relation, const std::vector<Colour>& x,
                                 std::vector<Colour>& y);
 
-    // y += C x: the rays' crossings of the relation (by global entry) of the in-field x.
+    // y += C x: the rays' crossings of the relation (by global entry) of the sources' flux x
+    // (by unknown: the in-field on the in-entries, the private solution on the private ones).
     void apply_crossings(const EntryRelation& relation, const std::vector<Colour>& x,
                          std::vector<Colour>& y);
 

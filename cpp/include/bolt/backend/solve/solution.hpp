@@ -69,6 +69,13 @@ namespace bolt {
         std::vector<char> dark;
         OpCount dark_edges = 0;
         long dark_entries = 0, dark_private = 0;
+        // The flux through each of the four blocks of the definition at the solution (a channel
+        // mean each): `block_ff` field in -> field out (the out-entries' value the cells' blocks and
+        // tables give), `block_fr` field in -> rays out (what G and H send on as lines: the kept
+        // share of every source at its solved flux), `block_rf` rays in -> field (the lamp end's S
+        // and what the relation landed), `block_rr` rays in -> rays out, unmixed (the relation's
+        // crossings; the frame adds the lamp end's). A block that is zero is seen at once.
+        Real block_ff = 0.0, block_fr = 0.0, block_rf = 0.0, block_rr = 0.0;
         // By cell: the named products its callbacks made.
         std::vector<std::map<std::string, std::vector<Colour>>> products;
         FieldLedger ledger;

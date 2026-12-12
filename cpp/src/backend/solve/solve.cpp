@@ -322,6 +322,14 @@ namespace bolt {
                         by_lines = by_lines + relation->kept[static_cast<std::size_t>(e)] *
                                                   xtot[static_cast<std::size_t>(e)];
                     }
+                    // The share of a private unknown's exit that goes on as lines (H).
+                    for (std::size_t k = 0; k < ops.parts[c]->sets.size(); ++k) {
+                        for (int i = 0; i < ops.parts[c]->sets[k].count; ++i) {
+                            const std::size_t g =
+                                static_cast<std::size_t>(num.private_first[c][k] + i);
+                            by_lines = by_lines + relation->kept[g] * xtot[g];
+                        }
+                    }
                 }
                 const Colour gone = input - output - by_lines;
                 if (ops.losses[c]) {
@@ -359,10 +367,39 @@ namespace bolt {
                 l.lost_in_transport = l.lost_in_transport + transport.lost[i] * u[i];
             }
             if (relation) {
-                for (int e = 0; e < num.entry_count; ++e) {
+                for (int e = 0; e < num.unknown_count; ++e) {
                     l.lost_by_lines = l.lost_by_lines + relation->lost[static_cast<std::size_t>(e)] *
                                                             xtot[static_cast<std::size_t>(e)];
                 }
+            }
+            // The four blocks' fluxes at the solution (a channel mean each).
+            {
+                const auto mean = [](const Colour& c) { return (c.x + c.y + c.z) / 3.0; };
+                Real ff = 0.0, fr = 0.0, landed = 0.0, crossings = 0.0;
+                for (int e = 0; e < num.entry_count; ++e) {
+                    if (scene.faces.entry_side(e) == SIDE_OUT) {
+                        ff += mean(y[static_cast<std::size_t>(e)]);
+                    }
+                }
+                if (relation) {
+                    for (int g = 0; g < num.unknown_count; ++g) {
+                        const Colour k = relation->kept[static_cast<std::size_t>(g)];
+                        const Colour lost = relation->lost[static_cast<std::size_t>(g)];
+                        fr += mean(k * xtot[static_cast<std::size_t>(g)]);
+                        landed += mean((k - lost) * xtot[static_cast<std::size_t>(g)]);
+                        if (!relation->cross_start.empty()) {
+                            for (int j = relation->cross_start[static_cast<std::size_t>(g)];
+                                 j < relation->cross_start[static_cast<std::size_t>(g) + 1]; ++j) {
+                                crossings += mean(relation->cross_weight[static_cast<std::size_t>(j)] *
+                                                  xtot[static_cast<std::size_t>(g)]);
+                            }
+                        }
+                    }
+                }
+                fs.block_ff = ff;
+                fs.block_fr = fr;
+                fs.block_rf = mean(l.S) + landed;
+                fs.block_rr = crossings;
             }
             l.residual = l.S + l.laid_in - l.absorbed - l.cut - l.lost_in_cell - l.taken -
                          l.sink - l.lost_in_transport - l.lost_by_lines;
@@ -379,9 +416,15 @@ namespace bolt {
             }
         }
         if (wants_landed && relation && relation->unknowns > relation->entries) {
+            // The sources of the relation's rows at the solution: the in-field on the in-entries (G) and
+            // the private solution on the private unknowns (H).
+            std::vector<Colour> sources(N);
+            for (std::size_t k = 0; k < N; ++k) {
+                sources[k] = k < static_cast<std::size_t>(num.entry_count) ? fs.xu[k] : fs.u[k];
+            }
             fs.relation_landed.assign(N, Colour{});
             fs.relation_landed_count =
-                static_cast<OpCount>(apply_relation_private(*relation, fs.xu, fs.relation_landed));
+                static_cast<OpCount>(apply_relation_private(*relation, sources, fs.relation_landed));
         }
         run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b,
                       fs.relation_landed, fs.dark, fs);

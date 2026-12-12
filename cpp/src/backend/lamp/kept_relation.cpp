@@ -190,7 +190,7 @@ namespace bolt {
 
         const std::size_t n_entries = static_cast<std::size_t>(entries);
         std::vector<std::vector<std::pair<int, Colour>>> rows(n_entries);
-        std::vector<Colour> kept(n_entries), lost(n_entries);
+        std::vector<Colour> kept(static_cast<std::size_t>(num.unknown_count)), lost(kept.size());
         KeptLedger local;
         local.emitted.assign(n_entries, Colour{});
         local.dropped = local.absorbed = local.cut = local.sink = local.lost = local.landed =
@@ -343,6 +343,7 @@ namespace bolt {
         }
         const EntryNumbering& num = scene.numbering;
         const std::size_t n_entries = static_cast<std::size_t>(num.entry_count);
+        const std::size_t n_unknowns = static_cast<std::size_t>(num.unknown_count);
         std::unique_ptr<Channels> own_channels;
         if (!given_channels) {
             own_channels = std::make_unique<Channels>(carrier, scene);
@@ -365,6 +366,9 @@ namespace bolt {
         // The origins: the chosen in-entries, as (cell, local in-entry, global in-entry).
         struct Origin {
             int cell, local, global;
+            // A private unknown of a cell that gives its leaving lines (RayPart::leaving): the set
+            // (else -1: an in-entry).
+            int set = -1;
         };
         std::vector<Origin> origins;
         for (int c = 0; c < carrier.count(); ++c) {
@@ -373,7 +377,21 @@ namespace bolt {
             }
             for (int e = 0; e < scene.cell_entries[static_cast<std::size_t>(c)].in_count(); ++e) {
                 origins.push_back({c, e,
-                                   num.in_global[static_cast<std::size_t>(c)][static_cast<std::size_t>(e)]});
+                                   num.in_global[static_cast<std::size_t>(c)][static_cast<std::size_t>(e)], -1});
+            }
+            // FIELD IN, RAYS OUT: the private unknowns of a chosen cell that gives their leaving lines
+            // are sources of the relation too (H); with every exit field (ALL_FIELD) there are none.
+            if (counts.share != ShareSetting::ALL_FIELD && carrier.cell(c).rays.leaving &&
+                !num.private_first[static_cast<std::size_t>(c)].empty()) {
+                const UnifiedCell& cell = carrier.cell(c);
+                const FieldPart* part = ops.parts[static_cast<std::size_t>(c)].get();
+                for (std::size_t k = 0; part != nullptr && k < part->sets.size(); ++k) {
+                    for (int i = 0; i < part->sets[k].count; ++i) {
+                        origins.push_back({c, i, num.private_first[static_cast<std::size_t>(c)][k] + i,
+                                           static_cast<int>(k)});
+                    }
+                }
+                (void)cell;
             }
         }
         const std::size_t n_origins = origins.size();
@@ -417,6 +435,73 @@ namespace bolt {
         const std::vector<std::unique_ptr<SubCells>> sub =
             counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
                                                    : std::vector<std::unique_ptr<SubCells>>{};
+        // THE SHARE r_o OF AN EXPRESSED CELL'S OUT-ENTRY (B3): by one pilot pass of the same leaving
+        // lines (the beam is the leaving lines of the cell that pass the out-entry: ray_share's own
+        // BeamStat over the entry's grid, the receiver's spread as the builder's exits take it), before
+        // the stages, so that the stages carry r_o of each exit. ALL_FIELD: none (every exit stays the
+        // field's, the blocks unscaled); ALL_RAYS: 1; NEEDED: the rule.
+        const int leaving_lines = counts.l_p * counts.l_p * counts.l_d * counts.l_d;
+        std::vector<std::vector<Real>> leaving_r(static_cast<std::size_t>(carrier.count()));
+        for (int c = 0; c < carrier.count(); ++c) {
+            std::vector<std::size_t> mine;
+            for (std::size_t w = 0; w < n_origins; ++w) {
+                if (origins[w].cell == c && origins[w].set >= 0) {
+                    mine.push_back(w);
+                }
+            }
+            if (mine.empty()) {
+                continue;
+            }
+            const UnifiedCell& cell = carrier.cell(c);
+            std::vector<std::vector<lamp_detail::ExitRecord>> by_origin(mine.size());
+            std::string pilot_error;
+#pragma omp parallel
+            {
+                lamp_detail::Follower pilot_follower(carrier, scene, locators, channels, lc);
+#pragma omp for schedule(dynamic, 1)
+                for (long m = 0; m < static_cast<long>(mine.size()); ++m) {
+                    try {
+                        const Origin& o = origins[mine[static_cast<std::size_t>(m)]];
+                        const std::uint64_t stream =
+                            mix64(mix64(0x4c4541564e47ULL ^ counts.stream) ^ static_cast<std::uint64_t>(o.global));
+                        const Unknown unknown{{SetKind::PRIVATE, o.set}, o.local};
+                        for (int i = 0; i < leaving_lines; ++i) {
+                            const Vec2 u{keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_U),
+                                         keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_V)};
+                            const LeavingDraw d = cell.rays.leaving(unknown, i, leaving_lines, u);
+                            lamp_detail::ExitRecord rec;
+                            if (pilot_follower.leaving_exit(c, d, mix64(stream ^ static_cast<std::uint64_t>(i + 1)), &rec)) {
+                                by_origin[static_cast<std::size_t>(m)].push_back(std::move(rec));
+                            }
+                        }
+                        (void)pilot_follower.take_dropped();
+                    } catch (const std::exception& ex) {
+#pragma omp critical(exit_relation_error)
+                        if (pilot_error.empty()) {
+                            pilot_error = ex.what();
+                        }
+                    }
+                }
+            }
+            if (!pilot_error.empty()) {
+                throw std::invalid_argument(pilot_error);
+            }
+            std::vector<lamp_detail::ExitRecord> pooled;
+            for (std::vector<lamp_detail::ExitRecord>& v : by_origin) {
+                for (lamp_detail::ExitRecord& r : v) {
+                    pooled.push_back(std::move(r));
+                }
+            }
+            const std::vector<int> beam_key(pooled.size(), 0);
+            const std::vector<Real> r_of = lamp_detail::stage_shares(pooled, beam_key, counts.share, sub, &ops.spread,
+                                                                     nullptr, 0);
+            leaving_r[static_cast<std::size_t>(c)].assign(
+                static_cast<std::size_t>(scene.cell_entries[static_cast<std::size_t>(c)].out_count()),
+                counts.share == ShareSetting::ALL_RAYS ? Real(1.0) : Real(0.0));
+            for (std::size_t i = 0; i < pooled.size(); ++i) {
+                leaving_r[static_cast<std::size_t>(c)][static_cast<std::size_t>(pooled[i].out_local)] = r_of[i];
+            }
+        }
         // One parallel region for the whole relation: each thread makes its follower once (its
         // buffers are three colours an unknown), the cells are taken one after another by all
         // threads, each cell's origins shared among them stage by stage, and the stage's shares are
@@ -457,7 +542,33 @@ namespace bolt {
                     try {
                         const Origin& o = origins[w];
                         const BuiltFieldPart* built = ops.built[static_cast<std::size_t>(o.cell)].get();
-                        if (built) {
+                        if (o.set >= 0) {
+                            // A private unknown's leaving lines: an event in its cell is dropped (the
+                            // table's private -> private part), a pass through out-entry o goes on as
+                            // a line with the share r_o of its weight (the rest is the scaled exit).
+                            const UnifiedCell& lcell = carrier.cell(o.cell);
+                            const std::uint64_t stream = mix64(mix64(0x4c4541564e47ULL ^ counts.stream) ^
+                                                               static_cast<std::uint64_t>(o.global));
+                            const Unknown unknown{{SetKind::PRIVATE, o.set}, o.local};
+                            const std::vector<Real>& r_out = leaving_r[static_cast<std::size_t>(o.cell)];
+                            for (int i = 0; i < leaving_lines; ++i) {
+                                const Vec2 u{keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_U),
+                                             keyed_uniform(stream, static_cast<std::uint64_t>(i), 0, PURPOSE_SQUARE_V)};
+                                const LeavingDraw d = lcell.rays.leaving(unknown, i, leaving_lines, u);
+                                lines_total += 1;
+                                lamp_detail::ExitRecord rec;
+                                if (!follower.leaving_exit(o.cell, d, mix64(stream ^ static_cast<std::uint64_t>(i + 1)), &rec)) {
+                                    continue;
+                                }
+                                const Real r = r_out.empty() ? Real(0.0) : r_out[static_cast<std::size_t>(rec.out_local)];
+                                if (!(r > 0.0)) {
+                                    continue;
+                                }
+                                kept_of[w] = kept_of[w] + r * rec.p.weight;
+                                follower.follow_exit(rec, r * rec.p.weight);
+                            }
+                            dropped[w] = follower.take_dropped();
+                        } else if (built) {
                             const CellEntries& oe = scene.cell_entries[static_cast<std::size_t>(o.cell)];
                             const int in_face =
                                 oe.pieces[static_cast<std::size_t>(oe.in_ref[static_cast<std::size_t>(o.local)].piece)].face;
@@ -627,13 +738,13 @@ namespace bolt {
             throw std::invalid_argument(error);
         }
         std::vector<RelationValue> values;
-        std::vector<Colour> kept(n_entries), lost(n_entries);
+        std::vector<Colour> kept(n_unknowns), lost(n_unknowns);
         KeptLedger local;
-        local.emitted.assign(n_entries, Colour{});
+        local.emitted.assign(n_unknowns, Colour{});
         local.dropped = local.absorbed = local.cut = local.sink = local.lost = local.landed =
             local.laid_in = local.kept = local.emitted;
         EntryRelation made_rel;
-        std::vector<int> cross_start(n_entries + 1, 0), cross_entry;
+        std::vector<int> cross_start(n_unknowns + 1, 0), cross_entry;
         std::vector<Colour> cross_weight;
         {
             std::vector<std::size_t> order(n_origins);
@@ -648,7 +759,7 @@ namespace bolt {
                 gather(crossings[w]);
             }
             std::size_t next = 0;
-            for (std::size_t g = 0; g < n_entries; ++g) {
+            for (std::size_t g = 0; g < n_unknowns; ++g) {
                 cross_start[g] = static_cast<int>(cross_entry.size());
                 while (next < order.size() &&
                        static_cast<std::size_t>(origins[order[next]].global) == g) {
@@ -675,7 +786,7 @@ namespace bolt {
                     local.kept[g] = kept_of[w];
                 }
             }
-            cross_start[n_entries] = static_cast<int>(cross_entry.size());
+            cross_start[n_unknowns] = static_cast<int>(cross_entry.size());
         }
         RelationMaking made;
         made.lines = lines_total;
@@ -692,6 +803,20 @@ namespace bolt {
         relation.cross_start = std::move(cross_start);
         relation.cross_entry = std::move(cross_entry);
         relation.cross_weight = std::move(cross_weight);
+        // The shares of the expressed cells' exits (B4): the field keeps (1 - r_o) of a chosen cell's
+        // private -> out-entry values; the relation is the one place that holds the factor.
+        bool any_leaving = false;
+        for (const std::vector<Real>& v : leaving_r) {
+            any_leaving = any_leaving || !v.empty();
+        }
+        if (any_leaving) {
+            relation.exit_scale.assign(n_entries, 1.0);
+            for (std::size_t c = 0; c < leaving_r.size(); ++c) {
+                for (std::size_t o = 0; o < leaving_r[c].size(); ++o) {
+                    relation.exit_scale[static_cast<std::size_t>(num.out_global[c][o])] = 1.0 - leaving_r[c][o];
+                }
+            }
+        }
         return relation;
     }
 

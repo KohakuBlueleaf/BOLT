@@ -207,6 +207,12 @@ namespace bolt {
             // Carries on the ray part `weight` of a recorded exit: it crosses its out-entry
             // (counted) and goes on from there.
             void follow_exit(const ExitRecord& record, Colour weight);
+            // FIELD IN, RAYS OUT: asks `cell` one leaving line of a private unknown (RayPart::leaving)
+            // as a LEAVE line from its origin. A PASS through an out-entry fills `record` (the exit,
+            // with the weight the line leaves with: for the stage to share it) and returns true; an
+            // event (another patch of the cell: the table's private -> private part, dropped), an
+            // end or an absorption returns false (booked in the ledger and `take_dropped`).
+            bool leaving_exit(int cell, const LeavingDraw& draw, std::uint64_t key, ExitRecord* record);
             // The record of an exit of the builder's line of `cell` (the cell's frame), with the
             // cut of the builder's walk.
             ExitRecord built_exit(int cell, const BuiltExit& x, int in_face) const;

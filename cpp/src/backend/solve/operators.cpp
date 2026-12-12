@@ -102,7 +102,7 @@ namespace bolt {
         // y += the cell's blocks on x, all by the global unknowns.
         void apply_cell(const FieldPart& part, const EntryNumbering& num, std::size_t u,
                         const std::vector<Colour>& x, std::vector<Colour>& y,
-                        unsigned formats, bool chosen) {
+                        unsigned formats, bool chosen, const EntryRelation* scaled = nullptr) {
             bool any = false;
             for (const Block& b : part.blocks) {
                 any = any || taken(b, formats, chosen);
@@ -137,6 +137,17 @@ namespace bolt {
                 std::vector<Colour>& to = b.to.kind == SetKind::OUT
                                               ? y_out
                                               : y_set[static_cast<std::size_t>(b.to.index)];
+                if (scaled != nullptr && !scaled->exit_scale.empty() && b.from.kind == SetKind::PRIVATE &&
+                    b.to.kind == SetKind::OUT) {
+                    // A chosen cell's exit of its private light: the share (1 - r) of it stays the field's
+                    // (the out-entry's value), r goes on as lines (the relation's H rows).
+                    std::vector<Colour> exit(out_global.size());
+                    apply_block(b, from, exit);
+                    for (std::size_t i = 0; i < out_global.size(); ++i) {
+                        y_out[i] = y_out[i] + scaled->scale_of(out_global[i]) * exit[i];
+                    }
+                    continue;
+                }
                 apply_block(b, from, to);
             }
             for (std::size_t i = 0; i < out_global.size(); ++i) {
@@ -612,7 +623,8 @@ namespace bolt {
             try {
                 apply_cell(*ops.parts[static_cast<std::size_t>(u)], num,
                            static_cast<std::size_t>(u), x, y, formats,
-                           relation && relation->chosen(static_cast<std::size_t>(u)));
+                           relation && relation->chosen(static_cast<std::size_t>(u)),
+                           relation && relation->chosen(static_cast<std::size_t>(u)) ? relation : nullptr);
             } catch (...) {
 #pragma omp critical(bolt_fieldsolve_failure)
                 {
@@ -653,7 +665,8 @@ namespace bolt {
             return;
         }
         apply_cell(*ops.parts[cell], num, cell, x, y, formats,
-                   relation && relation->chosen(cell));
+                   relation && relation->chosen(cell),
+                   relation && relation->chosen(cell) ? relation : nullptr);
         for (const int e : num.out_global[cell]) {
             touched.push_back(e);
         }
@@ -664,7 +677,14 @@ namespace bolt {
             }
         }
         if (relation && (formats & FORMAT_SPARSE)) {
-            for (const int g : num.in_global[cell]) {
+            // The rows of the cell's sources: its in-entries (G) and its private unknowns (H).
+            std::vector<int> sources(num.in_global[cell].begin(), num.in_global[cell].end());
+            for (std::size_t k = 0; k < ops.parts[cell]->sets.size(); ++k) {
+                for (int i = 0; i < ops.parts[cell]->sets[k].count; ++i) {
+                    sources.push_back(num.private_first[cell][k] + i);
+                }
+            }
+            for (const int g : sources) {
                 for (int k = relation->row_start[static_cast<std::size_t>(g)];
                      k < relation->row_start[static_cast<std::size_t>(g) + 1]; ++k) {
                     const std::size_t o = static_cast<std::size_t>(relation->row_out[static_cast<std::size_t>(k)]);

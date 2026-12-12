@@ -8,12 +8,11 @@ namespace bolt {
     EntryRelation make_relation(int entries, int unknowns, const std::vector<RelationValue>& values,
                                 std::vector<Colour> kept, std::vector<Colour> lost,
                                 std::vector<char> by_lines, const RelationMaking& made) {
-        const std::size_t n = static_cast<std::size_t>(entries);
-        if (entries < 0 || unknowns < entries || kept.size() != n || lost.size() != n) {
-            throw std::invalid_argument("make_relation: kept and lost are by global entry, the "
+        const std::size_t m = static_cast<std::size_t>(unknowns);
+        if (entries < 0 || unknowns < entries || kept.size() != m || lost.size() != m) {
+            throw std::invalid_argument("make_relation: kept and lost are by global unknown, the "
                                         "unknowns are the entries and more");
         }
-        const std::size_t m = static_cast<std::size_t>(unknowns);
         EntryRelation r;
         r.entries = entries;
         r.unknowns = unknowns;
@@ -21,19 +20,17 @@ namespace bolt {
         r.lost = std::move(lost);
         r.by_lines = std::move(by_lines);
         r.made = made;
-        r.row_start.assign(n + 1, 0);
+        r.row_start.assign(m + 1, 0);
         r.col_start.assign(m + 1, 0);
         for (const RelationValue& v : values) {
-            if (v.in < 0 || v.in >= entries || v.out < 0 || v.out >= unknowns) {
+            if (v.in < 0 || v.in >= unknowns || v.out < 0 || v.out >= unknowns) {
                 throw std::invalid_argument("make_relation: an unknown is out of range");
             }
             r.row_start[static_cast<std::size_t>(v.in) + 1] += 1;
             r.col_start[static_cast<std::size_t>(v.out) + 1] += 1;
         }
-        for (std::size_t i = 0; i < n; ++i) {
-            r.row_start[i + 1] += r.row_start[i];
-        }
         for (std::size_t i = 0; i < m; ++i) {
+            r.row_start[i + 1] += r.row_start[i];
             r.col_start[i + 1] += r.col_start[i];
         }
         r.row_out.resize(values.size());
@@ -55,10 +52,9 @@ namespace bolt {
 
     void apply_relation(const EntryRelation& r, const std::vector<Colour>& x,
                         std::vector<Colour>& y) {
-        if (x.size() < static_cast<std::size_t>(r.entries) ||
+        if (x.size() < static_cast<std::size_t>(r.unknowns) ||
             y.size() < static_cast<std::size_t>(r.unknowns)) {
-            throw std::invalid_argument("apply_relation: x has fewer places than entries or y "
-                                        "fewer than unknowns");
+            throw std::invalid_argument("apply_relation: x or y has fewer places than unknowns");
         }
         // In parallel only where the product is large enough to pay for the threads.
 #pragma omp parallel for schedule(static) if (r.col_in.size() > 200000)
@@ -75,10 +71,10 @@ namespace bolt {
 
     long apply_relation_private(const EntryRelation& r, const std::vector<Colour>& x,
                                 std::vector<Colour>& y) {
-        if (x.size() < static_cast<std::size_t>(r.entries) ||
+        if (x.size() < static_cast<std::size_t>(r.unknowns) ||
             y.size() < static_cast<std::size_t>(r.unknowns)) {
-            throw std::invalid_argument("apply_relation_private: x has fewer places than entries "
-                                        "or y fewer than unknowns");
+            throw std::invalid_argument("apply_relation_private: x or y has fewer places than "
+                                        "unknowns");
         }
         long values = 0;
         for (int o = r.entries; o < r.unknowns; ++o) {
@@ -99,7 +95,7 @@ namespace bolt {
         if (r.cross_start.empty()) {
             return;
         }
-        for (int i = 0; i < r.entries; ++i) {
+        for (int i = 0; i < r.unknowns; ++i) {
             const Colour xi = x[static_cast<std::size_t>(i)];
             for (int k = r.cross_start[static_cast<std::size_t>(i)];
                  k < r.cross_start[static_cast<std::size_t>(i) + 1]; ++k) {
@@ -116,7 +112,7 @@ namespace bolt {
             throw std::invalid_argument(
                 "relation_from_kept_blocks: by_lines is a vector by cell");
         }
-        const std::size_t n = static_cast<std::size_t>(num.entry_count);
+        const std::size_t n = static_cast<std::size_t>(num.unknown_count);
         std::vector<RelationValue> values;
         std::vector<Colour> kept(n), lost(n);
         std::vector<char> chosen(by_lines.size(), 0);

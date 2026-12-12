@@ -1,6 +1,7 @@
 #include "bolt/backend/frame/frame.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <set>
 #include <stdexcept>
@@ -255,6 +256,13 @@ namespace bolt {
                       r.products.get<std::vector<Colour>>(product::S),
                       r.products.get<std::vector<Colour>>(product::LAID_IN), counts.solve,
                       relation);
+            // The fourth block: the lamp end's lines that went on unmixed (their crossings) join the
+            // relation's.
+            if (r.products.has(product::LAMP_CROSSINGS)) {
+                for (const Colour& c : r.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS)) {
+                    solution.block_rr += (c.x + c.y + c.z) / 3.0;
+                }
+            }
             StageCost loop;
             loop.name = "loop";
             loop.seconds = seconds_since(t0);
@@ -301,6 +309,17 @@ namespace bolt {
                          : r.operators().mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
                         " for the cells' blocks and the transport, corrections " + std::to_string(solution.corrections) +
                         ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
+            {
+                // The four blocks of the definition, the flux through each at the solution: a block
+                // that is zero is seen at once.
+                char blocks[220];
+                std::snprintf(blocks, sizeof blocks,
+                              ", blocks (flux): field in -> field out %.5g, field in -> rays out %.5g, "
+                              "rays in -> field %.5g, rays in -> rays out %.5g",
+                              static_cast<double>(solution.block_ff), static_cast<double>(solution.block_fr),
+                              static_cast<double>(solution.block_rf), static_cast<double>(solution.block_rr));
+                loop.note += blocks;
+            }
             loop.note += std::string(", structurally dark ") + std::to_string(solution.dark_entries) + " entries and " +
                         std::to_string(solution.dark_private) + " private unknowns";
             if (relation) {

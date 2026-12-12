@@ -70,15 +70,21 @@ namespace bolt {
                     }
                     const SparseBlock t = triplets_of(blk);
                     for (std::size_t k = 0; k < t.vals.size(); ++k) {
+                        const int to = unknown_of(num, c, blk.to, t.rows[k]);
+                        // A chosen cell's exit of its private light that goes wholly on as lines
+                        // (r = 1) leaves no field edge to the out-entry (H's rows stand for it).
+                        if (relation && relation->chosen(c) && blk.from.kind == SetKind::PRIVATE &&
+                            blk.to.kind == SetKind::OUT && !(relation->scale_of(to) > 0.0)) {
+                            continue;
+                        }
                         if (lit_colour(t.vals[k])) {
-                            edge(unknown_of(num, c, blk.from, t.cols[k]),
-                                 unknown_of(num, c, blk.to, t.rows[k]));
+                            edge(unknown_of(num, c, blk.from, t.cols[k]), to);
                         }
                     }
                 }
             }
             if (relation) {
-                for (int in = 0; in < relation->entries; ++in) {
+                for (int in = 0; in < relation->unknowns; ++in) {
                     for (int k = relation->row_start[static_cast<std::size_t>(in)];
                          k < relation->row_start[static_cast<std::size_t>(in) + 1]; ++k) {
                         if (lit_colour(relation->row_weight[static_cast<std::size_t>(k)])) {

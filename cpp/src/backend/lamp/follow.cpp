@@ -570,6 +570,62 @@ namespace bolt {
             return e.pieces[static_cast<std::size_t>(e.in_ref[static_cast<std::size_t>(local)].piece)].face;
         }
 
+        bool Follower::leaving_exit(int cell, const LeavingDraw& draw, std::uint64_t key,
+                                    ExitRecord* record) {
+            const UnifiedCell& c = carrier_.cell(cell);
+            ledger_.lines += 1;
+            ledger_.emitted = ledger_.emitted + draw.weight;
+            Line line;
+            line.carries = Line::Carries::LIGHT;
+            line.start = Line::Start::LEAVE;
+            line.handle = draw.handle;
+            line.origin = draw.origin;
+            line.direction = draw.direction;
+            line.weight = draw.weight;
+            line.key = key;
+            line.rows = true;
+            struct Discard : public Receiver {
+                void add(const Unknown&, Colour) override {}
+            } discard;
+            const Answer a = c.rays.answer(line, discard);
+            ledger_.steps += 1;
+            if (a.kind != Answer::Kind::PASS) {
+                if (a.kind == Answer::Kind::EVENT) {
+                    // Another patch of the cell: the table's private -> private part stands for it.
+                    ledger_.events += 1;
+                    dropped_ = dropped_ + draw.weight;
+                } else {
+                    ledger_.absorbed = ledger_.absorbed + draw.weight;
+                }
+                return false;
+            }
+            ledger_.passes += 1;
+            ledger_.absorbed = ledger_.absorbed + (draw.weight - a.weight);
+            const int out = locators_[static_cast<std::size_t>(cell)]->find(a.face, a.st, a.direction);
+            if (out < 0) {
+                ledger_.lost = ledger_.lost + a.weight;
+                return false;
+            }
+            ExitRecord r;
+            r.p.at = Packet::At::LEAVE;
+            r.p.cell = cell;
+            r.p.home = cell;
+            r.p.point = c.placement.to_world(a.point);
+            r.p.direction = c.placement.to_world_direction(a.direction);
+            r.p.weight = a.weight;
+            r.p.key = key;
+            r.p.cut_at = numerics().builder_cut_weight * largest(draw.weight);
+            r.p.mixed = false;
+            r.face = a.face;
+            r.st = a.st;
+            r.out_local = out;
+            r.out = scene_.numbering.out_global[static_cast<std::size_t>(cell)][static_cast<std::size_t>(out)];
+            r.local_direction = a.direction;
+            r.in_face = static_cast<int>(c.geometry.faces.size());
+            *record = r;
+            return true;
+        }
+
         ExitRecord Follower::built_exit(int cell, const BuiltExit& x, int in_face) const {
             const UnifiedCell& c = carrier_.cell(cell);
             ExitRecord r;

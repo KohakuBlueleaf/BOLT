@@ -222,8 +222,12 @@ namespace bolt {
                 const SparseBlock s = triplets_of(blk);
                 for (std::size_t k = 0; k < s.vals.size(); ++k) {
                     const int out = num.out_global[u][static_cast<std::size_t>(s.rows[k])];
+                    // A chosen cell's exit of its private light: only the share (1 - r) stays the field's.
+                    const Real keep = relation && relation->chosen(u) && blk.from.kind == SetKind::PRIVATE
+                                          ? relation->scale_of(out)
+                                          : Real(1.0);
                     bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
-                        .push_back({unknown_of(num, u, blk.from, s.cols[k]), s.vals[k]});
+                        .push_back({unknown_of(num, u, blk.from, s.cols[k]), keep * s.vals[k]});
                     products += 1;
                 }
             }
@@ -231,7 +235,7 @@ namespace bolt {
         // G's rows: each value lands on an out-entry, from an in-entry; a value that lands on a
         // private unknown ends on no out-entry and is left out, as the blocks to a private set are.
         if (relation) {
-            for (int in = 0; in < relation->entries; ++in) {
+            for (int in = 0; in < relation->unknowns; ++in) {
                 for (int k = relation->row_start[static_cast<std::size_t>(in)];
                      k < relation->row_start[static_cast<std::size_t>(in) + 1]; ++k) {
                     const int out = relation->row_out[static_cast<std::size_t>(k)];
