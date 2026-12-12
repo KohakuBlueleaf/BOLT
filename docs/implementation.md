@@ -2226,6 +2226,18 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    turned since; a turning pass clears that, with `mapped_taken`). The light the relation landed on a side of squares is leaving
    light, read as a row item on the kind's product `leaving_landed` (5.5): ONE VALUE A SQUARE; the read evaluates it as any named
    product's item.
+   **A closed solid displaces the medium.** The medium does not exist inside a closed solid that transmits (glass): the optical
+   length of a segment is its length less the intervals inside such a solid, the same for the tables, the lines, the connections
+   and the gather. Along a segment the formula kind finds them as the tables do (`State::solid_intervals`: the entering and
+   leaving crossings of the same closed mesh, a tree over the pieces of those meshes; a mesh whose first crossing along the segment
+   is from behind began inside). The connection's `transmit` takes `exp(-sigma x optical length)` of the chord inside the region;
+   `RayPart::medium_row` leaves the pieces inside a solid out and counts each box piece's collided part by the optical depth at its
+   ends; an answer's own row also cuts by them (a line that leaves a piece of a solid toward its back began inside).
+
+   **Lines a cell ended by its work budget** (`Answer::unresolved`, a line trapped in glass) are counted (`unresolved_lines`) and
+   their flux is booked: the pixel's share of the line times the weight the answer says it still carried (`unresolved_weight`, a
+   channel each), printed beside the count, so that the picture's missing light is a number.
+
    **The emission of a source is counted once, path class by path class.** (1) The camera's own line meets an emitter (`connected`
    false): the emitter's value, once. (2) A pushed event `x` and a node line that reaches an emitting surface `y`: the event took the
    source's emission by its map or connection (`D = T E`: only a source with `toward`, from a cell with a kernel), and the gather reads

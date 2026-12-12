@@ -634,8 +634,10 @@ namespace bolt {
                 case Answer::Kind::ENDED:
                     read_segment_row();
                     if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
-                        // Ended by the cell's work budget (a line trapped in glass): counted.
+                        // Ended by the cell's work budget (a line trapped in glass): counted, and its flux booked:
+                        // the pixel's share of the line times the weight the answer says it still carried.
                         st.unresolved_lines += 1;
+                        st.unresolved_weight = st.unresolved_weight + p.share * a.unresolved;
                     }
                     return L;
                 case Answer::Kind::EMIT:

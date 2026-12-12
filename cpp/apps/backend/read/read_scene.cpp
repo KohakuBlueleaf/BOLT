@@ -278,6 +278,15 @@ int main(int argc, char** argv) {
                     static_cast<double>(d.cut) / pixels, static_cast<double>(d.undecided) / pixels,
                     static_cast<double>(d.lines) / pixels);
     }
+    if (stats.unresolved_lines > 0) {
+        const double n_pixels = static_cast<double>(width) * static_cast<double>(height);
+        std::printf("  lines ended by a cell's work budget (trapped in glass): %ld, carrying a pixel weight of "
+                    "(%.4g, %.4g, %.4g) a pixel (their flux: the picture's missing light is this weight times the light "
+                    "they would have found)\n",
+                    stats.unresolved_lines, static_cast<double>(stats.unresolved_weight.x) / n_pixels,
+                    static_cast<double>(stats.unresolved_weight.y) / n_pixels,
+                    static_cast<double>(stats.unresolved_weight.z) / n_pixels);
+    }
     if (reader.gather_stats().box_made > 0) {
         std::printf("  medium boxes as gather nodes: made %ld (SPACE), numbers stored %ld (3 an isotropic box, 3 x the "
                     "lattice's nodes a box of squares), node lines of boxes on a marked fragment %ld; PIXEL: stored values "
@@ -389,6 +398,9 @@ int main(int argc, char** argv) {
                   << "\ngather_marked " << reader.gather_stats().gather_marked
                   << "\ngather_events " << stats.gather_events << "\ngather_lookups " << stats.gather_lookups
                   << "\ngather_fallback_lines " << stats.gather_fallback_lines
+                  << "\nunresolved_lines " << stats.unresolved_lines << "\nunresolved_weight_x "
+                  << stats.unresolved_weight.x << "\nunresolved_weight_y " << stats.unresolved_weight.y
+                  << "\nunresolved_weight_z " << stats.unresolved_weight.z
                   << "\nbox_made " << reader.gather_stats().box_made << "\nbox_reads " << stats.box_reads
                   << "\nbox_marked " << reader.gather_stats().box_marked
                   << "\ngather_cut " << stats.gather_cut << "\ngather_undecided " << stats.gather_undecided
