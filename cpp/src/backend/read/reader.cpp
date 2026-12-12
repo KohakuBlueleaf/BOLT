@@ -988,6 +988,7 @@ namespace bolt {
                 p.since = 0.0;
                 p.key = mix64(p.key ^ (KEY_LINE * (n + 1)));
                 p.pushes += 1;
+                p.fragment_root = false;
                 p.mapped_taken = took_maps;
                 continue;
             }
