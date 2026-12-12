@@ -14,6 +14,8 @@ namespace bolt {
     // law), a directional light a DirectionalSource (its half angle the source's), the sky
     // map an EnvironmentMap of the same table, the constant environment a
     // ConstantEnvironment. Every lamp of the scene is read: nothing is dropped.
-    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius);
+    //
+    // `sky_d` is the lattice of the environment's parallel pencils (EmptySpace::sky_pencils).
+    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d = 8);
 
 }  // namespace bolt

@@ -20,6 +20,7 @@ namespace bolt {
     struct EmptySpace::State {
         Sphere scene;
         std::vector<std::shared_ptr<const Item>> items;
+        int sky_d = 8;
     };
 
     namespace {
@@ -94,6 +95,14 @@ namespace bolt {
 
     EmptySpace& EmptySpace::add(const EnvironmentMap& s) {
         state_->items.push_back(empty_detail::make_item(s, state_->scene));
+        return *this;
+    }
+
+    EmptySpace& EmptySpace::sky_pencils(int d) {
+        if (d < 0) {
+            throw std::invalid_argument("sky pencils: d must not be negative");
+        }
+        state_->sky_d = d;
         return *this;
     }
 
@@ -206,10 +215,7 @@ namespace bolt {
         // The sources whose lines are a pencil, declared; the lines of the others alone.
         std::vector<std::shared_ptr<const Item>> others;
         for (const auto& item : items) {
-            SourcePencil pencil;
-            if (item->pencil(&pencil)) {
-                c.source.pencils.push_back(std::move(pencil));
-            } else {
+            if (!item->pencils(state_->sky_d, &c.source.pencils)) {
                 others.push_back(item);
             }
         }

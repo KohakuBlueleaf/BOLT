@@ -6,9 +6,10 @@
 
 namespace bolt {
 
-    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius) {
+    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d) {
         validate_lamps(scene);
         EmptySpace space(centre, radius);
+        space.sky_pencils(sky_d);
         for (const PointLamp& l : scene.points) {
             space.add(PointSource{l.position, l.intensity});
         }

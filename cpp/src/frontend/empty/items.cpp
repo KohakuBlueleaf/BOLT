@@ -261,6 +261,44 @@ namespace bolt {
                 Real cos_half_, solid_;
             };
 
+            // The sky as a regular lattice of parallel pencils: the sphere of directions cut into
+            // d slabs equal in z by 2 d equal azimuths (2 d^2 nodes, each of the solid angle
+            // 2 pi / d^2: a lattice uniform in solid angle). A node's pencil runs along the
+            // reverse of its central direction (the light travels from the sky), its strength
+            // (the irradiance across the lines) the sky's radiance averaged over the node (a 4 x 4
+            // lattice of midpoints of the node in (z, azimuth), uniform in solid angle) times the
+            // node's solid angle, so the pencils together hold the sky's whole power into the
+            // scene: pi R^2 times the integral of the radiance over the sphere.
+            template <typename Seen>
+            void sky_lattice(const Sphere& scene, int d, Seen seen, std::vector<SourcePencil>* out) {
+                constexpr int SUB = 4;
+                const Real omega = 2.0 * PI / static_cast<Real>(d * d);
+                for (int i = 0; i < d; ++i) {
+                    for (int j = 0; j < 2 * d; ++j) {
+                        Colour mean{};
+                        for (int b = 0; b < SUB; ++b) {
+                            for (int a = 0; a < SUB; ++a) {
+                                const Real z = 1.0 - 2.0 * (i + (b + 0.5) / SUB) / d;
+                                const Real phi = PI * (j + (a + 0.5) / SUB) / d;
+                                const Real r = std::sqrt(std::max<Real>(0.0, 1.0 - z * z));
+                                mean = mean + seen(Vec3{r * std::cos(phi), r * std::sin(phi), z});
+                            }
+                        }
+                        mean = (1.0 / static_cast<Real>(SUB * SUB)) * mean;
+                        const Real zc = 1.0 - 2.0 * (i + 0.5) / d, pc = PI * (j + 0.5) / d;
+                        const Real rc = std::sqrt(std::max<Real>(0.0, 1.0 - zc * zc));
+                        SourcePencil p;
+                        p.shape = SourcePencil::Shape::PARALLEL;
+                        p.axis = -1.0 * Vec3{rc * std::cos(pc), rc * std::sin(pc), zc};
+                        p.strength = omega * mean;
+                        p.centre = scene.centre;
+                        p.radius = scene.radius;
+                        p.power = (PI * scene.radius * scene.radius) * p.strength;
+                        out->push_back(std::move(p));
+                    }
+                }
+            }
+
             class Constant final : public Item {
             public:
                 Constant(const ConstantEnvironment& s, const Sphere& scene)
@@ -289,6 +327,13 @@ namespace bolt {
                 Real density(Vec3) const override { return 1.0 / (4.0 * PI); }
                 bool at_sink() const override { return true; }
                 bool environment() const override { return true; }
+                bool pencils(int sky_d, std::vector<SourcePencil>* out) const override {
+                    if (sky_d < 1) {
+                        return false;
+                    }
+                    sky_lattice(scene_, sky_d, [this](Vec3 d) { return seen(d); }, out);
+                    return true;
+                }
 
             private:
                 ConstantEnvironment s_;
@@ -327,6 +372,13 @@ namespace bolt {
                 Real density(Vec3 d) const override { return map_.density(d); }
                 bool at_sink() const override { return true; }
                 bool environment() const override { return true; }
+                bool pencils(int sky_d, std::vector<SourcePencil>* out) const override {
+                    if (sky_d < 1) {
+                        return false;
+                    }
+                    sky_lattice(scene_, sky_d, [this](Vec3 d) { return seen(d); }, out);
+                    return true;
+                }
 
             private:
                 EnvironmentMap map_;

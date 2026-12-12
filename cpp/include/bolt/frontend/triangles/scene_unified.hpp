@@ -24,6 +24,9 @@ namespace bolt {
         bool formula = true;
         // The lattice of the formula kind's regular lines.
         FormulaCounts lattice;
+        // The lattice of the environment's parallel pencils in the empty space: 2 d^2 directions
+        // over the sphere (EmptySpace::sky_pencils); 0: the environment's lines.
+        int sky_d = 8;
     };
 
     struct UnifiedScene {

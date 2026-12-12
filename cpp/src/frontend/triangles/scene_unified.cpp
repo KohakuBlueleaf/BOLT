@@ -95,7 +95,7 @@ namespace bolt {
         bounding_sphere(*scene, &centre, &radius);
         // The empty space: the scene's lamps without geometry and its sky, every one read
         // (frontend/empty).
-        out.cells.push_back(scene_empty_space(*scene, centre, radius));
+        out.cells.push_back(scene_empty_space(*scene, centre, radius, kind.sky_d));
         out.camera = carry_camera(scene->camera);
         return out;
     }

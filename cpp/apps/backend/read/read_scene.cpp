@@ -26,6 +26,7 @@
 //   pred=1|0         the predicted bias of the field ((CURV), (PRED)): a second solve once after the
 //                    loop (default 1; not made when nothing is solved)
 //   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
+//   skyd=D           the sky's lattice of parallel pencils: 2 D^2 directions (default 8; 0: its lines)
 //   field_sources=0|1|2  the carrier of a source that has both forms, as solve_truth's key of the
 //                    same name: 0 the cell's own (default), 1 its field form for all (no lamp
 //                    line is drawn for them), 2 its lines for all
@@ -184,6 +185,7 @@ int main(int argc, char** argv) {
         steps = steps > 0 ? steps : 4 * events;
         KindChoice kind;
         kind.formula = word("kind", "formula") != "lines";
+        kind.sky_d = static_cast<int>(key("skyd", 8));
         kind.lattice.l_p = lp;
         kind.lattice.l_d = ld;
         kind.lattice.l_u = static_cast<int>(key("lu", kind.lattice.l_u));

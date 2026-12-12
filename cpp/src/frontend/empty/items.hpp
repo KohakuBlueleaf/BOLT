@@ -5,6 +5,8 @@
 #pragma once
 
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "bolt/frontend/empty/empty_space.hpp"
 
@@ -41,6 +43,18 @@ namespace bolt {
             virtual bool environment() const { return false; }
             // Whether its lines are a pencil, and then the pencil.
             virtual bool pencil(SourcePencil*) const { return false; }
+            // Whether its light is a list of pencils, and then the pencils: a delta in direction
+            // is its one pencil; an environment is a regular lattice of parallel pencils
+            // (`sky_d` > 0: 2 d^2 directions, equal in solid angle), none for sky_d 0 (its lines).
+            virtual bool pencils(int sky_d, std::vector<SourcePencil>* out) const {
+                (void)sky_d;
+                SourcePencil one;
+                if (pencil(&one)) {
+                    out->push_back(std::move(one));
+                    return true;
+                }
+                return false;
+            }
         };
 
         std::unique_ptr<Item> make_item(const PointSource& s, const Sphere& scene);

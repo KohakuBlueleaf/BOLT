@@ -562,17 +562,32 @@ value of the empty space, in both forms of the same light:
 - **Ray form.** A line that goes to the sink brings `L_env` back along itself. A path of the
   control or of the traced estimator that reaches the sink adds its weight times `L_env`, in
   both forms of the direct light (the environment is found by the walk, never sampled).
-- **Its lamp end**, like a lamp's (section 6), by lines: lines from the environment, a lattice
-  of directions on the sphere by positions on a disc that covers the scene, each walked to its
-  first surface event and on through that cell to its out-entry, where it joins `S`. No bin
-  carries the environment's unreflected light. A drawn line leaves a deviation at the
-  resolution of the patches it is deposited on (low-frequency blotches over every surface the sky
-  lights).
-- **Its field form**, the empty table's (section 4): the environment declares it as
+- **Its lamp end, by default a regular lattice of parallel pencils.** Direct light goes by
+  lines, and a regular set of lines along one direction is a raster (7.2), not lines followed one
+  by one. The sky is the sphere of directions cut into `d` slabs equal in `z` by `2 d` equal
+  azimuths: `2 d^2` nodes, each of the solid angle `2 pi / d^2` (a lattice uniform in solid angle;
+  `d` is the quality parameter of the sky's shadows, default 8: 128 pencils, that many hard
+  shadows laid over one another; `skyd` in the programs, `EmptySpace::sky_pencils`; 0: lines).
+  Each node is ONE PARALLEL pencil (`SourcePencil`, the lines along the reverse of the node's
+  central direction across the disc that holds the scene) whose strength, the irradiance across its
+  lines, is the sky's radiance averaged over the node (a 4 x 4 lattice of midpoints uniform in
+  solid angle) times the node's solid angle; the pencils together hold the sky's whole power into
+  the scene (`pi R^2` times the integral of the radiance over the sphere), no part of it is a
+  line (no `emit_rest`). Their maps are the lamp end's rasters and the read looks them up at a
+  row event (`arrival=map`): the direct shadow of each direction is exact by point; what is
+  quadrature is the sky's directions (a node's centre stands for its directions: the cosine and the
+  visibility are taken at the centre). A sky with a sun or a lamp beside it keeps its own pencils or
+  lines per source part. With lines (`d = 0`) the lamp end draws random lines from the environment,
+  each walked to its first surface event and on through that cell to its out-entry, where it joins
+  `S`; a drawn line leaves a deviation at the resolution of the patches it is deposited on
+  (low-frequency blotches over every surface the sky lights).
+- **Its field form**, the cheap option (`field_sources=1` or the declaration `SourceAsks::FIELD`),
+  the empty table's (section 4): the environment declares it as
   `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the
   empty space is an environment; its light is laid on the in-entries of the exposed sides as
   `L(q) nu(i) sink(rev(i))` (6.6). No line is drawn for it, and there is no drawn-line
-  deviation: the light is a function of the entry alone. The camera's direct view of the sky
+  deviation: the light is a function of the entry alone, so its direct shadow is at the bins'
+  resolution (the patches' squares show in a contact shadow). The camera's direct view of the sky
   and the sink's answer are unchanged.
 - **The read.** The environment's direct light at a read has no next-event estimate: every
   line of the read's lattice is followed as a line to its first surface event or to the
@@ -1589,7 +1604,8 @@ as lines and one for light that arrives as field, and a split of its source:
 
 Any splits are exact, and the framework holds no event and no kind of event.
 
-The sky (the environment of 4.1) is a source in the FIELD carrier when the empty space declares
+The sky (the environment of 4.1) is by default a regular lattice of parallel pencils of the lamp
+end (RAYS carrier, `source.pencils`). It is a source in the FIELD carrier, the cheap option, when the empty space declares
 `Source::sky` and the cell's source is carried by the field (the key `field_sources`, or the
 cell's own declaration): the lamp side, in the one place where it lays a field-carried source
 (`lay_sky` in `lamp_side.cpp`), adds `L(q) nu(i) sink(rev(i))` to `laid_in` of every in-entry `i`

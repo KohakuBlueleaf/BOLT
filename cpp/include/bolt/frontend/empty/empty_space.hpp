@@ -74,6 +74,11 @@ namespace bolt {
         EmptySpace& add(const ConstantEnvironment& source);
         EmptySpace& add(const EnvironmentMap& source);
 
+        // The lattice of the environments' parallel pencils: 2 d^2 directions over the sphere,
+        // equal in solid angle, each one pencil of the lamp end's raster (default 8: 128
+        // pencils); 0: the environments' lines. Set before unified().
+        EmptySpace& sky_pencils(int d);
+
         // The unified cell: no region, ability EMPTY, the sources' ray form, the sink.
         UnifiedCell unified() const;
 
