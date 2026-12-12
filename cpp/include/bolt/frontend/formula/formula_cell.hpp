@@ -1,6 +1,6 @@
 // The cell in its mathematical form (docs/implementation.md 5.5): a kind of cell whose
 // operator is COMPUTED BY THE DOCUMENT'S FORMULA, (MATFORM) and (SRC) of the formulation,
-// for content whose surfaces are Lambert and whose emitters are Lambert emitters.
+// for the content of the triangle kind (every material below), by states that carry the light.
 //
 // The kind is made over the line-built triangle cell of the same region (frontend/triangles):
 // it takes that cell whole (its geometry, its ray part, its abilities, its source's ray form)
@@ -16,9 +16,13 @@
 //             one-sided surface), the table is exactly reciprocal in its own measure nu_hat;
 //   operator  (EXT-SYS) as the contract's private unknowns: in -> private rho S_x, private ->
 //             private rho S_z, private -> out E_z, in -> out E_x; nothing multiplied out;
-//   rays      the triangle kind's, with an event that meets a Lambert point writing the patch's
-//             row (light) or the reconstruction's row on `arrival_field` (radiance) and no line;
-//   products  after the solve: `arrival_field` and `arrival_lines`, irradiances on the patches.
+//   rays      the triangle kind's, with an event whose response has a density writing that part as
+//             a row (light: the reconstruction's weights on the patches' unknowns, the transpose of
+//             the read; radiance: the reconstruction's row on `arrival_field`) and its branches
+//             kept as lines; and `leaving`, the cell's FIELD IN, RAYS OUT: the lines of a private
+//             state's own measure (a patch lying in a face leaves at once through its face);
+//   products  after the solve: `arrival_field`, `arrival_lines` and the others its callback names:
+//             irradiances on the patches, the slopes, the correction.
 // Every surface material of the triangle kind is taken (diffuse, textured, metallic-roughness,
 // mirror, the dielectrics, opacity, the clear coat, shading normals, emitters): the material's
 // matrix is made from the triangle kind's own law at the lines' crossings. A region filled by a
@@ -60,12 +64,12 @@ namespace bolt {
         // for them: no line, no pencil; direct shadows at the patches' resolution) instead of by
         // their pencils.
         bool emitters_in_field = false;
-        // The first-moment correction (formulation 9.2, 5.5): 0 none (the first-order kind: one
-        // number an element, kept to compare), else the cell keeps the first moments of its tables
-        // and gives the correction as sources (named products `correction_private` and
+        // The first-moment correction (formulation 9.2, 5.5): the cell keeps the first moments of
+        // its tables and gives the correction as sources (named products `correction_private` and
         // `correction_out`) for the frame to solve again `order` times (the frame's own count, the
-        // same key of the programs); its arrival products then hold the correction.
-        int order = 0;
+        // same key of the programs); its arrival products then hold the correction. The second order
+        // is the kind: 0 is only the setting that compares a difference (one number an element).
+        int order = 2;
         // The wide density part is read and written through the bilinear tent over the squares
         // (5.5 I); false: one square a direction (the first-order read, to compare).
         bool direction_tent = true;
@@ -81,8 +85,8 @@ namespace bolt {
     // triangle kind's `unified_cell()`), `pieces` the pieces it owns in the world, `scene` the
     // scene they belong to. The cell keeps everything of `lines` and gives its field part
     // by `callbacks.express`, its source's field form by `callbacks.express_source` (when it
-    // has an emitter) and the product "inner_light" by a callback after the solve. Throws
-    // std::invalid_argument for a count below 1 or content the kind refuses.
+    // has an emitter) and its products by a callback after the solve. Throws
+    // std::invalid_argument for a count below 1 or content the kind refuses (`formula_refusal`).
     // `medium`, when a homogeneous medium fills the region (its entry of `scene.media`): `lines`
     // must then be the triangle kind's cell made WITHOUT the medium (the surfaces only); the
     // cell adds the medium by (VOL) (formulation 9.5).

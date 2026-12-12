@@ -41,10 +41,18 @@ namespace bolt {
                 arrival->area.push_back(patches.patch(p).area);
                 arrival->uniform.push_back(patches.patch(p).uniform ? 1 : 0);
                 arrival->leaving_of.push_back(patches.leaving_of(a));
+                // The albedo of a uniform side is B's: the first entry of its column (the mean of the
+                // law's response at the tables' lines), which the declared measure rho nu_hat uses.
                 if (patches.patch(p).uniform && !tau.matrix_z[static_cast<std::size_t>(a)].empty()) {
                     arrival->albedo[static_cast<std::size_t>(a)] =
                         tau.matrix_z[static_cast<std::size_t>(a)].front().second;
                 }
+                // The albedo that turns a deposit into the light that arrived (the lamp end's row
+                // writes rho(x) w at the point x a line hits, the arrival is w): the patch's own mean
+                // of the pointwise albedo the rows use (the base colour at its fragments' centroids, by
+                // area: the lamp's lines are uniform over the side). On a textured side it differs from
+                // B's; on a side whose column is empty it is still the side's.
+                arrival->rho.push_back(patches.patch(p).uniform ? patches.patch(p).rho : Colour{});
             }
 
             // B applied to a column of the tables: the sum over the arriving states of B[. <- a]

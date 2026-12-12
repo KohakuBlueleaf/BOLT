@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "bolt/core/squares.hpp"
 #include "bolt/material/medium.hpp"
@@ -9,6 +10,53 @@
 namespace bolt {
 
     namespace detail {
+
+        namespace {
+
+            // The solid angle of the part of the unit disc that the concentric map takes from the
+            // rectangle [a1, a2] x [b1, b2] of the square [-1, 1]^2, in CLOSED FORM. In the sector
+            // |b| < a the map is r = a, phi = (pi / 4) b / a, so an element of the square is an
+            // element (pi / 4) da db of the disc and the lifted hemisphere's element is that over the
+            // height sqrt(1 - a^2): for each a the rectangle's extent L(a) of b inside the sector
+            // (piecewise linear in a, its kinks at |b1| and |b2|) gives
+            //   (pi / 4) integral L(a) / sqrt(1 - a^2) da = (pi / 4) (c0 asin a - c1 sqrt(1 - a^2))
+            // on each piece L = c0 + c1 a. The other three sectors are this one turned.
+            Real sector_solid_angle(Real a1, Real a2, Real b1, Real b2) {
+                const Real lo = std::max<Real>(a1, 0.0), hi = std::min<Real>(a2, 1.0);
+                if (!(hi > lo)) {
+                    return 0.0;
+                }
+                std::vector<Real> cuts = {lo, hi};
+                for (const Real c : {b1, b2, Real(-b1), Real(-b2)}) {
+                    if (c > lo && c < hi) {
+                        cuts.push_back(c);
+                    }
+                }
+                std::sort(cuts.begin(), cuts.end());
+                const auto extent = [&](Real a) {
+                    return std::max<Real>(0.0, std::min(b2, a) - std::max(b1, -a));
+                };
+                const auto height = [](Real a) { return std::sqrt(std::max<Real>(0.0, 1.0 - a * a)); };
+                Real sum = 0.0;
+                for (std::size_t k = 0; k + 1 < cuts.size(); ++k) {
+                    const Real x0 = cuts[k], x1 = cuts[k + 1];
+                    if (!(x1 > x0)) {
+                        continue;
+                    }
+                    const Real l0 = extent(x0), l1 = extent(x1);
+                    const Real c1 = (l1 - l0) / (x1 - x0), c0 = l0 - c1 * x0;
+                    sum += c0 * (std::asin(std::min<Real>(x1, 1.0)) - std::asin(std::min<Real>(x0, 1.0))) -
+                           c1 * (height(x1) - height(x0));
+                }
+                return Real(0.25 * PI * sum);
+            }
+
+            Real rectangle_solid_angle(Real a1, Real a2, Real b1, Real b2) {
+                return sector_solid_angle(a1, a2, b1, b2) + sector_solid_angle(-a2, -a1, b1, b2) +
+                       sector_solid_angle(b1, b2, a1, a2) + sector_solid_angle(-b2, -b1, a1, a2);
+            }
+
+        }  // namespace
 
         SphereSquares::SphereSquares(int K, int m) : K_(K), m_(m) {
             const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
@@ -23,11 +71,17 @@ namespace bolt {
                     const int iu = k % K, iv = k / K;
                     for (int b = 0; b < m; ++b) {
                         for (int a = 0; a < m; ++a) {
+                            // The sample's direction is the centre of the sub-square of the square;
+                            // its weight is the sub-square's own solid angle (exact: the sub-squares
+                            // of a square add to the square's, the squares of a hemisphere to 2 pi,
+                            // with no singular 1 / cos sampled at the horizon).
                             const Vec2 sq{Real((iu + (a + 0.5) / m) / K), Real((iv + (b + 0.5) / m) / K)};
                             const Vec3 w = square_direction(frame, sq);
-                            // dw = pi / cos dA on the disc, the sample's area 1 / (K m)^2 of the
-                            // unit square, whose image on the disc has area pi.
-                            const Real weight = PI / (dot(w, frame.m) * static_cast<Real>(K) * K * m * m);
+                            const Real a1 = Real(2.0 * (iu + static_cast<Real>(a) / m) / K - 1.0),
+                                       a2 = Real(2.0 * (iu + (a + 1.0) / m) / K - 1.0),
+                                       b1 = Real(2.0 * (iv + static_cast<Real>(b) / m) / K - 1.0),
+                                       b2 = Real(2.0 * (iv + (b + 1.0) / m) / K - 1.0);
+                            const Real weight = rectangle_solid_angle(a1, a2, b1, b2);
                             direction_[static_cast<std::size_t>(bin)].push_back(w);
                             weight_[static_cast<std::size_t>(bin)].push_back(weight);
                             solid_angle_[static_cast<std::size_t>(bin)] += weight;

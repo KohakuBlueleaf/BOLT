@@ -32,12 +32,17 @@ namespace bolt {
                            long* drawn = nullptr);
 
         // The density lines of the split BY SCALE (formulation 9.1): the bits (by the line's
-        // index) of those whose lobe is NARROWER than a direction square, Omega < pi / K^2, with
-        // Omega the reciprocal of the peak of the line's density over the regular lattice x lattice
-        // of its numbers (the solid angle the lobe's mass spreads over: the law's own, no length and
-        // no tuned number). The rest are wide: the field holds them.
+        // index) of those whose lobe is NARROWER than a direction square, in PROJECTED solid angle
+        // (the square's own measure is pi / K^2): Omega c < pi / K^2, with Omega the reciprocal of
+        // the MEAN density over the regular lattice x lattice of the line's numbers (the draws are
+        // distributed by the density, so the mean density is the integral of its square: the solid
+        // angle the lobe's mass spreads over, which every draw of the lattice contributes to and no
+        // peak between two lattice points is missed) and c the density-weighted mean of the cosine
+        // of the draws' directions with `axis`, the unit normal of the side the squares are of (a
+        // zero axis: c = 1). The law's own numbers: no length and no tuned number. The rest are
+        // wide: the field holds them.
         std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split,
-                                   int lattice, int K, long* drawn = nullptr);
+                                   int lattice, int K, Vec3 axis, long* drawn = nullptr);
 
         // The numbers of the k-th draw of the regular lattice shifted by `shift` (each in [0, 1)).
         Vec2 lattice_numbers(int k, int lattice, Vec2 shift);
@@ -58,7 +63,7 @@ namespace bolt {
         // the lines of the response are classed by `narrow_lines`' rule and `*narrow` takes the
         // bits. The draws, and so the response, are those of `respond` after `narrow_lines`.
         Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                                  int K, long* drawn, std::uint32_t* narrow, int* narrow_count);
+                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count);
 
     }  // namespace detail
 

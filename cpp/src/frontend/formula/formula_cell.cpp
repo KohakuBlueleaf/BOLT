@@ -9,6 +9,7 @@
 #include <mutex>
 #include <span>
 #include <stdexcept>
+#include <string>
 
 #include "formula_correction.hpp"
 #include "formula_law.hpp"
@@ -231,6 +232,55 @@ namespace bolt {
             return std::max<Real>(0.0, hi - lo);
         }
 
+        // The handle of the cell's own event on the piece `piece` at `point` (a point of the piece,
+        // `side` the unit normal of the side the line leaves from), made from the piece itself and
+        // never from the fragment alone: the base cell's answer to a probe that meets the piece
+        // there. A surface lying in a face is met by a line entering by its face at the point's face
+        // coordinates (the cell's answer at an entry is that surface, at distance 0); any other by a
+        // line from `reach` above the side, back along the normal. The tries: the place with the
+        // piece's own reach, the place with a hundredth of it (an occluder nearer than the reach),
+        // the piece's centroid with the reach (a place at the border of its triangle, which a
+        // rounding puts outside), and the piece's FRONT at its centroid (the handle of a leaving
+        // line does not name the side: the base cell skips the piece's plane). False when none meets
+        // the piece (a hole of a partly covered surface at all of them).
+        bool surface_handle(const RayPart& base, const CellGeometry& geometry, const Piece& piece,
+                            int index, Vec3 point, Vec3 side, Real reach, Handle* handle) {
+            struct Discard : Receiver {
+                void add(const Unknown&, Colour) override {}
+            } discard;
+            const Vec3 centroid = (1.0 / 3.0) * (piece.p[0] + piece.p[1] + piece.p[2]);
+            const auto try_probe = [&](Vec3 at, Vec3 normal, Real r) {
+                Line probe;
+                probe.carries = Line::Carries::LIGHT;
+                probe.weight = {1.0, 1.0, 1.0};
+                Answer met;
+                if (piece.face >= 0) {
+                    const FaceGeometry& f = geometry.faces[static_cast<std::size_t>(piece.face)];
+                    probe.start = Line::Start::ENTER;
+                    probe.face = piece.face;
+                    probe.st = f.coords(at);
+                    probe.direction = -1.0 * f.normal();
+                    met = base.answer(probe, discard);
+                    if (met.kind != Answer::Kind::EVENT || static_cast<int>(met.visibility.key) != index) {
+                        return false;
+                    }
+                } else {
+                    probe.start = Line::Start::INSIDE;
+                    probe.origin = at + r * normal;
+                    probe.direction = -1.0 * normal;
+                    met = base.answer(probe, discard);
+                    if (met.kind != Answer::Kind::EVENT || static_cast<int>(met.visibility.key) != index ||
+                        std::abs(met.distance - r) > 1e-3 * r) {
+                        return false;
+                    }
+                }
+                *handle = met.handle;
+                return true;
+            };
+            return try_probe(point, side, reach) || try_probe(point, side, 0.01 * reach) ||
+                   try_probe(centroid, side, reach) || try_probe(centroid, piece.frame.m, reach);
+        }
+
     }  // namespace
 
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
@@ -238,6 +288,13 @@ namespace bolt {
                              const Medium* medium) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.l_u < 1) {
             throw std::invalid_argument("formula cell: l_p, l_d and l_u are counts of 1 or more");
+        }
+        // Content the kind does not take is refused here too, whoever asked (9.5 gives a medium's
+        // scattering and passage, no emission: an emitting medium would be accepted with its emission
+        // dropped).
+        const std::string refusal = formula_refusal(*scene, pieces, medium);
+        if (!refusal.empty()) {
+            throw std::invalid_argument("formula cell: " + refusal);
         }
         auto state = std::make_shared<State>();
         state->scene = scene;
@@ -307,15 +364,16 @@ namespace bolt {
                                                         corrected.arrival_x[static_cast<std::size_t>(a)] +
                                                         corrected.arrival_z[static_cast<std::size_t>(a)];
                 }
-            } else {
-                corrected.slopes.assign(state->neighbours.size() / 2, Colour{});
             }
             std::vector<Colour> by_lines(static_cast<std::size_t>(t.arriving)),
                 given_lines(static_cast<std::size_t>(t.arriving));
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
             const std::span<const Colour>& landed = v.relation_landed.at(0);
             for (int a = 0; a < t.arriving; ++a) {
-                const Real inv_area = 1.0 / t.area[static_cast<std::size_t>(a)];
+                // (a patch with no area has no irradiance: 0, not infinity)
+                const Real inv_area = t.area[static_cast<std::size_t>(a)] > 0.0
+                                          ? Real(1.0 / t.area[static_cast<std::size_t>(a)])
+                                          : Real(0.0);
                 Colour& f = field[static_cast<std::size_t>(a)];
                 f = inv_area * f;
                 // The line-carried light ARRIVING, before the response, exists where the arrival
@@ -325,7 +383,7 @@ namespace bolt {
                 // states): its element is 0 and `arrival_lines_given` says so; the read takes that
                 // side's line-carried arrival by the lamp's map or by connection.
                 const Colour b = rhs[static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)])];
-                const Colour rho = t.albedo[static_cast<std::size_t>(a)];
+                const Colour rho = t.rho[static_cast<std::size_t>(a)];
                 const bool given = t.uniform[static_cast<std::size_t>(a)] != 0;
                 // The entry relation lands lines on the same unknown by the same row (the answer's
                 // own, AFTER the response: its weight holds the albedo): light of the field's own
@@ -524,20 +582,26 @@ namespace bolt {
                 a.lines = 0;
                 if (light) {
                     // The light a line carries is put on the patches by the TRANSPOSE of the read's
-                    // interpolation (second order, 5.5): the reconstruction's weights at the hit
-                    // point over its patch and its neighbours on the same surface (non-negative,
-                    // summing to one: the energy is the same); order 0 writes it on the patch it hit.
+                    // interpolation at EVERY order: the reconstruction's weights at the hit point over
+                    // its patch and its neighbours on the same connected surface (non-negative, summing to
+                    // one over the support: the energy is the same). The support is the read's, within the
+                    // border of one part of a face (a part the lamp's light must not cross is not known
+                    // before the solve); a neighbour that is a side of squares has no arrival to hold
+                    // this light (its response is by direction): its weight goes to the others by
+                    // normalising over the uniform ones, so that the row still sums to the line's
+                    // weight; the patch itself is always uniform here, so the support is never empty.
                     std::vector<std::pair<int, Real>> support;
-                    bool all_uniform = st.counts.order > 0;
-                    if (all_uniform) {
-                        patches.row_reconstruction(p, a.point, &support);
-                        for (const auto& [r, w] : support) {
-                            all_uniform = all_uniform && patches.patch(r).uniform;
-                        }
+                    patches.row_reconstruction(p, a.point, &support);
+                    Real held = 0.0;
+                    for (const auto& [r, w] : support) {
+                        held += patches.patch(r).uniform ? w : Real(0.0);
                     }
-                    if (all_uniform) {
+                    if (held > 0.0) {
                         for (const auto& [r, w] : support) {
-                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(r)}, w * (rho * carried));
+                            if (patches.patch(r).uniform) {
+                                row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(r)},
+                                        (w / held) * (rho * carried));
+                            }
                         }
                     } else {
                         row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
@@ -568,7 +632,8 @@ namespace bolt {
             std::uint32_t narrow = 0;
             int narrow_lines = 0;
             const detail::Response response = detail::respond_by_scale(
-                base, a.handle, n, st.counts.l_u, st.lines.geometry.K, nullptr, &narrow, &narrow_lines);
+                base, a.handle, n, st.counts.l_u, st.lines.geometry.K, patches.patch(p).frame.m, nullptr, &narrow,
+                &narrow_lines);
             a.handle.narrow = narrow;
             if (narrow != 0) {
                 const std::uint64_t key = flight_key(line, a.point);
@@ -730,13 +795,19 @@ namespace bolt {
         };
 
         // FIELD IN, RAYS OUT: the i-th of n leaving lines of a private unknown (the cell's patches'
-        // leaving states, a medium box's): lines of the state's own measure, the lattice of its
+        // leaving states, a medium box's): lines of the state's own measure, the lattice rule of its
         // support and its law (formula_leaving.hpp), each with the weight 1 / n (the weights add to
         // what one unit of the state sends out, 1 a channel), and the handle with which `answer`
-        // treats a LEAVE line from that place: for a patch the cell's own event at the place (a
-        // probe from its side meets the piece there), for a box the collision there.
+        // treats a LEAVE line from that place: for a box the collision there; for a patch the cell's
+        // own event on the patch's piece (`surface_handle`), the piece's front met at its face for a
+        // surface lying in a face, whose line then leaves AT ONCE through that face (the base cell's
+        // answer to a LEAVE line from a piece in a face, when the direction looks out of the cell).
+        // EVERY draw has a handle the base cell can answer, a draw of weight 0 included: a draw the
+        // relation asks for is answered whatever its weight.
         cell.rays.leaving = [state, base](const Unknown& unknown, int i, int n, Vec2 u) {
             LeavingDraw out;
+            out.direction = {0.0, 0.0, 1.0};
+            out.handle = collision_handle(out.origin, out.direction);
             if (!state->patches || unknown.set.kind != SetKind::PRIVATE || unknown.set.index != 0 ||
                 unknown.index < 0 || unknown.index >= state->patches->leaving_count() || n < 1) {
                 return out;
@@ -745,31 +816,21 @@ namespace bolt {
                 detail::leaving_place(*state->patches, state->pieces, unknown.index, i, n, u);
             out.origin = place.origin;
             out.direction = place.direction;
+            out.handle = collision_handle(place.origin, place.direction);
             if (!(place.weight > 0.0)) {
                 return out;
             }
-            if (place.box) {
-                out.handle = collision_handle(place.origin, place.direction);
-                out.weight = Colour{place.weight, place.weight, place.weight};
-                return out;
+            if (!place.box) {
+                Handle handle;
+                if (!surface_handle(base, state->lines.geometry,
+                                    state->pieces[static_cast<std::size_t>(place.piece)], place.piece,
+                                    place.origin, place.normal, place.reach, &handle)) {
+                    // No probe meets the piece (a hole of a partly covered surface at the place, an
+                    // occluder in front of it): the line has no event to leave.
+                    return out;
+                }
+                out.handle = handle;
             }
-            struct Discard : Receiver {
-                void add(const Unknown&, Colour) override {}
-            } discard;
-            Line probe;
-            probe.start = Line::Start::INSIDE;
-            probe.carries = Line::Carries::LIGHT;
-            probe.origin = place.origin + place.reach * place.normal;
-            probe.direction = -1.0 * place.normal;
-            probe.weight = {1.0, 1.0, 1.0};
-            const Answer met = base.answer(probe, discard);
-            // A hole of a partly covered surface, or a piece the probe does not meet at the place:
-            // no line from it.
-            if (met.kind != Answer::Kind::EVENT || static_cast<int>(met.visibility.key) != place.piece ||
-                std::abs(met.distance - place.reach) > 1e-3 * place.reach) {
-                return out;
-            }
-            out.handle = met.handle;
             out.weight = Colour{place.weight, place.weight, place.weight};
             return out;
         };
@@ -863,6 +924,13 @@ namespace bolt {
             if (all_uniform && counts.emitters_in_field) {
                 cell.declaration.source = SourceAsks::FIELD;
             } else if (all_uniform && counts.emitter_points >= 1) {
+                // Every emitter of the cell is a pencil's: there is no part of the source that is not a
+                // pencil (`emit_rest` empty, `rest_power` 0). The source's light is in ONE carrier (the
+                // lamp end's `source_carriers`): the rays carrier takes the pencils where the back end
+                // takes pencils, else `emit`, the whole (the base cell's lines of the same emitters),
+                // never both; the field carrier takes `express_source`'s vector and neither.
+                cell.source.emit_rest = nullptr;
+                cell.source.rest_power = Colour{};
                 for (const Piece& pc : state->pieces) {
                     const Material& m = scene->materials[static_cast<std::size_t>(pc.material)];
                     if (!(m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0)) {

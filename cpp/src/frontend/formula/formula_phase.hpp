@@ -1,7 +1,8 @@
 // The phase function of a medium on the sphere's squares (private to frontend/formula): the
 // Henyey-Greenstein law (material/medium.hpp) averaged over the 2 K x K squares of the sphere
 // (the two hemispheres about +z and -z of the cell's frame, the squares of core/squares.hpp),
-// by a regular lattice of m x m points in each square weighted by their solid angle. A box of an
+// by a regular lattice of m x m points in each square weighted by their solid angle, the sub-squares'
+// own, in closed form for the concentric map. A box of an
 // isotropic medium needs none of it (one state, the whole sphere).
 #pragma once
 

@@ -37,6 +37,9 @@ namespace bolt {
             std::vector<Real> area;
             std::vector<char> uniform;
             std::vector<Colour> albedo;
+            // By arriving state: the side's own mean albedo (the pointwise albedo of the rows, by
+            // area), which turns the lamp's deposit on a uniform side into the light that arrived.
+            std::vector<Colour> rho;
             std::vector<int> leaving_of;
 
             // The flux the field carries to each arriving state: from the solved in-fluxes by

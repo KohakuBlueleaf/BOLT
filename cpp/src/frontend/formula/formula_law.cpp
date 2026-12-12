@@ -17,6 +17,28 @@ namespace bolt {
                 return c.x > 0.0 || c.y > 0.0 || c.z > 0.0;
             }
 
+            // The projected solid angle of a lobe from the draws of its lattice (narrow_lines): the
+            // reciprocal of the mean density times the density-weighted mean cosine to `axis`; 0 where
+            // no draw has a density (a lobe the law does not put anywhere: not narrow).
+            Real lobe_projected_angle(const std::vector<LineDraw>& draws, Vec3 axis) {
+                Real sum = 0.0, weighted_cosine = 0.0;
+                int count = 0;
+                const bool along = dot(axis, axis) > 0.0;
+                for (const LineDraw& d : draws) {
+                    if (!(d.density > 0.0)) {
+                        continue;
+                    }
+                    sum += d.density;
+                    weighted_cosine += d.density * (along ? std::max<Real>(0.0, dot(d.direction, axis)) : Real(1.0));
+                    ++count;
+                }
+                if (count == 0 || !(sum > 0.0)) {
+                    return 0.0;
+                }
+                const Real solid_angle = static_cast<Real>(count) / sum;
+                return solid_angle * (weighted_cosine / sum);
+            }
+
         }  // namespace
 
         LawSplit split_law(const RayPart& rays, const Handle& handle, int lines, long* drawn) {
@@ -39,19 +61,22 @@ namespace bolt {
         }
 
         std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split,
-                                   int lattice, int K, long* drawn) {
+                                   int lattice, int K, Vec3 axis, long* drawn) {
             std::uint32_t mask = 0;
             const Real square = PI / static_cast<Real>(K * K);
+            std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
             for (const int i : split.density) {
-                Real peak = 0.0;
                 for (int k = 0; k < lattice * lattice; ++k) {
-                    const LineDraw d = rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
-                    peak = std::max(peak, d.density);
+                    draws[static_cast<std::size_t>(k)] =
+                        rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
                 }
                 if (drawn != nullptr) {
                     *drawn += static_cast<long>(lattice) * lattice;
                 }
-                if (peak > 0.0 && 1.0 / peak < square && i < 32) {
+                const Real projected = lobe_projected_angle(draws, axis);
+                // (a bit mask holds 32 lines: a line of a higher index is wide, however narrow; the
+                // law's events have a handful of lines)
+                if (projected > 0.0 && projected < square && i < 32) {
                     mask |= std::uint32_t(1) << i;
                 }
             }
@@ -91,7 +116,7 @@ namespace bolt {
         }
 
         Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                                  int K, long* drawn, std::uint32_t* narrow, int* narrow_count) {
+                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
             Response r;
             if (drawn != nullptr) {
@@ -110,13 +135,12 @@ namespace bolt {
             int count = 0;
             std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
             for (const int i : split.density) {
-                Real peak = 0.0;
                 for (int k = 0; k < lattice * lattice; ++k) {
                     draws[static_cast<std::size_t>(k)] =
                         rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
-                    peak = std::max(peak, draws[static_cast<std::size_t>(k)].density);
                 }
-                const bool is_narrow = peak > 0.0 && 1.0 / peak < square && i < 32;
+                const Real projected = lobe_projected_angle(draws, axis);
+                const bool is_narrow = projected > 0.0 && projected < square && i < 32;
                 if (is_narrow) {
                     mask |= std::uint32_t(1) << i;
                     ++count;
@@ -127,7 +151,9 @@ namespace bolt {
                     }
                 }
             }
-            *narrow = mask;
+            if (narrow != nullptr) {
+                *narrow = mask;
+            }
             if (narrow_count != nullptr) {
                 *narrow_count = count;
             }
