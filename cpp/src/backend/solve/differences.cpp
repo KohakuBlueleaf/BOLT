@@ -43,11 +43,15 @@ namespace bolt {
         rep = DifferenceReport{};
         f.d_pos.assign(nE, Colour{});
         f.d_dir.assign(nE, Colour{});
-        // The mean radiance of an out-entry (by a division, as the rest light's).
+        // The mean radiance of an out-entry (by a division, as the rest light's); an entry of no
+        // measure holds no light and has radiance 0 (every division below is by a measure > 0).
         std::vector<Colour> radiance(nE);
         for (std::size_t e = 0; e < nE; ++e) {
             if (scene.faces.entry_side(static_cast<int>(e)) == SIDE_OUT) {
-                radiance[e] = quotient(f.u[e], scene.measure(static_cast<int>(e)));
+                const Real m = scene.measure(static_cast<int>(e));
+                if (m > 0.0) {
+                    radiance[e] = quotient(f.u[e], m);
+                }
             }
         }
         // D_pos of the out-entries.
@@ -125,6 +129,9 @@ namespace bolt {
                     const std::size_t ge = static_cast<std::size_t>(
                         out_global[static_cast<std::size_t>(s.rows[k])]);
                     const Real mj = scene.measure(static_cast<int>(gj));
+                    if (!(mj > 0.0)) {
+                        continue;  // a column of no measure sends no light
+                    }
                     const Colour L = quotient(f.in_field[gj], mj);
                     for (int ch = 0; ch < 3; ++ch) {
                         const Real sigma = s.vals[k][ch] * mj;
@@ -139,6 +146,9 @@ namespace bolt {
             for (const int g : out_global) {
                 const std::size_t e = static_cast<std::size_t>(g);
                 const Real m = scene.measure(g);
+                if (!(m > 0.0)) {
+                    continue;  // no measure, no light, no difference
+                }
                 Colour d{};
                 bool over = false, beyond = false;
                 for (int ch = 0; ch < 3; ++ch) {
@@ -168,6 +178,9 @@ namespace bolt {
                 continue;
             }
             const Real m = scene.measure(static_cast<int>(i));
+            if (!(m > 0.0)) {
+                continue;
+            }
             const Colour mean = quotient(f.in_field[i], m);
             Real placed = 0.0;
             for (int k = t.H.start[i]; k < t.H.start[i + 1]; ++k) {
@@ -177,6 +190,11 @@ namespace bolt {
             }
             transport_values += 2L * (t.H.start[i + 1] - t.H.start[i]);
             const Real rest = std::max(Real(0), Real(1) - placed);
+            // The shares phi of the out-entries an in-entry is handed are limited to a convex
+            // combination: where they sum above 1 (an out-entry of larger measure than the in-entry
+            // it hands to, the landing rule's rescaled column) they are divided by their sum, so
+            // that D_pos(i) and D_dir(i) never exceed what the out-entries' own differences allow.
+            const Real norm = placed > 1.0 ? Real(1) / placed : Real(1);
             const Colour laid = f.in_field[i] - f.xu[i];
             Colour rest_light{};
             if (rest > 0.0) {
@@ -187,7 +205,7 @@ namespace bolt {
             Colour pos{}, dir = rest * absolute(rest_light - mean);
             for (int k = t.H.start[i]; k < t.H.start[i + 1]; ++k) {
                 const std::size_t o = static_cast<std::size_t>(t.H.cols[static_cast<std::size_t>(k)]);
-                const Real phi = t.H.vals[static_cast<std::size_t>(k)] *
+                const Real phi = norm * t.H.vals[static_cast<std::size_t>(k)] *
                                  scene.measure(static_cast<int>(o)) / m;
                 pos = pos + phi * f.d_pos[o];
                 dir = dir + phi * (f.d_dir[o] + absolute(radiance[o] - mean));

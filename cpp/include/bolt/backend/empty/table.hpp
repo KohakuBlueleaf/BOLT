@@ -39,6 +39,16 @@ namespace bolt {
         // column is then sum_in G + sink + lost + lines = 1: such a column is booked as what it is,
         // never as sink (the sink is light that meets nothing, and the sky is laid on it).
         std::vector<Real> lines;
+        // By out-entry, empty until the landing rule has run (and where M is empty): the first
+        // moment (the same four numbers as M) that the lines the landing rule continues carry:
+        // sum over the column's values of M f / d, f the in_fine of the in-entry the value lands
+        // on and d the share the field keeps; 0 for a column the rule leaves untouched and for a
+        // column that is all lines. The rule rescales M, sink_moment and lost_moment as it
+        // rescales G, sink and lost, so for every column AFTER the landing rule
+        //   sum_e M + M_sink + M_lost + lines_moment = 0
+        // (the integral of (y - y_o) over the entry is still 0: what the field's part no longer
+        // holds, the continued lines do); before it, without the last term.
+        std::vector<std::array<Real, 4>> lines_moment;
         // By entry: how much WHERE in an out-entry the light leaves changes WHERE it lands (the
         // receiver's unevenness s2 of ray_share.hpp, for an out-entry on an exposed part; 0
         // elsewhere): the dispersion across the position lattice of the piece of where its

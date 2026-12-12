@@ -108,6 +108,21 @@ namespace bolt {
         };
         const BuildCounts& built() const { return built_; }
 
+        // The channels refer to the carrier and the scene by address. When these were MOVED (a
+        // carrier and channels made before the cells and the scene went into the frame's registry:
+        // the cells' vector and the scene's vectors keep their buffers, the objects change place)
+        // this makes them refer to the new places. `stands_on_entries(scene)` says whether the
+        // channels were made from the same entries' buffer as the scene given (and
+        // Carrier::stands_on(cells) the same of the cells; a copy is not the same): rebind is valid
+        // only then.
+        void rebind(const Carrier& carrier, const AssembledScene& scene) {
+            carrier_ = &carrier;
+            scene_ = &scene;
+        }
+        bool stands_on_entries(const AssembledScene& scene) const {
+            return entries_data_ == scene.cell_entries.data();
+        }
+
         // What is stored: the bundles (out-entries) and the listed faces in all.
         long bundles() const { return bundles_; }
         long listed_faces() const { return static_cast<long>(faces_.size()); }
@@ -134,8 +149,11 @@ namespace bolt {
                                                     face)];
         }
 
-        const Carrier& carrier_;
-        const AssembledScene& scene_;
+        // The carrier and the scene the channels were made from, by address (rebind moves them).
+        const Carrier* carrier_;
+        const AssembledScene* scene_;
+        // The first of scene.cell_entries when made: the locators hold the entries by address.
+        const CellEntries* entries_data_;
         std::vector<std::unique_ptr<EntryLocator>> locators_;
         // The faces' planes in the world, by cell then face.
         std::vector<int> plane_first_;

@@ -2063,6 +2063,7 @@ int main(int argc, char** argv) {
     p("+ taken", fl.taken);
     p("+ sink", fl.sink);
     p("+ lost in transport", fl.lost_in_transport);
+    p("+ to lines", fl.to_lines);
     p("+ residual", fl.residual);
     p("+ lost by lines", fl.lost_by_lines);
     const LampLedger& tl = tally.ledger;

@@ -46,6 +46,19 @@ namespace bolt {
         explicit Carrier(std::vector<const UnifiedCell*> cells);
 
         int count() const { return static_cast<int>(cells_.size()); }
+        // Whether the carrier holds exactly the cells of `v`, by address (a vector moved keeps its
+        // buffer: a carrier made on the cells before they were moved into the frame still stands).
+        bool stands_on(const std::vector<UnifiedCell>& v) const {
+            if (v.size() != cells_.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                if (cells_[i] != &v[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
         const UnifiedCell& cell(int i) const {
             return *cells_[static_cast<std::size_t>(i)];
         }

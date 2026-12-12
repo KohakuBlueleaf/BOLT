@@ -32,6 +32,22 @@ namespace bolt {
         }
 
 
+        // The solve's ledger (channel means): what was put in against every term the residual takes
+        // out, so that the balance a reader sees closes: put in = correction + absorbed + cut + lost in
+        // cells + taken + sink + lost in transport + to lines + lost by lines + residual.
+        std::string ledger_text(const FieldLedger& l) {
+            const auto mean = [](const Colour& c) { return static_cast<double>((c.x + c.y + c.z) / 3.0); };
+            char text[420];
+            std::snprintf(text, sizeof text,
+                          "ledger (channel mean): put in %.6g = correction %.4g + absorbed %.4g + cut %.4g + "
+                          "lost in cells %.4g + taken %.4g + sink %.4g + lost in transport %.4g + to lines %.4g + "
+                          "lost by lines %.4g + residual %.3e",
+                          mean(l.S) + mean(l.laid_in), mean(l.correction), mean(l.absorbed), mean(l.cut),
+                          mean(l.lost_in_cell), mean(l.taken), mean(l.sink), mean(l.lost_in_transport),
+                          mean(l.to_lines), mean(l.lost_by_lines), mean(l.residual));
+            return text;
+        }
+
         using Clock = std::chrono::steady_clock;
 
         Real seconds_since(Clock::time_point t0) {
@@ -217,6 +233,24 @@ namespace bolt {
             costs.push_back(cost);
         }
 
+        // The channels' row of the cost table (settled), made in `seconds`.
+        StageCost channels_row_of(const Channels& channels, Real seconds) {
+            StageCost made;
+            made.name = "channels";
+            made.entries = static_cast<long>(channels.bundles());
+            made.seconds = seconds;
+            const Channels::BuildCounts& b = channels.built();
+            made.geometric = {{"piece-face pairs", static_cast<OpCount>(b.pairs)},
+                              {"cone tests", static_cast<OpCount>(b.cone_tests)},
+                              {"blocker tests", static_cast<OpCount>(b.blocker_tests)}};
+            made.stored = {{"listed faces", static_cast<OpCount>(channels.listed_faces())}};
+            made.note = "bundles " + std::to_string(channels.bundles()) + ", of them with a list " +
+                        std::to_string(b.listed) + "; pieces " + std::to_string(b.pieces) +
+                        ", candidates " + std::to_string(b.candidates);
+            settle_cost(made);
+            return made;
+        }
+
         // The carrier and the channels of the cells and the scene in the registry, made ONCE
         // (the landing rule of prepare_operators and the stages read these), their products; the
         // channels' row of the cost table is returned (settled).
@@ -234,20 +268,7 @@ namespace bolt {
             const auto t_channels = Clock::now();
             const Channels& channels = r.products.make<Channels>(
                 product::CHANNELS, Channels(carrier, r.scene()), "frame");
-            StageCost made;
-            made.name = "channels";
-            made.entries = static_cast<long>(channels.bundles());
-            made.seconds = seconds_since(t_channels);
-            const Channels::BuildCounts& b = channels.built();
-            made.geometric = {{"piece-face pairs", static_cast<OpCount>(b.pairs)},
-                              {"cone tests", static_cast<OpCount>(b.cone_tests)},
-                              {"blocker tests", static_cast<OpCount>(b.blocker_tests)}};
-            made.stored = {{"listed faces", static_cast<OpCount>(channels.listed_faces())}};
-            made.note = "bundles " + std::to_string(channels.bundles()) + ", of them with a list " +
-                        std::to_string(b.listed) + "; pieces " + std::to_string(b.pieces) +
-                        ", candidates " + std::to_string(b.candidates);
-            settle_cost(made);
-            return made;
+            return channels_row_of(channels, seconds_since(t_channels));
         }
 
         // From the bound cells, scene and operators in the registry to the result.
@@ -344,6 +365,7 @@ namespace bolt {
                 // The four blocks of the definition, the flux through each at the solution and its share of
                 // the four's sum: a block that is zero is seen at once.
                 loop.note += ", " + blocks_text("blocks (flux)", solution);
+                loop.note += ", " + ledger_text(solution.ledger);
             }
             loop.note += std::string(", structurally dark ") + std::to_string(solution.dark_entries) + " entries and " +
                         std::to_string(solution.dark_private) + " private unknowns";
@@ -507,8 +529,22 @@ namespace bolt {
         r.emitter_report = refine_emitter_points(bound, counts.emitter);
         r.costs.push_back(assembly_row(scene, 0.0));
         r.costs.push_back(builder_row(operators, 0.0));
+        // The carrier and the channels the caller's prepare_operators made for its landing rule
+        // (Operators::carrier, ::channels) are the frame's own: they were made on the cells' and the
+        // entries' buffers, which the moves keep, and only the objects changed place. Taken when
+        // they stand on these cells and this scene, else the frame makes its own (run_from_bound).
+        std::shared_ptr<Carrier> given_carrier = std::move(operators.carrier);
+        std::shared_ptr<Channels> given_channels = std::move(operators.channels);
         r.products.make<AssembledScene>(product::SCENE, std::move(scene), "frame");
         r.products.make<Operators>(product::OPERATORS, std::move(operators), "frame");
+        if (given_carrier && given_channels && given_carrier->stands_on(bound) &&
+            given_channels->stands_on_entries(r.scene())) {
+            Carrier& carrier = r.products.make<Carrier>(product::CARRIER, std::move(*given_carrier), "frame");
+            Channels& channels =
+                r.products.make<Channels>(product::CHANNELS, std::move(*given_channels), "frame");
+            channels.rebind(carrier, r.scene());
+            r.costs.push_back(channels_row_of(channels, 0.0));
+        }
         run_from_bound(r, counts, stages, order);
         r.seconds = seconds_since(t_all);
         return r;

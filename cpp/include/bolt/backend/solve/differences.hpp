@@ -91,7 +91,9 @@ namespace bolt {
     // laid: the sink's light); then
     //     D_pos(i) = sum phi_o D_pos(o)
     //     D_dir(i) = sum phi_o (D_dir(o) + |L_o - Lbar_i|) + rest |L_rest - Lbar_i|
-    // with Lbar_i = in_field_i / measure_i.
+    // with Lbar_i = in_field_i / measure_i. The shares phi_o are those of a convex combination: where
+    // they sum above 1 they are divided by their sum (the rest is then 0). An entry of no measure holds
+    // no light: its radiance and its differences are 0 and no division is made by it.
     // The scatter of the estimate (D_scatter) is not made here.
     //
     // WITH A RELATION (relation.hpp): a chosen cell's KEPT blocks are not applied (their

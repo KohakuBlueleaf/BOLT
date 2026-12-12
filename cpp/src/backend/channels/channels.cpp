@@ -97,7 +97,7 @@ namespace bolt {
     }  // namespace
 
     Channels::Channels(const Carrier& carrier, const AssembledScene& scene)
-        : carrier_(carrier), scene_(scene) {
+        : carrier_(&carrier), scene_(&scene), entries_data_(scene.cell_entries.data()) {
         const std::size_t cells = static_cast<std::size_t>(carrier.count());
         locators_.resize(cells);
         plane_first_.assign(cells + 1, 0);
@@ -161,7 +161,7 @@ namespace bolt {
         //      wholly behind that plane is then never first and is dropped.
         // Every test errs on the side of keeping a face (numerics().channel_pad).
         const Real pad = numerics().channel_pad;
-        const Interface& faces = scene_.faces;
+        const Interface& faces = scene_->faces;
         struct FaceInfo {
             int cell = 0, face = 0;
             std::vector<Vec3> verts;
@@ -169,8 +169,8 @@ namespace bolt {
         };
         std::vector<FaceInfo> all;
         std::map<int, std::vector<Box>> boxes;
-        for (int c = 0; c < carrier_.count(); ++c) {
-            const UnifiedCell& cell = carrier_.cell(c);
+        for (int c = 0; c < carrier_->count(); ++c) {
+            const UnifiedCell& cell = carrier_->cell(c);
             if (!cell.geometry.has_region()) {
                 continue;
             }
@@ -206,8 +206,8 @@ namespace bolt {
             if (faces.parts[static_cast<std::size_t>(P.part)].shared) {
                 continue;
             }
-            const int u = scene_.cell_of_face_cell[static_cast<std::size_t>(P.cell)];
-            const UnifiedCell& cell = carrier_.cell(u);
+            const int u = scene_->cell_of_face_cell[static_cast<std::size_t>(P.cell)];
+            const UnifiedCell& cell = carrier_->cell(u);
             const FaceGeometry& fg = cell.geometry.faces[static_cast<std::size_t>(P.face)];
             const Frame fr = fg.frame();
             const Vec3 T[3] = {cell.placement.to_world_direction(fr.t1),
@@ -294,7 +294,7 @@ namespace bolt {
                 for (std::size_t a = 0; a < C.size(); ++a) {
                     n_blocker += 1;
                     const FaceInfo& G = all[cands[C[a]].index];
-                    const UnifiedCell& gc = carrier_.cell(G.cell);
+                    const UnifiedCell& gc = carrier_->cell(G.cell);
                     const FaceGeometry& gf = gc.geometry.faces[static_cast<std::size_t>(G.face)];
                     bool total = true;
                     for (const Vec3& g : gens) {
@@ -371,24 +371,24 @@ namespace bolt {
         }
         bool out = false;
         const int e = locators_[c]->find(
-            face, st, carrier_.cell(cell).placement.to_local_direction(direction), &out);
+            face, st, carrier_->cell(cell).placement.to_local_direction(direction), &out);
         if (e < 0 || !out) {
             return -1;
         }
-        return scene_.numbering.out_global[c][static_cast<std::size_t>(e)];
+        return scene_->numbering.out_global[c][static_cast<std::size_t>(e)];
     }
 
     NextCell Channels::live(const Leaving& line, ChannelCounts* counts) const {
         ChannelCounts scratch;
         long* tested = &(counts ? counts : &scratch)->live_faces_tested;
         if (line.cell >= 0) {
-            const Across x = carrier_.across(line.cell, line.face, line.point, line.key, tested);
+            const Across x = carrier_->across(line.cell, line.face, line.point, line.key, tested);
             if (x.cell >= 0) {
                 return {x.cell, x.face, x.st, line.point, 0.0};
             }
         }
         CarrierHit h;
-        if (!carrier_.first_region(line.point, line.direction, line.cell, line.key, &h,
+        if (!carrier_->first_region(line.point, line.direction, line.cell, line.key, &h,
                                    tested)) {
             return {};
         }
@@ -409,7 +409,7 @@ namespace bolt {
             // The twin: the line leaves one cell and enters the other at the same point.
             n.shared += 1;
             const int c = twin_[g].first, f = twin_[g].second;
-            const UnifiedCell& cell = carrier_.cell(c);
+            const UnifiedCell& cell = carrier_->cell(c);
             return {c, f,
                     cell.geometry.faces[static_cast<std::size_t>(f)].coords(
                         cell.placement.to_local(line.point)),
@@ -438,7 +438,7 @@ namespace bolt {
             if (!(t >= 0.0) || t > best) {
                 continue;
             }
-            const UnifiedCell& cell = carrier_.cell(it->first);
+            const UnifiedCell& cell = carrier_->cell(it->first);
             const FaceGeometry& g_face = cell.geometry.faces[static_cast<std::size_t>(it->second)];
             const Vec3 point = line.point + t * line.direction;
             const Vec2 st = g_face.coords(cell.placement.to_local(point));

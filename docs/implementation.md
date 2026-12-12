@@ -1044,13 +1044,19 @@ stages, the relation's stage 0 and the tally's label. The field of the out-entry
 not continued, so its column of the transport is the landing of those: `T'[in <- E] = T (1 - f(in)) / d`,
 `d = sum T (1 - f) + (1 - sum T)+` (what the field keeps: what lands on content that is not fine, and what lands
 nowhere, summed directly, never made as `1 - S` with `S = sum T f`, which loses its digits as `S` goes to 1), the sink,
-the lost and the table's first moments scaled by the same `d`: so every kept value is a part of `d`, every scaled value
+the lost and the table's first moments scaled by the same `d` (after it a column's moments add to zero only with the
+moment the continued lines carry, `Table::lines_moment = sum M f / d`: `sum M' + M_sink' + M_lost' + lines_moment = 0`): so every kept value is a part of `d`, every scaled value
 lies in `[0, 1]` and the column still sums to 1. A column with `d` at rounding has no field part to rescale: all its
 light lands on fine content and goes on as lines; it carries no field and no sink and is booked as what it is
 (`table.lines`, `Transport::lines`, `FieldLedger::to_lines`, taken out of the residual like the sink), the sky is not
 laid on it. All of it is made in the hand-over and the table themselves, BEFORE the receivers' spreads and the ray
 shares, which are made from the transport as the rule leaves it (the transport the solve applies), not from the
-one it started from. An in-entry with `in_fine` 1 receives no field. Each line's whole weight goes to the field of the out-entry or on as a ray, never both, never neither: the
+one it started from. An in-entry with `in_fine` 1 receives no field. The carrier and the channels the rule steps with are the frame's: where the caller binds the cells
+itself (`run_frame_bound`) the rule makes them once, keeps them in the operators (`Operators::carrier`, `::channels`)
+and the frame takes them as its own products (`Channels::rebind`: the cells' and the scene's buffers keep their
+places when the vector and the scene are moved, only the objects change place), so the pair is made once there too.
+The solve's note prints the ledger (`ledger_text`): put in = correction + absorbed + cut + lost in cells + taken + sink
++ lost in transport + to lines + lost by lines + residual. Each line's whole weight goes to the field of the out-entry or on as a ray, never both, never neither: the
 ledgers close as before. ALL_FIELD and ALL_RAYS, and every scene with no `in_fine` anywhere, are unchanged. NOT in
 this rule: what a cell does to the pattern of light that left fine content (the board's own reflection, handed back
 by the wall in place), and a wall piece that straddles the fine content's outline (its in-field is the average over
@@ -1605,7 +1611,9 @@ and nothing of what a cell is made of.
   side's laid light, radiance `laid / (rest nu_i)`, 0 where nothing is laid), so `D_pos(i)
   = sum phi D_pos(o)` and `D_dir(i) = sum phi (D_dir(o) + |L_o - Lbar_i|) + rest |L_rest -
   Lbar_i|`, `Lbar_i` the in-field `in_field_i / nu_i`. Laid light on an entry with no rest
-  of measure is in `Lbar_i` and in no light (counted).
+  of measure is in `Lbar_i` and in no light (counted). The shares `phi` are those of a convex combination (where they sum above 1 they are
+  divided by their sum), and an entry of no measure holds no light: its differences are 0 and nothing
+  divides by it.
 - **Where the specification was silent.** Callbacks are serial; `in_field` includes
   `laid_in` and `xu` does not; a cell with a
   region and neither `express` nor a ray part is refused (a cell with no operator is a

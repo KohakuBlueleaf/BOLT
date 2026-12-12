@@ -12,7 +12,6 @@
 #include <omp.h>
 #include <limits>
 #include <map>
-#include <optional>
 #include <tuple>
 #include <stdexcept>
 #include <string>
@@ -209,21 +208,21 @@ namespace bolt {
                     scene.table.G.vals[k] * ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
             }
             // The exits: where each line of a column that can reach fine content lands.
-            std::optional<Carrier> own_carrier;
-            std::optional<Channels> own_channels;
+            // Made here only when none was given; then kept in the operators (ops.carrier,
+            // ops.channels) for a frame that binds these cells itself.
             const Carrier* carrier = given_carrier;
             if (!carrier) {
                 std::vector<const UnifiedCell*> pointers;
                 for (const UnifiedCell& c : cells) {
                     pointers.push_back(&c);
                 }
-                own_carrier.emplace(pointers);
-                carrier = &*own_carrier;
+                ops.carrier = std::make_shared<Carrier>(pointers);
+                carrier = ops.carrier.get();
             }
             const Channels* channels = given_channels;
             if (!channels) {
-                own_channels.emplace(*carrier, scene);
-                channels = &*own_channels;
+                ops.channels = std::make_shared<Channels>(*carrier, scene);
+                channels = ops.channels.get();
             }
             const Lander landing(*carrier, scene, *channels);
             ops.exit_fine.assign(cells.size(), {});
@@ -308,6 +307,22 @@ namespace bolt {
                     }
                 }
             };
+            // The first moment the continued lines carry (Table::lines_moment), from M before it is
+            // rescaled: sum M f / d per column, so that the column's moments still add to zero.
+            scene.table.lines_moment.assign(scene.table.M.size() == scene.table.G.vals.size() ? n : 0,
+                                            std::array<Real, 4>{});
+            if (!scene.table.lines_moment.empty()) {
+                for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
+                    const std::size_t col = static_cast<std::size_t>(scene.table.G.cols[k]);
+                    if (!(reach[col] > 0.0) || all_lines[col]) {
+                        continue;
+                    }
+                    const Real f = ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
+                    for (std::size_t i = 0; i < 4; ++i) {
+                        scene.table.lines_moment[col][i] += scene.table.M[k][i] * f / denominator[col];
+                    }
+                }
+            }
             scale(scene.handover, nullptr);
             scale(scene.table.G, &scene.table.M);
             if (scene.table.lines.size() != n) {

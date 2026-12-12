@@ -61,6 +61,12 @@ namespace bolt {
         // that face and `spread` of what receives the light; for a cell the builder did not make,
         // ray_share with no beam).
         ShareTable shares;
+        // The carrier and the channels the landing rule made for itself (when prepare_operators was
+        // given none), kept so that a frame that binds the cells itself (run_frame_bound) takes them
+        // as its own instead of making a second pair; null when none were made or the rule did not
+        // run. Made on the cells' and the scene's buffers: see Channels::rebind.
+        std::shared_ptr<Carrier> carrier;
+        std::shared_ptr<Channels> channels;
         // The framework's builder: cells it built, cells that took a built part from
         // the cache, lines it walked (misses only).
         long builds = 0, cache_hits = 0, lines = 0;
