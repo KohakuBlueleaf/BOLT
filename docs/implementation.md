@@ -288,6 +288,10 @@ send one mean from every point of it. So:
   the foot is three pieces: the part facing one side of the box, the part facing the other,
   and the corner that faces neither.
 The rule is a statement about cells and faces and holds whichever way the scene is turned.
+Where the cut stretch begins and ends (from the first contact to the last along a touching plane, and
+which planes count) is a choice of where the bins lie, which the mathematics leaves free: a cut
+changes only what an entry cannot hold (formulation 9.2, (COV): it makes the receiving response
+uniform inside a piece where the content changes across the plane), never what is solved.
 
 **M3. A part shared by two cells has ONE set of pieces.** Each piece is one connected component
 of (a grid cell of `c`'s face) and (a grid cell of `c'`'s face) and the part's open support, cut
@@ -1233,6 +1237,10 @@ The plain iteration stays in the check as the reference and nowhere else.
 The solve knows more about the light in an entry than its mean: an operator's row says which
 lights the entry is made of. This is made once after the loop, from the solved `u` and the
 operators' own rows, and stored an entry and a channel, as radiances; the read looks it up.
+`D_pos` and `D_dir` are first-order ESTIMATES of the size of the one error of the field (formulation
+9.2, (COV): the covariance, inside an entry, of the light with what receives it), taken from the
+differences the solved values themselves show; they are not bounds (at a jump of the light inside an
+entry the true difference is not seen by its neighbours), and nothing in the solve is decided by them.
 
 - **In direction, `D_dir`.** An out-entry `e` of a cell holds `u_e = sum_j P[e,j] xu_j +
   (scattered part)`, where `P` is the cell's passage (`F0`; for the empty space its table
