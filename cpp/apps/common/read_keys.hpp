@@ -37,7 +37,7 @@ namespace bolt::setup {
 
     inline std::string text_of_real(Real v) {
         char buffer[32];
-        std::snprintf(buffer, sizeof buffer, "%g", static_cast<double>(v));
+        std::snprintf(buffer, sizeof buffer, "%g", v);
         return buffer;
     }
 
@@ -138,13 +138,13 @@ namespace bolt::setup {
         return true;
     }
 
-    inline bool parse_real(const std::string& s, double* out) {
+    inline bool parse_real(const std::string& s, Real* out) {
         if (s.empty()) {
             return false;
         }
         char* end = nullptr;
         errno = 0;
-        const double v = std::strtod(s.c_str(), &end);
+        const Real v = static_cast<Real>(std::strtod(s.c_str(), &end));
         if (errno != 0 || end != s.c_str() + s.size()) {
             return false;
         }
@@ -185,7 +185,7 @@ namespace bolt::setup {
             return it == keys.end() ? info(k).value : it->second;
         }
         long key(const char* k) const { return std::atol(text(k).c_str()); }
-        double real(const char* k) const { return std::atof(text(k).c_str()); }
+        Real real(const char* k) const { return static_cast<Real>(std::atof(text(k).c_str())); }
         std::string word(const char* k) const { return text(k); }
         bool given(const char* k) const { return keys.count(k) != 0; }
 
@@ -238,7 +238,7 @@ namespace bolt::setup {
                 found = i.name == given.first ? &i : found;
             }
             long iv = 0;
-            double rv = 0.0;
+            Real rv = 0.0;
             if (found == nullptr) {
                 std::fprintf(err, "unknown key '%s'\n", given.first.c_str());
                 print_usage(err, program, arguments, rk.table);

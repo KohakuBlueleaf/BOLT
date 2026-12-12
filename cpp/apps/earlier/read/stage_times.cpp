@@ -21,8 +21,8 @@ namespace {
 
     using Clock = std::chrono::steady_clock;
 
-    double since(Clock::time_point t0) {
-        return std::chrono::duration<double>(Clock::now() - t0).count();
+    Real since(Clock::time_point t0) {
+        return std::chrono::duration<Real>(Clock::now() - t0).count();
     }
 
     // The world's tracer with a count of its segments (the continuation and the shadow
@@ -80,14 +80,14 @@ static int run(int argc, char** argv) {
     t = Clock::now();
     const Counting counting{world};
     const Rendering r = render(counting, scene.camera, std::atoi(argv[4]));
-    const double secs = since(t);
+    const Real secs = since(t);
     guard::flush();
-    const double segments = static_cast<double>(counting.segments.load());
-    const double tests = static_cast<double>(guard::inside() + guard::outside());
+    const Real segments = static_cast<Real>(counting.segments.load());
+    const Real tests = static_cast<Real>(guard::inside() + guard::outside());
     std::printf("walk             %8.2f s  %.0f segments, %.0f segments/s, %.1f primitive "
                 "tests a segment (%.0f in cells)\n",
                 secs, segments, segments / secs, tests / segments,
-                static_cast<double>(guard::inside()));
+                static_cast<Real>(guard::inside()));
     return r.width > 0 ? 0 : 1;
 }
 

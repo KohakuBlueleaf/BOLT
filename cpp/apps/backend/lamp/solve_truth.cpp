@@ -578,7 +578,7 @@ static int run(int argc, char** argv) {
     // elapsed seconds and the process's cpu seconds (a run that dies of memory says where).
     const auto stage_line = [&t_program](const char* what) {
         std::printf("stage begins: %s (%.1f s into the program, process cpu %.1f s)\n", what,
-                    seconds_since(t_program), static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
+                    seconds_since(t_program), static_cast<Real>(std::clock()) / CLOCKS_PER_SEC);
         std::fflush(stdout);
     };
     std::vector<UnifiedCell> cells;
@@ -711,12 +711,12 @@ static int run(int argc, char** argv) {
     fc.storage.tolerance = keys.count("tol") ? static_cast<Real>(std::atof(keys["tol"].c_str())) : Real(0);
     fc.on_begin = [t_frame = Clock::now()](const std::string& stage) {
         std::printf("stage begins: %s (%.1f s into the frame, process cpu %.1f s)\n", stage.c_str(), seconds_since(t_frame),
-                    static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
+                    static_cast<Real>(std::clock()) / CLOCKS_PER_SEC);
         std::fflush(stdout);
     };
     stage_line("the frame");
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
-    std::printf("frame ends: process cpu %.1f s\n", static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
+    std::printf("frame ends: process cpu %.1f s\n", static_cast<Real>(std::clock()) / CLOCKS_PER_SEC);
     print_cost_table(stdout, frame);
     {
         // The formula kind's own ledger (the cost table's builder row has its lines, segments and
@@ -728,7 +728,7 @@ static int run(int argc, char** argv) {
                     "entries' own by at most %.4f (mean over cells %.4f); arrivals the law was asked at %ld, its lines no square holds %ld, B's non-zeros %ld; %.2f s\n",
                     fl.cells, fl.patches, fl.fragments, fl.lines, fl.crossings, fl.segments, fl.unplaced,
                     fl.sx_values, fl.sz_values, fl.ex_values, fl.ez_values, fl.stored_values, fl.measure_gap_max,
-                    fl.cells > 0 ? fl.measure_gap_sum / static_cast<double>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
+                    fl.cells > 0 ? fl.measure_gap_sum / static_cast<Real>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
         std::printf("formula moments: %ld first-moment values kept; largest energy residual of an element's moments %.3e\n",
                     fl.moment_values, fl.moment_residual);
         std::printf("formula balance: the most sweeps a cell took %d (the stop is the residual's decrease), the largest row residual of the kept candidates against the exact measure %.3e before and %.3e after (weighted by the measure %.3e), the edge factors %.4f to %.4f, elements with no line: %ld entries, %ld patch states; %ld states no in-entry line reached made lines of their own; cells by the end of the sweeps: %ld within rounding, %ld settled, %ld flat, %ld at the sweeps' limit, %ld not decreasing; %ld sliver fragments of a surface in a face dropped (no state); support components %ld (%ld kept the raw table, %ld proven to have no exact scaling); QUADRATURE LOSS %.3e of the measure %.3e (%.3e), the largest share of one element's measure %.3e; MATERIAL (per unit of arrival weight %.3e): lattice excess %.3e, shortfall %.3e (a diagnostic, not light), quadrature loss %.3e, worst column of B_x %.6f and B_z %.6f, largest branches + budgets %.6f, largest MIXED share of an in-entry %.6f\n",
@@ -833,8 +833,8 @@ static int run(int argc, char** argv) {
                 }
             }
             std::printf("NON-FINITE number at stage '%s': %s, %s %zu of cell %d (%g %g %g); the program stops here\n", stage,
-                        vector_name, kind, k, cell, static_cast<double>(v[k].x), static_cast<double>(v[k].y),
-                        static_cast<double>(v[k].z));
+                        vector_name, kind, k, cell, v[k].x, v[k].y,
+                        v[k].z);
             std::fflush(stdout);
             return;
         }
@@ -1091,7 +1091,7 @@ static int run(int argc, char** argv) {
     if (num.unknown_count > num.entry_count) {
         std::printf("(b) the cells' private unknowns solved with each cell's operator on the tally's in-flux, the relation "
                     "applied: %d iterations, last relative change %.3g%s; with the second relation %d iterations\n",
-                    private_iterations, static_cast<double>(private_change),
+                    private_iterations, private_change,
                     private_change > numerics().solve_stop ? " (NOT converged: row (b) gives no number for such a cell)" : "",
                     private_iterations2);
     }

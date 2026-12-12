@@ -64,7 +64,7 @@ namespace bolt::setup {
         int events = 0, steps = 0;
         std::uint64_t stream = 0;
         std::string effective;
-        double frame_seconds = 0.0;
+        Real frame_seconds = 0.0;
 
         const Carrier& carrier() const { return solved ? frame->carrier() : *bare_carrier; }
         std::string cell_name(std::size_t c) const {

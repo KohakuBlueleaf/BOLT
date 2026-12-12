@@ -32,9 +32,9 @@ namespace {
         Real response(const PathEvent& at, Vec3 toward) const {
             return tr.response(at, toward);
         }
-        LightPoint light(double u, Vec2 uv, Vec3 x) const { return tr.light(u, uv, x); }
+        LightPoint light(Real u, Vec2 uv, Vec3 x) const { return tr.light(u, uv, x); }
         int cut() const { return tr.cut(); }
-        double total_light_area() const { return tr.total_light_area(); }
+        Real total_light_area() const { return tr.total_light_area(); }
         bool is(const PathEvent& e, const LightPoint& l) const { return tr.is(e, l); }
         Colour environment() const { return tr.environment(); }
     };
@@ -56,14 +56,14 @@ static int run(int argc, char** argv) {
     const Counting counting{control};
     const auto t0 = std::chrono::steady_clock::now();
     const Rendering r = render(counting, scene.camera, samples);
-    const double secs =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    const double pixels = static_cast<double>(r.width) * r.height;
-    const double shadow = static_cast<double>(r.stats.shadow_rays) / pixels;
+    const Real secs =
+        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const Real pixels = static_cast<Real>(r.width) * r.height;
+    const Real shadow = static_cast<Real>(r.stats.shadow_rays) / pixels;
     std::printf("control %s %dx%d %d spp: a pixel %.1f segments (%.1f of them shadow rays); "
                 "%.1f s\n",
                 scene.name.c_str(), r.width, r.height, samples,
-                static_cast<double>(counting.segments.load()) / pixels, shadow, secs);
+                static_cast<Real>(counting.segments.load()) / pixels, shadow, secs);
     return 0;
 }
 

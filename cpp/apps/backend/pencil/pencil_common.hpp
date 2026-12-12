@@ -14,6 +14,7 @@
 
 #include "bolt/backend/pencil/visibility_map.hpp"
 #include "bolt/core/keyed.hpp"
+#include "../../common/camera_key.hpp"
 #include "bolt/io/npy.hpp"
 
 namespace bolt {
@@ -55,9 +56,9 @@ namespace bolt {
             if (it == keys.end()) {
                 return false;
             }
-            double x = 0, y = 0, z = 0;
-            std::sscanf(it->second.c_str(), "%lf,%lf,%lf", &x, &y, &z);
-            *out = {static_cast<Real>(x), static_cast<Real>(y), static_cast<Real>(z)};
+            Real v[3] = {0, 0, 0};
+            parse_numbers(it->second.c_str(), v, 3);
+            *out = {v[0], v[1], v[2]};
             return true;
         }
     };

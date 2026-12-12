@@ -34,6 +34,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 
+#include "../../common/accum.hpp"
 #include "../../common/read_frame.hpp"
 
 using namespace bolt;
@@ -53,10 +54,10 @@ namespace {
         long long raster_space = 0, raster_pixel = 0;
         long long lookups_space = 0, lookups_pixel = 0;
         long long lines_space = 0, lines_pixel = 0;
-        double seconds = 0.0;
+        Real seconds = 0.0;
         // The forms' counts a pixel: the gather's (nodes cut, undecided, sub-lines sent, finer look-ups) and the
         // direct term's (bins summed, cut, undecided, lines sent).
-        double gather_form[4] = {0.0, 0.0, 0.0, 0.0}, direct_form[4] = {0.0, 0.0, 0.0, 0.0};
+        Real gather_form[4] = {0.0, 0.0, 0.0, 0.0}, direct_form[4] = {0.0, 0.0, 0.0, 0.0};
     };
 
     // The look-ups of a read's stats, as the cost table books them (a field read of an in-entry, a table or a row,
@@ -139,7 +140,7 @@ namespace {
                           static_cast<int>(sk.key("reps")),
                           sk.word("cammap") == "lines" ? PencilMode::LINES : PencilMode::RASTER);
         Made m;
-        m.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        m.seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         m.mean = pic.mean;
         ReadCost cost;
         cost.stats = pic.stats;
@@ -155,7 +156,7 @@ namespace {
         m.lookups_pixel = lookups_of(cost.stats);
         m.lines_space = lines_of(cost.built);
         m.lines_pixel = static_cast<long long>(pic.lines) + lines_of(cost.stats);
-        const double pixels = static_cast<double>(cost.pixels);
+        const Accum pixels = static_cast<Accum>(cost.pixels);
         m.gather_form[0] = cost.stats.gather_cut / pixels;
         m.gather_form[1] = cost.stats.gather_undecided / pixels;
         m.gather_form[2] = cost.stats.gather_sub_lines / pixels;
@@ -174,7 +175,7 @@ namespace {
     }
 
     struct Errors {
-        double mean_ratio = 0.0, rms = 0.0, rms_low = 0.0, worst_low = 0.0;
+        Accum mean_ratio = 0.0, rms = 0.0, rms_low = 0.0, worst_low = 0.0;
     };
 
     // The errors of a picture against the reference in the region, on the sum of the channels: the ratio of the
@@ -185,29 +186,29 @@ namespace {
     Errors errors_of(const std::vector<Real>& a, const std::vector<Real>& r, int width, const PixelBox& box) {
         Errors out;
         const int w = box.x1 - box.x0, h = box.y1 - box.y0;
-        double sum_a = 0.0, sum_r = 0.0;
-        std::vector<double> diff(static_cast<std::size_t>(w) * h);
+        Accum sum_a = 0.0, sum_r = 0.0;
+        std::vector<Accum> diff(static_cast<std::size_t>(w) * h);
         for (int j = 0; j < h; ++j) {
             for (int i = 0; i < w; ++i) {
                 const std::size_t p = static_cast<std::size_t>(box.y0 + j) * width + (box.x0 + i);
-                const double x = total(a, p), y = total(r, p);
+                const Accum x = total(a, p), y = total(r, p);
                 sum_a += x;
                 sum_r += y;
                 diff[static_cast<std::size_t>(j) * w + i] = x - y;
             }
         }
-        const double count = static_cast<double>(w) * h;
-        const double scale = sum_r / count;
+        const Accum count = static_cast<Accum>(w) * h;
+        const Accum scale = sum_r / count;
         out.mean_ratio = sum_r != 0.0 ? sum_a / sum_r : 0.0;
         if (!(scale > 0.0)) {
             return out;
         }
-        double sq = 0.0, sq_low = 0.0;
+        Accum sq = 0.0, sq_low = 0.0;
         for (int j = 0; j < h; ++j) {
             for (int i = 0; i < w; ++i) {
-                const double d = diff[static_cast<std::size_t>(j) * w + i] / scale;
+                const Accum d = diff[static_cast<std::size_t>(j) * w + i] / scale;
                 sq += d * d;
-                double window = 0.0;
+                Accum window = 0.0;
                 int taken = 0;
                 for (int v = std::max(0, j - 2); v < std::min(h, j + 2); ++v) {
                     for (int u = std::max(0, i - 2); u < std::min(w, i + 2); ++u) {
@@ -215,7 +216,7 @@ namespace {
                         ++taken;
                     }
                 }
-                const double low = window / taken / scale;
+                const Accum low = window / taken / scale;
                 sq_low += low * low;
                 out.worst_low = std::max(out.worst_low, std::fabs(low));
             }

@@ -247,11 +247,11 @@ namespace {
                         "(%.0f times): %ld beyond, %.3f, %.3g  (beyond: sum - 1 > se x error of "
                         "its own lines + rounding x its lines)\n",
                         indent, "column_sums_sampled", holds ? "ok" : "ABOVE 1", v.base.lines,
-                        v.base.beyond, v.base.count, static_cast<double>(v.base.worst_z),
-                        static_cast<double>(v.base.rounding), v.fine.lines, 
-                        static_cast<double>(v.fine.lines) / static_cast<double>(v.base.lines),
-                        v.fine.beyond, static_cast<double>(v.fine.worst_z),
-                        static_cast<double>(v.fine.rounding));
+                        v.base.beyond, v.base.count, v.base.worst_z,
+                        v.base.rounding, v.fine.lines, 
+                        static_cast<Real>(v.fine.lines) / static_cast<Real>(v.base.lines),
+                        v.fine.beyond, v.fine.worst_z,
+                        v.fine.rounding);
         }
     }
     bool legal_all(const Run& r) {
@@ -300,7 +300,7 @@ int main(int argc, char** argv) {
                                             : walk_cut(largest_albedo(*scene));
     std::printf("counts: n %d, K %d, assembly m %d s %d, builder lp %d ld %d cut %d "
                 "events, standard errors %g\n",
-                n, K, hm, s, lp, ld, events, static_cast<double>(standard_errors));
+                n, K, hm, s, lp, ld, events, standard_errors);
     KindChoice choice;
     choice.formula = !(keys.count("kind") && keys.at("kind") == "lines");
     choice.lattice = {lp, ld, key("lu", FormulaCounts().l_u)};
@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
                     "cells %.4f); arrivals the law was asked at %ld, its lines no square holds %ld, B's non-zeros %ld; %.2f s\n",
                     fl.cells, fl.patches, fl.fragments, fl.lines, fl.crossings, fl.segments, fl.unplaced, fl.sx_values,
                     fl.sz_values, fl.ex_values, fl.ez_values, fl.stored_values, fl.measure_gap_max,
-                    fl.cells > 0 ? fl.measure_gap_sum / static_cast<double>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
+                    fl.cells > 0 ? fl.measure_gap_sum / static_cast<Real>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
     }
     return failing == 0 ? 0 : 1;
 }

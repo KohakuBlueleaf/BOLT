@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
     const bool solved = rf.solved;
     const std::unique_ptr<FrameResult>& frame = rf.frame;
     const std::string& effective = rf.effective;
-    const double frame_seconds = rf.frame_seconds;
+    const Real frame_seconds = rf.frame_seconds;
     const Carrier& carrier = rf.carrier();
     const ReadInputs inputs = make_read_inputs(rf, rk, true);
     const ReadOptions options = make_read_options(rf, rk);
@@ -233,17 +233,17 @@ int main(int argc, char** argv) {
         stats = pic.stats;
         lines = static_cast<long>(width) * height * samples;
     }
-    const double read_seconds = seconds_since(t0);
+    const Real read_seconds = seconds_since(t0);
     const long pixels = static_cast<long>(width) * height;
     std::printf("read %s %dx%d: %.1f s (frame %.1f s); camera lines %ld (%.2f a pixel), repetitions of "
                 "lines with random parts %ld\n",
                 read.c_str(), width, height, read_seconds, frame_seconds, lines,
-                static_cast<double>(lines) / static_cast<double>(pixels), repeated);
+                static_cast<Real>(lines) / static_cast<Real>(pixels), repeated);
     std::printf("  look-up events %ld (row entries %ld, %.1f a event); events with no row read by lines "
                 "%ld; camera lines ended on faces %ld; walked from the camera %ld; chain lines %ld; "
                 "lattice lines %ld; reads of the field by the rule %ld (refused %ld)\n",
                 stats.lookup_events, stats.row_entries,
-                stats.lookup_events > 0 ? static_cast<double>(stats.row_entries) / stats.lookup_events : 0.0,
+                stats.lookup_events > 0 ? static_cast<Real>(stats.row_entries) / stats.lookup_events : 0.0,
                 stats.fallback_events, stats.table_reads, stats.walked_from_camera, stats.chain_lines,
                 stats.lattice_lines, stats.reads, stats.refused);
     if (stats.map_unsure > 0) {
@@ -272,18 +272,18 @@ int main(int argc, char** argv) {
         const DirectCounts d = reader.direct_counts();
         std::printf("  direct term of the area lamps (dform=%s): a pixel: bins summed %.2f, cut %.2f, undecided %.2f, "
                     "lines sent %.2f\n",
-                    word("dform").c_str(), static_cast<double>(d.summed) / pixels,
-                    static_cast<double>(d.cut) / pixels, static_cast<double>(d.undecided) / pixels,
-                    static_cast<double>(d.lines) / pixels);
+                    word("dform").c_str(), static_cast<Real>(d.summed) / pixels,
+                    static_cast<Real>(d.cut) / pixels, static_cast<Real>(d.undecided) / pixels,
+                    static_cast<Real>(d.lines) / pixels);
     }
     if (stats.unresolved_lines > 0) {
-        const double n_pixels = static_cast<double>(width) * static_cast<double>(height);
+        const Real n_pixels = static_cast<Real>(width) * static_cast<Real>(height);
         std::printf("  lines ended by a cell's work budget (trapped in glass): %ld, carrying a pixel weight of "
                     "(%.4g, %.4g, %.4g) a pixel (their flux: the picture's missing light is this weight times the light "
                     "they would have found)\n",
-                    stats.unresolved_lines, static_cast<double>(stats.unresolved_weight.x) / n_pixels,
-                    static_cast<double>(stats.unresolved_weight.y) / n_pixels,
-                    static_cast<double>(stats.unresolved_weight.z) / n_pixels);
+                    stats.unresolved_lines, stats.unresolved_weight.x / n_pixels,
+                    stats.unresolved_weight.y / n_pixels,
+                    stats.unresolved_weight.z / n_pixels);
     }
     if (reader.gather_stats().box_made > 0) {
         std::printf("  medium boxes as gather nodes: made %ld (SPACE), numbers stored %ld (3 an isotropic box, 3 x the "
@@ -299,11 +299,11 @@ int main(int argc, char** argv) {
     }
     std::printf("  lines walked a pixel by path: camera lines walked from the camera %.3f, chain lines "
                 "%.3f, connections %.3f, reader lattice lines %.3f; row entries a pixel %.1f\n",
-                static_cast<double>(stats.walked_from_camera) / pixels,
-                static_cast<double>(stats.chain_lines) / pixels,
-                static_cast<double>(stats.connections) / pixels,
-                static_cast<double>(stats.lattice_lines) / pixels,
-                static_cast<double>(stats.row_entries) / pixels);
+                static_cast<Real>(stats.walked_from_camera) / pixels,
+                static_cast<Real>(stats.chain_lines) / pixels,
+                static_cast<Real>(stats.connections) / pixels,
+                static_cast<Real>(stats.lattice_lines) / pixels,
+                static_cast<Real>(stats.row_entries) / pixels);
     if (lookup) {
         std::printf("  the cells by path (lookup events / events read by lines / camera lines ended on "
                     "faces):\n");
@@ -430,17 +430,17 @@ int main(int argc, char** argv) {
                     "FORM: %.2f nodes cut, %.2f undecided, %.2f sub-lines, %.2f finer look-ups a pixel\n",
                     reader.gather_nodes(), static_cast<long long>(gs.gather_raster_cells), reader.gather_cells(),
                     static_cast<long long>(gs.gather_fragments), static_cast<long long>(gs.gather_answers),
-                    static_cast<long long>(gs.gather_marked), static_cast<double>(stats.gather_events) / pixels,
-                    static_cast<double>(stats.gather_lookups) / pixels,
-                    static_cast<double>(stats.gather_fallback_lines) / pixels,
+                    static_cast<long long>(gs.gather_marked), static_cast<Real>(stats.gather_events) / pixels,
+                    static_cast<Real>(stats.gather_lookups) / pixels,
+                    static_cast<Real>(stats.gather_fallback_lines) / pixels,
                     static_cast<long long>(stats.gather_unknown),
                     static_cast<long long>(stats.gather_nodes_made),
                     static_cast<long long>(stats.gather_node_lookups), reader.patch_count(),
-                    static_cast<double>(stats.gather_node_events) / pixels,
+                    static_cast<Real>(stats.gather_node_events) / pixels,
                     static_cast<long long>(stats.gather_node_misses),
-                    static_cast<double>(stats.gather_cut) / pixels, static_cast<double>(stats.gather_undecided) / pixels,
-                    static_cast<double>(stats.gather_sub_lines) / pixels,
-                    static_cast<double>(stats.gather_fine_lookups) / pixels);
+                    static_cast<Real>(stats.gather_cut) / pixels, static_cast<Real>(stats.gather_undecided) / pixels,
+                    static_cast<Real>(stats.gather_sub_lines) / pixels,
+                    static_cast<Real>(stats.gather_fine_lookups) / pixels);
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
     if (rf.scene) {

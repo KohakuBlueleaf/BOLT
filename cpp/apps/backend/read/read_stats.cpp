@@ -42,32 +42,33 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
+#include "../../common/accum.hpp"
 
 using namespace bolt;
 
 namespace {
 
-    constexpr double PI_VALUE = 3.14159265358979323846;
+    constexpr Accum PI_VALUE = 3.14159265358979323846;
 
     // The regularised incomplete beta function I_x(a, b) by the continued fraction (modified
     // Lentz).
-    double incomplete_beta(double a, double b, double x) {
+    Accum incomplete_beta(Accum a, Accum b, Accum x) {
         if (x <= 0.0) {
             return 0.0;
         }
         if (x >= 1.0) {
             return 1.0;
         }
-        const double ln_front = std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) + a * std::log(x) +
+        const Accum ln_front = std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) + a * std::log(x) +
                                 b * std::log1p(-x);
-        const auto fraction = [&](double aa, double bb, double xx) {
-            const double tiny = 1e-300;
-            double c = 1.0, d = 1.0 - (aa + bb) * xx / (aa + 1.0);
+        const auto fraction = [&](Accum aa, Accum bb, Accum xx) {
+            const Accum tiny = 1e-300;
+            Accum c = 1.0, d = 1.0 - (aa + bb) * xx / (aa + 1.0);
             d = std::fabs(d) < tiny ? 1.0 / tiny : 1.0 / d;
-            double h = d;
+            Accum h = d;
             for (int m = 1; m <= 500; ++m) {
-                const double m2 = 2.0 * m;
-                double num = m * (bb - m) * xx / ((aa + m2 - 1.0) * (aa + m2));
+                const Accum m2 = 2.0 * m;
+                Accum num = m * (bb - m) * xx / ((aa + m2 - 1.0) * (aa + m2));
                 d = 1.0 + num * d;
                 d = std::fabs(d) < tiny ? 1.0 / tiny : 1.0 / d;
                 c = 1.0 + num / c;
@@ -78,7 +79,7 @@ namespace {
                 d = std::fabs(d) < tiny ? 1.0 / tiny : 1.0 / d;
                 c = 1.0 + num / c;
                 c = std::fabs(c) < tiny ? tiny : c;
-                const double delta = d * c;
+                const Accum delta = d * c;
                 h *= delta;
                 if (std::fabs(delta - 1.0) < 1e-15) {
                     break;
@@ -93,7 +94,7 @@ namespace {
     }
 
     // P(|T| < c) for Student's distribution of `dof` degrees of freedom.
-    double student_inside(double dof, double c) {
+    Accum student_inside(Accum dof, Accum c) {
         return 1.0 - incomplete_beta(0.5 * dof, 0.5, dof / (dof + c * c));
     }
 
@@ -103,25 +104,25 @@ namespace {
 
     struct Shares {
         long n = 0, in1 = 0, in2 = 0, in3 = 0;
-        void add(double z) {
+        void add(Accum z) {
             n += 1;
             in1 += std::fabs(z) < 1.0 ? 1 : 0;
             in2 += std::fabs(z) < 2.0 ? 1 : 0;
             in3 += std::fabs(z) < 3.0 ? 1 : 0;
         }
-        double share(int k) const {
+        Accum share(int k) const {
             const long c = k == 1 ? in1 : k == 2 ? in2 : in3;
-            return n > 0 ? static_cast<double>(c) / static_cast<double>(n) : 0.0;
+            return n > 0 ? static_cast<Accum>(c) / static_cast<Accum>(n) : 0.0;
         }
     };
 
     struct Fit {
-        double slope = 0.0, correlation = 0.0;
+        Accum slope = 0.0, correlation = 0.0;
     };
 
     // The least-squares slope of y on x and their correlation over the selected pixels.
-    Fit fit(const std::vector<double>& x, const std::vector<double>& y, const std::vector<char>& use) {
-        double n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    Fit fit(const std::vector<Accum>& x, const std::vector<Accum>& y, const std::vector<char>& use) {
+        Accum n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
         for (std::size_t k = 0; k < x.size(); ++k) {
             if (!use[k]) {
                 continue;
@@ -134,29 +135,29 @@ namespace {
             sxy += x[k] * y[k];
         }
         Fit f;
-        const double vx = sxx - sx * sx / n, vy = syy - sy * sy / n, cxy = sxy - sx * sy / n;
+        const Accum vx = sxx - sx * sx / n, vy = syy - sy * sy / n, cxy = sxy - sx * sy / n;
         f.slope = vx > 0.0 ? cxy / vx : 0.0;
         f.correlation = vx > 0.0 && vy > 0.0 ? cxy / std::sqrt(vx * vy) : 0.0;
         return f;
     }
 
     // A Gaussian low-pass of a picture (one value a pixel), `sigma` pixels, the weights renormalised at the border.
-    std::vector<double> low_pass(const std::vector<double>& v, int width, int height, double sigma) {
+    std::vector<Accum> low_pass(const std::vector<Accum>& v, int width, int height, Accum sigma) {
         const int radius = std::max(1, static_cast<int>(std::ceil(3.0 * sigma)));
-        std::vector<double> kernel(static_cast<std::size_t>(2 * radius + 1));
+        std::vector<Accum> kernel(static_cast<std::size_t>(2 * radius + 1));
         for (int k = -radius; k <= radius; ++k) {
             kernel[static_cast<std::size_t>(k + radius)] = std::exp(-0.5 * k * k / (sigma * sigma));
         }
-        std::vector<double> tmp(v.size()), out(v.size());
+        std::vector<Accum> tmp(v.size()), out(v.size());
         for (int j = 0; j < height; ++j) {
             for (int i = 0; i < width; ++i) {
-                double sum = 0.0, norm = 0.0;
+                Accum sum = 0.0, norm = 0.0;
                 for (int k = -radius; k <= radius; ++k) {
                     const int x = i + k;
                     if (x < 0 || x >= width) {
                         continue;
                     }
-                    const double w = kernel[static_cast<std::size_t>(k + radius)];
+                    const Accum w = kernel[static_cast<std::size_t>(k + radius)];
                     sum += w * v[static_cast<std::size_t>(j * width + x)];
                     norm += w;
                 }
@@ -165,13 +166,13 @@ namespace {
         }
         for (int j = 0; j < height; ++j) {
             for (int i = 0; i < width; ++i) {
-                double sum = 0.0, norm = 0.0;
+                Accum sum = 0.0, norm = 0.0;
                 for (int k = -radius; k <= radius; ++k) {
                     const int y = j + k;
                     if (y < 0 || y >= height) {
                         continue;
                     }
-                    const double w = kernel[static_cast<std::size_t>(k + radius)];
+                    const Accum w = kernel[static_cast<std::size_t>(k + radius)];
                     sum += w * tmp[static_cast<std::size_t>(y * width + i)];
                     norm += w;
                 }
@@ -182,23 +183,23 @@ namespace {
     }
 
     struct Periodic {
-        double period = 0.0, amplitude = 0.0;
-        std::vector<double> profile;
+        Accum period = 0.0, amplitude = 0.0;
+        std::vector<Accum> profile;
     };
 
     // The profile of a picture along the columns x0..x1 averaged over the rows y0..y1, a quadratic trend removed.
-    std::vector<double> wall_profile(const std::vector<double>& v, int width, int x0, int x1, int y0, int y1) {
+    std::vector<Accum> wall_profile(const std::vector<Accum>& v, int width, int x0, int x1, int y0, int y1) {
         const int n = x1 - x0;
-        std::vector<double> p(static_cast<std::size_t>(n), 0.0);
+        std::vector<Accum> p(static_cast<std::size_t>(n), 0.0);
         for (int x = 0; x < n; ++x) {
             for (int y = y0; y < y1; ++y) {
                 p[static_cast<std::size_t>(x)] += v[static_cast<std::size_t>(y * width + x0 + x)] / (y1 - y0);
             }
         }
         // The quadratic fit by the normal equations (on t in [-1, 1]).
-        double s[5] = {0, 0, 0, 0, 0}, b[3] = {0, 0, 0};
+        Accum s[5] = {0, 0, 0, 0, 0}, b[3] = {0, 0, 0};
         for (int x = 0; x < n; ++x) {
-            const double t = 2.0 * x / std::max(1, n - 1) - 1.0;
+            const Accum t = 2.0 * x / std::max(1, n - 1) - 1.0;
             for (int k = 0; k < 5; ++k) {
                 s[k] += std::pow(t, k);
             }
@@ -206,37 +207,37 @@ namespace {
                 b[k] += std::pow(t, k) * p[static_cast<std::size_t>(x)];
             }
         }
-        double a[3][4] = {{s[0], s[1], s[2], b[0]}, {s[1], s[2], s[3], b[1]}, {s[2], s[3], s[4], b[2]}};
+        Accum a[3][4] = {{s[0], s[1], s[2], b[0]}, {s[1], s[2], s[3], b[1]}, {s[2], s[3], s[4], b[2]}};
         for (int i = 0; i < 3; ++i) {
             for (int r = i + 1; r < 3; ++r) {
-                const double f = a[r][i] / a[i][i];
+                const Accum f = a[r][i] / a[i][i];
                 for (int c = i; c < 4; ++c) {
                     a[r][c] -= f * a[i][c];
                 }
             }
         }
-        double coef[3];
+        Accum coef[3];
         for (int i = 2; i >= 0; --i) {
-            double sum = a[i][3];
+            Accum sum = a[i][3];
             for (int c = i + 1; c < 3; ++c) {
                 sum -= a[i][c] * coef[c];
             }
             coef[i] = sum / a[i][i];
         }
         for (int x = 0; x < n; ++x) {
-            const double t = 2.0 * x / std::max(1, n - 1) - 1.0;
+            const Accum t = 2.0 * x / std::max(1, n - 1) - 1.0;
             p[static_cast<std::size_t>(x)] -= coef[0] + coef[1] * t + coef[2] * t * t;
         }
         return p;
     }
 
     // The amplitude of the profile at one period (a Hann window).
-    double amplitude_at(const std::vector<double>& p, double period) {
+    Accum amplitude_at(const std::vector<Accum>& p, Accum period) {
         const int n = static_cast<int>(p.size());
-        double re = 0.0, im = 0.0, w_sum = 0.0;
+        Accum re = 0.0, im = 0.0, w_sum = 0.0;
         for (int x = 0; x < n; ++x) {
-            const double w = 0.5 - 0.5 * std::cos(2.0 * PI_VALUE * (x + 0.5) / n);
-            const double ph = 2.0 * PI_VALUE * x / period;
+            const Accum w = 0.5 - 0.5 * std::cos(2.0 * PI_VALUE * (x + 0.5) / n);
+            const Accum ph = 2.0 * PI_VALUE * x / period;
             re += w * p[static_cast<std::size_t>(x)] * std::cos(ph);
             im -= w * p[static_cast<std::size_t>(x)] * std::sin(ph);
             w_sum += w;
@@ -244,11 +245,11 @@ namespace {
         return 2.0 * std::sqrt(re * re + im * im) / w_sum;
     }
 
-    Periodic strongest(const std::vector<double>& p) {
+    Periodic strongest(const std::vector<Accum>& p) {
         Periodic out;
         out.profile = p;
-        for (double period = 12.0; period <= 0.5 * static_cast<double>(p.size()); period += 0.5) {
-            const double a = amplitude_at(p, period);
+        for (Accum period = 12.0; period <= 0.5 * static_cast<Accum>(p.size()); period += 0.5) {
+            const Accum a = amplitude_at(p, period);
             if (a > out.amplitude) {
                 out.amplitude = a;
                 out.period = period;
@@ -257,12 +258,12 @@ namespace {
         return out;
     }
 
-    double rms(const std::vector<double>& v) {
-        double s = 0.0;
-        for (const double x : v) {
+    Accum rms(const std::vector<Accum>& v) {
+        Accum s = 0.0;
+        for (const Accum x : v) {
             s += x * x;
         }
-        return std::sqrt(s / static_cast<double>(v.size()));
+        return std::sqrt(s / static_cast<Accum>(v.size()));
     }
 
 }  // namespace
@@ -294,8 +295,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "count is 1 or more (1: the instruments of scale and period only, no variance)\n");
         return 2;
     }
-    std::vector<double> m(pixels, 0.0), m2(pixels, 0.0), bias(pixels, 0.0);
-    std::vector<double> noest_share(pixels, 0.0);
+    std::vector<Accum> m(pixels, 0.0), m2(pixels, 0.0), bias(pixels, 0.0);
+    std::vector<Accum> noest_share(pixels, 0.0);
     std::vector<char> noest(pixels, 0);
     for (int i = 0; i < R; ++i) {
         const std::string base = prefix + "_b" + std::to_string(first + i);
@@ -305,7 +306,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         for (std::size_t p = 0; p < pixels; ++p) {
-            const double v = pixel_mean(pic, p);
+            const Accum v = pixel_mean(pic, p);
             m[p] += v;
             m2[p] += v * v;
         }
@@ -318,7 +319,7 @@ int main(int argc, char** argv) {
     // The finer runs.
     const bool refine = keys.count("finer") && keys.count("finer_count");
     const int R2 = refine ? std::atoi(keys["finer_count"].c_str()) : 0;
-    std::vector<double> mf(pixels, 0.0), mf2(pixels, 0.0);
+    std::vector<Accum> mf(pixels, 0.0), mf2(pixels, 0.0);
     for (int i = 0; refine && i < R2; ++i) {
         const std::vector<Real> pic = read_npy_f8(keys["finer"] + "_b" + std::to_string(i) + ".npy");
         if (pic.size() != 3 * pixels) {
@@ -326,7 +327,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         for (std::size_t p = 0; p < pixels; ++p) {
-            const double v = pixel_mean(pic, p);
+            const Accum v = pixel_mean(pic, p);
             mf[p] += v;
             mf2[p] += v * v;
         }
@@ -337,31 +338,31 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "the reference has another size\n");
         return 2;
     }
-    const double dof = std::max(1, R - 1);
+    const Accum dof = std::max(1, R - 1);
     // One analysis: the centre is the runs' `_centre` (f < 0) or f x (m - m_finer).
-    const auto analyse = [&](const std::string& suffix, const std::string& label, double f) {
-    std::vector<double> z(pixels), z0(pixels), diff(pixels), var(pixels), width_run(pixels), bias_mean(pixels);
+    const auto analyse = [&](const std::string& suffix, const std::string& label, Accum f) {
+    std::vector<Accum> z(pixels), z0(pixels), diff(pixels), var(pixels), width_run(pixels), bias_mean(pixels);
     Shares all_z, all_z0, no_z, no_z0, est_z, est_z0;
-    double mean_sq_diff = 0.0, mean_var = 0.0, mean_bias_sq = 0.0, mean_sq_diff_est = 0.0, mean_var_est = 0.0,
+    Accum mean_sq_diff = 0.0, mean_var = 0.0, mean_bias_sq = 0.0, mean_sq_diff_est = 0.0, mean_var_est = 0.0,
            mean_bias_sq_est = 0.0, mean_bias = 0.0, mean_diff = 0.0;
     long estimated = 0;
     for (std::size_t p = 0; p < pixels; ++p) {
-        const double mean = m[p] / R;
-        const double v = std::max(0.0, (m2[p] - R * mean * mean) / std::max(1, R - 1));
-        const double r = pixel_mean(ref, p);
-        const double sr2 = (ref_error[3 * p] * ref_error[3 * p] + ref_error[3 * p + 1] * ref_error[3 * p + 1] +
+        const Accum mean = m[p] / R;
+        const Accum v = std::max(0.0, (m2[p] - R * mean * mean) / std::max(1, R - 1));
+        const Accum r = pixel_mean(ref, p);
+        const Accum sr2 = (ref_error[3 * p] * ref_error[3 * p] + ref_error[3 * p + 1] * ref_error[3 * p + 1] +
                             ref_error[3 * p + 2] * ref_error[3 * p + 2]) / 9.0;
-        const double d = mean - r;
-        double b = bias[p] / R, var_diff = v / R + sr2;
-        const double s0 = std::sqrt(v / R + sr2);
+        const Accum d = mean - r;
+        Accum b = bias[p] / R, var_diff = v / R + sr2;
+        const Accum s0 = std::sqrt(v / R + sr2);
         if (f >= 0.0) {
             // d - b = (1 - f) m + f m_finer - r: its variance.
-            const double mean_f = mf[p] / R2;
-            const double vf = std::max(0.0, (mf2[p] - R2 * mean_f * mean_f) / std::max(1, R2 - 1));
+            const Accum mean_f = mf[p] / R2;
+            const Accum vf = std::max(0.0, (mf2[p] - R2 * mean_f * mean_f) / std::max(1, R2 - 1));
             b = f * (mean - mean_f);
             var_diff = (1.0 - f) * (1.0 - f) * v / R + f * f * vf / R2 + sr2;
         }
-        const double s = std::sqrt(var_diff);
+        const Accum s = std::sqrt(var_diff);
         z[p] = s > 0.0 ? (d - b) / s : 0.0;
         z0[p] = s0 > 0.0 ? d / s0 : 0.0;
         diff[p] = d;
@@ -383,19 +384,19 @@ int main(int argc, char** argv) {
             mean_bias_sq_est += b * b;
         }
     }
-    const double n = static_cast<double>(pixels);
+    const Accum n = static_cast<Accum>(pixels);
     const std::vector<char> every(pixels, 1);
     std::vector<char> only_est(pixels);
     for (std::size_t p = 0; p < pixels; ++p) {
         only_est[p] = !noest[p];
     }
     const Fit f_all = fit(bias_mean, diff, every), f_est = fit(bias_mean, diff, only_est);
-    const double measured = mean_sq_diff / n - mean_var / n, predicted = mean_bias_sq / n;
-    const double measured_est = estimated > 0 ? mean_sq_diff_est / estimated - mean_var_est / estimated : 0.0,
+    const Accum measured = mean_sq_diff / n - mean_var / n, predicted = mean_bias_sq / n;
+    const Accum measured_est = estimated > 0 ? mean_sq_diff_est / estimated - mean_var_est / estimated : 0.0,
                  predicted_est = estimated > 0 ? mean_bias_sq_est / estimated : 0.0;
 
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
-    const auto save = [&](const char* name, const std::vector<double>& v) {
+    const auto save = [&](const char* name, const std::vector<Accum>& v) {
         std::vector<Real> r(v.begin(), v.end());
         write_npy(out + "_" + name + ".npy", r, shape);
     };
@@ -454,43 +455,43 @@ int main(int argc, char** argv) {
     }
     {
         // (a) the error by scale and (b) what moves with the discretisation.
-        const double sigma = keys.count("lowpass") ? std::atof(keys["lowpass"].c_str()) : 4.0;
-        std::vector<double> err(pixels), rf(pixels), mean_of(pixels);
-        double mean_r = 0.0;
+        const Accum sigma = keys.count("lowpass") ? std::atof(keys["lowpass"].c_str()) : 4.0;
+        std::vector<Accum> err(pixels), rf(pixels), mean_of(pixels);
+        Accum mean_r = 0.0;
         for (std::size_t p = 0; p < pixels; ++p) {
             mean_of[p] = m[p] / R;
             rf[p] = pixel_mean(ref, p);
             err[p] = mean_of[p] - rf[p];
             mean_r += rf[p];
         }
-        mean_r /= static_cast<double>(pixels);
-        const std::vector<double> low = low_pass(err, width, height, sigma);
-        std::vector<double> rest(pixels);
+        mean_r /= static_cast<Accum>(pixels);
+        const std::vector<Accum> low = low_pass(err, width, height, sigma);
+        std::vector<Accum> rest(pixels);
         for (std::size_t p = 0; p < pixels; ++p) {
             rest[p] = err[p] - low[p];
         }
         const std::vector<std::size_t> shape2{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
-        const auto save2 = [&](const char* name, const std::vector<double>& v) {
+        const auto save2 = [&](const char* name, const std::vector<Accum>& v) {
             std::vector<Real> r(v.begin(), v.end());
             write_npy(out + "_" + name + ".npy", r, shape2);
         };
         save2("lowpass", low);
         save2("rest", rest);
-        double moves_rms = -1.0;
+        Accum moves_rms = -1.0;
         if (keys.count("other") && keys.count("other_count")) {
             const int R3 = std::atoi(keys["other_count"].c_str());
-            std::vector<double> mo(pixels, 0.0);
+            std::vector<Accum> mo(pixels, 0.0);
             for (int i = 0; i < R3; ++i) {
                 const std::vector<Real> pic = read_npy_f8(keys["other"] + "_b" + std::to_string(i) + ".npy");
                 for (std::size_t p = 0; p < pixels; ++p) {
                     mo[p] += pixel_mean(pic, p) / R3;
                 }
             }
-            std::vector<double> d(pixels);
+            std::vector<Accum> d(pixels);
             for (std::size_t p = 0; p < pixels; ++p) {
                 d[p] = mean_of[p] - mo[p];
             }
-            const std::vector<double> dl = low_pass(d, width, height, sigma);
+            const std::vector<Accum> dl = low_pass(d, width, height, sigma);
             save2("moves", dl);
             moves_rms = rms(dl) / mean_r;
         }
@@ -498,11 +499,11 @@ int main(int argc, char** argv) {
         // (2 = first order, 4 = second), for all pixels, for those within `edge_px` pixels of a change of the cell met
         // first (a part's edge: a room's corner, an object's edge; needs P_b0_cell.npy) and for the rest.
         if (refine) {
-            std::vector<double> err2(pixels);
+            std::vector<Accum> err2(pixels);
             for (std::size_t p = 0; p < pixels; ++p) {
                 err2[p] = mf[p] / R2 - rf[p];
             }
-            const std::vector<double> low2 = low_pass(err2, width, height, sigma);
+            const std::vector<Accum> low2 = low_pass(err2, width, height, sigma);
             std::vector<char> near(pixels, 0);
             const int reach = keys.count("edge_px") ? std::atoi(keys["edge_px"].c_str()) : 3;
             bool classes = false;
@@ -528,8 +529,8 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            const auto part = [&](const std::vector<double>& v, int which) {
-                double sum = 0.0;
+            const auto part = [&](const std::vector<Accum>& v, int which) {
+                Accum sum = 0.0;
                 long count = 0;
                 for (std::size_t p = 0; p < pixels; ++p) {
                     if (which == 0 || (which == 1) == (near[p] != 0)) {
@@ -537,7 +538,7 @@ int main(int argc, char** argv) {
                         count += 1;
                     }
                 }
-                return count > 0 ? std::sqrt(sum / static_cast<double>(count)) / mean_r : 0.0;
+                return count > 0 ? std::sqrt(sum / static_cast<Accum>(count)) / mean_r : 0.0;
             };
             std::printf("ORDER %s lowpass_sigma=%g all: n %.4e 2n %.4e ratio %.2f", tag.c_str(), sigma, part(low, 0),
                         part(low2, 0), part(low2, 0) > 0.0 ? part(low, 0) / part(low2, 0) : 0.0);
@@ -558,17 +559,17 @@ int main(int argc, char** argv) {
             range(keys["band"], &y0, &y1);
             range(keys["cols"], &x0, &x1);
             const int R3 = std::atoi(keys["other_count"].c_str());
-            std::vector<double> mo(pixels, 0.0);
+            std::vector<Accum> mo(pixels, 0.0);
             for (int i = 0; i < R3; ++i) {
                 const std::vector<Real> pic = read_npy_f8(keys["other"] + "_b" + std::to_string(i) + ".npy");
                 for (std::size_t p = 0; p < pixels; ++p) {
                     mo[p] += pixel_mean(pic, p) / R3;
                 }
             }
-            const std::vector<double> pa = wall_profile(mean_of, width, x0, x1, y0, y1),
+            const std::vector<Accum> pa = wall_profile(mean_of, width, x0, x1, y0, y1),
                                       pb = wall_profile(mo, width, x0, x1, y0, y1);
             const Periodic ta = strongest(pa), tb = strongest(pb);
-            double level = 0.0;
+            Accum level = 0.0;
             for (int y = y0; y < y1; ++y) {
                 for (int x = x0; x < x1; ++x) {
                     level += mean_of[static_cast<std::size_t>(y * width + x)] / ((y1 - y0) * (x1 - x0));

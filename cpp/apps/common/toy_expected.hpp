@@ -21,7 +21,7 @@ namespace bolt::setup {
         }
         std::printf("expected (closed form of %s):\n", name.c_str());
         for (const ToyExpected& e : toy_expected(name)) {
-            std::printf("  expected %s = %.6g   [%s]\n", e.label.c_str(), static_cast<double>(e.value), e.meaning.c_str());
+            std::printf("  expected %s = %.6g   [%s]\n", e.label.c_str(), e.value, e.meaning.c_str());
         }
         std::fflush(stdout);
     }
@@ -39,17 +39,17 @@ namespace bolt::setup {
         const std::vector<ToyExpected> expected = toy_expected(name);
         std::vector<std::string> notes;
         const std::vector<Real> measured = toy_measured(name, camera, rgb, &notes);
-        double worst = -1.0;
+        Real worst = -1.0;
         std::string worst_at = "(none measured)";
-        double lower = 0.0;
+        Real lower = 0.0;
         for (std::size_t k = 0; k < expected.size(); ++k) {
-            const double e = static_cast<double>(expected[k].value), m = static_cast<double>(measured[k]);
+            const Real e = expected[k].value, m = measured[k];
             if (!std::isfinite(m)) {
                 std::printf("  measured %s = n/a (%s)  expected %.6g\n", expected[k].label.c_str(),
                             notes[k].empty() ? "the picture does not give it" : notes[k].c_str(), e);
                 continue;
             }
-            double diff = e != 0.0 ? (m - e) / std::fabs(e) : m - e;
+            Real diff = e != 0.0 ? (m - e) / std::fabs(e) : m - e;
             std::printf("  measured %s = %.6g  expected %.6g  %s difference %+.4g\n", expected[k].label.c_str(), m, e,
                         e != 0.0 ? "relative" : "abs", diff);
             if (expected[k].band == 1) {

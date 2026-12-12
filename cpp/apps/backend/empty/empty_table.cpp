@@ -73,11 +73,11 @@ int main(int argc, char** argv) {
                 "find_entry calls %ld, faces examined %ld (%.2f a node), fragment splits %ld, receiving pieces "
                 "intersected %ld, sub-directions %ld; values %ld; nodes made by division %ld, at the cap %ld "
                 "(weight %.4f of %d out-entries' squares)\n",
-                k.directions, static_cast<double>(k.directions) / outs, k.visits, k.decision_lines,
+                k.directions, static_cast<Real>(k.directions) / outs, k.visits, k.decision_lines,
                 k.decision_finds, k.faces_tested,
-                static_cast<double>(k.faces_tested) / static_cast<double>(k.directions), k.splits,
+                static_cast<Real>(k.faces_tested) / static_cast<Real>(k.directions), k.splits,
                 k.piece_tests, k.sub_directions, k.values, k.strata, k.at_cap,
-                static_cast<double>(k.cap_weight) / outs, outs);
+                static_cast<Real>(k.cap_weight) / outs, outs);
     std::printf("hardware: table wall %.3f s = set-up %.3f (serial) + loop %.3f (parallel) + merge %.3f "
                 "(serial); cpu %.3f s, cpu / wall %.2f on %d threads\n",
                 std::chrono::duration<Real>(t2 - t1).count(), k.set_up_seconds, k.loop_seconds,
