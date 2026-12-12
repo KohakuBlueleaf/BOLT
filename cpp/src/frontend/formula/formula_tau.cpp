@@ -543,7 +543,7 @@ namespace bolt {
                 // not read: formula_law.cpp writes it through the pointer whatever it is)
                 std::uint32_t narrow_bits = 0;
                 const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
-                                                    &c.law_draws, &narrow_bits, nullptr);
+                                                    P.frame.m, &c.law_draws, &narrow_bits, nullptr);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
                 for (const std::vector<LawLine>* set : {&r.branches, &r.density, &r.narrow}) {
                     const bool density = set == &r.density;
