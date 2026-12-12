@@ -208,6 +208,16 @@ kit's `point_room`, `spot_room`, `sun_room` (a window cut into a wall, the sun o
   side looks: it lies "just inside" that cell, and a ray leaving it into the room crosses the
   face at distance 0. A two-sided surface in a face's plane is two one-sided surfaces, one for
   each cell.
+- **A surface that looks INTO the region whose face it lies in** belongs, by the same rule, to the
+  cell across the face. Where no region lies across (the face's exposed part: the empty space), that
+  cell is the empty space, which owns no surface (A3): such a surface is owned by no cell and is not
+  in the scene the cells answer for, a ceiling that vanishes from every line. So ownership does not
+  allow it: a triangle of which more than a thousandth of its area no cell owns is refused at
+  load, naming the triangle and the region faces that hold its plane; below it the area (a strip
+  the cut's own rounding leaves) is reported (`Ownership::unowned_area`). The relation a regions
+  file must satisfy: every surface lies inside a region, or in a face of a region that it looks out
+  of, or in a face of a region with another region across it at that part. A region about a one-sided
+  sheet therefore extends on both sides of it, or ends in the sheet only on the side the sheet looks away from.
 - Consequence for tracing: when a ray enters a cell through a face at a point `q`, the cell
   first asks, in the face's two coordinates, whether one of its own in-plane surfaces holds
   `q`; if so that is the first event, at distance 0. Only then are the cell's other surfaces

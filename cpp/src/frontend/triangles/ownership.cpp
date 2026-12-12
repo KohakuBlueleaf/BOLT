@@ -16,6 +16,13 @@ namespace bolt {
 
     namespace {
 
+        // A triangle's area that no region owns (a surface in the empty space, or lying in a
+        // region's face and looking into it with no region across: section 2, A3) is more than
+        // this of its area: the scene is refused. Below it the area is a strip of the cut's own
+        // rounding (a region file made in single precision) and is reported. To be moved to
+        // core/numerics.hpp as the member `unowned_share` (a front-end round may not edit core).
+        constexpr Real UNOWNED_SHARE = 1e-3;
+
         // The signed distance of the local point l beyond face f's plane (outward
         // positive).
         Real beyond(const Region& r, int f, const Local& l) {
@@ -403,6 +410,41 @@ namespace bolt {
                     own.cells[ri].push_back(pc);
                 }
             }
+        }
+        // Every surface point has an owner (A3): a triangle of which a share above
+        // UNOWNED_SHARE is owned by no cell is refused, saying where it lies.
+        const std::size_t count_regions = s.regions.size();
+        for (std::size_t i = 0; i < n; ++i) {
+            const Real gap = own.area[i] - own.owned_area[i] - own.dropped_area[i];
+            if (!(gap > 0.0)) {
+                continue;
+            }
+            own.unowned_area += gap;
+            if (gap <= UNOWNED_SHARE * own.area[i]) {
+                continue;
+            }
+            const Triangle& tri = s.triangles[i];
+            const Frame frame = triangle_frame(tri.p);
+            std::string where;
+            for (std::size_t ri = 0; ri < count_regions; ++ri) {
+                const Region& r = s.regions[ri];
+                const int face = face_holding(r, tri.p, plane_tol(r, tri.p));
+                if (face >= 0) {
+                    where += std::string(where.empty() ? "" : ", ") + "region " + std::to_string(ri) + " (" +
+                             r.name + ") face " + std::to_string(face) +
+                             (dot(frame.m, r.face(face).normal) < 0.0 ? " (it looks into the region)"
+                                                                      : " (it looks out of the region)");
+                }
+            }
+            throw std::invalid_argument(
+                "scene " + s.name + ": triangle " + std::to_string(i) + " has " +
+                std::to_string(gap) + " of its area " + std::to_string(own.area[i]) +
+                " owned by no cell: a surface in the empty space, or lying in a region's face and "
+                "looking into the region with no region across, belongs to the empty space, which "
+                "owns none (A3); regions whose planes hold it: " +
+                (where.empty() ? std::string("none") : where) +
+                ". The regions must enclose the surface (a region's face may lie in a surface "
+                "only where the surface looks out of the region, or a region lies across)");
         }
         return own;
     }

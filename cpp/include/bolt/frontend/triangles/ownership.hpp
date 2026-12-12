@@ -37,6 +37,9 @@ namespace bolt {
         // Per triangle: the area its pieces own, its own area, the area of slivers
         // dropped.
         std::vector<Real> owned_area, area, dropped_area;
+        // The area of surface that no cell owns (strips of a triangle outside every
+        // region, below UNOWNED_SHARE of it: more is refused by own_scene).
+        Real unowned_area = 0.0;
     };
 
     // Refuses a scene the specification does not admit (std::invalid_argument, saying
@@ -51,7 +54,12 @@ namespace bolt {
     void refuse_overlapping_regions(const Scene& scene);
 
     // The pieces of every triangle in every region, by exact clipping with the region's
-    // planes (after refuse_overlapping_regions). A two-sided surface lying in a face's plane is two one-sided surfaces: the
+    // planes (after refuse_overlapping_regions). Refuses (std::invalid_argument, naming the
+    // triangle and the region face) a scene with a triangle of which more than
+    // UNOWNED_SHARE (1e-3) of the area no cell owns: a surface in the empty space, or one
+    // that lies in a region's face and looks INTO the region where no region lies across
+    // (it belongs to the cell across, the empty space, which owns none: section 2, A3).
+    // A two-sided surface lying in a face's plane is two one-sided surfaces: the
     // cell each side looks out of owns that side (a piece whose corners are turned over
     // where it is the back), after the clipping to the region.
     Ownership own_scene(const Scene& scene);
