@@ -3406,8 +3406,12 @@ anti-aliasing (coverage by area at the scale of a texel).
 **Its kind of event** (docs 5.4): the surface's own event with every weight (its ray lines, its
 line of the cell's row, its kernel, its emission) times `a`, plus ONE ray line that goes on straight,
 weight `1 - a`, and no kernel for it; where `a = 0` the cell goes on as if the surface were not
-there (no event). A shadow segment that crosses the surface is multiplied by `1 - a` (and by 0
-where the surface is opaque). The field part is the framework's: the straight light is KEPT.
+there (no event). A shadow segment that crosses the surface keeps `1 - a` where `a` is 0 or 1 (the
+surface is not there, or a board: 0) and nothing where `a` lies between: the straight line of the
+event already carries the light behind a blended surface, and a lamp is counted once, by the
+connection or by the line (the classical rule: the straight line is a ray line, it counts the
+emission it meets), so a connection through a blended surface is 0 (and 0 where the surface is
+opaque). The field part is the framework's: the straight light is KEPT.
 The coverage `a` is a function of the point met (the texture at the point), never drawn: no
 number is spent on it.
 
