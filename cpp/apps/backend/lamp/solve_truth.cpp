@@ -118,6 +118,7 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/kit_scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "solve_truth_scenes.hpp"
 
@@ -135,18 +136,6 @@ namespace {
         return (c.x + c.y + c.z) / 3.0;
     }
 
-    bool ends_with(const std::string& s, const std::string& tail) {
-        return s.size() >= tail.size() &&
-               s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-    }
-
-    Scene load_scene(const std::string& name, int width, int height) {
-        const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
-                            ends_with(name, ".gltf") || ends_with(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, width, height)
-                      : scene_by_name(name, width, height);
-    }
 
     // The blocks of entries the tally sums per batch: what a row's levels are made of.
     struct EntryBlock {
@@ -469,7 +458,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::vector<std::string> positional;
@@ -488,8 +477,8 @@ int main(int argc, char** argv) {
         for (const auto& entry : solve_truth::extra_scenes()) {
             std::printf("extra %s\n", entry.first.c_str());
         }
-        for (const std::string& kit_name : kit_scene_names()) {
-            std::printf("kit %s\n", kit_name.c_str());
+        for (const std::string& known : known_scene_names()) {
+            std::printf("scene %s\n", known.c_str());
         }
         return 0;
     }
@@ -808,6 +797,58 @@ int main(int argc, char** argv) {
     std::printf("assembled: %d entries, %d unknowns, %zu pieces\n", num.entry_count,
                 num.unknown_count, scene.faces.pieces.size());
 
+    // The first non-finite number of a stage's product: one line (stage, vector, cell, entry or private
+    // unknown), and the program stops with a non-zero return instead of printing "nan" to the end.
+    bool non_finite_found = false;
+    const auto finite_of = [&](const char* stage, const char* vector_name, const std::vector<Colour>& v) {
+        if (non_finite_found) {
+            return;
+        }
+        for (std::size_t k = 0; k < v.size(); ++k) {
+            if (std::isfinite(v[k].x) && std::isfinite(v[k].y) && std::isfinite(v[k].z)) {
+                continue;
+            }
+            non_finite_found = true;
+            int cell = -1;
+            const char* kind = "entry";
+            if (k < entries) {
+                cell = num.cell_of[k];
+            } else {
+                kind = "private unknown";
+                for (std::size_t c = 0; c < bound.size() && cell < 0; ++c) {
+                    if (!ops.parts[c]) {
+                        continue;
+                    }
+                    for (std::size_t j = 0; j < ops.parts[c]->sets.size(); ++j) {
+                        const std::size_t first = static_cast<std::size_t>(num.private_first[c][j]);
+                        if (k >= first && k < first + static_cast<std::size_t>(ops.parts[c]->sets[j].count)) {
+                            cell = static_cast<int>(c);
+                        }
+                    }
+                }
+            }
+            std::printf("NON-FINITE number at stage '%s': %s, %s %zu of cell %d (%g %g %g); the program stops here\n", stage,
+                        vector_name, kind, k, cell, static_cast<double>(v[k].x), static_cast<double>(v[k].y),
+                        static_cast<double>(v[k].z));
+            std::fflush(stdout);
+            return;
+        }
+    };
+    finite_of("the lamp end", "S", S);
+    finite_of("the lamp end", "laid_in", frame.products.get<std::vector<Colour>>(product::LAID_IN));
+    finite_of("the lamp end", "crossings", frame.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS));
+    finite_of("the loop", "u", sol.u);
+    finite_of("the loop", "xu", sol.xu);
+    finite_of("the loop", "in_field", sol.in_field);
+    {
+        const FieldLedger& l0 = sol.ledger;
+        const Colour sums[] = {l0.S, l0.laid_in, l0.absorbed, l0.cut, l0.lost_in_cell, l0.taken, l0.sink, l0.residual};
+        std::vector<Colour> ledger(std::begin(sums), std::end(sums));
+        finite_of("the loop", "the solve's ledger (S, laid_in, absorbed, cut, lost, taken, sink, residual; index = place)", ledger);
+    }
+    if (non_finite_found) {
+        return 4;
+    }
     // The lamp end and the solve again with another stream: the scatter of the model itself.
     LampCounts lamp2 = lamp;
     if (lamp2.lines == 0 && lamp2.lines_a_entry < 1) {
@@ -873,6 +914,12 @@ int main(int argc, char** argv) {
                                   std::move(sol2), fc.order, &correction2);
     }
 
+    finite_of("the second lamp end", "S", side2.S);
+    finite_of("the second solve", "u", sol2.u);
+    finite_of("the second solve", "in_field", sol2.in_field);
+    if (non_finite_found) {
+        return 4;
+    }
     // The tally, with the blocks.
     stage_line("the tally");
     t0 = Clock::now();
@@ -894,6 +941,18 @@ int main(int argc, char** argv) {
     tc.lamp_share = frame.products.get<LampShares>(product::LAMP_SHARES);
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
     const Real tally_seconds = seconds_since(t0);
+    finite_of("the tally", "total", tally.total.mean);
+    finite_of("the tally", "field", tally.field.mean);
+    finite_of("the tally", "first exit", tally.first_exit.mean);
+    finite_of("the tally", "four blocks FF", tally.ff.mean);
+    finite_of("the tally", "four blocks FR", tally.fr.mean);
+    finite_of("the tally", "four blocks RF", tally.rf.mean);
+    finite_of("the tally", "four blocks RR", tally.rr.mean);
+    finite_of("the tally", "four blocks unsplit", tally.unsplit.mean);
+    finite_of("the tally", "total error", tally.total.error);
+    if (non_finite_found) {
+        return 4;
+    }
     std::printf("tally: %d batches x %ld particles, %.1f s; %ld segments (answers of the cells), %.3f M segments a second a thread (%d threads at most work: a batch is followed by one thread)\n",
                 batches, particles, tally_seconds, tally.ledger.steps,
                 tally.ledger.steps / std::max<Real>(1e-9, tally_seconds) / std::min(batches, omp_get_max_threads()) / 1e6,
@@ -1996,7 +2055,7 @@ int main(int argc, char** argv) {
             std::printf("\n  TARGET out-face (%d,%d): tally out-flux %.5e (err %.1e); solve u - tally = %+.3e (%+.2f %%, %+.1f errors); "
                         "u - (b) = %+.3e = in-fluxes' difference through F' %+.3e + (S - first exit) %+.3e (closure %+.2e)\n",
                         tb.cell, tb.face, tally_out, err, mu - tally_out, 100.0 * (mu - tally_out) / tally_out,
-                        (mu - tally_out) / err, mu - cp, sum_parts, sm, (mu - cp) - sum_parts - sm);
+                        err > 0.0 ? (mu - tally_out) / err : 0.0, mu - cp, sum_parts, sm, (mu - cp) - sum_parts - sm);
             (void)fi;
             std::printf("    landing of F' D_f by source in-face (cell,face: in-flux difference D_f / tally in-flux, in errors; "
                         "landing on this target as a share of its tally out-flux):");
@@ -2208,11 +2267,18 @@ int main(int argc, char** argv) {
         for (const auto& kv : rb.cell_flux) {
             const int c = kv.first;
             const auto d = rd_out.cell_flux.find(c);
-            std::printf("  cell %3d: out %.5g (%.3f)  (b) %+.4f  (d) %+.4f\n", c, kv.second.first,
-                        kv.second.first / total, kv.second.second / kv.second.first - 1.0,
-                        d != rd_out.cell_flux.end() && d->second.first > 0.0
-                            ? d->second.second / d->second.first - 1.0
-                            : 0.0);
+            // A relative deviation of no flux is "none": nothing is divided by 0.
+            char share[32] = "none", b_dev[32] = "none", d_dev[32] = "none";
+            if (total > 0.0) {
+                std::snprintf(share, sizeof share, "%.3f", kv.second.first / total);
+            }
+            if (kv.second.first > 0.0) {
+                std::snprintf(b_dev, sizeof b_dev, "%+.4f", kv.second.second / kv.second.first - 1.0);
+            }
+            if (d != rd_out.cell_flux.end() && d->second.first > 0.0) {
+                std::snprintf(d_dev, sizeof d_dev, "%+.4f", d->second.second / d->second.first - 1.0);
+            }
+            std::printf("  cell %3d: out %.5g (%s)  (b) %s  (d) %s\n", c, kv.second.first, share, b_dev, d_dev);
         }
     }
 
@@ -2273,9 +2339,21 @@ int main(int argc, char** argv) {
         std::printf("\n  relation G on the solved in-field of the chosen cells: in-field %.5e, kept %.5e, lost %.5e (the solve's ledger line "
                     "lost by lines: %.5e)", ix, kx, lx, mean3(sol.ledger.lost_by_lines));
         std::printf("\n  relation G: per unit flux of an in-entry of a chosen cell (mean over %.0f): kept %.5f = landed "
-                    "%.5f + lost %.5f", n_in, kept / n_in, (kept - lost) / n_in, lost / n_in);
+                    "%.5f + lost %.5f", n_in, n_in > 0.0 ? kept / n_in : 0.0, n_in > 0.0 ? (kept - lost) / n_in : 0.0,
+                    n_in > 0.0 ? lost / n_in : 0.0);
     }
     std::printf("\n  the sources' power %.6g (lamp end emitted), the tally's per batch %.6g\n", power,
                 mean3(tl.emitted) / batches);
     return 0;
+}
+
+int main(int argc, char** argv) {
+    // No exception leaves main: an unknown scene or any other refusal is one line on the error stream.
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        std::fflush(stdout);
+        std::fprintf(stderr, "solve_truth: %s\n", e.what());
+        return 3;
+    }
 }

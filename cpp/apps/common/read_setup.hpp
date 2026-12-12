@@ -32,6 +32,7 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/kit_scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/scene/toy_scenes.hpp"
 
@@ -210,16 +211,7 @@ namespace bolt::setup {
     inline const char* const DEAD_WITH_LINES[] = {"push", "arrival", "recon", "lat", "reps", "cammap", "compare", "gather", "gform", "gdetect", "gm", "dform", "dm", "gk", "gr", "nodes"};
     inline const char* const DEAD_WITH_LOOKUP[] = {"samples"};
 
-    inline Scene load_scene(const std::string& name, int width, int height) {
-        const std::vector<std::string> toy = toy_scene_names();
-        if (std::find(toy.begin(), toy.end(), name) != toy.end()) {
-            return toy_scene_by_name(name, width, height);
-        }
-        const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
-                            ends_with(name, ".gltf") || ends_with(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, width, height) : scene_by_name(name, width, height);
-    }
+    // (the scene by name is bolt::load_scene, scene/named_scenes.hpp: one function for every program)
 
 
 

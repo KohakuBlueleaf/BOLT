@@ -40,6 +40,7 @@
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/io/npy.hpp"
 #include "bolt/scene/kit_scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -56,20 +57,6 @@ namespace {
         return buffer;
     }
 
-    bool ends_with(const std::string& s, const std::string& tail) {
-        return s.size() >= tail.size() &&
-               s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-    }
-
-    // The scene of that name: the kit's, a glTF file's, or one of scenes.hpp.
-    Scene load_scene(const std::string& name, int width, int height) {
-        const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit =
-            std::find(kit.begin(), kit.end(), name) != kit.end() ||
-            ends_with(name, ".gltf") || ends_with(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, width, height)
-                      : scene_by_name(name, width, height);
-    }
 
     Real sum3(Colour c) {
         return c.x + c.y + c.z;

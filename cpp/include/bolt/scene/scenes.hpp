@@ -205,6 +205,10 @@ namespace bolt {
     // 0.5). An unknown name throws std::invalid_argument.
     Scene scene_by_name(const std::string& name, int width, int height);
 
+    // The names scene_by_name knows itself (grid_K and furnace written as such); the kit's and the toy
+    // scenes' are listed by their own headers.
+    std::vector<std::string> scene_names();
+
     // The walk's cut (docs/implementation.md 5): the least N with rho_max^N <= weight
     // (numerics' walk_cut_weight unless given), for the largest albedo rho_max (1 when
     // rho_max is 0). Throws std::invalid_argument for rho_max outside [0, 1): the walk

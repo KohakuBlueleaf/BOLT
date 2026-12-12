@@ -35,6 +35,7 @@
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/material/clearcoat.hpp"
+#include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "common/triangle_scenes.hpp"
 
@@ -79,7 +80,7 @@ int main(int argc, char** argv) {
     const std::vector<std::string> own = triangle_scenes::names();
     Scene scene = std::find(own.begin(), own.end(), positional[0]) != own.end()
                       ? triangle_scenes::make(positional[0], 64, 36)
-                      : scene_by_name(positional[0], 64, 36);
+                      : load_scene(positional[0], 64, 36);
     if (clear) {
         for (Material& m : scene.materials) {
             if (m.transmission > 0.0) {

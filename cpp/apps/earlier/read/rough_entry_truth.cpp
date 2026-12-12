@@ -59,6 +59,7 @@
 #include "bolt/material/ggx.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/kit_scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -67,18 +68,6 @@ namespace {
 
     Real sum3(Colour c) {
         return c.x + c.y + c.z;
-    }
-
-    bool ends_with(const std::string& s, const std::string& tail) {
-        return s.size() >= tail.size() &&
-               s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-    }
-
-    Scene load_scene(const std::string& name) {
-        const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
-                            ends_with(name, ".gltf") || ends_with(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, 16, 9) : scene_by_name(name, 16, 9);
     }
 
     struct Probe {
@@ -559,7 +548,7 @@ static int run(int argc, char** argv) {
     if (!keys.count("entries") && key("batches", 0) <= 0) {
         return 0;
     }
-    Scene loaded = load_scene(positional[0]);
+    Scene loaded = load_scene(positional[0], 16, 9);
     if (key("lamp_only", 0) > 0) {
         // Only the brightest emitter shines: the other emitters' radiance is zero.
         Real brightest = 0.0;

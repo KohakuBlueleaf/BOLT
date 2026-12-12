@@ -1256,24 +1256,17 @@ namespace bolt {
         return s;
     }
 
-    Scene scene_by_name(const std::string& name, int width, int height) {
-        if (name == "room") {
-            return scene_room(width, height);
-        }
-        if (name == "box") {
-            return scene_box(width, height);
-        }
-        if (name == "sphere") {
-            return scene_sphere(width, height);
-        }
-        if (name == "two_rooms") {
-            return scene_two_rooms(width, height);
-        }
-        if (name == "wall_box") {
-            return scene_wall_box(width, height);
-        }
+    namespace {
+
         using Builder = Scene (*)(int, int);
-        const std::pair<const char*, Builder> second[] = {
+        // The scenes of this file by name (the first set and the second set), one table for the lookup and the list.
+        const std::vector<std::pair<const char*, Builder>>& named_builders() {
+            static const std::vector<std::pair<const char*, Builder>> table = {
+                {"room", scene_room},
+                {"box", scene_box},
+                {"sphere", scene_sphere},
+                {"two_rooms", scene_two_rooms},
+                {"wall_box", scene_wall_box},
             {"big_lamp", scene_big_lamp},
             {"small_lamp", scene_small_lamp},
             {"two_lamps", scene_two_lamps},
@@ -1308,8 +1301,25 @@ namespace bolt {
             {"colour_balls_wall", scene_colour_balls_wall},
             {"shading_normals", [](int w, int h) { return scene_shading_normals(w, h, true); }},
             {"shading_normals_flat",
-             [](int w, int h) { return scene_shading_normals(w, h, false); }}};
-        for (const auto& [n, build] : second) {
+             [](int w, int h) { return scene_shading_normals(w, h, false); }}
+            };
+            return table;
+        }
+
+    }  // namespace
+
+    std::vector<std::string> scene_names() {
+        std::vector<std::string> names;
+        for (const auto& entry : named_builders()) {
+            names.push_back(entry.first);
+        }
+        names.push_back("grid_K");
+        names.push_back("furnace");
+        return names;
+    }
+
+    Scene scene_by_name(const std::string& name, int width, int height) {
+        for (const auto& [n, build] : named_builders()) {
             if (name == n) {
                 return build(width, height);
             }
