@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
                     "lost by lines %.4g + residual %.3e\n",
                     solution.rounds, solution.t_applications, solution.coarse_block,
                     solution.coarse_unknowns, solution.last_change, seconds_since(t0),
-                    sum3(f.S) + sum3(f.laid_in), sum3(f.absorbed), sum3(f.cut),
+                    sum3(f.S) + sum3(f.laid_in) + sum3(f.correction), sum3(f.absorbed), sum3(f.cut),
                     sum3(f.lost_in_cell), sum3(f.unresolved), sum3(f.taken), sum3(f.sink),
                     sum3(f.lost_in_transport), sum3(f.to_lines), sum3(f.lost_by_lines),
                     sum3(f.residual));

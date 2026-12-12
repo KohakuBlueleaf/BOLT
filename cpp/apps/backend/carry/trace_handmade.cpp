@@ -70,17 +70,18 @@ int main(int argc, char** argv) {
         base.c_str());
     std::printf(
         "ledger (weight per path, mean of the channels): in %.9f = absorbed %.9f + "
-        "emitted %.9f + cut %.3e + left %.3e\n",
+        "emitted %.9f + cut %.3e + left %.3e + unresolved %.3e\n",
         (l.in.x + l.in.y + l.in.z) / (3.0 * l.paths),
         (l.absorbed.x + l.absorbed.y + l.absorbed.z) / (3.0 * l.paths),
         (l.emitted.x + l.emitted.y + l.emitted.z) / (3.0 * l.paths),
         (l.cut.x + l.cut.y + l.cut.z) / (3.0 * l.paths),
-        (l.left.x + l.left.y + l.left.z) / (3.0 * l.paths));
+        (l.left.x + l.left.y + l.left.z) / (3.0 * l.paths),
+        (l.unresolved.x + l.unresolved.y + l.unresolved.z) / (3.0 * l.paths));
     std::printf(
         "paths %ld, events %ld, steps %ld, connections %ld (blocked %ld), cut by "
-        "weight %ld, by count %ld, unresolved (a cell's work budget) %ld lines, %.6g flux\n",
+        "weight %ld, by count %ld, unresolved (a cell's work budget) %ld lines, %.3e weight per path\n",
         l.paths, l.events, l.steps, l.connections, l.blocked, l.cut_by_weight,
         l.cut_by_count, l.unresolved_lines,
-        (l.unresolved.x + l.unresolved.y + l.unresolved.z) / 3.0);
+        (l.unresolved.x + l.unresolved.y + l.unresolved.z) / (3.0 * l.paths));
     return 0;
 }

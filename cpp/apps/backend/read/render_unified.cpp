@@ -17,7 +17,10 @@
 // side, key), chan (the channels' sequence length), fieldsrc (1: the lamp's panel gets its
 // field form and the FIELD carrier is asked for it), skip (default 1: the short cut by the
 // lamp side's channels; 0: off), rounds (the solve's most rounds), events, steps (the
-// walks' cuts), tag (a name added to the files).
+// walks' cuts), eshare (the lamp end's share of an event with a row that goes on as a line: -1, the
+// default, by need as the frame takes it, made from a pilot pass of the lamp lines before the lamp end;
+// >= 0 forces a constant, 0 the row takes all: what this program did before the by-need share), tag (a
+// name added to the files).
 // The lamp side's carriers of the sources and its channels are given to the read as they
 // come. Writes out/NAME_unified[_TAG]_e<e>_g<g>_<samples>.{npy,ppm,numerics} and
 // ..._error.npy, and out/NAME_unified[_TAG]_truth_<truth>.* (linear, height x width x 3).
@@ -120,6 +123,9 @@ int main(int argc, char** argv) {
     lamp.sequence_length = key("chan", 4);
     lamp.field_sources = key("fieldsrc", 0) != 0;
     lamp.stream = static_cast<std::uint64_t>(key("lkey", 5));
+    lamp.event_share = keys.count("eshare") ? static_cast<Real>(std::atof(keys["eshare"].c_str())) : Real(-1.0);
+    std::printf("lamp end: event share %s\n", lamp.event_share < 0.0 ? "by need (a pilot pass of the lamp lines)"
+                                                                          : "forced");
     SolveOptions solve_options;
     solve_options.max_rounds = key("rounds", 400);
     std::string e_list;

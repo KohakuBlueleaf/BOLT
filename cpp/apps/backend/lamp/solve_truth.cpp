@@ -70,10 +70,11 @@
 // the scene's), lamp, lampd (the lamp end's lines and direction side), batches, particles
 // (the tally: batches and particles a batch), rounds (the solve's most), stream, minhits,
 // top (faces listed), cells=1 (the table by cell for rows b and c), names=1 (the regions' names by
-// cell number), field_sources=0|1|2 (the lamp end's
-// carrier of the sources that have both forms: 0 the cell's own declared one, the default; 1 their
-// field form for all, no line made for them; 2 their lines for all; the tally still draws the
-// particles from the ray form), targets=C:F;C:F (the
+// cell number), sources=split|rays (the carrier of the sources, ONE key: split, the default, the area
+// lamps and the sky are the field form and a point, a spot and a directional light one pencil each;
+// rays, the comparison setting: the lamp end, the cells (sources_as_rays) and the emitter points' pilot
+// are set to it together; the tally still draws the particles from the ray form; a value that names
+// faces, C:F;C:F, is the face list of row (c) below, not this key), targets=C:F;C:F (the
 // out-faces the decomposition is printed for; default the five farthest from the tally),
 // decomp=0 (no decomposition), sources=C:F;C:F (row (c) on those in-faces by the out-pieces their
 // light comes from), operator=C:F;C:F (row (b) on those out-faces by the in-faces the operator
@@ -502,7 +503,9 @@ int main(int argc, char** argv) {
     };
     // sources=split (the default: the area lamps and the sky are the field form, a point, a spot and a
     // directional light one raster each) or sources=rays (the comparison setting).
-    const std::string sources_mode = keys.count("sources") ? keys.at("sources") : "split";
+    // A value of `sources` that names faces (C:F) is row (c)'s face list, not the carrier.
+    const bool sources_are_faces = keys.count("sources") && keys.at("sources").find(':') != std::string::npos;
+    const std::string sources_mode = keys.count("sources") && !sources_are_faces ? keys.at("sources") : "split";
     if (sources_mode != "split" && sources_mode != "rays") {
         std::fprintf(stderr, "sources is split or rays\n");
         return 2;
@@ -688,8 +691,7 @@ int main(int argc, char** argv) {
     lamp.max_events = events;
     lamp.max_steps = steps;
     lamp.sequence_length = 4;
-    lamp.field_sources = sources_rays ? SOURCES_RAYS
-                                                                          : static_cast<int>(key("field_sources", 0));
+    lamp.field_sources = sources_rays ? SOURCES_RAYS : SOURCES_AS_DECLARED;
     lamp.stream = stream;
     lamp.share = share;
     FrameCounts fc;
@@ -856,10 +858,17 @@ int main(int argc, char** argv) {
                                                   &frame.products.get<Channels>(product::CHANNELS));
     // The second solve as the frame's: the solve, then its corrections when the frame's is corrected.
     stage_line("the second solve");
-    FieldSolution sol2 = solve(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2);
+    // Given what the frame's solve is given (frame.cpp, the loop: the counts' solve options and, when
+    // the lamp end made one, the incident light of ITS rows, which the formula kind's callbacks take;
+    // the corrected solve is given the same).
+    SolveOptions solve_options2 = fc.solve;
+    if (frame.products.has(product::LAMP_INCIDENT)) {
+        solve_options2.incident = &side2.incident;
+    }
+    FieldSolution sol2 = solve(bound, ops, scene, side2.S, side2.laid_in, solve_options2, &relation2);
     if (fc.order > 0) {
         StageCost correction2;
-        sol2 = corrected_solution(bound, ops, scene, side2.S, side2.laid_in, fc.solve, &relation2,
+        sol2 = corrected_solution(bound, ops, scene, side2.S, side2.laid_in, solve_options2, &relation2,
                                   std::move(sol2), fc.order, &correction2);
     }
 
@@ -1658,7 +1667,7 @@ int main(int argc, char** argv) {
                         xu_sum, xu_max, in_sum, lamp_sum, rel_sum, tally_total, tally_ray, tally_field, exits, land, whole);
         }
     }
-    if (keys.count("sources")) {
+    if (sources_are_faces) {
         for (const auto& [tc, tf] : faces_of("sources")) {
             std::vector<char> target(entries, 0);
             Real tally_in = 0.0, tally_in_err = 0.0, model_in = 0.0;
@@ -2222,8 +2231,8 @@ int main(int argc, char** argv) {
     p("+ S field", lamp_ledger.s_field);
     p("+ laid_in", lamp_ledger.laid_in);
     const FieldLedger& fl = sol.ledger;
-    std::printf("\n  solve: %d rounds, %ld applications of T; put in %.6g =", sol.rounds,
-                sol.t_applications, mean3(fl.S) + mean3(fl.laid_in));
+    std::printf("\n  solve: %d rounds, %ld applications of T; put in %.6g (S + laid in + the correction's %.3g) =", sol.rounds,
+                sol.t_applications, mean3(fl.S) + mean3(fl.laid_in) + mean3(fl.correction), mean3(fl.correction));
     p("absorbed", fl.absorbed);
     p("+ cut", fl.cut);
     p("+ lost in cells", fl.lost_in_cell);
@@ -2240,6 +2249,7 @@ int main(int argc, char** argv) {
     p("sink", tl.sink);
     p("+ absorbed", tl.absorbed);
     p("+ cut", tl.cut);
+    p("+ unresolved", tl.unresolved);
     p("+ lost", tl.lost);
     p("+ held at in-entries of cells with no ray part", tl.laid_in);
     {

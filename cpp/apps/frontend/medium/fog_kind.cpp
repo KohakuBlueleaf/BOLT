@@ -64,11 +64,13 @@ namespace {
         walk.stream = stream;
         const CarryPicture r = carry_render(carrier, camera, samples, walk);
         std::printf("  the walk: %ld paths, %.2f events and %.2f answers a path, connections %ld "
-                    "(blocked %ld), cut by weight %ld, by count %ld, unresolved %ld lines\n",
+                    "(blocked %ld), cut by weight %ld, by count %ld, unresolved %ld lines (%.3e weight per path)\n",
                     r.ledger.paths, static_cast<Real>(r.ledger.events) / r.ledger.paths,
                     static_cast<Real>(r.ledger.steps) / r.ledger.paths, r.ledger.connections,
                     r.ledger.blocked, r.ledger.cut_by_weight, r.ledger.cut_by_count,
-                    r.ledger.unresolved_lines);
+                    r.ledger.unresolved_lines,
+                    (r.ledger.unresolved.x + r.ledger.unresolved.y + r.ledger.unresolved.z) /
+                        (3.0 * static_cast<Real>(r.ledger.paths)));
         return {r.mean, r.error};
     }
 
