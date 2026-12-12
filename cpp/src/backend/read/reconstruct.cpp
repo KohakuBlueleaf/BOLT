@@ -69,9 +69,23 @@ namespace bolt {
                 if (poly.size() < 3) {
                     continue;
                 }
+                // The polygon's area centroid in the metric coordinates (not the mean of its
+                // vertices: the nodal functions are exact for a linear field about the centroid).
                 Vec2 m{};
-                for (const Vec2& v : poly) {
-                    m = m + (1.0 / static_cast<Real>(poly.size())) * metric(v, scale);
+                Real twice = 0.0;
+                for (std::size_t i = 0; i < poly.size(); ++i) {
+                    const Vec2 u = metric(poly[i], scale), w = metric(poly[(i + 1) % poly.size()], scale);
+                    const Real cr = u.x * w.y - w.x * u.y;
+                    twice += cr;
+                    m = m + cr * (u + w);
+                }
+                if (twice != 0.0) {
+                    m = (1.0 / (3.0 * twice)) * m;
+                } else {
+                    m = Vec2{};
+                    for (const Vec2& v : poly) {
+                        m = m + (1.0 / static_cast<Real>(poly.size())) * metric(v, scale);
+                    }
                 }
                 const Real a = area(poly);
                 c = c + a * m;
@@ -366,14 +380,18 @@ namespace bolt {
         // The value of square k at the point's position: with linear precision (EXTRAPOLATED) the weighted
         // sum of the pieces' nodal functions; HELD the convex combination of their values.
         const auto at_square = [&](int k) {
+            // The weights of the pieces that hold the squares sum to one (a constant stays a
+            // constant where a neighbour holds none).
             Colour v{};
+            Real used = 0.0;
             for (const auto& [q, psi] : position) {
                 const EntryGroup g = group(q);
                 if (g.count == K * K) {
-                    v = v + (psi / total) * (edge == EdgeMode::EXTRAPOLATED ? nodal(q, k) : at(g.first + k));
+                    v = v + psi * (edge == EdgeMode::EXTRAPOLATED ? nodal(q, k) : at(g.first + k));
+                    used += psi;
                 }
             }
-            return v;
+            return used > 0.0 ? (1.0 / used) * v : Colour{};
         };
         // The squares: the tent over the nearest centres; beyond the outermost centre along an axis
         // (the hemisphere's edge) the continuation from the two nearest squares of that row.
