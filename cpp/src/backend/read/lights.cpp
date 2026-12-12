@@ -168,6 +168,78 @@ namespace bolt {
         }
     }
 
+    namespace {
+
+        // The ramp of a PARALLEL pencil by the point's own lit and shadow STATE: a lattice cell is lit
+        // for the point when what its line first meets is not nearer than the point (within a
+        // rounding tolerance), shadow when it is nearer (a blocker). The edge the ramp is about is the
+        // nearest cell whose state is not the point's own, found by rings of lattice cells outward from
+        // the point's cell (the nearest change of ANY kind, the distance field, only bounds where to
+        // look: the nearest change need not be an edge of light for this point). The blocker's depth
+        // is that cell's meeting for a lit point, the point's own cell's for a shadowed one; the ramp is
+        // clamp(1/2 +- t / ((depth - blocker) width), 0, 1) with t the distance to the cell's edge.
+        Real ramp_by_state(const PencilView& v, const PencilMap& map, std::size_t vw, int i, int j,
+                           Real depth, Real cell_size, Real width, Real t, const std::vector<std::int16_t>& dx,
+                           const std::vector<std::int16_t>& dy, const std::vector<int>& partner, int w, int h) {
+            (void)v;
+            const std::size_t at = static_cast<std::size_t>(j) * w + i;
+            if (partner[at] < 0) {
+                return t;
+            }
+            const Real tol = EDGE_DEPTH_TOLERANCE * std::max<Real>(1.0, std::abs(depth));
+            const bool lit = t > 0.5;
+            const PencilHit& own = map.at(vw, i, j);
+            if (!lit && !(own.distance < depth - tol)) {
+                return t;
+            }
+            // The most a ramp can reach: a blocker at the point's own depth would span depth x width.
+            const Real reach = 0.5 * depth * width;
+            const Real nearest = std::sqrt(static_cast<Real>(dx[at]) * dx[at] + static_cast<Real>(dy[at]) * dy[at]);
+            if ((nearest - 0.5) * cell_size >= reach) {
+                return t;
+            }
+            const int limit = static_cast<int>(std::ceil(reach / cell_size)) + 1;
+            Real best2 = std::numeric_limits<Real>::infinity();
+            const PencilHit* found = nullptr;
+            for (int r = 1; r <= limit; ++r) {
+                if (static_cast<Real>(r - 1) * (r - 1) > best2) {
+                    break;
+                }
+                for (int oy = -r; oy <= r; ++oy) {
+                    const int y = j + oy;
+                    if (y < 0 || y >= h) {
+                        continue;
+                    }
+                    const bool edge_row = oy == -r || oy == r;
+                    for (int ox = -r; ox <= r; ox += edge_row ? 1 : 2 * r) {
+                        const int x = i + ox;
+                        if (x < 0 || x >= w) {
+                            continue;
+                        }
+                        const PencilHit& c = map.at(vw, x, y);
+                        const bool cell_lit = c.distance >= depth - tol;
+                        const Real d2 = static_cast<Real>(ox) * ox + static_cast<Real>(oy) * oy;
+                        if (cell_lit != lit && d2 < best2) {
+                            best2 = d2;
+                            found = &c;
+                        }
+                    }
+                }
+            }
+            if (found == nullptr) {
+                return t;
+            }
+            const Real blocker = lit ? found->distance : own.distance;
+            const Real span = (depth - blocker) * width;
+            const Real away = std::max<Real>(0.0, std::sqrt(best2) - 0.5) * cell_size;
+            if (!(span > 0.0) || away >= 0.5 * span) {
+                return t;
+            }
+            return std::clamp<Real>(0.5 + (lit ? away : -away) / span, 0.0, 1.0);
+        }
+
+    }  // namespace
+
     // The share of the pencil's directions that see the point (1 lit, 0 shadow): the pencil's node
     // stands for a width of directions, and turning the direction by delta moves a shadow's edge on
     // the receiver by d_b delta (d_b the blocker's distance from the point), so a point at the signed
@@ -222,6 +294,9 @@ namespace bolt {
             return t;
         }
         const EdgeField& f = fields[vw];
+        if (parallel) {
+            return ramp_by_state(map.pencil.views[vw], map, vw, i, j, depth, cell_size, sp.width, t, f.dx, f.dy, f.partner, f.width, f.height);
+        }
         const std::size_t at = static_cast<std::size_t>(j) * f.width + i;
         if (f.partner[at] < 0) {
             return t;

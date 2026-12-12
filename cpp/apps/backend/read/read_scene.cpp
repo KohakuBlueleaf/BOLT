@@ -196,6 +196,8 @@ int main(int argc, char** argv) {
         kind.lattice.l_d = ld;
         kind.lattice.l_u = static_cast<int>(key("lu", kind.lattice.l_u));
         kind.lattice.emitter_points = static_cast<int>(key("ep", kind.lattice.emitter_points));
+        kind.lattice.emitter_join = static_cast<Real>(key("ejoin", 8)) / 100.0;
+        kind.lattice.emitter_max_points = static_cast<int>(key("emax", kind.lattice.emitter_max_points));
         kind.lattice.emitters_in_field = key("efield", 0) != 0;
         kind.lattice.order = static_cast<int>(key("order", 2));
         kind.lattice.direction_tent = key("tent", 1) != 0;

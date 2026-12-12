@@ -53,6 +53,12 @@ namespace bolt {
         // Lambert point: radiant intensity L a cos, a the area the point stands for), its raster
         // covering the whole hemisphere to the horizon. 0 points: no pencil (the emitters' lines).
         int emitter_points = 4;
+        // The count follows the geometry: a piece carries at least `emitter_points` x `emitter_points`
+        // points and as many as keep the points' spacing a within `emitter_join` of the nearest
+        // other region's distance (the nearest blocker), up to `emitter_max_points`; 0 join: the
+        // fixed count.
+        Real emitter_join = 0.08;
+        int emitter_max_points = 16;
         // The cheap setting: the emitters are carried by the field (the cell asks the FIELD carrier
         // for them: no line, no pencil; direct shadows at the patches' resolution) instead of by
         // their pencils.

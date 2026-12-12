@@ -823,11 +823,48 @@ namespace bolt {
             if (all_uniform && counts.emitters_in_field) {
                 cell.declaration.source = SourceAsks::FIELD;
             } else if (all_uniform && counts.emitter_points >= 1) {
-                const int p = counts.emitter_points;
+                // The boxes of the scene's regions (the nearest other region's distance sets the count).
+                std::vector<std::array<Vec3, 2>> boxes;
+                Real scene_size = 0.0;
+                for (const Region& rg : scene->regions) {
+                    Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+                    for (int f = 0; f < rg.face_count(); ++f) {
+                        for (const Vec3 v : rg.polygon(f)) {
+                            lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)};
+                            hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+                        }
+                    }
+                    boxes.push_back({lo, hi});
+                    scene_size = std::max(scene_size, length(hi - lo));
+                }
                 for (const Piece& pc : state->pieces) {
                     const Material& m = scene->materials[static_cast<std::size_t>(pc.material)];
                     if (!(m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0)) {
                         continue;
+                    }
+                    // THE COUNT FOLLOWS THE GEOMETRY (7.2): the shift of an edge between two
+                    // neighbouring points of spacing a is a (d_x - d_b) / d_b, and the ramp that joins
+                    // them is first order in a / d_b; the points' spacing is chosen so that a / d_b
+                    // stays within `emitter_join`, d_b the distance to the nearest other region (the
+                    // nearest blocker), from the piece's longest edge: p = ceil(longest / (join d)),
+                    // at least `emitter_points`, at most `emitter_max_points`. Scale free.
+                    const Real longest = std::max({length(pc.p[1] - pc.p[0]), length(pc.p[2] - pc.p[1]),
+                                                   length(pc.p[0] - pc.p[2])});
+                    const Vec3 centre = (1.0 / 3.0) * (pc.p[0] + pc.p[1] + pc.p[2]);
+                    Real nearest = INFINITY;
+                    for (const auto& b : boxes) {
+                        const Vec3 d{std::max({b[0].x - centre.x, Real(0.0), centre.x - b[1].x}),
+                                     std::max({b[0].y - centre.y, Real(0.0), centre.y - b[1].y}),
+                                     std::max({b[0].z - centre.z, Real(0.0), centre.z - b[1].z})};
+                        const Real dist = length(d);
+                        if (dist > 1e-6 * scene_size) {
+                            nearest = std::min(nearest, dist);
+                        }
+                    }
+                    int p = counts.emitter_points;
+                    if (counts.emitter_join > 0.0 && std::isfinite(nearest)) {
+                        p = std::min(counts.emitter_max_points,
+                                     std::max(p, static_cast<int>(std::ceil(longest / (counts.emitter_join * nearest)))));
                     }
                     const Real piece_area = 0.5 * length(cross(pc.p[1] - pc.p[0], pc.p[2] - pc.p[0]));
                     const Real point_area = piece_area / static_cast<Real>(p * p);
