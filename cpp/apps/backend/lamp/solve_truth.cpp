@@ -640,6 +640,26 @@ int main(int argc, char** argv) {
     }
     const std::vector<Colour>& S = frame.products.get<std::vector<Colour>>(product::S);
     const LampLedger& lamp_ledger = frame.products.get<LampLedger>(product::LAMP_LEDGER);
+    {
+        // The lamp end's crossings (the lamp's rays through the faces): their sum, and with
+        // dump=FILE the value of every entry (a channel mean) to the file, to compare two runs.
+        const std::vector<Colour>& crossings =
+            frame.products.get<std::vector<Colour>>(product::LAMP_CROSSINGS);
+        Real sum = 0.0;
+        for (const Colour& c : crossings) {
+            sum += mean3(c);
+        }
+        std::printf("lamp crossings: sum %.17g over %zu entries\n", sum, crossings.size());
+        if (keys.count("dump")) {
+            std::FILE* f = std::fopen(keys.at("dump").c_str(), "w");
+            if (f) {
+                for (std::size_t e = 0; e < crossings.size(); ++e) {
+                    std::fprintf(f, "%zu %.17g\n", e, mean3(crossings[e]));
+                }
+                std::fclose(f);
+            }
+        }
+    }
     const EntryNumbering& num = scene.numbering;
     const std::size_t entries = static_cast<std::size_t>(num.entry_count);
     std::printf("assembled: %d entries, %d unknowns, %zu pieces\n", num.entry_count,

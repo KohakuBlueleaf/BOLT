@@ -315,7 +315,59 @@ namespace bolt {
             return g;
         }
 
+        // Whether the region of the cell may meet the view's lattice lines: its corners in the
+        // lattice coordinates (a bound that never misses: a corner behind the origin keeps the
+        // cell, a region wholly behind or wholly outside the lattice leaves it out).
+        bool region_meets_view(const UnifiedCell& cell, const PencilView& v) {
+            const bool perspective = v.kind == PencilKind::PERSPECTIVE;
+            const Real xx = dot(v.ax, v.ax), yy = dot(v.ay, v.ay);
+            Real alo = std::numeric_limits<Real>::infinity(), ahi = -alo, blo = alo, bhi = -alo;
+            bool any_ahead = false;
+            for (const FaceGeometry& f : cell.geometry.faces) {
+                for (const Vec2& st : f.polygon) {
+                    const Vec3 rel = cell.placement.to_world(f.point(st)) - v.origin;
+                    Real a, b;
+                    if (perspective) {
+                        const Real lambda = dot(rel, v.forward);
+                        if (!(lambda > 0.0)) {
+                            continue;
+                        }
+                        any_ahead = true;
+                        a = dot(rel, v.ax) / (lambda * xx);
+                        b = dot(rel, v.ay) / (lambda * yy);
+                    } else {
+                        any_ahead = true;
+                        a = dot(rel, v.ax) / xx;
+                        b = dot(rel, v.ay) / yy;
+                    }
+                    alo = std::min(alo, a);
+                    ahi = std::max(ahi, a);
+                    blo = std::min(blo, b);
+                    bhi = std::max(bhi, b);
+                }
+            }
+            if (!any_ahead) {
+                return false;
+            }
+            // A corner behind the origin: the projection is not bounded by the others.
+            if (perspective) {
+                for (const FaceGeometry& f : cell.geometry.faces) {
+                    for (const Vec2& st : f.polygon) {
+                        const Vec3 rel = cell.placement.to_world(f.point(st)) - v.origin;
+                        if (!(dot(rel, v.forward) > 0.0)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            int i0, i1, j0, j1;
+            index_range(v.index_i(alo), v.index_i(ahi), v.width, &i0, &i1);
+            index_range(v.index_j(blo), v.index_j(bhi), v.height, &j0, &j1);
+            return i0 <= i1 && j0 <= j1;
+        }
+
         void rasterise_view(const PencilView& v, const std::vector<Flat>& flat,
+                            const std::vector<char>& active,
                             const Adjacency& adjacency, std::vector<PencilHit>* hits,
                             std::vector<PencilCell>* cells, std::vector<int>* component,
                             PencilCounts* counts) {
@@ -324,6 +376,10 @@ namespace bolt {
 #pragma omp parallel for schedule(static)
             for (std::size_t t = 0; t < flat.size(); ++t) {
                 setups[t] = make_setup(v, flat[t]);
+                // A cell whose region the view does not meet submits no triangle to it.
+                if (!active[static_cast<std::size_t>(flat[t].cell)]) {
+                    setups[t].valid = false;
+                }
             }
             // The surfaces this pencil sees: the triangles joined across the edges they
             // share when they face alike.
@@ -344,8 +400,13 @@ namespace bolt {
             const int bands = (v.height + BAND_ROWS - 1) / BAND_ROWS;
             std::vector<std::vector<int>> binned(static_cast<std::size_t>(bands));
             long set_aside = 0;
+            long submitted = 0;
             for (std::size_t t = 0; t < setups.size(); ++t) {
                 const Setup& s = setups[t];
+                if (!active[static_cast<std::size_t>(flat[t].cell)]) {
+                    continue;
+                }
+                submitted += 1;
                 if (!s.valid) {
                     set_aside += 1;
                     continue;
@@ -354,7 +415,7 @@ namespace bolt {
                     binned[static_cast<std::size_t>(b)].push_back(static_cast<int>(t));
                 }
             }
-            counts->triangles_submitted += static_cast<long>(flat.size());
+            counts->triangles_submitted += submitted;
             counts->triangles_set_aside += set_aside;
 
             std::vector<Real> A(static_cast<std::size_t>(v.width)),
@@ -485,8 +546,155 @@ namespace bolt {
 
     }  // namespace
 
+
+    namespace {
+
+        struct TaggedCrossing {
+            int point;
+            PencilCrossing crossing;
+        };
+
+        // The crossings of the faces of the cells that carry light, by lattice point (a
+        // list per view in the map, ordered by distance): the faces' polygons are fans of
+        // triangles rasterised into the lattice by the same edge functions as the lent triangles
+        // (one tie rule, the distance exact), every lattice point a triangle covers a crossing
+        // ahead of the origin, whichever way it is crossed.
+        void faces_of_view(const Carrier& carrier, const PencilView& v, std::size_t w,
+                           PencilMap* map, PencilCounts* counts) {
+            struct FaceTriangle {
+                Flat flat;
+                bool flip = false;
+            };
+            std::vector<FaceTriangle> faces;
+            for (int c = 0; c < carrier.count(); ++c) {
+                const UnifiedCell& cell = carrier.cell(c);
+                if (!cell.geometry.has_region() || !cell.rays.present() ||
+                    cell.declaration.gives == Gives::FIELD_ONLY ||
+                    !region_meets_view(cell, v)) {
+                    continue;
+                }
+                for (std::size_t f = 0; f < cell.geometry.faces.size(); ++f) {
+                    const FaceGeometry& fg = cell.geometry.faces[f];
+                    if (fg.polygon.size() < 3) {
+                        continue;
+                    }
+                    const Vec3 outward = cell.placement.to_world_direction(fg.normal());
+                    for (std::size_t k = 1; k + 1 < fg.polygon.size(); ++k) {
+                        FaceTriangle t;
+                        t.flat.cell = c;
+                        t.flat.key = static_cast<std::uint64_t>(f);
+                        t.flat.w = {cell.placement.to_world(fg.point(fg.polygon[0])),
+                                    cell.placement.to_world(fg.point(fg.polygon[k])),
+                                    cell.placement.to_world(fg.point(fg.polygon[k + 1]))};
+                        t.flip = dot(cross(t.flat.w[1] - t.flat.w[0], t.flat.w[2] - t.flat.w[0]),
+                                     outward) < 0.0;
+                        faces.push_back(t);
+                    }
+                }
+            }
+            const bool perspective = v.kind == PencilKind::PERSPECTIVE;
+            std::vector<Setup> setups(faces.size());
+            for (std::size_t t = 0; t < faces.size(); ++t) {
+                setups[t] = make_setup(v, faces[t].flat);
+            }
+            counts->face_triangles += static_cast<long>(faces.size());
+            const Real xx = dot(v.ax, v.ax), yy = dot(v.ay, v.ay);
+            std::vector<TaggedCrossing> found;
+            long tested = 0, covered = 0;
+#pragma omp parallel
+            {
+                std::vector<TaggedCrossing> mine;
+                long my_tested = 0, my_covered = 0;
+#pragma omp for schedule(dynamic, 1)
+                for (std::size_t t = 0; t < faces.size(); ++t) {
+                    const Setup& s = setups[t];
+                    if (!s.valid) {
+                        continue;
+                    }
+                    const UnifiedCell& cell = carrier.cell(s.cell);
+                    const FaceGeometry& fg = cell.geometry.faces[static_cast<std::size_t>(s.key)];
+                    for (int j = s.j0; j <= s.j1; ++j) {
+                        const Real b = v.coord_b(j);
+                        for (int i = s.i0; i <= s.i1; ++i) {
+                            my_tested += 1;
+                            const Real a = v.coord_a(i);
+                            bool inside = true;
+                            for (int k = 0; k < 3 && inside; ++k) {
+                                const Real e = s.e0[k] + a * s.ex[k] + b * s.ey[k];
+                                inside = e == 0.0 ? s.owned[k] : s.sign * e > 0.0;
+                            }
+                            if (!inside) {
+                                continue;
+                            }
+                            Real distance, denominator;
+                            if (perspective) {
+                                denominator = s.s0 + a * s.sx + b * s.sy;
+                                if (!(s.sign * denominator > 0.0)) {
+                                    continue;
+                                }
+                                distance = std::sqrt(1.0 + a * a * xx + b * b * yy) *
+                                           (s.n0 / denominator);
+                            } else {
+                                denominator = s.s0;
+                                const Real tt = (s.n0 - a * s.nx - b * s.ny) / denominator;
+                                if (!(tt > 0.0)) {
+                                    continue;
+                                }
+                                distance = tt;
+                            }
+                            my_covered += 1;
+                            const Vec3 start = v.start(i, j), dir = v.direction(i, j);
+                            PencilCrossing x;
+                            x.cell = s.cell;
+                            x.face = static_cast<int>(s.key);
+                            // The outward normal against the line: the line enters.
+                            x.entering = (faces[t].flip ? -denominator : denominator) < 0.0;
+                            x.distance = distance;
+                            x.st = fg.coords(cell.placement.to_local(start + distance * dir));
+                            mine.push_back({j * v.width + i, x});
+                        }
+                    }
+                }
+#pragma omp critical
+                {
+                    found.insert(found.end(), mine.begin(), mine.end());
+                    tested += my_tested;
+                    covered += my_covered;
+                }
+            }
+            counts->face_points_tested += tested;
+            counts->face_points_covered += covered;
+            std::sort(found.begin(), found.end(),
+                      [](const TaggedCrossing& p, const TaggedCrossing& q) {
+                          if (p.point != q.point) {
+                              return p.point < q.point;
+                          }
+                          if (p.crossing.distance != q.crossing.distance) {
+                              return p.crossing.distance < q.crossing.distance;
+                          }
+                          return p.crossing.cell < q.crossing.cell ||
+                                 (p.crossing.cell == q.crossing.cell &&
+                                  p.crossing.face < q.crossing.face);
+                      });
+            const int n = v.width * v.height;
+            std::vector<int> first(static_cast<std::size_t>(n) + 1, 0);
+            std::vector<PencilCrossing> list;
+            list.reserve(found.size());
+            for (const TaggedCrossing& t : found) {
+                first[static_cast<std::size_t>(t.point) + 1] += 1;
+                list.push_back(t.crossing);
+            }
+            for (int p = 0; p < n; ++p) {
+                first[static_cast<std::size_t>(p) + 1] += first[static_cast<std::size_t>(p)];
+            }
+            map->crossing_first[w] = std::move(first);
+            map->crossing_list[w] = std::move(list);
+        }
+
+    }  // namespace
+
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts) {
+                            PencilCounts* counts, bool crossings) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::RASTER;
@@ -535,8 +743,18 @@ namespace bolt {
             map.cells.emplace_back(static_cast<std::size_t>(v.width) *
                                    static_cast<std::size_t>(v.height));
             map.component.emplace_back();
-            rasterise_view(v, flat, adjacency, &map.hits[w], &map.cells[w],
+            std::vector<char> active(static_cast<std::size_t>(carrier.count()), 0);
+            for (int c = 0; c < carrier.count(); ++c) {
+                active[static_cast<std::size_t>(c)] =
+                    carrier.cell(c).geometry.has_region() && region_meets_view(carrier.cell(c), v);
+            }
+            rasterise_view(v, flat, active, adjacency, &map.hits[w], &map.cells[w],
                            &map.component[w], &total);
+            if (crossings) {
+                map.crossing_first.emplace_back();
+                map.crossing_list.emplace_back();
+                faces_of_view(carrier, v, w, &map, &total);
+            }
 
             // The cells that hold content and do not lend: answered by lines for the
             // lattice lines that cross their regions, merged by distance.

@@ -581,13 +581,13 @@ namespace bolt {
             return r;
         }
 
-        void Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
+        Real Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
                                   int hit_cell, std::uint64_t key) {
             ledger_.lines += 1;
             ledger_.pencil_points += 1;
             ledger_.emitted = ledger_.emitted + weight;
             if (!(largest(weight) > 0.0)) {
-                return;
+                return -1.0;
             }
             Packet p;
             p.weight = weight;
@@ -599,7 +599,7 @@ namespace bolt {
             Entry e;
             if (hit_cell < 0) {
                 ledger_.sink = ledger_.sink + weight;
-                return;
+                return std::numeric_limits<Real>::infinity();
             }
             const UnifiedCell& cell = carrier_.cell(hit_cell);
             if (!cell.geometry.has_region() || !region_entry(cell, origin, direction, &e)) {
@@ -609,7 +609,7 @@ namespace bolt {
                 p.at = Packet::At::EMPTY;
                 p.cell = -1;
                 run(p);
-                return;
+                return -1.0;
             }
             p.cell = hit_cell;
             p.at = Packet::At::ENTER;
@@ -618,6 +618,33 @@ namespace bolt {
             p.st = cell.geometry.faces[static_cast<std::size_t>(e.face)].coords(
                 cell.placement.to_local(p.point));
             run(p);
+            return e.t;
+        }
+
+        void Follower::cross_first(const PencilCrossing* from, const PencilCrossing* to,
+                                   int hit_cell, Real limit, Vec3 direction, Colour weight) {
+            const Real allowed = limit + numerics().pencil_distance_round *
+                                             std::max<Real>(1.0, std::min(limit, Real(1e300)));
+            for (const PencilCrossing* c = from; c != to; ++c) {
+                if (c->cell == hit_cell || c->distance > allowed) {
+                    continue;
+                }
+                const UnifiedCell& cell = carrier_.cell(c->cell);
+                if (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY) {
+                    continue;
+                }
+                const int entry = locators_[static_cast<std::size_t>(c->cell)]->find(
+                    c->face, c->st, cell.placement.to_local_direction(direction));
+                if (entry < 0) {
+                    continue;
+                }
+                const EntryNumbering& n = scene_.numbering;
+                cross(c->entering ? n.in_global[static_cast<std::size_t>(c->cell)]
+                                                [static_cast<std::size_t>(entry)]
+                                  : n.out_global[static_cast<std::size_t>(c->cell)]
+                                                [static_cast<std::size_t>(entry)],
+                      weight);
+            }
         }
 
         void Follower::run(Packet first) {

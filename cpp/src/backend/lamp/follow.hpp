@@ -14,6 +14,7 @@
 #include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/channels/landing.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
+#include "bolt/backend/pencil/visibility_map.hpp"
 #include "bolt/unified/build_field.hpp"
 #include "bolt/unified/locate.hpp"
 #include "bolt/unified/ray_share.hpp"
@@ -232,8 +233,20 @@ namespace bolt {
             // Follows a line whose first segment a map gave: from `origin` along `direction`
             // (world), its first meeting is in the cell `hit_cell` (-1: it meets nothing: the
             // sink); the line is resumed where it enters that cell (or starts in it).
-            void follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
+            // Returns how far along the line its first segment was taken from the map (the
+            // distance at which it enters the cell it was resumed in, infinity for the sink),
+            // or -1 when the line was walked from its origin (or carries no weight): the faces
+            // crossed up to that distance are then counted by `cross_first`, or by the walk.
+            Real follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
                             int hit_cell, std::uint64_t key);
+
+            // The crossings of the first segment of a line a map gave: of the faces
+            // [from, to) the lattice line crosses (the map's list) those of the cells that carry
+            // light, other than `hit_cell`, up to `limit` (the distance follow_hit returned),
+            // each on the entry the walk's own find gives (the in-entry of the cell the line
+            // enters, the out-entry of the cell it leaves), with the weight of the line.
+            void cross_first(const PencilCrossing* from, const PencilCrossing* to, int hit_cell,
+                             Real limit, Vec3 direction, Colour weight);
 
             // Adds what this follower holds to `out` (its S, laid_in and ledger) and to
             // `sequences` (and the power landed to `landed`) and empties it.

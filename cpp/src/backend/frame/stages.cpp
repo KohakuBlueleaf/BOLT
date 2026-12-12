@@ -72,7 +72,11 @@ namespace bolt {
                         {"map triangles submitted", static_cast<OpCount>(m.triangles_submitted)},
                         {"map lattice points tested", static_cast<OpCount>(m.points_tested)},
                         {"map lattice points covered", static_cast<OpCount>(m.points_covered)},
-                        {"map edges looked up", static_cast<OpCount>(m.edges_looked_up)}};
+                        {"map edges looked up", static_cast<OpCount>(m.edges_looked_up)},
+                        {"map face triangles (crossings)", static_cast<OpCount>(m.face_triangles)},
+                        {"map face lattice points tested", static_cast<OpCount>(m.face_points_tested)},
+                        {"map face lattice points covered",
+                         static_cast<OpCount>(m.face_points_covered)}};
                     cost.note += text("; map by raster, lines merged %ld (answers %ld)",
                                       m.merged_lines, m.merged_answers);
                 } else {

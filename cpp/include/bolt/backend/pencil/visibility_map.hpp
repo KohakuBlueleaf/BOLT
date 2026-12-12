@@ -68,6 +68,10 @@ namespace bolt {
         // triangles share exactly with opposite directions, and the connected
         // same-facing components found (summed over the views: once a view).
         long edges_looked_up = 0, edges_shared = 0, components = 0;
+        // The faces' raster (the crossings of the first segment, `crossings` of make_map): the
+        // triangles of the faces of the carrying cells submitted, the lattice points tested
+        // and covered.
+        long face_triangles = 0, face_points_tested = 0, face_points_covered = 0;
 
         void add(const PencilCounts& other);
     };
@@ -140,6 +144,16 @@ namespace bolt {
         Group group[PENCIL_CELL_GROUPS];
     };
 
+    // A face of a region that a lattice line crosses before it meets what it meets: the cell,
+    // the face, whether the line enters the cell by it, the face coordinates of the crossing
+    // and its distance along the line from the line's start.
+    struct PencilCrossing {
+        int cell = -1, face = -1;
+        bool entering = false;
+        Vec2 st{};
+        Real distance = 0.0;
+    };
+
     struct PencilMap {
         Pencil pencil;
         PencilMode mode = PencilMode::LINES;
@@ -159,6 +173,14 @@ namespace bolt {
             const auto it = triangle_index.find({cell, key});
             return it == triangle_index.end() ? -1 : it->second;
         }
+        // By view, when the map was made with `crossings`: the faces of the cells that carry
+        // light (a ray part that is not the field's table) that the lattice lines cross, by
+        // lattice point as a list (`crossing_first[view][p]` to `[p + 1]` of
+        // `crossing_list[view]`, in the order of distance); by lines the faces the walk entered
+        // and left up to the first meeting (the entry into the cell met included), by raster
+        // every face a line crosses (the lines' own meeting decides which count).
+        std::vector<std::vector<int>> crossing_first;
+        std::vector<std::vector<PencilCrossing>> crossing_list;
         // By view (PERSPECTIVE): the cell that holds the origin strictly, or -1.
         std::vector<int> origin_cell;
         // The cells that hold content and do not lend (a segment through one of them is
@@ -175,15 +197,19 @@ namespace bolt {
 
     // The map of a pencil through the cells of `carrier`, by the mode asked; the counts
     // are added to *counts (may be null).
+    // `crossings`: also the faces the lines cross before their first meeting (the crossing
+    // lists above), by the realisation's own means (the walk's record; the faces' raster).
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts);
+                       PencilCounts* counts, bool crossings = false);
 
     // The first meeting of one world line (start o, unit direction d) by lines: the
     // carrier's walk through the cells, from the cell `start_cell` that holds o (-1:
     // the empty space) to the first event, end, turn or emitter. `key` keys the choice
     // at a point shared by cells.
+    // `crossings`, when given, gets the faces the walk entered and left on the way.
     PencilHit meet_by_lines(const Carrier& carrier, Vec3 o, Vec3 d, int start_cell,
-                            std::uint64_t key, PencilCounts* counts);
+                            std::uint64_t key, PencilCounts* counts,
+                            std::vector<PencilCrossing>* crossings = nullptr);
 
     // The meeting of the line with ONE cell alone: the cell's answer to the line from
     // where the line enters its region (or from o when o lies in it), the distance

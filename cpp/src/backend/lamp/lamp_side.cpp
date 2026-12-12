@@ -181,6 +181,10 @@ namespace bolt {
             long pilots = 0;
             for (;;) {
                 c.lines = n;
+                // A pilot is few lines: its lattice's first meetings are made by lines (a
+                // triangle map is not made for a pilot: it costs the same whatever the lattice).
+                c.pencil_first = counts.pencil_first == PencilFirst::RASTER ? PencilFirst::LINES
+                                                                            : counts.pencil_first;
                 LampSide side = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
                 const RuleNumbers r = rule_numbers(side, n);
                 const auto finish = [&](LampSide& made, long asked) {
@@ -208,6 +212,7 @@ namespace bolt {
                         work_maps.add(side.map_counts);
                         pilots += side.ledger.lines;
                         c.lines = static_cast<long>(std::ceil(want));
+                        c.pencil_first = counts.pencil_first;
                         LampSide made = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
                         finish(made, c.lines);
                         return made;
@@ -356,7 +361,7 @@ namespace bolt {
                                                    counts.pencil_first == PencilFirst::RASTER
                                                        ? PencilMode::RASTER
                                                        : PencilMode::LINES,
-                                                   &out.map_counts)});
+                                                   &out.map_counts, true)});
             }
         }
         const std::vector<lamp_detail::SourcePlan> plans = lamp_detail::plan_sources(
@@ -425,10 +430,19 @@ namespace bolt {
                                 !carrier.cell(hit_cell).geometry.has_region()) {
                                 hit_cell = -1;
                             }
-                            follower.follow_hit(
+                            const Real limit = follower.follow_hit(
                                 l.cell, power, v.start(i, j), v.direction(i, j), hit_cell,
                                 mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
                                       static_cast<std::uint64_t>(k)));
+                            if (limit >= 0.0 && view < l.map->crossing_first.size()) {
+                                // The faces the line crossed before it met what it met.
+                                const std::vector<int>& first = l.map->crossing_first[view];
+                                const std::vector<PencilCrossing>& list = l.map->crossing_list[view];
+                                const std::size_t point = static_cast<std::size_t>(local);
+                                follower.cross_first(list.data() + first[point],
+                                                     list.data() + first[point + 1], hit_cell,
+                                                     limit, v.direction(i, j), power);
+                            }
                             continue;
                         }
                         while (g >= plans[s].first + plans[s].of) {
