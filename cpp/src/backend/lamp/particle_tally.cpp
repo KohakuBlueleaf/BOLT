@@ -88,14 +88,14 @@ namespace bolt {
             lamp_detail::plan_sources(carrier, counts.particles, 0, nullptr);
 
         // Sums and sums of squares over the batches, added in the batches' order.
-        std::vector<Colour> sum[6], square[6];
-        for (int k = 0; k < 6; ++k) {
+        std::vector<Colour> sum[11], square[11];
+        for (int k = 0; k < 11; ++k) {
             sum[k].assign(entries, Colour{});
             square[k].assign(entries, Colour{});
         }
         // By block: sums and sums of squares of `before`, `after` and `first`.
-        std::vector<Colour> block_sum[6], block_square[6];
-        for (int k = 0; k < 6; ++k) {
+        std::vector<Colour> block_sum[11], block_square[11];
+        for (int k = 0; k < 11; ++k) {
             block_sum[k].assign(blocks.size(), Colour{});
             block_square[k].assign(blocks.size(), Colour{});
         }
@@ -117,6 +117,11 @@ namespace bolt {
                 arrays.first.assign(entries, Colour{});
                 arrays.field.assign(entries, Colour{});
                 arrays.ray.assign(entries, Colour{});
+                arrays.ff.assign(entries, Colour{});
+                arrays.fr.assign(entries, Colour{});
+                arrays.rf.assign(entries, Colour{});
+                arrays.rr.assign(entries, Colour{});
+                arrays.unsplit.assign(entries, Colour{});
                 lc.stream = mix64(counts.stream ^ (0x9e3779b97f4a7c15ULL *
                                                    static_cast<std::uint64_t>(batch + 1)));
                 lamp_detail::Follower follower(carrier, scene, locators, channels, lc, &arrays);
@@ -148,17 +153,19 @@ namespace bolt {
                     for (std::size_t i = 0; i < entries; ++i) {
                         total[i] = arrays.before[i] + arrays.after[i];
                     }
-                    const std::vector<Colour>* b[6] = {&arrays.before, &arrays.after,
-                                                       &arrays.first, &arrays.field,
-                                                       &arrays.ray, &total};
-                    for (int k = 0; k < 6; ++k) {
+                    const std::vector<Colour>* b[11] = {&arrays.before, &arrays.after,
+                                                        &arrays.first, &arrays.field,
+                                                        &arrays.ray, &total, &arrays.ff,
+                                                        &arrays.fr, &arrays.rf, &arrays.rr,
+                                                        &arrays.unsplit};
+                    for (int k = 0; k < 11; ++k) {
                         for (std::size_t i = 0; i < entries; ++i) {
                             const Colour v = (*b[k])[i];
                             sum[k][i] = sum[k][i] + v;
                             square[k][i] = square[k][i] + v * v;
                         }
                     }
-                    for (int k = 0; k < 6; ++k) {
+                    for (int k = 0; k < 11; ++k) {
                         for (std::size_t j = 0; j < blocks.size(); ++j) {
                             Colour v{};
                             for (const int e : blocks[j]) {
@@ -181,6 +188,16 @@ namespace bolt {
         finish(sum[3], square[3], counts.batches, &out.field);
         finish(sum[4], square[4], counts.batches, &out.ray);
         finish(sum[5], square[5], counts.batches, &out.total);
+        finish(sum[6], square[6], counts.batches, &out.ff);
+        finish(sum[7], square[7], counts.batches, &out.fr);
+        finish(sum[8], square[8], counts.batches, &out.rf);
+        finish(sum[9], square[9], counts.batches, &out.rr);
+        finish(sum[10], square[10], counts.batches, &out.unsplit);
+        finish(block_sum[6], block_square[6], counts.batches, &out.block_ff);
+        finish(block_sum[7], block_square[7], counts.batches, &out.block_fr);
+        finish(block_sum[8], block_square[8], counts.batches, &out.block_rf);
+        finish(block_sum[9], block_square[9], counts.batches, &out.block_rr);
+        finish(block_sum[10], block_square[10], counts.batches, &out.block_unsplit);
         finish(block_sum[0], block_square[0], counts.batches, &out.block_before);
         finish(block_sum[1], block_square[1], counts.batches, &out.block_after);
         finish(block_sum[2], block_square[2], counts.batches, &out.block_first_exit);

@@ -72,6 +72,17 @@ namespace bolt {
         TallyFlux field, ray;
         // Every crossing, with no label: before + after.
         TallyFlux total;
+        // THE FOUR BLOCKS by out-entry of the particles' own walk (no label drawn: a particle carries
+        // two weights, w_F the light that is field and w_R the lamp's rays, and at every visit of a cell
+        // books, with beta the visit's throughput and r_F, r_R the model's share of lines for light that
+        // entered as field and as rays (the cell's share after a field-law event and the lamp end's share;
+        // whole or none where no event splits): ff = beta (1 - r_F) w_F, fr = beta r_F w_F, rf = beta (1 -
+        // r_R) w_R, rr = beta r_R w_R, the entering pair kept until the exit; w_F' = ff + rf, w_R' = rr.
+        // `unsplit`: the light the model carries by lines that came from field in a cell (its later shares
+        // are not read: a total only, never split). ff + fr + rf + rr + unsplit = the out-entries' total
+        // flux (before + after) to rounding. Block versions as for the others.
+        TallyFlux ff, fr, rf, rr, unsplit;
+        TallyFlux block_ff, block_fr, block_rf, block_rr, block_unsplit;
         // By block (the `blocks` given): each flux summed over the block's entries, each
         // batch summed first, so the standard error is that of the sum (entries of one
         // block are not independent).

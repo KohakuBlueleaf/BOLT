@@ -90,6 +90,14 @@ namespace bolt {
             Real field_share = 0.0, lamp_part = 1.0;
             int stage = 0;
             bool visit_mixed = false;
+            // The tally's two weights (the four blocks' truth): `wf` the light that is FIELD, `wrl` the
+            // light that is still the lamp's own rays, `wu` the rest (light the model carries by lines that
+            // came from field in a cell: the model's shares for it are not read, so it is booked as a
+            // total only and never split); wf + wrl + wu = weight at every cell entry. `enter_*` are what the
+            // particle entered the cell it is in with, kept until the exit (the visit's throughput is the
+            // exit's weight over `enter_total`, per channel).
+            Colour wf{}, wrl{}, wu{};
+            Colour enter_wf{}, enter_wrl{}, enter_wu{}, enter_total{};
             // The sequences (lamp side): the source's cell, the cells whose ray lines or
             // turning passes the line took, in order, and whether there were more than
             // sequence_length of them; the global in-entry by which the line entered the
@@ -236,6 +244,10 @@ namespace bolt {
             std::vector<Colour> before, after, first;
             // By the particle's state: FIELD and RAY (see ParticleTally).
             std::vector<Colour> field, ray;
+            // By out-entry, the four blocks of the visits the particle left the cell by (see
+            // ParticleTally::ff): field in -> field out, field in -> rays out, rays in -> field out,
+            // rays in -> rays out, and the light whose split the model does not give.
+            std::vector<Colour> ff, fr, rf, rr, unsplit;
         };
 
         // Carries lines and books them: the rows to S, the lines on cells with no ray

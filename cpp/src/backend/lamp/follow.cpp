@@ -24,6 +24,12 @@ namespace bolt {
             // The number that draws the one line of an event.
             constexpr std::uint64_t PURPOSE_ONE_LINE = 98;
 
+            // a / b by channel, 0 where b is 0 (a visit's throughput: the exit's weight over the entering weight).
+            Colour channel_ratio(Colour a, Colour b) {
+                return Colour{b.x > 0.0 ? a.x / b.x : 0.0, b.y > 0.0 ? a.y / b.y : 0.0,
+                              b.z > 0.0 ? a.z / b.z : 0.0};
+            }
+
             Real largest(Colour c) {
                 return std::max({c.x, c.y, c.z});
             }
@@ -476,6 +482,10 @@ namespace bolt {
             const UnifiedCell& cell = carrier_.cell(c);
             Packet p;
             p.weight = l.weight;
+            // A source's light is rays in (the lamp's own): the tally's two weights.
+            p.wrl = l.weight;
+            p.enter_wrl = l.weight;
+            p.enter_total = l.weight;
             p.key = key;
             p.cut_at = numerics().walk_cut_weight * largest(l.weight);
             p.point = cell.placement.to_world(l.origin);
@@ -518,6 +528,8 @@ namespace bolt {
                                                                [static_cast<std::size_t>(out)]);
                                 tally_->before[g] = tally_->before[g] + l.weight;
                                 tally_->ray[g] = tally_->ray[g] + l.weight;
+                                // The emission's own crossing is rays in -> rays out (the lamp's light).
+                                tally_->rr[g] = tally_->rr[g] + l.weight;
                             }
                         } else {
                             const int out = locators_[static_cast<std::size_t>(c)]->find(
@@ -1288,6 +1300,17 @@ namespace bolt {
                         p.field_share = 1.0;
                         p.lamp_part = 0.0;
                         p.visit_mixed = true;
+                        // The light laid in such a cell is the field's: all of it is w_F (the model's rays
+                        // in -> field block of such a cell is its laid-in light, which has no exit to book at).
+                        p.wf = p.wf + p.wrl + p.wu;
+                        p.wrl = Colour{};
+                        p.wu = Colour{};
+                    }
+                    if (tally_ && p.at == Packet::At::ENTER) {
+                        p.enter_wf = p.wf;
+                        p.enter_wrl = p.wrl;
+                        p.enter_wu = p.wu;
+                        p.enter_total = p.weight;
                     }
                     if (p.at == Packet::At::ENTER) {
                         in = locators_[static_cast<std::size_t>(p.cell)]->find(
@@ -1433,6 +1456,11 @@ namespace bolt {
                                                             .out_global[static_cast<std::size_t>(p.cell)]
                                                                        [static_cast<std::size_t>(out)];
                                 Real f = p.field_share, first = 0.0;
+                                // The model's share of lines for light that entered this visit as field (r_f)
+                                // and as the lamp's rays (r_r): after a field-law event the cell's own share and
+                                // the lamp end's share; with none the cell passes it on whole (a chosen cell:
+                                // field in -> rays out) or keeps it as it was (field stays field, rays stay rays).
+                                Real r_f = 0.0, r_r = 1.0;
                                 if (p.visit_mixed) {
                                     const int in_face = in_face_of(p);
                                     const Real rc = out >= 0 && cell_share_
@@ -1454,9 +1482,33 @@ namespace bolt {
                                     first = (1.0 - rl) * p.lamp_part;
                                     f = first + (1.0 - rc_eff) * (1.0 - p.lamp_part);
                                     p.lamp_part *= rl;
+                                    r_f = rc_eff;
+                                    r_r = rl;
                                 } else if (chosen_ && static_cast<std::size_t>(p.cell) < chosen_->size() &&
                                            (*chosen_)[static_cast<std::size_t>(p.cell)]) {
                                     f = 0.0;
+                                    r_f = 1.0;
+                                }
+                                {
+                                    // The four blocks of this visit (the weights it entered with, kept until the
+                                    // exit; beta the visit's throughput): FF = beta (1 - r_f) w_F, FR = beta r_f w_F,
+                                    // RF = beta (1 - r_r) w_R, RR = beta r_r w_R; the light that entered as lines
+                                    // that came from field (wu) is booked as a total only.
+                                    const Colour beta = channel_ratio(a.weight, p.enter_total);
+                                    const Colour bf = beta * p.enter_wf, br = beta * p.enter_wrl, bu = beta * p.enter_wu;
+                                    const Colour b_ff = (1.0 - r_f) * bf, b_fr = r_f * bf;
+                                    const Colour b_rf = (1.0 - r_r) * br, b_rr = r_r * br;
+                                    if (g >= 0) {
+                                        const std::size_t gk = static_cast<std::size_t>(g);
+                                        tally_->ff[gk] = tally_->ff[gk] + b_ff;
+                                        tally_->fr[gk] = tally_->fr[gk] + b_fr;
+                                        tally_->rf[gk] = tally_->rf[gk] + b_rf;
+                                        tally_->rr[gk] = tally_->rr[gk] + b_rr;
+                                        tally_->unsplit[gk] = tally_->unsplit[gk] + bu;
+                                    }
+                                    p.wf = b_ff + b_rf;
+                                    p.wrl = b_rr;
+                                    p.wu = b_fr + bu;
                                 }
                                 if (g >= 0) {
                                     const std::size_t gi = static_cast<std::size_t>(g);
