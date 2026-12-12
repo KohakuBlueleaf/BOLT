@@ -832,17 +832,22 @@ namespace bolt {
                 K_ = itf.K_of(piece_.cell);
                 // The piece's centroid.
                 const PlaneCoords pp = itf.plane(piece_.cell, piece_.face);
-                Real twice = 0.0;
-                Vec2 m{0.0, 0.0};
+                // The area centroid of its polygons (each by its own area, whatever its winding):
+                // the same point the moments of a landing are measured from.
+                Vec2 cs{0.0, 0.0};
+                Real weight = 0.0;
                 for (const Polygon& poly : piece_.polygons) {
-                    for (std::size_t i = 0; i < poly.size(); ++i) {
-                        const Vec2 u = poly[i], v = poly[(i + 1) % poly.size()];
-                        const Real cr = u.x * v.y - v.x * u.y;
-                        twice += cr;
-                        m = m + cr * (u + v);
-                    }
+                    Vec2 c;
+                    const Real a = polygon_area_centroid(poly, &c);
+                    cs = cs + a * c;
+                    weight += a;
                 }
-                centroid_ = pp.point((1.0 / (3.0 * twice)) * m);
+                if (weight > 0.0) {
+                    cs = (1.0 / weight) * cs;
+                } else if (!piece_.polygons.empty() && !piece_.polygons[0].empty()) {
+                    cs = piece_.polygons[0][0];
+                }
+                centroid_ = pp.point(cs);
             }
 
             // The nodes of square (ku, kv) among the faces `faces` of its bundle: the square cut

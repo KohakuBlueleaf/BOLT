@@ -8,10 +8,13 @@ namespace bolt {
 
     namespace {
 
-        // A piece's area centroid and the extents of its box in its face's (s, t).
+        // A piece's area centroid in its face's (s, t), and the largest distance of a point of
+        // the piece from that centroid along each coordinate (`reach`: the box's farther side, an
+        // axis each): the bound of a linear function's deviation over the piece is
+        // |g_s| reach.x + |g_t| reach.y (its extreme is at a vertex, inside the box).
         struct PieceShape {
             Vec2 centre{0.0, 0.0};
-            Vec2 extent{0.0, 0.0};
+            Vec2 reach{0.0, 0.0};
         };
 
         PieceShape shape_of(const PositionPiece& piece) {
@@ -37,7 +40,8 @@ namespace bolt {
             }
             if (weight > 0.0) {
                 out.centre = (1.0 / weight) * out.centre;
-                out.extent = hi - lo;
+                out.reach = {std::max(out.centre.x - lo.x, hi.x - out.centre.x),
+                             std::max(out.centre.y - lo.y, hi.y - out.centre.y)};
             }
             return out;
         }
@@ -126,8 +130,11 @@ namespace bolt {
                     };
                     gc[2] = difference(ku > 0, ku < K - 1, 1);
                     gc[3] = difference(kv > 0, kv < K - 1, K);
-                    const Real spread = Real(0.5) * (std::abs(gc[0]) * me.extent.x + std::abs(gc[1]) * me.extent.y +
-                                                    (std::abs(gc[2]) + std::abs(gc[3])) * h);
+                    // The largest drop of the linear light inside the entry: the position part from
+                    // the area centroid (the piece's reach), the direction part from the square's
+                    // centre (half its side).
+                    const Real spread = std::abs(gc[0]) * me.reach.x + std::abs(gc[1]) * me.reach.y +
+                                        Real(0.5) * (std::abs(gc[2]) + std::abs(gc[3])) * h;
                     const Real one = spread > here ? (here > 0.0 ? here / spread : Real(0.0)) : Real(1.0);
                     scale = std::min(scale, one);
                 }

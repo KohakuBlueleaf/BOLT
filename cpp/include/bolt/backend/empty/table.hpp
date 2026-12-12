@@ -1,6 +1,7 @@
 // The empty space's table by geometry (docs/implementation.md 4): free passage between the
 // regions' exposed parts, G[in-entry <- out-entry] and sink[out-entry], with
-// sum_in G + sink = 1 for every out-entry (TAU), computed without a line.
+// sum_in G + sink + lost = 1 for every out-entry (TAU; `lost` is what lands where no entry
+// exists: rounding slivers, reported and never added anywhere), computed without a line.
 #pragma once
 
 #include <array>
