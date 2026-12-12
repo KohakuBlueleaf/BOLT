@@ -55,7 +55,7 @@ namespace bolt {
 
     AnalyticCell AnalyticCell::plane(const Region& region, int n, int K,
                                      const PlaneSurface& surface) {
-        const RegionCell rc = region_cell(region, n, K);
+        RegionCell rc = region_cell(region, n, K);
         const LawKind kind = law_of(surface.material);
         const int faces = static_cast<int>(rc.geometry.faces.size());
         if (surface.in_face >= faces) {
@@ -69,8 +69,9 @@ namespace bolt {
         }
         Vec3 p0, normal;
         if (surface.in_face >= 0) {
-            const FaceGeometry& f =
-                rc.geometry.faces[static_cast<std::size_t>(surface.in_face)];
+            FaceGeometry& f = rc.geometry.faces[static_cast<std::size_t>(surface.in_face)];
+            // The plane is the face: its footprint is the whole face.
+            f.footprint = {f.polygon};
             p0 = f.origin;
             normal = f.normal();
         } else {

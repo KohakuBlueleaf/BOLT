@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "region_content.hpp"
+#include "bolt/frontend/triangles/footprint.hpp"
 #include "region_emitters.hpp"
 #include "region_medium.hpp"
 #include "surface_event.hpp"
@@ -25,9 +26,11 @@ namespace bolt {
         // The region as unified geometry in the cell's frame: each face its rectangle (the
         // region's own, origin and axes), its polygon, its grid by the rule of section 3
         // (one side for the whole cell: the largest extent of any face along either of its
-        // axes over n; max(1, round(extent / side)) cells along each) and its blocked set.
+        // axes over n; max(1, round(extent / side)) cells along each), its blocked set and
+        // its in-plane footprint.
         CellGeometry region_geometry(const Region& region, Vec3 origin, int n, int K,
-                                     std::vector<ConvexSet> blocked) {
+                                     std::vector<ConvexSet> blocked,
+                                     std::vector<ConvexSet> footprint) {
             CellGeometry g;
             g.K = K;
             Real largest = 0.0;
@@ -47,6 +50,7 @@ namespace bolt {
                 fg.grid.nu = std::max(1, static_cast<int>(std::lround(length(rf.eu) / side)));
                 fg.grid.nv = std::max(1, static_cast<int>(std::lround(length(rf.ev) / side)));
                 fg.blocked = std::move(blocked[static_cast<std::size_t>(f)]);
+                fg.footprint = std::move(footprint[static_cast<std::size_t>(f)]);
                 g.faces.push_back(std::move(fg));
             }
             return g;
@@ -247,7 +251,8 @@ namespace bolt {
         }
         const Vec3 origin = r.centre;
         parts_ = std::make_shared<const Parts>(
-            scene, pieces, origin, region_geometry(r, origin, n, K, std::move(blocked)),
+            scene, pieces, origin,
+            region_geometry(r, origin, n, K, std::move(blocked), footprints(pieces, r)),
             plane_tolerance, medium);
     }
 

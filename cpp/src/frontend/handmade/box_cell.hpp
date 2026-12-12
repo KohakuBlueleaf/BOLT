@@ -150,6 +150,11 @@ namespace bolt {
                                   std::shared_ptr<const Box>* box) {
             HandmadeCell h;
             CellGeometry g = box_geometry(half, n, K);
+            // The surface in face `face` covers the whole face: its footprint.
+            if (face >= 0) {
+                FaceGeometry& f = g.faces[static_cast<std::size_t>(face)];
+                f.footprint = {f.polygon};
+            }
             h.entries = box_entries(g);
             *box = std::make_shared<const Box>(g, h.entries, face);
             h.cell.geometry = std::move(g);
