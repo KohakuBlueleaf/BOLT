@@ -433,6 +433,10 @@ namespace bolt {
             if (!by_lines[c] || ops.built[c] || !ops.parts[c]) {
                 continue;
             }
+            const auto& first_rays = ops.parts[c]->first_rays;
+            if (first_rays && first_rays->size() != num.in_global[c].size()) {
+                throw std::invalid_argument("exit relation: first_rays must have one weight per IN");
+            }
             // A missing block is the zero map, just like an empty sparse block.
             columns[c].resize(num.in_global[c].size());
             for (const Block& b : ops.parts[c]->blocks) {
@@ -575,6 +579,7 @@ namespace bolt {
             follower.set_event_shares(event_table);
             std::vector<lamp_detail::ExitRecord> local;
             std::vector<lamp_detail::HomeExit> home;
+            std::vector<lamp_detail::Packet> first_packets;
             follower.record_exits(&local);
             for (int cell_index = 0; cell_index < carrier.count(); ++cell_index) {
                 const std::size_t first_origin = cell_first[static_cast<std::size_t>(cell_index)];
@@ -674,7 +679,10 @@ namespace bolt {
                             // The lines of the builder's measure through the cell, as kept_relation.
                             const auto& exits = columns[static_cast<std::size_t>(o.cell)];
                             home.clear();
-                            follower.collect_home(exits.empty() ? nullptr : &home);
+                            first_packets.clear();
+                            const auto cell_id = static_cast<std::size_t>(o.cell);
+                            const bool split = !exits.empty() && ops.parts[cell_id]->first_rays.has_value();
+                            follower.collect_home(exits.empty() ? nullptr : &home, split ? &first_packets : nullptr);
                             const UnifiedCell& cell = carrier.cell(o.cell);
                             const CellEntries& e = scene.cell_entries[static_cast<std::size_t>(o.cell)];
                             const int K = cell.geometry.K;
@@ -738,6 +746,28 @@ namespace bolt {
                                                           sample.y > 0 ? v.y / sample.y : Real(0),
                                                           sample.z > 0 ? v.z / sample.z : Real(0)};
                                     follower.resume_home(rec, mass * fraction);
+                                }
+                                if (split) {
+                                    const Colour rays = ops.parts[cell_id]->first_rays->at(
+                                        static_cast<std::size_t>(o.local));
+                                    Colour initial{};
+                                    for (const auto& child : first_packets) {
+                                        initial = initial + child.weight;
+                                    }
+                                    const Colour missing{initial.x > 0 ? Real(0) : rays.x,
+                                                         initial.y > 0 ? Real(0) : rays.y,
+                                                         initial.z > 0 ? Real(0) : rays.z};
+                                    unresolved[w] = unresolved[w] + missing;
+                                    // G begins at the split. Absorption beyond it is part of G's loss.
+                                    kept_of[w] = mass + rays;
+                                    dropped[w] = Colour{1, 1, 1} - kept_of[w];
+                                    for (const auto& child : first_packets) {
+                                        const Colour v = child.weight;
+                                        const Colour fraction{initial.x > 0 ? v.x / initial.x : Real(0),
+                                                              initial.y > 0 ? v.y / initial.y : Real(0),
+                                                              initial.z > 0 ? v.z / initial.z : Real(0)};
+                                        follower.resume_first(child, rays * fraction);
+                                    }
                                 }
                             }
                         }

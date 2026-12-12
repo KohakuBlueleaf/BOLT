@@ -28,6 +28,8 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <limits>
+#include "bolt/unified/storage.hpp"
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -684,6 +686,84 @@ namespace {
         expect(ok, "conditional moment closes across deposited, escaped and lost flux in each channel");
     }
 
+    void check_first_budget() {
+        FieldPart p;
+        const SetId in{SetKind::IN, 0}, out{SetKind::OUT, 0}, priv{SetKind::PRIVATE, 0};
+        p.blocks.push_back(make_block(in, out, {{0, 0, {0.25, 0.25, 0.5}}}, 1, false, Arrival::KEPT));
+        p.blocks.push_back(make_block(in, priv, {{0, 0, {0.5, 0.25, 0.25}}}, 1, false));
+        const auto valid = [&](Colour v) {
+            p.first_rays.emplace(1, v);
+            try {
+                check_first_rays(p, 1);
+                return true;
+            } catch (const std::invalid_argument&) {
+                return false;
+            }
+        };
+        expect(valid({0.25, 0.5, 0.25}) && !valid({0.25, 0.5, 0.5}) && !valid({0, -0.01, 0}) &&
+               !valid({0, 0, std::numeric_limits<Real>::quiet_NaN()}) &&
+               !valid({std::numeric_limits<Real>::infinity(), 0, 0}),
+               "first rays: reject excess in one channel, negative and nonfinite");
+    }
+
+    void check_first_event() {
+        // No PASS; the first event has an RB ray, then half of its light
+        // lands back in the same cell. Missing G support must not enter RB.
+        const Colour mass{0.25, 0.5, 0.75};
+        auto cell = box_cell({1, 1, 1}, 1, 1, {}, [=](const CellEntries& e) {
+            FieldPart part = kept_part(e, 1, 1, {}, false);
+            part.sets.push_back({"landing", 1, 1});
+            part.first_rays.emplace(static_cast<std::size_t>(e.in_count()), mass);
+            return part;
+        });
+        cell.declaration.gives = Gives::BOTH;
+        cell.rays = mirror_slab({1, 1, 1}, 1, 1, 0, {1, 0, 1}).cell.rays;
+        cell.rays.answer = [](const Line& l, Receiver& row) {
+            Answer a;
+            a.kind = Answer::Kind::EVENT;
+            const bool first = l.start == Line::Start::ENTER;
+            a.lines = first ? 1 : 0;
+            row.add({{SetKind::PRIVATE, 0}, 0}, (first ? 0.125 : 0.5) * l.weight);
+            return a;
+        };
+        cell.rays.line = [](const Handle&, int, Vec2) {
+            LineDraw d;
+            d.origin = {0.5, 0.5, 0.5};
+            d.direction = {0, 0, 1};
+            d.weight = {0.25, 0, 0.5};
+            return d;
+        };
+        auto b = build({cell}, FieldBuildCounts{});
+        KeptCounts k;
+        k.l_p = k.l_d = 1;
+        k.max_steps = k.max_events = 8;
+        k.event_share = 0;
+        KeptLedger ledger;
+        const auto rel = exit_relation(*b->carrier, b->scene, b->ops, {1}, k, &ledger);
+        bool ok = !b->scene.numbering.in_global[0].empty();
+        for (const int in : b->scene.numbering.in_global[0]) {
+            Colour landed{};
+            for (int j = rel.row_start[in]; j < rel.row_start[in + 1]; ++j) {
+                ok = ok && rel.row_out[j] == b->scene.numbering.private_first[0][0];
+                landed = landed + rel.row_weight[j];
+            }
+            const auto same = [](Colour a, Colour b) {
+                const Colour d = a - b;
+                return std::max({std::abs(d.x), std::abs(d.y), std::abs(d.z)}) < numerics().check_same_values;
+            };
+            ok = ok && same(rel.kept[in], mass) && same(landed, {0.125, 0, 0.375}) &&
+                 same(ledger.unresolved[in], {0, 0.5, 0}) && same(ledger.absorbed[in], landed) &&
+                 same(rel.lost[in], mass - landed);
+        }
+        expect(ok, "first-event rays: second-event row once, absorption and missing channel separate");
+        for (const auto format : {BlockFormat::DENSE, BlockFormat::LOW_RANK}) {
+            StorageMode mode;
+            mode.format = format;
+            const auto p = convert_field_part(*b->ops.parts[0], b->scene.cell_entries[0], mode);
+            expect(p.first_rays && p.first_rays->at(0).y == mass.y, "first rays: storage conversion retains R");
+        }
+    }
+
     void check_home_pass() {
         // Deliberately let the independent PASS miss one colour of the local
         // operator. Only that colour should land on the local OUT as field.
@@ -738,6 +818,26 @@ namespace {
             expect(found && ok, std::string("home KEPT: ") + (mode == 0 ? "missing green uses local OUT, RB resume" :
                    mode == 1 ? "empty block suppresses PASS" : "omitted block suppresses PASS"));
         }
+    }
+
+    void check_dark_prolongation() {
+        auto cell = box_cell({1, 1, 1}, 1, 1, {}, [](const CellEntries& e) {
+            FieldPart part = kept_part(e, 1, 1, {}, false);
+            part.sets.push_back({"isolated", 2, 1});
+            const SetId p{SetKind::PRIVATE, 0};
+            part.blocks.push_back(make_block(p, p, {{0, 0, {0.5, 0.5, 0.5}},
+                                                     {1, 1, {0.5, 0.5, 0.5}}}, 2, false));
+            return part;
+        });
+        const auto b = build({cell}, FieldBuildCounts{});
+        const auto& num = b->scene.numbering;
+        std::vector<Colour> source(static_cast<std::size_t>(num.unknown_count));
+        const std::size_t i = static_cast<std::size_t>(num.private_first[0][0]);
+        source[i] = {1, 1, 1};
+        const auto f = run(*b, source, COARSE_FACE);
+        expect(f.corrections > 0 && f.dark[i + 1] && f.u[i + 1].x == 0 &&
+               std::abs(f.u[i].x - 2) < numerics().check_same_values,
+               "coarse prolongation never feeds an unreachable member of a lit private set");
     }
 
     // Synthetic relation: replace the sender's KEPT column and deposit all of
@@ -1185,8 +1285,11 @@ int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     check_home_pass();
+    check_first_budget();
+    check_first_event();
     check_boundary_moment();
     check_relation_in();
+    check_dark_prolongation();
     {
         const ArrangementCounts counts = room_counts(6, 2, 2);
         const Arrangement a = make_arrangement("room", 8, 8, counts);

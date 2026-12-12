@@ -161,7 +161,7 @@ namespace bolt {
             // The ledger per unit flux of every in-entry, summed with the in-entries'
             // measures: what a field of one radiance in every in-entry of the chosen
             // cells does (shares of the emitted flux).
-            Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, unresolved{}, laid{};
+            Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, unresolved{}, lost{}, laid{};
             // The in-entries (G) first; the private unknowns' rows (H) come after them, per unit of the
             // unknown (their kept shares are summed apart).
             Colour h_kept{}, g_kept{};
@@ -180,6 +180,7 @@ namespace bolt {
                 landed = landed + m * ledger.landed[e];
                 absorbed = absorbed + m * ledger.absorbed[e];
                 sink = sink + m * ledger.sink[e];
+                lost = lost + m * ledger.lost[e];
                 cut = cut + m * ledger.cut[e];
                 if (e < ledger.unresolved.size()) {
                     unresolved = unresolved + m * ledger.unresolved[e];
@@ -190,14 +191,15 @@ namespace bolt {
             const auto share = [total](Colour c) {
                 return total > 0.0 ? 100.0 * (c.x + c.y + c.z) / total : Real(0);
             };
-            char buffer[320];
+            char buffer[480];
             std::snprintf(buffer, sizeof buffer,
                           "of the segments passes %ld; of a uniform field's flux: retained by home operator "
                           "(includes non-departures) %.2f%%, absorbed on walk %.2f%%, sink "
-                          "%.2f%%, cut %.2f%%, unresolved %.2f%%, laid on a cell with no ray part %.2f%%, landed "
-                          "%.2f%% (what left its cell unmixed: %.2f%%)",
+                          "%.2f%%, cut %.2f%%, unresolved (incl. unsupported first rays) %.6g%%, lost %.6g%%, "
+                          "laid on a cell with no ray part %.2f%%, landed %.2f%% "
+                          "(assigned to G, D + R where split, not exit flux: %.2f%%)",
                           ledger.passes, share(dropped), share(absorbed), share(sink), share(cut),
-                          share(unresolved), share(laid), share(landed), share(kept));
+                          share(unresolved), share(lost), share(laid), share(landed), share(kept));
             cost.note = buffer;
             {
                 // G (the in-entries) and H (the private unknowns) side by side: the share of an entry's

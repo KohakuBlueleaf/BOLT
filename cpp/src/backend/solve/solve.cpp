@@ -238,7 +238,7 @@ namespace bolt {
         }
         std::unique_ptr<CoarseLevel> coarse;
         if (block != COARSE_NONE && coarse_unknowns > 0) {
-            coarse = std::make_unique<CoarseLevel>(ops, scene, transport, block, relation);
+            coarse = std::make_unique<CoarseLevel>(ops, scene, transport, block, relation, &fs.dark);
             fs.coarse_block = block;
             fs.coarse_unknowns = coarse->unknowns();
             fs.coarse_build_count = coarse->build_count();

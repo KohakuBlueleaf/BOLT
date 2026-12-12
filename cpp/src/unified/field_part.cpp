@@ -1,10 +1,56 @@
 #include "bolt/unified/field_part.hpp"
 
+#include "bolt/core/numerics.hpp"
+
 #include <algorithm>
+#include <cmath>
+#include <string>
 #include <numeric>
 #include <stdexcept>
 
 namespace bolt {
+
+    void check_first_rays(const FieldPart& part, int in_count) {
+        if (!part.first_rays) {
+            return;
+        }
+        if (part.first_rays->size() != static_cast<std::size_t>(in_count)) {
+            throw std::invalid_argument("first_rays: expected one RGB weight per IN");
+        }
+        auto total = *part.first_rays;
+        for (std::size_t i = 0; i < total.size(); ++i) {
+            for (int ch = 0; ch < 3; ++ch) {
+                if (!std::isfinite(total[i][ch]) || total[i][ch] < 0) {
+                    throw std::invalid_argument("first_rays: invalid weight at IN " + std::to_string(i));
+                }
+            }
+        }
+        for (const Block& b : part.blocks) {
+            if (b.from.kind != SetKind::IN || b.to.kind == SetKind::PRODUCT) {
+                continue;
+            }
+            if (b.format() == BlockFormat::APPLY) {
+                throw std::invalid_argument("first_rays: IN blocks must have readable columns");
+            }
+            const SparseBlock t = triplets_of(b);
+            for (std::size_t k = 0; k < t.vals.size(); ++k) {
+                const auto col = static_cast<std::size_t>(t.cols[k]);
+                if (col >= total.size()) {
+                    throw std::invalid_argument("first_rays: invalid IN column");
+                }
+                total[col] = total[col] + t.vals[k];
+            }
+        }
+        for (std::size_t i = 0; i < total.size(); ++i) {
+            for (int ch = 0; ch < 3; ++ch) {
+                const Real v = total[i][ch];
+                if (!std::isfinite(v) || v - 1 > numerics().check_operator_columns) {
+                    throw std::invalid_argument("first_rays: D + M + R exceeds budget at IN " +
+                                                std::to_string(i) + " channel " + std::to_string(ch));
+                }
+            }
+        }
+    }
 
     SparseBlock make_sparse_block(const std::vector<int>& rows,
                                   const std::vector<int>& cols,

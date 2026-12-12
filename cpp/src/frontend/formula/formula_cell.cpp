@@ -415,7 +415,8 @@ namespace bolt {
                                    {"formula: lines' crossings of the content", tau.crossings},
                                    {"formula: law lines drawn", tau.law_draws},
                                    {"formula: B values formed", made->matrix}};
-                cost.stored = {{"formula: arrival tables S_x, S_z", made->sx + made->sz}};
+                cost.stored = {{"formula: arrival tables S_x, S_z", made->sx + made->sz},
+                               {"formula: first ray weights", entries->in_count()}};
                 if (correction) {
                     cost.stored.push_back({"formula: first moments of S_x, E_x (4) and S_z, E_z (5 slots)",
                                            correction->stored_moments()});
@@ -745,7 +746,7 @@ namespace bolt {
                          CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED,
                          CallbackTakes::INCIDENT, CallbackTakes::RELATION_INCIDENT};
         arrival.products = {"arrival_field", "neighbours", "leaving_landed", "correction_private",
-                            "correction_out", "correction_out_private", "correction_out_other", "slopes"};
+                            "correction_out", "correction_out_private", "correction_out_other", "omitted_first_rays", "slopes"};
         arrival.run = [state](CellVectors& v) {
             if (!state->made || !state->patches) {
                 throw std::logic_error("formula cell: the arrival before its operator");
@@ -817,6 +818,7 @@ namespace bolt {
             (*v.products)["leaving_landed"] = std::move(leaving_landed);
             (*v.products)["neighbours"] = state->neighbours;
             (*v.products)["correction_private"] = std::move(corrected.priv);
+            (*v.products)["omitted_first_rays"] = std::move(corrected.first_rays);
             // Formula exits consist solely of KEPT E_x and private E_z.
             (*v.products)["correction_out_other"] = std::vector<Colour>(corrected.out.size());
             (*v.products)["correction_out"] = std::move(corrected.out);

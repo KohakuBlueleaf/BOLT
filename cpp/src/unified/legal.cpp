@@ -348,6 +348,14 @@ namespace bolt {
             induced_part = build_field_part(cell, entries, options.build);
         }
         const Gathered g = gather(induced ? induced_part.part : cell.field);
+        if (cell.field.first_rays) {
+            try {
+                check_first_rays(cell.field, entries.in_count());
+                report.rows.push_back(row("first_rays", true, 0, 0, "finite nonnegative R, D + M + R <= 1"));
+            } catch (const std::invalid_argument& ex) {
+                report.rows.push_back(row("first_rays", false, 1, 0, ex.what()));
+            }
+        }
         const int K = cell.geometry.K;
         const std::vector<int>& field_rays =
             induced ? induced_part.rays : options.field_rays;

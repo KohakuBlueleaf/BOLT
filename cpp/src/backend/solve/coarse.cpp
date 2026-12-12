@@ -188,7 +188,8 @@ namespace bolt {
     }
 
     CoarseLevel::CoarseLevel(const Operators& ops, const AssembledScene& scene,
-                             const Transport& transport, int b, const EntryRelation* relation)
+                             const Transport& transport, int b, const EntryRelation* relation,
+                             const std::vector<char>* dark)
         : ops_(ops), relation_(relation), scene_(scene), transport_(transport) {
         const Interface& itf = scene.faces;
         const EntryNumbering& num = scene.numbering;
@@ -232,6 +233,29 @@ namespace bolt {
                 block_of_entry_[static_cast<std::size_t>(g)] = c;
                 share_of_entry_[static_cast<std::size_t>(g)] = 1.0 / static_cast<Real>(set[1]);
                 entries_[static_cast<std::size_t>(c)].push_back(g);
+            }
+        }
+        // The fine operator cannot reach a structurally dark unknown. Prolong
+        // only on the same reachable subspace, including when building R T P.
+        // An entirely dark block has a zero P column, hence an identity column in A_c.
+        if (dark) {
+            for (const auto& group : entries_) {
+                Real active = 0;
+                bool restricted = false;
+                for (const int e : group) {
+                    const auto i = static_cast<std::size_t>(e);
+                    if ((*dark)[i]) {
+                        share_of_entry_[i] = 0;
+                        restricted = true;
+                    } else {
+                        active += share_of_entry_[i];
+                    }
+                }
+                if (restricted && active > 0) {
+                    for (const int e : group) {
+                        share_of_entry_[static_cast<std::size_t>(e)] /= active;
+                    }
+                }
             }
         }
         // (R F): the SPARSE rows of F that end on out-entries or private unknowns, summed into

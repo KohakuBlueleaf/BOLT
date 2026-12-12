@@ -61,6 +61,8 @@ namespace bolt {
                 // slopes of the arrival the read looks up are PatchSet::arrival_slopes', a product of
                 // the cell's callback; these limited slopes are used inside `run` and kept nowhere.)
                 std::vector<Colour> priv, out, out_private, arrival_x, arrival_z;
+                // Omitted ray response to S_x moments, grouped by source IN.
+                std::vector<Colour> first_rays;
             };
 
             // The correction of the solved fluxes: `in_flux` by in-entry, `z` by leaving state.
@@ -83,6 +85,7 @@ namespace bolt {
             int nin_ = 0, nl_ = 0, na_ = 0, nout_ = 0;
             // By element: its true measure (flux per unit of density) and the quadrature's.
             std::vector<Real> nu_in_, nu_in_hat_, nu_l_, nu_l_hat_;
+            std::vector<Colour> first_rays_;
             // By in-entry: the stencils of its axes (0, 1 position in the face's own scaled
             // coordinates, 2, 3 direction in the squares' coordinates) and its widths.
             std::vector<std::array<Stencil, 4>> in_stencil_;

@@ -55,9 +55,9 @@ namespace bolt {
         std::vector<int> col_start, col_in;
         std::vector<Colour> col_weight;
         // By global unknown (zero on out-entries): `kept`, the share of the source's flux
-        // that leaves its cell as lines (an in-entry's unmixed light, a private unknown's ray
-        // share of its exit); `lost`, of that what never lands (absorbed on the way, sent to
-        // the sink, cut): kept = the row's sum + lost, per channel, to rounding.
+        // assigned to G or H. With first_rays it includes D + R, not just home exits.
+        // `lost` includes subsequent absorption, sink, cut and unresolved weight:
+        // kept = the row's sum + lost, per channel, to rounding.
         std::vector<Colour> kept, lost;
         // By global out-entry (`entries` places, or empty: 1 everywhere): the share (1 - r) of a
         // chosen cell's private -> out-entry values that stays the field's; r goes on as lines

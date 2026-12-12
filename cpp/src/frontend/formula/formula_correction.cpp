@@ -332,9 +332,10 @@ namespace bolt {
                     }
                 }
             }
+            first_rays_ = tau.first_rays;
             bx_ = tau.matrix_x;
             bz_ = tau.matrix_z;
-            stored_ = 4 * static_cast<long>(sx_.size() + ex_.size()) +
+            stored_ = static_cast<long>(first_rays_.size()) + 4 * static_cast<long>(sx_.size() + ex_.size()) +
                       static_cast<long>(PatchSet::AXES) * static_cast<long>(sz_.size() + ez_.size());
         }
 
@@ -402,11 +403,13 @@ namespace bolt {
                 }
                 return sum;
             };
+            out->first_rays.assign(static_cast<std::size_t>(nin_), Colour{});
             for (const Entry& e : sx_) {
                 const std::size_t i = static_cast<std::size_t>(e.col);
-                out->arrival_x[static_cast<std::size_t>(e.row)] =
-                    out->arrival_x[static_cast<std::size_t>(e.row)] +
-                    factor(nu_in_[i], nu_in_hat_[i]) * along(e.m, g_in[i].data(), 4);
+                const auto a = static_cast<std::size_t>(e.row);
+                const Colour delta = factor(nu_in_[i], nu_in_hat_[i]) * along(e.m, g_in[i].data(), 4);
+                out->arrival_x[a] = out->arrival_x[a] + delta;
+                out->first_rays[i] = out->first_rays[i] + first_rays_[a] * delta;
             }
             for (const Entry& e : ex_) {
                 const std::size_t i = static_cast<std::size_t>(e.col);

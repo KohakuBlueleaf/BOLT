@@ -69,6 +69,7 @@ namespace bolt {
                 }
             };
 
+            auto& first_rays = op.part.first_rays.emplace(static_cast<std::size_t>(nin));
             std::vector<int> group_in(static_cast<std::size_t>(nin));
             std::vector<int> r1, c1, r4, c4;
             std::vector<Colour> v1, v4;
@@ -77,6 +78,8 @@ namespace bolt {
                 const Column& col = tau.in_columns[static_cast<std::size_t>(i)];
                 apply_matrix(tau.matrix_x, col, &r1, &v1, i, &c1);
                 for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                    Colour& r = first_rays[static_cast<std::size_t>(i)];
+                    r = r + col.arrive_tau[k] * tau.first_rays.at(static_cast<std::size_t>(col.arrive[k]));
                     arrival->sx_row.push_back(col.arrive[k]);
                     arrival->sx_col.push_back(i);
                     arrival->sx_val.push_back(col.arrive_tau[k]);

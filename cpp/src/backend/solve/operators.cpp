@@ -436,6 +436,7 @@ namespace bolt {
                          std::map<const FieldPart*, std::shared_ptr<const FieldPart>>& converted,
                          const StorageMode& mode) {
             validate(*ops.parts[u], u);
+            check_first_rays(*ops.parts[u], entries.in_count());
             cell.field = *ops.parts[u];
             if (mode.format != BlockFormat::SPARSE) {
                 const FieldPart* given = ops.parts[u].get();

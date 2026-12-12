@@ -478,6 +478,7 @@ namespace bolt {
                                  const StorageMode& mode, ConversionReport* report) {
         FieldPart out;
         out.sets = part.sets;
+        out.first_rays = part.first_rays;
         for (const Block& b : part.blocks) {
             if (goes_in_to_out(b) && b.format() != BlockFormat::APPLY) {
                 out.blocks.push_back(convert_block(b, entries, mode, report));

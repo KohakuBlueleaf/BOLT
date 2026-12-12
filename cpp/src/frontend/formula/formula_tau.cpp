@@ -113,6 +113,7 @@ namespace bolt {
                 std::vector<Triple> triples;
                 std::vector<SinkEntry> sinks;
                 std::vector<Real> arrived, arrived_x, arrived_z;
+                std::vector<Colour> rays_x;
                 // The material's accounts over the arrivals whose lobes all have budgets: the arrival
                 // weight, the lattice's excess and shortfall against the budgets, the quadrature
                 // loss, the largest sum of branches and budgets, and the first fault of the response's tests.
@@ -405,6 +406,7 @@ namespace bolt {
             std::vector<Collector> collectors(static_cast<std::size_t>(threads));
             for (Collector& c : collectors) {
                 c.arrived.assign(static_cast<std::size_t>(nA), 0.0);
+                c.rays_x.resize(static_cast<std::size_t>(nA));
                 c.arrived_x.assign(static_cast<std::size_t>(nA), 0.0);
                 c.arrived_z.assign(static_cast<std::size_t>(nA), 0.0);
                 c.albedo.assign(static_cast<std::size_t>(nA), Colour{});
@@ -743,6 +745,14 @@ namespace bolt {
                     Real& mass = set == &r.branches ? c.mass_branches : density ? c.mass_wide : c.mass_narrow;
                     for (const LawLine& line : *set) {
                         mass += w * (line.weight.x + line.weight.y + line.weight.z) / 3.0;
+                        // R leaves by ray, not a patch state. A transmitting branch can
+                        // cross a boundary with no opposite-side leaving state at all.
+                        if (from_entry && !density) {
+                            Colour& rx = c.rays_x[static_cast<std::size_t>(a)];
+                            rx = rx + w * line.weight;
+                            represented = represented + line.weight;
+                            continue;
+                        }
                         const int out_side = dot(line.direction, pc.frame.m) >= 0.0 ? 1 : -1;
                         const int q = out_side == side ? patch
                                                        : patches.find(piece, out_side, point, -1);
@@ -761,10 +771,8 @@ namespace bolt {
                         const std::uint64_t key =
                             (static_cast<std::uint64_t>(l) << 32) | static_cast<std::uint32_t>(a);
                         if (from_entry) {
-                            if (density) {
-                                Colour& vx = c.law_x[key];
-                                vx = vx + w * line.weight;
-                            }
+                            Colour& vx = c.law_x[key];
+                            vx = vx + w * line.weight;
                         } else {
                             Colour& v = c.law[key];
                             v = v + w * line.weight;
@@ -1286,6 +1294,7 @@ namespace bolt {
             std::vector<Colour> albedo(static_cast<std::size_t>(nA), Colour{});
             std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0), arrived_z(static_cast<std::size_t>(nA), 0.0);
             std::map<std::uint64_t, Colour> law, law_x;
+            tau.first_rays.assign(static_cast<std::size_t>(nA), Colour{});
             for (Collector& c : collectors) {
                 tau.lines += c.lines;
                 tau.probes += c.probes;
@@ -1347,6 +1356,8 @@ namespace bolt {
                     t = t + v;
                 }
                 for (int a = 0; a < nA; ++a) {
+                    Colour& rx = tau.first_rays[static_cast<std::size_t>(a)];
+                    rx = rx + c.rays_x[static_cast<std::size_t>(a)];
                     arrived_x[static_cast<std::size_t>(a)] += c.arrived_x[static_cast<std::size_t>(a)];
                     arrived_z[static_cast<std::size_t>(a)] += c.arrived_z[static_cast<std::size_t>(a)];
                 }
@@ -1862,6 +1873,9 @@ namespace bolt {
             tau.matrix_x.assign(static_cast<std::size_t>(nA), {});
             tau.matrix_z.assign(static_cast<std::size_t>(nA), {});
             tau.arrived = arrived;
+            for (std::size_t a = 0; a < arrived_x.size(); ++a) {
+                tau.first_rays[a] = arrived_x[a] > 0 ? (1.0 / arrived_x[a]) * tau.first_rays[a] : Colour{};
+            }
             for (int a = 0; a < nA; ++a) {
                 const int p = patches.patch_of_arriving(a);
                 const Patch& P = patches.patch(p);
@@ -2025,7 +2039,10 @@ namespace bolt {
                 for (int which = 0; which < 2 && fault.empty(); ++which) {
                     const auto& matrix = which == 0 ? tau.matrix_x : tau.matrix_z;
                     for (int a = 0; a < nA && fault.empty(); ++a) {
-                        Colour column{};
+                        Colour column = which == 0 ? tau.first_rays[static_cast<std::size_t>(a)] : Colour{};
+                        if (!(column.x >= 0 && column.y >= 0 && column.z >= 0)) {
+                            fail("invalid first-ray response at arriving state " + std::to_string(a));
+                        }
                         for (const auto& [l, b] : matrix[static_cast<std::size_t>(a)]) {
                             if (!(b.x >= 0.0 && b.y >= 0.0 && b.z >= 0.0)) {
                                 fail(std::string("B_") + (which == 0 ? "x" : "z") + " of arriving state " + std::to_string(a) +
@@ -2051,6 +2068,9 @@ namespace bolt {
                         sent = sent + Colour{v, v, v};
                     }
                     for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        if (s < nin) {
+                            sent = sent + col.arrive_tau[k] * tau.first_rays[static_cast<std::size_t>(col.arrive[k])];
+                        }
                         for (const auto& [l, b] : matrix[static_cast<std::size_t>(col.arrive[k])]) {
                             sent = sent + col.arrive_tau[k] * b;
                         }

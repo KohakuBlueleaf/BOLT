@@ -760,6 +760,15 @@ namespace bolt {
             }
         }
 
+        void Follower::resume_first(Packet p, Colour weight) {
+            if (!(largest(weight) > 0)) return;
+            p.weight = weight;
+            // Only the first event is accounted for by the IN block. Any later
+            // event (even before this cell's exit) lands in the relation once.
+            p.first_visit = false;
+            run(p);
+        }
+
         void Follower::resume_home(const HomeExit& exit, Colour weight) {
             if (!(largest(weight) > 0)) {
                 return;
@@ -1883,7 +1892,11 @@ namespace bolt {
                                         child.held = tally_ ? (!p.mixed || p.held) : true;
                                     }
                                     carried = carried + child.weight;
-                                    stack.push_back(child);
+                                    if (home_visit && home_rays_) {
+                                        home_rays_->push_back(child);
+                                    } else {
+                                        stack.push_back(child);
+                                    }
                                 }
                             }
                             if (home_visit) {

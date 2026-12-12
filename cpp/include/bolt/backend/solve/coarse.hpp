@@ -45,7 +45,7 @@ namespace bolt {
         // the object).
         CoarseLevel(const Operators& ops, const AssembledScene& scene,
                     const Transport& transport, int b,
-                    const EntryRelation* relation = nullptr);
+                    const EntryRelation* relation = nullptr, const std::vector<char>* dark = nullptr);
 
         // u += P A_c^-1 (R T d), d the last plain round's change (by unknown).
         void correct(const std::vector<Colour>& d, std::vector<Colour>& u) const;

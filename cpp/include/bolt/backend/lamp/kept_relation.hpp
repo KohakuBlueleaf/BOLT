@@ -56,8 +56,9 @@ namespace bolt {
     // Where the flux of each in-entry went (by global entry; zero on out-entries), a channel
     // each, per unit flux entering: emitted = dropped + absorbed + cut + unresolved + sink +
     // lost + landed + laid_in, to rounding (`unresolved`: the weight of a line a cell ended by a
-    // work budget, Answer::unresolved, neither absorbed nor lost); kept = the weight that left the cell unmixed (the part
-    // of emitted that is not dropped or absorbed or cut inside it).
+    // work budget or a channel with no support for first_rays, neither absorbed nor lost).
+    // With first_rays, kept = D + R at the split, before later home losses; otherwise the
+    // unmixed weight leaving the cell.
     struct KeptLedger {
         std::vector<Colour> emitted, dropped, absorbed, cut, unresolved, sink, lost, landed, laid_in, kept;
         // Lines drawn, answers asked, of them the events and the passes, the lines drawn at
@@ -83,7 +84,8 @@ namespace bolt {
     // on, until the walk's cut. A chosen cell the builder did not make (`express` with a ray
     // part) has its in-entries' lines walked as kept_relation walks them (its field-law
     // lines are its own field part). The rays' crossings of every entry are counted into the
-    // relation's cross_*. `kept` is the ray part that left the in-entry's cell.
+    // relation's cross_*. With first_rays, only the FIRST row belongs to the field part;
+    // later rows belong to G even within the same cell. See docs/transport_binding.md.
     // FIELD IN, RAYS OUT (the definition: every exit of a cell is field and rays at once): the
     // private unknowns of a chosen cell that gives their leaving lines (RayPart::leaving) are
     // sources of the same relation (H): per unknown n = l_p^2 l_d^2 leaving lines, each asked of its

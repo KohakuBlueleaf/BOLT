@@ -102,6 +102,7 @@ namespace bolt {
             // the boxes too): the whole response, for the relation does not start there.
             std::vector<std::vector<std::pair<int, Colour>>> matrix_x, matrix_z;
             std::vector<Real> arrived;
+            std::vector<Colour> first_rays; // Branch/narrow sum by arriving state from IN.
             // The ledger: lines made, their crossings of the content, the segments added, the
             // ends no state holds (booked to the sink), the arrivals the law was asked about,
             // and the law's leaving lines whose direction no square of the patch holds.

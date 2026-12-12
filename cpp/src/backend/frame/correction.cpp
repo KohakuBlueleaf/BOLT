@@ -33,7 +33,7 @@ namespace bolt {
         Real laid_sum = 0.0, laid_abs = 0.0;
         int accepted = 0;
         Real rejected_min = 0;
-        double omitted_abs[3]{};
+        double omitted_abs[3]{}, first_signed[3]{}, first_abs[3]{};
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
@@ -62,6 +62,18 @@ namespace bolt {
             }
             for (std::size_t c = 0; c < cells.size() && c < solution.products.size(); ++c) {
                 const auto& products = solution.products[c];
+                const auto rays = products.find("omitted_first_rays");
+                if (relation && relation->chosen(c) && rays != products.end()) {
+                    for (const Colour& delta : rays->second) {
+                        for (int ch = 0; ch < 3; ++ch) {
+                            if (!std::isfinite(delta[ch])) {
+                                throw std::invalid_argument("nonfinite omitted first-ray moment");
+                            }
+                            first_signed[ch] += delta[ch];
+                            first_abs[ch] += std::abs(delta[ch]);
+                        }
+                    }
+                }
                 const auto priv = products.find(product::CORRECTION_PRIVATE);
                 if (priv != products.end() && c < num.private_first.size() &&
                     !num.private_first[c].empty()) {
@@ -186,6 +198,9 @@ namespace bolt {
                       "omitted exit moments L1 RGB %.4g %.4g %.4g", accepted, order, static_cast<long>(rounds),
                       static_cast<double>(rejected_min), omitted_abs[0], omitted_abs[1], omitted_abs[2]);
         cost->note = note;
+        std::snprintf(note, sizeof note, "; omitted first-ray moments (attempts) RGB %.5g %.5g %.5g, IN L1 %.5g %.5g %.5g",
+                      first_signed[0], first_signed[1], first_signed[2], first_abs[0], first_abs[1], first_abs[2]);
+        cost->note += note;
         {
             char sums[320];
             std::snprintf(sums, sizeof sums, "; attempted corrections, including rejected: target sum %.3e (absolute %.3e)",

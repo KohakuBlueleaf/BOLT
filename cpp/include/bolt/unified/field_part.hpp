@@ -144,7 +144,14 @@ namespace bolt {
         // Declared by a part made by a quadrature (empty: a closed form, or lines whose
         // sampling error `LegalOptions` states).
         std::optional<QuadratureMeasure> quadrature;
+        // If present, KEPT is zero-event passage only. This separate mass per IN
+        // belongs to outgoing ray lines at the first event, before further travel.
+        std::optional<std::vector<Colour>> first_rays;
     };
+
+    // An explicit first-event split must satisfy the same per-channel IN budget
+    // as its field columns. No declaration means no additional restriction.
+    void check_first_rays(const FieldPart& part, int in_count);
 
     // A sparse block of the triplets, ordered by the group of their column
     // (group_of_column[col], 0 to group_count - 1, a stable order inside a group) with

@@ -348,7 +348,11 @@ namespace bolt {
                           std::vector<std::pair<int, Colour>>* incident = nullptr);
             // Suspend a home pass before crossing. Resume the same walk after
             // conditioning its departure weights on the cell's KEPT column.
-            void collect_home(std::vector<HomeExit>* exits) { home_exits_ = exits; }
+            void collect_home(std::vector<HomeExit>* exits, std::vector<Packet>* rays = nullptr) {
+                home_exits_ = exits;
+                home_rays_ = rays;
+            }
+            void resume_first(Packet p, Colour weight);
             void resume_home(const HomeExit& exit, Colour weight);
             void pass_to_next(Packet& p, Vec3 point, Vec3 direction, int face, Vec2 st, bool turns);
             Colour take_kept_exit() {
@@ -520,6 +524,7 @@ namespace bolt {
             bool kept_ = false, cut_at_exit_ = false;
             std::vector<ExitRecord>* records_ = nullptr;
             std::vector<HomeExit>* home_exits_ = nullptr;
+            std::vector<Packet>* home_rays_ = nullptr;
             ShareSetting setting_ = ShareSetting::ALL_FIELD;
             const ShareTable* cell_share_ = nullptr;
             const Lander* landing_ = nullptr;
