@@ -1,6 +1,7 @@
 #include "bolt/backend/read/lights.hpp"
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/keyed.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,14 +25,33 @@ namespace bolt {
         direct_.lines = std::max(1, direct_.lines);
         // SHARE and MARCH read the edge of the pencil's map: its field is made for them too.
         const bool probes = direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH;
+        std::size_t support_budget = 0;
         for (const ReadLightMap& m : maps) {
             if (m.cell >= 0 && m.cell < carrier.count() && m.map != nullptr) {
                 maps_[static_cast<std::size_t>(m.cell)].push_back(m.map);
+                if (edge_ramp_ && direct_.form == DirectForm::RAMP && !m.map->pencil.views.empty()) {
+                    const auto& face = m.map->pencil.views.front();
+                    support_budget = std::max(support_budget, static_cast<std::size_t>(face.width) * face.height);
+                }
             }
         }
         for (int c = 0; c < carrier.count(); ++c) {
             const std::size_t i = static_cast<std::size_t>(c);
             const UnifiedCell& cell = carrier.cell(c);
+            if (complete_support_ && cell.geometry.has_region() && !cell.abilities.has(Ability::EMPTY)) {
+                if (!cell.abilities.has(Ability::LENDS_TRIANGLES) || !cell.abilities.has(Ability::PASSES_UNCHANGED) ||
+                    cell.abilities.triangles.size() > support_budget - opaque_support_.size()) {
+                    complete_support_ = false;
+                } else {
+                    for (const auto& t : cell.abilities.triangles) {
+                        if (t.cover_varies || t.cover != 1) {
+                            complete_support_ = false;
+                            break;
+                        }
+                        opaque_support_.push_back({cell.placement.to_world(t.p[0]), cell.placement.to_world(t.p[1]), cell.placement.to_world(t.p[2])});
+                    }
+                }
+            }
             // A source with a REST (the part of an emitter that is no pencil: `emit_rest`, `rest_power`) has light the
             // maps do not carry, and no connection could be made for the rest alone: every light of a source is
             // taken once, so such a cell is not mapped; its connection is the cell's own `toward` (the whole source).
@@ -259,6 +279,16 @@ namespace bolt {
                     if (i + j + 1 < p) {
                         down[static_cast<std::size_t>(i) * p + j] = next++;
                     }
+                }
+            }
+            if (p == 1 && g.points) {
+                const auto split = g.points(2);
+                if (split.size() == 4) {
+                    const Vec3 u = cell.placement.to_world_direction(2 * (split[3].origin - split[0].origin));
+                    const Vec3 w = cell.placement.to_world_direction(2 * (split[2].origin - split[0].origin));
+                    const Vec3 base = cell.placement.to_world(pencils[g.first].origin) - (1.0 / 3.0) * (u + w);
+                    out[g.first].vertex = {base, base + u, base + w};
+                    out[g.first].shaped = length(cross(u, w)) > 0;
                 }
             }
             if (next != n || p < 2) {
@@ -1232,6 +1262,121 @@ namespace bolt {
         return t0;
     }
 
+    namespace {
+        // A triangle gains at most one vertex per half-plane cut (furnace.md).
+        int clip_bin(const Vec3* vertices, int count, Vec3 origin, Vec3 normal, Real offset, Vec3* out) {
+            int n = 0;
+            for (int i = 0; i < count; ++i) {
+                const Vec3 p = vertices[i], q = vertices[(i + 1) % count];
+                const Real a = dot(p - origin, normal) + offset, b = dot(q - origin, normal) + offset;
+                if (a >= 0) {
+                    out[n++] = p;
+                }
+                if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+                    out[n++] = p + (a / (a - b)) * (q - p);
+                }
+            }
+            return n;
+        }
+
+        using LitPolygon = std::vector<Vec3>;
+
+        // Subtract the union of opaque shadows from the emitter bin (furnace.md).
+        bool lit_pieces(const std::array<Vec3, 3>& bin, Vec3 x, const std::vector<std::array<Vec3, 3>>& support,
+                        std::size_t budget, std::vector<LitPolygon>& pieces, ReadStats* stats) {
+            if (support.size() > budget) {
+                return false;
+            }
+            pieces.emplace_back(bin.begin(), bin.end());
+            const Real round = numerics().gather_in_face;
+            for (const auto& t : support) {
+                if (pieces.empty()) {
+                    break;
+                }
+                if (stats != nullptr) {
+                    ++stats->support_triangles;
+                }
+                const Vec3 n = cross(t[1] - t[0], t[2] - t[0]);
+                const Real h = dot(n, t[0] - x);
+                const Real slack = round * length(n) * (length(t[0] - x) + length(t[1] - t[0]) + length(t[2] - t[0]));
+                if (std::abs(h) <= slack) {
+                    continue;
+                }
+                const Real sign = h > 0 ? 1 : -1;
+                const Vec3 planes[] = {sign * n, sign * cross(t[0] - x, t[1] - x),
+                                       sign * cross(t[1] - x, t[2] - x), sign * cross(t[2] - x, t[0] - x)};
+                bool outside = false;
+                for (int i = 0; i < 4; ++i) {
+                    const Vec3 origin = i == 0 ? t[0] : x;
+                    if (std::none_of(bin.begin(), bin.end(), [&](Vec3 y) { return dot(y - origin, planes[i]) > (i == 0 ? slack : Real(0)); })) {
+                        outside = true;
+                        break;
+                    }
+                }
+                if (outside) {
+                    continue;
+                }
+                std::vector<LitPolygon> remaining;
+                for (auto& piece : pieces) {
+                    for (int i = 0; i < 4 && piece.size() >= 3; ++i) {
+                        const Vec3 origin = i == 0 ? t[0] : x;
+                        const int count = static_cast<int>(piece.size());
+                        bool negative = false, positive = false;
+                        for (Vec3 p : piece) {
+                            const Real d = dot(p - origin, planes[i]);
+                            negative = negative || d < 0;
+                            positive = positive || d > 0;
+                        }
+                        if (!positive) {
+                            remaining.push_back(std::move(piece));
+                            if (remaining.size() > budget) {
+                                return false;
+                            }
+                            break;
+                        }
+                        if (!negative) {
+                            continue;
+                        }
+                        if (stats != nullptr) {
+                            stats->shadow_clip_edges += 2LL * count;
+                        }
+                        LitPolygon lit(2 * count), inside(2 * count);
+                        lit.resize(clip_bin(piece.data(), count, origin, -1 * planes[i], 0, lit.data()));
+                        inside.resize(clip_bin(piece.data(), count, origin, planes[i], 0, inside.data()));
+                        if (lit.size() >= 3) {
+                            remaining.push_back(std::move(lit));
+                            if (remaining.size() > budget) {
+                                return false;
+                            }
+                        }
+                        piece.swap(inside);
+                    }
+                }
+                pieces.swap(remaining);
+            }
+            return true;
+        }
+
+        // First solid-angle moment of the visible bin on one side of the tangent plane.
+        Vec3 bin_moment(const Vec3* visible, int count, Vec3 x, Vec3 normal) {
+            Vec3 poly[5];
+            const int n = clip_bin(visible, count, x, normal, 0, poly);
+            if (n < 3) {
+                return {};
+            }
+            Vec3 m{};
+            for (int i = 0; i < n; ++i) {
+                const Vec3 p = poly[i] - x, q = poly[(i + 1) % n] - x;
+                const Vec3 axis = cross(p, q);
+                const Real size = length(axis);
+                if (size > 0) {
+                    m = m + (0.5 * std::atan2(size, dot(p, q)) / size) * axis;
+                }
+            }
+            return dot(m, poly[0] - x) < 0 ? -1 * m : m;
+        }
+    }
+
     Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key,
                              ReadStats* stats) const {
         const UnifiedCell& E = carrier_.cell(e);
@@ -1286,14 +1431,65 @@ namespace bolt {
                     continue;
                 }
                 const Vec3 pw = S.placement.to_world(target);
-                const KernelValue kv = E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)});
-                if (kv.value.x <= 0.0 && kv.value.y <= 0.0 && kv.value.z <= 0.0) {
+                const auto& bin = bins_[static_cast<std::size_t>(s)][k];
+                const bool finite = bin.shaped && sp.shape == SourcePencil::Shape::HEMISPHERE;
+                std::vector<LitPolygon> pieces;
+                const auto& face = maps_[static_cast<std::size_t>(s)][k]->pencil.views.front();
+                const bool resolved = finite && complete_support_ && edge_ramp_ && direct_.form == DirectForm::RAMP &&
+                                      lit_pieces(bin.vertex, xw, opaque_support_, static_cast<std::size_t>(face.width) * face.height, pieces, stats);
+                if (resolved && pieces.empty()) {
+                    continue;
+                }
+                const auto integrate = [&](const Vec3* visible, int count) {
+                    Colour integral{};
+                    const auto& v = bin.vertex;
+                    const Real area = 0.5 * length(cross(v[1] - v[0], v[2] - v[0]));
+                    const Vec3 axis = S.placement.to_world_direction(sp.axis);
+                    const Vec3 normal = E.placement.to_world_direction(a.visibility.shading_normal);
+                    if (!(area > 0)) {
+                        throw std::invalid_argument("LightMaps: degenerate finite emitter bin");
+                    }
+                    const int sides = length(normal) > 0 ? 2 : 1;
+                    for (int side = 0; side < sides; ++side) {
+                        const Vec3 ns = side == 0 ? normal : -1 * normal;
+                        Vec3 m{};
+                        if (resolved) {
+                            for (const LitPolygon& piece : pieces) {
+                                for (std::size_t j = 2; j < piece.size(); ++j) {
+                                    const Vec3 tri[] = {piece[0], piece[j - 1], piece[j]};
+                                    m = m + bin_moment(tri, 3, xw, ns);
+                                }
+                            }
+                        } else {
+                            m = bin_moment(visible, count, xw, ns);
+                        }
+                        const Real measure = length(m);
+                        if (!(measure > 0)) {
+                            continue;
+                        }
+                        const Vec3 d = (1 / measure) * m;
+                        const Real cosine = -dot(axis, d);
+                        if (cosine > 0) {
+                            const Real law = sp.law ? sp.law(cosine) / cosine : Real(1);
+                            const Toward toward{false, E.placement.to_local_direction(d)};
+                            integral = integral + (measure * law / area) * sp.strength * E.rays.kernel(a.handle, toward).value;
+                        }
+                    }
+                    return integral;
+                };
+                Colour term = finite ? integrate(bin.vertex.data(), 3)
+                                     : E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)}).value * radiance;
+                if (term.x <= 0.0 && term.y <= 0.0 && term.z <= 0.0) {
                     continue;
                 }
                 // A bin of an area lamp: its term is read (the form's share is taken below).
                 const bool is_bin = bins_[static_cast<std::size_t>(s)][k].group >= 0;
                 if (is_bin) {
                     ++tally.summed;
+                }
+                if (resolved) {
+                    total = total + weight * term;
+                    continue;
                 }
                 Colour transmittance;
                 const PatchState state =
@@ -1310,6 +1506,63 @@ namespace bolt {
                     }
                     if (formed && is_bin) {
                         transmittance = bin_transmittance(s, k, e, a, xw, key, stats, work, tally);
+                    } else if (finite && edge_ramp_ && direct_.form == DirectForm::RAMP) {
+                        PencilLookupCounts counts;
+                        const auto& map = *maps_[static_cast<std::size_t>(s)][k];
+                        const PencilTriangleId own{e, a.visibility.key};
+                        const LookupResult hit = visible(map, carrier_, xw, &own);
+                        counts.asked = 1;
+                        if (hit.sight == Sight::UNSURE) {
+                            counts.unsure = 1;
+                            counts.by_reason[static_cast<int>(hit.why)] = 1;
+                            // Use the one unresolved connection for the entire stratum.
+                            const Real u = std::sqrt(keyed_uniform(key, s, k, 0x4152454100ULL));
+                            const Real v = keyed_uniform(key, s, k, 0x4152454101ULL);
+                            const Vec3 y = (1 - u) * bin.vertex[0] + (u * (1 - v)) * bin.vertex[1] + (u * v) * bin.vertex[2];
+                            // Uniform area PDF cancels the bin's 1/area. Visibility and
+                            // response must use the SAME point, even across the horizon.
+                            const Vec3 delta = y - xw;
+                            const Real r2 = dot(delta, delta);
+                            if (!(r2 > 0)) {
+                                continue;
+                            }
+                            const Vec3 d = (1 / std::sqrt(r2)) * delta;
+                            const Real cosine = -dot(S.placement.to_world_direction(sp.axis), d);
+                            if (!(cosine > 0)) {
+                                continue;
+                            }
+                            const Real law = sp.law ? sp.law(cosine) : cosine;
+                            const Toward sampled{true, E.placement.to_local(y)};
+                            term = (law / r2) * sp.strength * E.rays.kernel(a.handle, sampled).value;
+                            const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                            transmittance = general_transmittance(carrier_, e, xw, y, target_cell, key);
+                        } else if (hit.sight == Sight::SEEN) {
+                            counts.seen = 1;
+                            transmittance = {hit.factor, hit.factor, hit.factor};
+                        } else {
+                            counts.hidden = 1;
+                            transmittance = {};
+                        }
+                        add_lookup(stats, counts);
+                        const Vec3 normal = E.placement.to_world_direction(a.visibility.geometric_normal);
+                        if (hit.sight != Sight::UNSURE && is_hard(transmittance) && length(normal) > 0) {
+                            const EdgeProbe edge = probe_edge(s, k, xw, normal);
+                            if (edge.kind == EdgeProbe::Kind::EDGE && edge.kappa > 0 &&
+                                (edge.theta >= 0) == (transmittance.x > 0)) {
+                                const Real offset = edge.theta / edge.kappa;
+                                const auto hidden = [&](Vec3 p) { return dot(p - pw, edge.lit_ward) + offset < 0; };
+                                if (std::any_of(bin.vertex.begin(), bin.vertex.end(), hidden)) {
+                                    Vec3 visible[4];
+                                    const int n = clip_bin(bin.vertex.data(), 3, pw, edge.lit_ward, offset, visible);
+                                    if (n < 3) {
+                                        continue;
+                                    }
+                                    ++tally.cut;
+                                    term = integrate(visible, n);
+                                    transmittance = {1, 1, 1};
+                                }
+                            }
+                        }
                     } else {
                         PencilLookupCounts counts;
                         transmittance = visibility(s, k, e, a, xw, key, &counts);
@@ -1319,8 +1572,11 @@ namespace bolt {
                 if (transmittance.x <= 0.0 && transmittance.y <= 0.0 && transmittance.z <= 0.0) {
                     continue;
                 }
-                total = total + weight * kv.value * transmittance * radiance;
+                total = total + weight * term * transmittance;
             }
+        }
+        if (stats != nullptr) {
+            stats->bin_visibility += tally.lines;
         }
         if (tally.summed > 0) {
             tally_summed_ += tally.summed;

@@ -191,7 +191,7 @@ namespace bolt {
         // H in the cells' blocks' storage mode.
         const Transport transport = make_transport(scene, ops.mode);
 
-        // The right-hand side b = S + F laid_in.
+        // The right-hand side b = S + F laid_in, including the relation's IN targets.
         std::vector<Colour> b = S;
         {
             const std::vector<Colour> deposit =
@@ -247,7 +247,8 @@ namespace bolt {
             fs.apply_passes += coarse->apply_passes();
         }
 
-        // The loop: the plain round, the stop, the correction.
+        // The iterate holds the relation's IN deposits alongside OUT and private values.
+        // On IN, x = u + H u feeds those deposits to the receiver in the next round.
         std::vector<Colour> u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b,
             hu, x(N), next, d(N);
         const Real stop = numerics().solve_stop;
@@ -266,8 +267,15 @@ namespace bolt {
                 Real change = 0.0, total = 0.0;
                 for (std::size_t k = 0; k < N; ++k) {
                     const Real v = next[k][ch];
+                    if (!std::isfinite(v) || !std::isfinite(u[k][ch])) {
+                        throw std::runtime_error("solve: nonfinite iterate at round " + std::to_string(it) +
+                                                 ", unknown " + std::to_string(k) + ", channel " + std::to_string(ch));
+                    }
                     change += std::fabs(v - u[k][ch]);
                     total += std::fabs(v);
+                }
+                if (!std::isfinite(change) || !std::isfinite(total)) {
+                    throw std::runtime_error("solve: nonfinite convergence norm at round " + std::to_string(it));
                 }
                 worst = std::max(worst, total > 0.0 ? change / total : Real(0));
             }
@@ -296,6 +304,18 @@ namespace bolt {
         fs.in_field.resize(N);
         for (std::size_t k = 0; k < N; ++k) {
             fs.in_field[k] = fs.xu[k] + laid_in[k];
+        }
+        // A relation line on IN is an internal transfer, not a second lamp source.
+        // Publish only OUT and private values in fs.u (docs/field_in.md).
+        if (relation) {
+            for (const auto& entries : num.in_global) {
+                for (const int e : entries) {
+                    const std::size_t g = static_cast<std::size_t>(e);
+                    fs.in_field[g] = fs.in_field[g] + u[g];
+                    fs.ledger.relation_in = fs.ledger.relation_in + u[g];
+                    fs.u[g] = Colour{};
+                }
+            }
         }
 
         // The ledger: what was put in and where it went.
@@ -453,20 +473,19 @@ namespace bolt {
         if ((wants_landed || wants_incident) && relation && relation->unknowns > relation->entries) {
             // The sources of the relation's rows at the solution: the in-field on the in-entries (G) and
             // the private solution on the private unknowns (H).
-            std::vector<Colour> sources(N);
             for (std::size_t k = 0; k < N; ++k) {
-                sources[k] = k < static_cast<std::size_t>(num.entry_count) ? fs.xu[k] : fs.u[k];
+                x[k] = u[k] + fs.xu[k];
             }
             if (wants_landed) {
                 fs.relation_landed.assign(N, Colour{});
                 fs.relation_landed_count =
-                    static_cast<OpCount>(apply_relation_private(*relation, sources, fs.relation_landed));
+                    static_cast<OpCount>(apply_relation_private(*relation, x, fs.relation_landed));
             }
             if (wants_incident && !relation->inc_start.empty()) {
                 // The incident twin of the landing, with the same solution.
                 fs.relation_incident.assign(N, Colour{});
                 fs.relation_landed_count += static_cast<OpCount>(
-                    apply_relation_incident(*relation, sources, fs.relation_incident));
+                    apply_relation_incident(*relation, x, fs.relation_incident));
             }
         }
         // The right-hand side the callbacks are handed: this solve's own, or in a corrected solve the

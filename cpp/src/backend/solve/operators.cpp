@@ -28,13 +28,60 @@ namespace bolt {
             return b.from.kind == SetKind::PRODUCT || b.to.kind == SetKind::PRODUCT;
         }
 
+        bool finite_rgb(Colour v) {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        void check_coefficients(const Block& b, std::size_t cell, std::size_t block) {
+            const auto fail = [&](int row, int col, const char* what) {
+                throw std::invalid_argument("prepare_operators: " + where(cell) + " block " + std::to_string(block) +
+                    " nonfinite " + what + " row " + std::to_string(row) + " column " + std::to_string(col));
+            };
+            const auto dense = [&](const std::vector<DenseGroup>& groups) {
+                for (const DenseGroup& g : groups) {
+                    for (std::size_t k = 0; k < g.values.size(); ++k) {
+                        if (!finite_rgb(g.values[k])) {
+                            fail(g.rows.at(k / g.cols.size()), g.cols.at(k % g.cols.size()), "dense");
+                        }
+                    }
+                }
+            };
+            if (const auto* s = std::get_if<SparseBlock>(&b.payload)) {
+                for (std::size_t k = 0; k < s->vals.size(); ++k) {
+                    if (!finite_rgb(s->vals[k])) {
+                        fail(s->rows.at(k), s->cols.at(k), "sparse");
+                    }
+                }
+            } else if (const auto* d = std::get_if<DenseBlock>(&b.payload)) {
+                dense(d->groups);
+            } else if (const auto* low = std::get_if<LowRankBlock>(&b.payload)) {
+                dense(low->dense);
+                for (const LowRankGroup& g : low->groups) {
+                    for (int r = 0; r < g.rank; ++r) {
+                        for (std::size_t i = 0; i < g.rows.size(); ++i) {
+                            if (!finite_rgb(g.left.at(i * g.rank + r))) {
+                                fail(g.rows[i], r, "left factor");
+                            }
+                        }
+                        for (std::size_t j = 0; j < g.cols.size(); ++j) {
+                            if (!finite_rgb(g.right.at(j * g.rank + r))) {
+                                fail(r, g.cols[j], "right factor");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // The structure of a part: which sets its blocks go between.
         void validate(const FieldPart& part, std::size_t cell) {
             const auto private_ok = [&](const SetId& s) {
                 return s.index >= 0 &&
                        static_cast<std::size_t>(s.index) < part.sets.size();
             };
-            for (const Block& b : part.blocks) {
+            for (std::size_t k = 0; k < part.blocks.size(); ++k) {
+                const Block& b = part.blocks[k];
+                check_coefficients(b, cell, k);
                 if (is_row_of_a_read(b)) {
                     continue;
                 }
@@ -78,6 +125,11 @@ namespace bolt {
                 default:
                     throw std::invalid_argument("prepare_operators: " + where(cell) +
                                                 ": a source vector is on IN, OUT or PRIVATE");
+                }
+                for (std::size_t i = 0; i < v.values.size(); ++i) {
+                    if (!finite_rgb(v.values[i])) {
+                        throw std::invalid_argument("prepare_operators: " + where(cell) + " nonfinite source entry " + std::to_string(i));
+                    }
                 }
                 if (v.values.size() != want) {
                     throw std::invalid_argument(
@@ -207,6 +259,21 @@ namespace bolt {
                 reach[static_cast<std::size_t>(scene.table.G.cols[k])] +=
                     scene.table.G.vals[k] * ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
             }
+            // Only condition outlets whose writers all perform the matching split.
+            scene.table.geometric_sink = scene.table.sink;
+            scene.table.landing_enabled.assign(n, 0);
+            scene.table.retained.assign(n, Real(1));
+            for (std::size_t u = 0; u < cells.size(); ++u) {
+                const bool paired = ops.built[u] && cells[u].declaration.gives != Gives::FIELD_ONLY &&
+                    !cells[u].callbacks.express_source && cells[u].source.field.empty();
+                for (const int out : num.out_global[u]) {
+                    const auto col = static_cast<std::size_t>(out);
+                    if (!paired) {
+                        reach[col] = 0;
+                    }
+                    scene.table.landing_enabled[col] = reach[col] > 0;
+                }
+            }
             // The exits: where each line of a column that can reach fine content lands.
             // Made here only when none was given; then kept in the operators (ops.carrier,
             // ops.channels) for a frame that binds these cells itself.
@@ -286,6 +353,9 @@ namespace bolt {
                 rest[g] = std::max(0.0, 1.0 - column[g]);
                 denominator[g] = kept[g] + rest[g];
                 all_lines[g] = reach[g] > 0.0 && !(denominator[g] > epsilon);
+                if (reach[g] > 0) {
+                    scene.table.retained[g] = all_lines[g] ? Real(0) : denominator[g];
+                }
             }
             const auto factor = [&](std::size_t col, int row) -> Real {
                 if (!(reach[col] > 0.0)) {

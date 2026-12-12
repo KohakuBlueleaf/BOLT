@@ -15,6 +15,12 @@ namespace bolt {
         long camera_events = 0, reader_events = 0;
         // Lines of the lattices drawn at camera events.
         long lattice_lines = 0;
+        // Dispatch counts, not candidate draws, cell visits or fragment lookups.
+        long long primary_walks = 0, outgoing_walks = 0, bare_walks = 0;
+        long long bin_visibility = 0, medium_probes = 0;
+        long long read_launches() const {
+            return primary_walks + outgoing_walks + bare_walks + connections + map_unsure + bin_visibility + medium_probes;
+        }
         // Reads of an in-entry (a line stopped there); candidates refused by the
         // boundary rule (the line went on as a ray); candidates with no in-entry that
         // holds the point.
@@ -67,6 +73,8 @@ namespace bolt {
         long field_only_ends = 0;
         long walked_from_camera = 0, chain_lines = 0;
         long map_asked = 0, map_seen = 0, map_hidden = 0, map_unsure = 0;
+        // Work of finite visibility independent of ray and map counts.
+        long long support_triangles = 0, shadow_clip_edges = 0;
         // The per-patch list (7.2): the (event, pencil) pairs answered by the list of the receiver's
         // patch with no look-up (wholly lit, wholly in shadow), those with a change across the
         // patch (looked up), and the look-ups the lists' own making cost (a patch's probes, once).
@@ -143,6 +151,13 @@ namespace bolt {
             gather_missed += o.gather_missed;
             walked_from_camera += o.walked_from_camera;
             chain_lines += o.chain_lines;
+            primary_walks += o.primary_walks;
+            outgoing_walks += o.outgoing_walks;
+            bare_walks += o.bare_walks;
+            bin_visibility += o.bin_visibility;
+            medium_probes += o.medium_probes;
+            support_triangles += o.support_triangles;
+            shadow_clip_edges += o.shadow_clip_edges;
             map_asked += o.map_asked;
             patch_lit += o.patch_lit;
             patch_shadow += o.patch_shadow;

@@ -5,7 +5,7 @@
 // sorted by depth; each fragment holds the solved light that leaves it toward the line (made
 // once, by the read's own answer at an event). The gather at a point is then a sum over the
 // nodes of the cell's weight times the light of the next fragment beyond the point along the
-// node, taken bilinearly between the raster's cells with a depth test. The lines of one node
+// node, sampled within its projected footprint (docs/coverage.md). The lines of one node
 // are parallel: nothing is walked.
 #pragma once
 
@@ -39,13 +39,15 @@ namespace bolt {
         // The lending cell and its key of the triangle (Visibility::key).
         int cell = -1;
         std::uint64_t key = 0;
-        // The unit normal of the triangle's plane (to tell a point's own surface from another).
+        // The unit normal of the triangle's plane.
         Vec3 normal{};
         // The back of a one-sided surface: the line is absorbed there (the light is 0).
         bool absorbs = false;
         // The event is not an integrating one (a branch or a narrow lobe's line goes on from it):
         // it is not a terminal; a line that lands on it is followed by lines from where it left.
         bool marked = false;
+        // Index of the finite footprint that supplied this sample.
+        int footprint = -1;
         // B: the solved light that leaves the fragment toward the line WITHOUT the emission an event that
         // sent the line took itself (`light`, the pass the gather reads: U = L - E where a map or a connection
         // covers E) and the next pass's value (`next`).
@@ -59,11 +61,12 @@ namespace bolt {
     };
 
     // The next fragments beyond a point along a node: at most four (the raster cells around the
-    // point's line) with the bilinear weights of the cells that pass the depth test, summing to 1.
+    // point's line) with bilinear weights, or the closest sample on the same footprint at an edge.
     struct GatherBeyond {
         int count = 0;
         long index[4]{};
         Real weight[4]{};
+        bool may_continue = false;  // Known footprint belongs to a cell with marked fragments.
     };
 
     // What the raster says of a node at a point (GatherField::exposure): NONE no change of the first fragment inside
@@ -79,7 +82,7 @@ namespace bolt {
     // the event met (Visibility::key: a triangle), and for a point of a patch the sorted keys of the patch's
     // triangles of that cell. A fragment of that surface is the point's own and is never beyond it; any other
     // fragment, a coplanar neighbour included, is beyond it only where the line from the point along the node
-    // meets its plane ahead (the depth along the QUERY LINE).
+    // lies in its projected footprint and meets its plane ahead (the depth along the QUERY LINE).
     struct GatherSelf {
         int cell = -1;
         std::uint64_t key = 0;
@@ -126,11 +129,8 @@ namespace bolt {
         static void scene_bounds(const Carrier& carrier, Vec3* centre, Real* radius);
 
         // The next fragments beyond the world point x (on the surface `self`) along node k (see GatherBeyond).
-        // 0: the four raster cells around the point's line all hold a first fragment beyond it and they are one
-        // surface (the depths along the query line within gather_blend_cells cells): the fragments and their
-        // bilinear weights are given. 2: none of the four holds anything beyond: the line leaves the scene.
-        // 1: the raster cannot prove cover and order (a cell holds nothing where another does, or two layers
-        // differ: a silhouette, an edge): the event takes the line (counted by the caller).
+        // 0: samples on the first covering layer. 2: no forward footprint covers the query (escape).
+        // 1: uncertain coverage or no local sample of the first layer; the caller takes the line.
         int beyond(int node, Vec3 x, const GatherSelf& self, GatherBeyond* out) const;
 
         // The exposure of node k at the world point x, `width` the node's angular width (the square root of its
@@ -141,17 +141,25 @@ namespace bolt {
         void commit_pass();
 
     private:
+        struct Footprint {
+            Vec2 corner[3];  // counter-clockwise in the parallel raster
+        };
+        struct Overlap {
+            int footprint, next;
+        };
         struct Layer {
             PencilView view;
             // The first fragment of raster cell (j * width + i); size cells^2 + 1.
             std::vector<long> first;
             std::vector<GatherFragment> fragments;
+            // The projected layers overlapping each raster cell, even those missing its centre.
+            std::vector<Footprint> footprints;
+            std::vector<int> head;
+            std::vector<Overlap> overlaps;
         };
         void rasterise(int node);
-        // The fragment of raster cell (i, j) of node k that the line from x along the node meets first: the least
-        // t = n . (p - x) / (n . d) above gather_beyond_depth of a cell over the cell's fragments that are not the
-        // point's own surface and not parallel to the line; -1 where there is none or the cell is outside the raster.
-        long first_in_cell(int node, int i, int j, Vec3 x, const GatherSelf& self, Real* t) const;
+        // First footprint ahead of x at its projection q in raster cell (i, j); -1 escape, -2 unresolved.
+        int first_covered(const Layer& layer, int i, int j, Vec2 q, Vec3 x, const GatherSelf& self, Real* depth) const;
 
         std::vector<DirectionNode> nodes_;
         int cells_ = 0;
@@ -160,12 +168,14 @@ namespace bolt {
         Real radius_ = 0.0, cell_size_ = 0.0;
         bool usable_ = true;
         struct Triangle {
-            Vec3 p[3];
+            Vec3 p[3], normal;
             int cell = -1;
             std::uint64_t key = 0;
             bool two_sided = false;
+            bool cover_varies = false;
         };
         std::vector<Triangle> triangles_;
+        std::vector<char> marked_cells_;
         std::vector<Layer> layers_;
     };
 

@@ -19,6 +19,16 @@ namespace bolt {
 
     namespace {
 
+        // A framework table is not a source of relation lines: its in-entries receive them.
+        std::vector<char> relation_cells(const Carrier& carrier, std::vector<char> chosen) {
+            for (int c = 0; c < carrier.count(); ++c) {
+                if (carrier.cell(c).declaration.gives == Gives::FIELD_ONLY) {
+                    chosen[static_cast<std::size_t>(c)] = 0;
+                }
+            }
+            return chosen;
+        }
+
         constexpr std::uint64_t KEPT_STREAM = 5ULL << 60;
         constexpr std::uint64_t PURPOSE_POSITION_U = 11, PURPOSE_POSITION_V = 12;
         constexpr std::uint64_t PURPOSE_SQUARE_U = 13, PURPOSE_SQUARE_V = 14;
@@ -134,17 +144,18 @@ namespace bolt {
     }  // namespace
 
     EntryRelation kept_relation(const Carrier& carrier, const AssembledScene& scene,
-                                const std::vector<char>& by_lines, const KeptCounts& counts,
+                                const std::vector<char>& chosen, const KeptCounts& counts,
                                 KeptLedger* ledger, const Channels* given_channels) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1 || counts.max_steps < 1) {
             throw std::invalid_argument(
                 "kept relation: l_p, l_d, max_events and max_steps are counts of 1 or more");
         }
         if (static_cast<std::size_t>(carrier.count()) != scene.cell_entries.size() ||
-            by_lines.size() != scene.cell_entries.size()) {
+            chosen.size() != scene.cell_entries.size()) {
             throw std::invalid_argument(
                 "kept relation: the cells chosen and the scene are of another list of cells");
         }
+        const std::vector<char> by_lines = relation_cells(carrier, chosen);
         const EntryNumbering& num = scene.numbering;
         const int entries = num.entry_count;
         std::unique_ptr<Channels> own_channels;
@@ -338,7 +349,7 @@ namespace bolt {
     // One pass of the relation by ONE walk. `event_table` (null: none) gives the share of an event with
     // a row; with `pilot` (by origin: its arriving bundles) the pass records them for make_event_shares.
     EntryRelation exit_relation_pass(const Carrier& carrier, const AssembledScene& scene,
-                                     const Operators& ops, const std::vector<char>& by_lines,
+                                     const Operators& ops, const std::vector<char>& chosen,
                                      const KeptCounts& counts, KeptLedger* ledger,
                                      const Channels* given_channels,
                                      const lamp_detail::EventShares* event_table,
@@ -348,12 +359,13 @@ namespace bolt {
                 "exit relation: l_p, l_d, max_events and max_steps are counts of 1 or more");
         }
         if (static_cast<std::size_t>(carrier.count()) != scene.cell_entries.size() ||
-            by_lines.size() != scene.cell_entries.size() ||
+            chosen.size() != scene.cell_entries.size() ||
             ops.built.size() != scene.cell_entries.size()) {
             throw std::invalid_argument(
                 "exit relation: the cells chosen, the operators and the scene are of another "
                 "list of cells");
         }
+        const std::vector<char> by_lines = relation_cells(carrier, chosen);
         const EntryNumbering& num = scene.numbering;
         const std::size_t n_entries = static_cast<std::size_t>(num.entry_count);
         const std::size_t n_unknowns = static_cast<std::size_t>(num.unknown_count);
@@ -725,7 +737,7 @@ namespace bolt {
                             for (std::size_t i = from; i < to; ++i) {
                                 const lamp_detail::ExitRecord& rec = shared_beams ? all[i] : own[i];
                                 Real share = shared_beams ? r[i] : constant;
-                                if (landing) {
+                                if (landing && scene.table.can_continue(rec.out)) {
                                     const int in = landing->in_entry(rec.p.cell, rec.face, rec.st, rec.p.point,
                                                                      rec.p.direction, rec.p.key);
                                     if (in >= 0) {
@@ -789,10 +801,14 @@ namespace bolt {
                 while (next < order.size() &&
                        static_cast<std::size_t>(origins[order[next]].global) == g) {
                     const std::size_t w = order[next++];
-                    Colour landed{};
-                    for (const auto& [out, v] : rows[w]) {
-                        values.push_back({static_cast<int>(g), out, v});
-                        landed = landed + v;
+                    Colour landed{}, returned_in{};
+                    for (const auto& [target, v] : rows[w]) {
+                        values.push_back({static_cast<int>(g), target, v});
+                        if (target < num.entry_count && scene.faces.entry_side(target) == SIDE_IN) {
+                            returned_in = returned_in + v;
+                        } else {
+                            landed = landed + v;
+                        }
                     }
                     for (const auto& [entry, v] : crossings[w]) {
                         cross_entry.push_back(entry);
@@ -804,7 +820,7 @@ namespace bolt {
                         }
                     }
                     kept[g] = kept_of[w];
-                    lost[g] = kept_of[w] - landed;
+                    lost[g] = kept_of[w] - (landed + returned_in);
                     local.emitted[g] = kept_of[w] + dropped[w];
                     local.dropped[g] = dropped[w];
                     local.absorbed[g] = absorbed[w];

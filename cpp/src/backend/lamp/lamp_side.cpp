@@ -187,8 +187,8 @@ namespace bolt {
                 for (int q = 0; q < K * K; ++q) {
                     const int rev = reversed_square(q, K);
                     const int in = itf.entry(static_cast<int>(p), SIDE_IN, q);
-                    const Real share =
-                        scene.table.sink[static_cast<std::size_t>(itf.entry(static_cast<int>(p), SIDE_OUT, rev))];
+                    const auto& escape = scene.table.geometric_sink.empty() ? scene.table.sink : scene.table.geometric_sink;
+                    const Real share = escape[static_cast<std::size_t>(itf.entry(static_cast<int>(p), SIDE_OUT, rev))];
                     if (!(share > 0.0)) {
                         continue;
                     }
@@ -1249,6 +1249,9 @@ namespace bolt {
 #pragma omp parallel for schedule(static)
                 for (long i = 0; i < records_n; ++i) {
                     const lamp_detail::ExitRecord& x = records[static_cast<std::size_t>(i)];
+                    if (!scene.table.can_continue(x.out)) {
+                        continue;
+                    }
                     const int in = landing->in_entry(x.p.cell, x.face, x.st, x.p.point, x.p.direction, x.p.key);
                     if (in >= 0) {
                         const Real f = (*fine)[static_cast<std::size_t>(in)];

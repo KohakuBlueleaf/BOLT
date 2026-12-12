@@ -43,6 +43,7 @@ namespace bolt {
     GatherField::GatherField(const Carrier& carrier, std::vector<DirectionNode> nodes, int cells,
                              long max_fragments)
         : nodes_(std::move(nodes)), cells_(std::max(cells, 1)), max_fragments_(max_fragments) {
+        marked_cells_.assign(static_cast<std::size_t>(carrier.count()), 0);
         // The lent triangles in the world, the scene's bounds; refuse what the raster cannot hold.
         Vec3 lo{INF, INF, INF}, hi{-INF, -INF, -INF};
         for (int c = 0; c < carrier.count(); ++c) {
@@ -75,6 +76,8 @@ namespace bolt {
                 for (int k = 0; k < 3; ++k) {
                     w.p[k] = cell.placement.to_world(t.p[static_cast<std::size_t>(k)]);
                 }
+                w.normal = cross(w.p[1] - w.p[0], w.p[2] - w.p[0]);
+                w.cover_varies = t.cover_varies;
                 w.cell = c;
                 w.key = t.key;
                 w.two_sided = t.two_sided;
@@ -127,8 +130,12 @@ namespace bolt {
         v.height = cells_;
         const Real xx = dot(v.ax, v.ax), yy = dot(v.ay, v.ay);
         std::vector<Entry> entries;
-        for (const Triangle& t : triangles_) {
-            const Vec3 n = cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
+        layer.head.assign(static_cast<std::size_t>(cells_) * cells_, -1);
+        layer.footprints.resize(triangles_.size());
+        const Real slack = numerics().pencil_distance_round;
+        for (std::size_t id = 0; id < triangles_.size(); ++id) {
+            const Triangle& t = triangles_[id];
+            const Vec3 n = t.normal;
             const Real nl = length(n);
             const Real sd = dot(n, d);
             if (!(nl > 0.0) || sd == 0.0) {
@@ -161,25 +168,38 @@ namespace bolt {
                 continue;
             }
             const Real sign = area2 > 0.0 ? 1.0 : -1.0;
+            Footprint& footprint = layer.footprints[id];
             bool owned[3];
-            Real ex[3], ey[3];
+            Real reach[3];
             for (int k = 0; k < 3; ++k) {
                 const int m = (k + 1) % 3;
-                ex[k] = -(b[m] - b[k]);
-                ey[k] = a[m] - a[k];
-                owned[k] = owns(sign * ex[k], sign * ey[k]);
+                footprint.corner[sign > 0.0 ? k : 2 - k] = {a[k], b[k]};
+                const Real ex = -(b[m] - b[k]), ey = a[m] - a[k];
+                owned[k] = owns(sign * ex, sign * ey);
+                reach[k] = std::fabs(ex) * (v.half_a() + slack) + std::fabs(ey) * (v.half_b() + slack);
             }
             const Vec3 unit = (1.0 / nl) * n;
             for (int j = j0; j <= j1; ++j) {
                 const Real bb = v.coord_b(j);
                 for (int i = i0; i <= i1; ++i) {
                     const Real aa = v.coord_a(i);
-                    bool inside = true;
-                    for (int k = 0; k < 3 && inside; ++k) {
+                    bool inside = true, overlaps = true;
+                    for (int k = 0; k < 3; ++k) {
                         const int m = (k + 1) % 3;
-                        const Real e = (a[m] - a[k]) * (bb - b[k]) - (b[m] - b[k]) * (aa - a[k]);
-                        inside = e == 0.0 ? owned[k] : sign * e > 0.0;
+                        const Real e = sign * ((a[m] - a[k]) * (bb - b[k]) - (b[m] - b[k]) * (aa - a[k]));
+                        if (e < -reach[k]) {
+                            overlaps = false;
+                            break;
+                        }
+                        inside = inside && (e == 0.0 ? owned[k] : e > 0.0);
                     }
+                    if (!overlaps) {
+                        continue;
+                    }
+                    // The whole cell is used for cover; only its centre can supply solved light.
+                    int& head = layer.head[static_cast<std::size_t>(j) * cells_ + i];
+                    layer.overlaps.push_back({static_cast<int>(id), head});
+                    head = static_cast<int>(layer.overlaps.size() - 1);
                     if (!inside) {
                         continue;
                     }
@@ -187,6 +207,7 @@ namespace bolt {
                     const Real depth = dot(n, t.p[0] - start) / sd;
                     Entry e;
                     e.cell = static_cast<long>(j) * cells_ + i;
+                    e.fragment.footprint = static_cast<int>(id);
                     e.fragment.depth = depth;
                     e.fragment.cell = t.cell;
                     e.fragment.key = t.key;
@@ -251,42 +272,49 @@ namespace bolt {
                l.fragments[static_cast<std::size_t>(index)].depth * d;
     }
 
-    // The fragment of raster cell (i, j) of node k that the line from x along the node meets first. A fragment is a
-    // plane (its normal and the point of the cell's centre line): the line meets it at t = n . (p - x) / (n . d), the
-    // depth ALONG THE QUERY LINE (the centre line's own depth is not compared with the query's: a slanted surface
-    // does not keep the order). Not a candidate: a fragment of the point's own surface by identity (GatherSelf), one
-    // the line does not meet ahead (t at most gather_beyond_depth of a cell: a coplanar neighbour has t = 0), one
-    // parallel to the line. The least t wins; no layer is skipped for another. -1: none, or outside the raster.
-    long GatherField::first_in_cell(int node, int i, int j, Vec3 x, const GatherSelf& self, Real* t_out) const {
+    // Resolve the finite projected layers before looking for light (docs/coverage.md). An edge
+    // within rounding of q matters only if it can precede the first certain layer.
+    int GatherField::first_covered(const Layer& l, int i, int j, Vec2 q, Vec3 x, const GatherSelf& self, Real* depth) const {
         if (i < 0 || j < 0 || i >= cells_ || j >= cells_) {
-            return -1;
+            return -2;
         }
-        const Layer& l = layers_[static_cast<std::size_t>(node)];
-        const PencilView& v = l.view;
-        const Vec3 d = nodes_[static_cast<std::size_t>(node)].direction;
         const Real ahead = numerics().gather_beyond_depth * cell_size_;
-        const long c = static_cast<long>(j) * cells_ + i;
-        long best = -1;
+        const Real slack = numerics().pencil_distance_round;
+        int best = -1;
         Real best_t = INF;
-        const Vec3 centre_line = v.start(v.coord_a(i), v.coord_b(j));
-        for (long f = l.first[static_cast<std::size_t>(c)]; f < l.first[static_cast<std::size_t>(c) + 1]; ++f) {
-            const GatherFragment& g = l.fragments[static_cast<std::size_t>(f)];
-            if (self.holds(g.cell, g.key)) {
+        int link = l.head[static_cast<std::size_t>(j) * cells_ + i];
+        while (link >= 0) {
+            const Overlap& entry = l.overlaps[static_cast<std::size_t>(link)];
+            link = entry.next;
+            const auto id = static_cast<std::size_t>(entry.footprint);
+            const Triangle& layer = triangles_[id];
+            if (self.holds(layer.cell, layer.key)) {
                 continue;
             }
-            const Real slope = dot(g.normal, d);
-            if (slope == 0.0) {
+            const Footprint& footprint = l.footprints[id];
+            bool outside = false, uncertain = layer.cover_varies;
+            for (int k = 0; k < 3; ++k) {
+                const Vec2 start = footprint.corner[k];
+                const Vec2 edge = footprint.corner[(k + 1) % 3] - start;
+                const Real e = cross(edge, q - start);
+                const Real round = slack * (std::fabs(edge.x) + std::fabs(edge.y));
+                if (e < -round) {
+                    outside = true;
+                    break;
+                }
+                uncertain = uncertain || e <= round;
+            }
+            if (outside) {
                 continue;
             }
-            const Vec3 p = centre_line + g.depth * d;
-            const Real t = dot(g.normal, p - x) / slope;
-            if (t > ahead && t < best_t) {
+            const Real t = dot(layer.normal, layer.p[0] - x) / dot(layer.normal, l.view.forward);
+            if (t > ahead && t <= best_t) {
+                best = uncertain || t == best_t ? -2 : entry.footprint;
                 best_t = t;
-                best = f;
             }
         }
-        if (best >= 0 && t_out != nullptr) {
-            *t_out = best_t;
+        if (depth != nullptr) {
+            *depth = best_t;
         }
         return best;
     }
@@ -310,11 +338,12 @@ namespace bolt {
         const int ri = static_cast<int>(std::floor(fi + static_cast<Real>(0.5)));
         const int rj = static_cast<int>(std::floor(fj + static_cast<Real>(0.5)));
         Real ref_depth = 0.0;
-        const long ref = first_in_cell(node, ri, rj, x, self, &ref_depth);
+        const int ref = first_covered(l, ri, rj, {a, b}, x, self, &ref_depth);
         if (ref < 0) {
             return false;
         }
         const Real blend = numerics().gather_blend_cells * cell_size_;
+        const Real ahead = numerics().gather_beyond_depth * cell_size_;
         // The raster's plane in lengths: the point and the cell centres.
         const Real la = length(v.ax), lb = length(v.ay);
         const Real xa = a * la, xb = b * lb;
@@ -334,8 +363,22 @@ namespace bolt {
                 if (ni < 0 || nj < 0 || ni >= cells_ || nj >= cells_) {
                     continue;
                 }
-                Real depth_n = 0.0;
-                const long f = first_in_cell(node, ni, nj, x, self, &depth_n);
+                // Neighbour planes estimate the jump only, never the centre's visibility.
+                const auto cell = static_cast<std::size_t>(nj) * cells_ + ni;
+                Real depth_n = INF;
+                long f = -1;
+                for (long index = l.first[cell]; index < l.first[cell + 1]; ++index) {
+                    const GatherFragment& g = l.fragments[static_cast<std::size_t>(index)];
+                    if (self.holds(g.cell, g.key)) {
+                        continue;
+                    }
+                    const Triangle& plane = triangles_[static_cast<std::size_t>(g.footprint)];
+                    const Real t = dot(plane.normal, plane.p[0] - x) / dot(plane.normal, d);
+                    if (t > ahead && t < depth_n) {
+                        depth_n = t;
+                        f = index;
+                    }
+                }
                 const bool same = f >= 0 && std::fabs(depth_n - ref_depth) <= blend;
                 if (same) {
                     continue;
@@ -371,8 +414,11 @@ namespace bolt {
                 out->state = GatherExposure::State::UNDECIDED;
             }
         }
-        if (nearest->nothing) {
-            out->state = GatherExposure::State::UNDECIDED;
+        if (!nearest->nothing) {
+            const GatherFragment& across = l.fragments[static_cast<std::size_t>(nearest->far)];
+            if (across.cell == self.cell || triangles_[static_cast<std::size_t>(across.footprint)].cover_varies) {
+                out->state = GatherExposure::State::UNDECIDED;
+            }
         }
         out->far = nearest->far;
         out->share = nearest->nothing ? Real(1.0)
@@ -383,6 +429,7 @@ namespace bolt {
 
     int GatherField::beyond(int node, Vec3 x, const GatherSelf& self, GatherBeyond* out) const {
         out->count = 0;
+        out->may_continue = false;
         const Layer& l = layers_[static_cast<std::size_t>(node)];
         const PencilView& v = l.view;
         const Vec3 rel = x - v.origin;
@@ -390,44 +437,47 @@ namespace bolt {
         const Real fi = v.index_i(a), fj = v.index_j(b);
         const int i0 = static_cast<int>(std::floor(fi)), j0 = static_cast<int>(std::floor(fj));
         const Real tx = fi - static_cast<Real>(i0), ty = fj - static_cast<Real>(j0);
-        const Real blend = numerics().gather_blend_cells * cell_size_;
-        // The first fragment the line meets in each of the four raster cells around the point's line, and its
-        // depth along the query line.
-        long found[4];
-        Real depth[4];
-        int present = 0;
+        const int winner = first_covered(l, i0 + (tx >= 0.5), j0 + (ty >= 0.5), {a, b}, x, self, nullptr);
+        if (winner < 0) {
+            return winner == -1 ? 2 : 1;
+        }
+        const int owner = triangles_[static_cast<std::size_t>(winner)].cell;
+        out->may_continue = marked_cells_[static_cast<std::size_t>(owner)] != 0;
+        // Search all depths for the winning layer: another surface can hide its sample
+        // on the centre line without hiding the query, and conversely.
+        Real nearest = INF;
+        long sample = -1;
         for (int dj = 0; dj < 2; ++dj) {
             for (int di = 0; di < 2; ++di) {
-                const int slot = 2 * dj + di;
-                depth[slot] = 0.0;
-                found[slot] = first_in_cell(node, i0 + di, j0 + dj, x, self, &depth[slot]);
-                present += found[slot] >= 0 ? 1 : 0;
+                const int i = i0 + di, j = j0 + dj;
+                if (i < 0 || j < 0 || i >= cells_ || j >= cells_) {
+                    continue;
+                }
+                const auto cell = static_cast<std::size_t>(j) * cells_ + i;
+                for (long f = l.first[cell]; f < l.first[cell + 1]; ++f) {
+                    if (l.fragments[static_cast<std::size_t>(f)].footprint != winner) {
+                        continue;
+                    }
+                    const Real dx = std::fabs(tx - di), dy = std::fabs(ty - dj);
+                    out->index[out->count] = f;
+                    out->weight[out->count] = (1.0 - dx) * (1.0 - dy);
+                    ++out->count;
+                    const Real distance = dx * dx + dy * dy;
+                    if (distance < nearest) {
+                        nearest = distance;
+                        sample = f;
+                    }
+                    break;
+                }
             }
         }
-        // Nothing beyond in all four: the line leaves the scene (proved by cover of all four cells).
-        if (present == 0) {
-            return 2;
-        }
-        // The reference: the nearest raster cell. The raster proves cover and order only where all four cells hold a
-        // first fragment and they are one surface (their depths along the query line within the slope's bound); a
-        // cell that holds nothing where another does, or another layer, is an edge or a silhouette: the cell cannot
-        // answer, the event takes the line.
-        const int ref = (ty < 0.5 ? 0 : 2) + (tx < 0.5 ? 0 : 1);
-        if (found[ref] < 0) {
+        if (sample < 0) {
             return 1;
         }
-        for (int slot = 0; slot < 4; ++slot) {
-            if (found[slot] < 0 || std::fabs(depth[slot] - depth[ref]) > blend) {
-                return 1;
-            }
-        }
-        for (int dj = 0; dj < 2; ++dj) {
-            for (int di = 0; di < 2; ++di) {
-                const int slot = 2 * dj + di;
-                out->index[out->count] = found[slot];
-                out->weight[out->count] = (di == 0 ? 1.0 - tx : tx) * (dj == 0 ? 1.0 - ty : ty);
-                out->count += 1;
-            }
+        if (out->count < 4) {
+            out->count = 1;
+            out->index[0] = sample;
+            out->weight[0] = 1.0;
         }
         return 0;
     }
@@ -435,6 +485,9 @@ namespace bolt {
     void GatherField::commit_pass() {
         for (Layer& l : layers_) {
             for (GatherFragment& f : l.fragments) {
+                if (f.marked) {
+                    marked_cells_[static_cast<std::size_t>(f.cell)] = 1;
+                }
                 f.light = f.next;
                 f.emitted = f.emitted_next;
             }

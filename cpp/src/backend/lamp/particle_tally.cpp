@@ -130,6 +130,7 @@ namespace bolt {
                                     &counts.cell_share,
                                     &counts.lamp_share);
                 follower.set_landing(landing.get(), counts.fine);
+                follower.set_source_carriers(&counts.source_carriers);
                 try {
                     for (const lamp_detail::SourcePlan& plan : plans) {
                         for (long k = 0; k < plan.of; ++k) {

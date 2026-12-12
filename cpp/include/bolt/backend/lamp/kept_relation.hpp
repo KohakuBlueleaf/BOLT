@@ -11,10 +11,10 @@
 // each line its own position and direction, weights summing to 1 a channel) are asked of
 // their cell. What takes a field-law line there is DROPPED (the cell's MIXED block, which stays
 // in the loop); every pass and ray line that leaves it goes on. The row of the in-entry is
-// the weight that landed on each out-entry, per unit flux entering by it; `kept` is the
-// weight that left the cell unmixed and `lost` what of it landed nowhere (absorbed on the way,
-// sent to the sink, cut, laid on the in-entry of a cell with no ray part: such light cannot
-// be a row of out-entries). The keys are those of the in-entry and the line (and the cell the
+// the weight that landed on each field unknown, per unit flux entering by it. An IN of a cell
+// without a ray part is a landing before response (docs/field_in.md). `kept` is the weight
+// that left the cell unmixed and `lost` the part that landed nowhere (absorbed on the way,
+// sent to the sink, cut). The keys are those of the in-entry and the line (and the cell the
 // answer is asked of), so a run is reproducible and the same for any number of threads.
 #pragma once
 
@@ -67,8 +67,8 @@ namespace bolt {
         ChannelCounts channel;
     };
 
-    // The relation of the cells `by_lines` (a vector by cell; a cell with no region or no
-    // ray part is never chosen: std::invalid_argument for a chosen one). `ledger` may be null.
+    // Both makers exclude FIELD_ONLY cells from `by_lines`, even with framework table rays.
+    // Any other chosen cell must have a region and a ray part. `ledger` may be null.
     // The lines find their next cell by the channels (the frame's; given none, made here).
     EntryRelation kept_relation(const Carrier& carrier, const AssembledScene& scene,
                                 const std::vector<char>& by_lines, const KeptCounts& counts,

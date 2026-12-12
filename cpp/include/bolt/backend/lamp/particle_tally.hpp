@@ -53,6 +53,8 @@ namespace bolt {
         // the label of an exit follows its line one step to the in-entry it lands on.
         const std::vector<Real>* fine = nullptr;
         LampShares lamp_share;
+        // FIELD emission belongs to RF; absent labels and mixed carriers use RR.
+        std::vector<SourceCarrier> source_carriers;
     };
 
     // The mean over the batches of a flux by global entry and the standard error of that

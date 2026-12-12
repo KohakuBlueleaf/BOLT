@@ -273,7 +273,7 @@ namespace bolt {
                 }
             }
         }
-        // G's rows: each value lands on an out-entry or a private unknown, from an in-entry.
+        // R keeps G's OUT and private targets. IN transfers have no coarse unknown.
         if (relation) {
             for (int in = 0; in < relation->unknowns; ++in) {
                 for (int k = relation->row_start[static_cast<std::size_t>(in)];
@@ -322,6 +322,12 @@ namespace bolt {
                         }
                     };
                     if (ji < nE) {
+                        // X d on IN also carries the change of a relation deposit, if present.
+                        if (relation && relation->col_start[j] != relation->col_start[j + 1]) {
+                            touch(j);
+                            acc[j] = acc[j] + f;
+                            products += 1;
+                        }
                         products += H.start[j + 1] - H.start[j];
                         for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
                             const std::size_t o =
@@ -444,10 +450,9 @@ namespace bolt {
             // The APPLY blocks' part of R T d: X d, then the blocks applied.
             std::vector<Colour> hd;
             apply_transport(transport_, d, hd);
-            const int nE = scene_.numbering.entry_count;
             std::vector<Colour> xd(d.size());
             for (std::size_t k = 0; k < d.size(); ++k) {
-                xd[k] = static_cast<int>(k) < nE ? hd[k] : d[k];
+                xd[k] = d[k] + hd[k];
             }
             const std::vector<Colour> y = apply(ops_, scene_, xd, FORMAT_APPLY, relation_);
             for (int c = 0; c < nc_; ++c) {

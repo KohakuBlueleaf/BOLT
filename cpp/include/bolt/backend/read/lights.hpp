@@ -172,8 +172,7 @@ namespace bolt {
         // THE BINS OF AN AREA LAMP. By cell and pencil: the emitter group the pencil is a bin of (-1:
         // not a bin), the bin's edge neighbours (the pencils whose triangles share an edge with it, -1
         // where there is none) and, when the group's lattice is the declared one (p x p congruent
-        // triangles, the generator's order), the bin's triangle in the world. A group of one bin has
-        // no triangle and no neighbour.
+        // triangles, the generator's order), the bin's triangle in the world.
         struct Bin {
             int group = -1;
             std::array<int, 3> neighbour{-1, -1, -1};
@@ -181,6 +180,8 @@ namespace bolt {
             std::array<Vec3, 3> vertex{};
         };
         std::vector<std::vector<Bin>> bins_;
+        std::vector<std::array<Vec3, 3>> opaque_support_;
+        bool complete_support_ = true;
         // The bins of one cell's pencils (made once, by the generator's order of the points).
         static void make_bins(const UnifiedCell& cell, std::vector<Bin>& out);
         DirectOptions direct_;

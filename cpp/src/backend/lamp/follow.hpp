@@ -106,6 +106,7 @@ namespace bolt {
             // exit's weight over `enter_total`, per channel).
             Colour wf{}, wrl{}, wu{};
             Colour enter_wf{}, enter_wrl{}, enter_wu{}, enter_total{};
+            bool emit_field = false;  // Initial emission crossing of a FIELD source in the tally.
             // The sequences (lamp side): the source's cell, the cells whose ray lines or
             // turning passes the line took, in order, and whether there were more than
             // sequence_length of them; the global in-entry by which the line entered the
@@ -304,6 +305,7 @@ namespace bolt {
 
             // The tally's cells chosen (their unmixed light is rays); null: none.
             void set_chosen(const std::vector<char>* chosen) { chosen_ = chosen; }
+            void set_source_carriers(const std::vector<SourceCarrier>* carriers) { carriers_ = carriers; }
             // The shares of the events with a row (the pilot's, make_event_shares; null: the
             // counts' constant). With `records` the follower appends every first event with a row
             // of a never-mixed line (the pilot pass of that function).
@@ -323,10 +325,9 @@ namespace bolt {
             // cell's frame), `direction` in the cell's frame, with weight and key.
             void follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight,
                               std::uint64_t key);
-            // What the lines since the last take left: the out-entries (global) they landed
-            // on, the entries (global) their rays crossed and the INCIDENT light of the rows by
-            // unknown (the light arriving there before the response: Receiver::add_incident), each
-            // null: not taken, emptied.
+            // Landing row by global unknown (OUT, PRIVATE or IN for a field-only receiver).
+            // Also take the ray crossings and the rows' incident light if requested;
+            // empty all four parts of the buffer.
             void take_row(std::vector<std::pair<int, Colour>>* row,
                           std::vector<std::pair<int, Colour>>* crossings = nullptr,
                           std::vector<std::pair<int, Colour>>* incident = nullptr);
@@ -489,6 +490,7 @@ namespace bolt {
             std::vector<char> marked_;
             std::vector<std::size_t> touched_;
             const std::vector<char>* chosen_ = nullptr;
+            const std::vector<SourceCarrier>* carriers_ = nullptr;
             const EventShares* event_shares_ = nullptr;
             std::vector<EventRecord>* event_records_ = nullptr;
             int event_bundle_ = 0;

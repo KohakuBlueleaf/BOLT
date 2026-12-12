@@ -9,8 +9,8 @@
 //   G[global unknown <- global in-entry]: of the flux that enters by that in-entry
 //   (uniform in its bin, the builder's measure), the share that leaves the entry's cell as
 //   lines and first is written in a row by a cell onto that unknown (anywhere in the scene).
-//   The unknown is any unknown of the field (formulation 9.1): an out-entry, or a private
-//   unknown of the cell whose row wrote it, as the lamp end's right-hand side takes such rows.
+//   Targets are OUT and private unknowns, or the IN itself when a line stops on a
+//   field-only cell before the response (docs/field_in.md).
 //
 // It is made ONCE BEFORE THE LOOP (by the lamp side's lines, or from the cells' own KEPT
 // blocks: relation_from_kept_blocks) and applied IN THE LOOP in place of the KEPT blocks of
@@ -33,7 +33,7 @@ namespace bolt {
 
     // One value of G.
     struct RelationValue {
-        // `in`: a global in-entry; `out`: the global unknown written (an entry or a private one).
+        // `in`: global IN or private source; `out`: global OUT, private or IN target.
         int in = 0, out = 0;
         Colour weight{};
     };
@@ -49,7 +49,7 @@ namespace bolt {
         std::vector<int> row_start, row_out;
         std::vector<Colour> row_weight;
         // The same by global unknown (CSR, `col_start` has unknowns + 1 places; made with the
-        // rows by make_relation): the in-entries it receives from; what apply gathers by, in
+        // rows by make_relation): the source unknowns it receives from; what apply gathers by, in
         // parallel.
         std::vector<int> col_start, col_in;
         std::vector<Colour> col_weight;

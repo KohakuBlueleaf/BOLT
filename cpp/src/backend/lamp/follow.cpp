@@ -545,6 +545,8 @@ namespace bolt {
             p.direction = cell.placement.to_world_direction(l.direction);
             p.cell = c;
             p.source = c;
+            p.emit_field = tally_ && carriers_ && static_cast<std::size_t>(c) < carriers_->size() &&
+                           (*carriers_)[static_cast<std::size_t>(c)] == SourceCarrier::FIELD;
             switch (l.start) {
                 case Line::Start::ENTER:
                     p.at = Packet::At::ENTER;
@@ -581,8 +583,8 @@ namespace bolt {
                                                                [static_cast<std::size_t>(out)]);
                                 tally_->before[g] = tally_->before[g] + l.weight;
                                 tally_->ray[g] = tally_->ray[g] + l.weight;
-                                // The emission's own crossing is rays in -> rays out (the lamp's light).
-                                tally_->rr[g] = tally_->rr[g] + l.weight;
+                                auto& emission = p.emit_field ? tally_->rf : tally_->rr;
+                                emission[g] = emission[g] + l.weight;
                             }
                         } else {
                             const int out = locators_[static_cast<std::size_t>(c)]->find(
@@ -713,7 +715,10 @@ namespace bolt {
             for (const std::size_t t : touched_) {
                 if (t < unknowns_) {
                     row->push_back({static_cast<int>(t), buffer_[t]});
-                } else if (t >= 2 * unknowns_ && t < 3 * unknowns_ && crossings) {
+                } else if (t < 2 * unknowns_) {
+                    // A line stopped before the receiver's response: its IN is a field target too.
+                    row->push_back({static_cast<int>(t - unknowns_), buffer_[t]});
+                } else if (t < 3 * unknowns_ && crossings) {
                     crossings->push_back({static_cast<int>(t - 2 * unknowns_), buffer_[t]});
                 } else if (t >= 3 * unknowns_ && incident) {
                     incident->push_back({static_cast<int>(t - 3 * unknowns_), buffer_[t]});
@@ -1370,6 +1375,7 @@ namespace bolt {
                         p.wu = Colour{};
                     }
                     if (tally_ && p.at == Packet::At::ENTER) {
+                        p.emit_field = false;
                         p.enter_wf = p.wf;
                         p.enter_wrl = p.wrl;
                         p.enter_wu = p.wu;
@@ -1540,9 +1546,9 @@ namespace bolt {
                                     }
                                     // The landing rule: the line goes on whole by the fine content of the
                                     // in-entry it lands on, f_land + (1 - f_land) r.
-                                    const Real land = landing_ ? landing_fine(p.cell, a.face, a.st,
-                                                                              c.placement.to_world(a.point), d, p.key)
-                                                               : Real(0.0);
+                                    const Real land = landing_ && g >= 0 && scene_.table.can_continue(g)
+                                                          ? landing_fine(p.cell, a.face, a.st, c.placement.to_world(a.point), d, p.key)
+                                                          : Real(0.0);
                                     rl = land + (1.0 - land) * rl;
                                     const Real rc_eff = land + (1.0 - land) * rc;
                                     first = (1.0 - rl) * p.lamp_part;
@@ -1555,6 +1561,10 @@ namespace bolt {
                                     f = 0.0;
                                     r_f = 1.0;
                                 }
+                                if (p.emit_field && !p.visit_mixed) {
+                                    r_r = 0;
+                                }
+                                p.emit_field = false;
                                 {
                                     // The four blocks of this visit (the weights it entered with, kept until the
                                     // exit; beta the visit's throughput): FF = beta (1 - r_f) w_F, FR = beta r_f w_F,

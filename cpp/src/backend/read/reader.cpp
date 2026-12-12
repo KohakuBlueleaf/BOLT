@@ -542,6 +542,11 @@ namespace bolt {
                 st.cut_by_count += 1;
                 return L;
             }
+            // LEAVE is a new directed request. ENTER after a crossing is not.
+            // Count here, after weight and depth rejection, also for in-place turns.
+            if (p.at == Packet::At::LEAVE) {
+                ++st.outgoing_walks;
+            }
             p.steps += 1;
             p.key = mix64(p.key ^ KEY_STEP);
             st.steps += 1;
@@ -1083,6 +1088,15 @@ namespace bolt {
                 // the weight of the lines their cells ended by a budget and the reads they could not make included.
                 const ReadStats& bare_counts = r.scratch;
                 r.stats->bare_steps += bare_counts.steps;
+                r.stats->bare_walks += bare_counts.outgoing_walks;
+                r.stats->map_unsure += bare_counts.map_unsure;
+                r.stats->map_seen += bare_counts.map_seen;
+                r.stats->map_hidden += bare_counts.map_hidden;
+                r.stats->map_asked += bare_counts.map_asked;
+                r.stats->bin_visibility += bare_counts.bin_visibility;
+                r.stats->medium_probes += bare_counts.medium_probes;
+                r.stats->support_triangles += bare_counts.support_triangles;
+                r.stats->shadow_clip_edges += bare_counts.shadow_clip_edges;
                 r.stats->empty_stretches += bare_counts.empty_stretches;
                 r.stats->connections += bare_counts.connections;
                 r.stats->blocked += bare_counts.blocked;
@@ -1149,6 +1163,7 @@ namespace bolt {
         // leaves the scene (`light` the environment's), -1 no weight.
         std::vector<Colour> light(nd);
         std::vector<int> state(nd, -1);
+        std::vector<char> branch(nd, 0);
         Colour gathered{};
         for (std::size_t k = 0; k < nd; ++k) {
             if (!(largest(w[k]) > 0.0)) {
@@ -1157,7 +1172,9 @@ namespace bolt {
             r.stats->gather_lookups += 1;
             long reference = -1;
             Colour left_out{};
-            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self, &left_out);
+            bool may_continue = false;
+            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self, &left_out, &may_continue);
+            branch[k] = may_continue;
             // The landing's whole value along its segment (the emission an event with no kernel must count, the
             // medium's transmittance and in-scatter), once.
             if (state[k] == 0) {
@@ -1226,6 +1243,60 @@ namespace bolt {
             }
         }
         const int gk = options_.gather_k;
+        // One importance draw per non-empty residual face (coverage.md). Keep the
+        // lattice key of the selected line independent of the reservoir draws.
+        if (form == GatherForm::POINT && gk > 0) {
+            const std::size_t area = static_cast<std::size_t>(gk) * gk;
+            for (std::size_t start = 0; start < nd; start += area) {
+                Real mass = 0, selected_mass = 0;
+                std::size_t chosen = nd;
+                for (std::size_t k = start; k < std::min(start + area, nd); ++k) {
+                    if (state[k] != 1) {
+                        continue;
+                    }
+                    state[k] = -1;
+                    const Real part = largest(p.weight * w[k]);
+                    if (!(part > 0)) {
+                        continue;
+                    }
+                    mass += part;
+                    if (chosen == nd || keyed_uniform(r.stream, r.sample, p.key, mix64(KEY_LATTICE ^ (k + 1))) * mass < part) {
+                        chosen = k;
+                        selected_mass = part;
+                    }
+                }
+                if (chosen != nd) {
+                    const auto key = mix64(p.key ^ (KEY_LATTICE * (chosen + 1)));
+                    Vec3 direction = nodes[chosen].direction;
+                    Colour contribution = w[chosen];
+                    if (branch[chosen]) {
+                        // Integrate the branch over the angular bin, not one identical
+                        // mirror direction at every receiver (coverage.md).
+                        const PencilView& view = cube_.views[start / area];
+                        const auto index = chosen - start;
+                        const Real u = keyed_uniform(r.stream, r.sample, key, PURPOSE_LINE);
+                        const Real v = keyed_uniform(r.stream, r.sample, key, PURPOSE_LINE + 1);
+                        const Real x = view.coord_a(static_cast<Real>(index % gk) + u - Real(0.5));
+                        const Real y = view.coord_b(static_cast<Real>(index / gk) + v - Real(0.5));
+                        const Vec3 raw = view.raw_direction(x, y);
+                        const Real radius = length(raw);
+                        const Vec3 d = (1 / radius) * raw;
+                        const auto sampled = c.rays.density(a.handle, c.placement.to_local_direction(d));
+                        if (sampled.known) {
+                            const auto centre = c.rays.density(a.handle, c.placement.to_local_direction(direction));
+                            const Real measure = view.step_a() * view.step_b() / (radius * radius * radius);
+                            contribution = ratio(w[chosen], nodes[chosen].solid_angle * centre.value) * (measure * sampled.value);
+                            direction = d;
+                        }
+                    }
+                    if (!(largest(p.weight * contribution) > 0)) {
+                        continue;
+                    }
+                    line_from(direction, (mass / selected_mass) * (p.weight * contribution), key);
+                    r.stats->gather_fallback_lines += 1;
+                }
+            }
+        }
         for (std::size_t k = 0; k < nd; ++k) {
             if (state[k] < 0) {
                 continue;
@@ -1321,9 +1392,12 @@ namespace bolt {
     // the node's line must be followed by lines (the reference fragment is marked: not an integrating event);
     // 2: nothing lies beyond (the line leaves the scene).
     int Reader::fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference,
-                                   const GatherSelf& self, Colour* emitted) const {
+                                   const GatherSelf& self, Colour* emitted, bool* may_continue) const {
         GatherBeyond beyond;
         const int proof = f.beyond(k, x, self, &beyond);
+        if (may_continue != nullptr) {
+            *may_continue = beyond.may_continue;
+        }
         if (proof != 0) {
             // 2: the line leaves the scene; 1: the raster cannot prove cover and order, the event takes the line.
             return proof;
@@ -1363,7 +1437,7 @@ namespace bolt {
     }
 
     Colour Reader::node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell,
-                                      std::uint64_t key) const {
+                                      std::uint64_t key, ReadStats* stats) const {
         const UnifiedCell& c = carrier_.cell(cell);
         const Vec3 o = c.placement.to_local(x), d = c.placement.to_local_direction(direction);
         RayExit exit;
@@ -1371,6 +1445,7 @@ namespace bolt {
             return Colour{1.0, 1.0, 1.0};
         }
         const LineSegment segment{o, d, length(y - x), exit.face, exit.st};
+        ++stats->medium_probes;
         return segment_transmittance(carrier_, cell, segment, y, target_cell, key);
     }
 
@@ -1391,7 +1466,7 @@ namespace bolt {
             const GatherFragment& hit = f.fragments(node)[static_cast<std::size_t>(reference)];
             const Vec3 y = f.point(node, reference);
             const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
-            light = node_transmittance(cell, x, d, y, hit.cell, key) * light + line_in_scatter(x, d, length(y - x), stats);
+            light = node_transmittance(cell, x, d, y, hit.cell, key, stats) * light + line_in_scatter(x, d, length(y - x), stats);
         }
         return light;
     }
@@ -1407,7 +1482,7 @@ namespace bolt {
         if (has_medium_) {
             const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
             const Vec3 y = x + (static_cast<Real>(2.0) * f.radius()) * d;
-            light = node_transmittance(cell, x, d, y, -1, key) * light + line_in_scatter(x, d, length(y - x), stats);
+            light = node_transmittance(cell, x, d, y, -1, key, stats) * light + line_in_scatter(x, d, length(y - x), stats);
         }
         return light;
     }
@@ -1780,7 +1855,7 @@ namespace bolt {
         // to the cell out of which its front looks, and a line that ENTERS the cell through that face first
         // asks whether one of its own in-plane surfaces holds the point (implementation 1.1): the fragment
         // is asked so, at its own point, never from a point moved back outside the region. A surface in the
-        // cell's interior is asked from a point a little before it, inside the region.
+        // cell's interior is queried from its incoming boundary, not a displaced surface point.
         const Vec3 local = cell.placement.to_local(point);
         const Vec3 local_d = cell.placement.to_local_direction(d);
         const Real tolerance = numerics().gather_in_face * f.radius();
@@ -1797,9 +1872,24 @@ namespace bolt {
             p.face = in_face;
             p.st = cell.geometry.faces[static_cast<std::size_t>(in_face)].coords(local);
             p.point = point;
+        } else if (cell.abilities.has(Ability::PASSES_UNCHANGED)) {
+            RayExit entry;
+            if (!ray_exit(cell.geometry, local, -1 * local_d, entry)) {
+                *missed = true;
+                *marked = true;
+                *emitted = {};
+                return {};
+            }
+            p.at = Packet::At::ENTER;
+            p.face = entry.face;
+            p.st = entry.st;
+            p.point = cell.placement.to_world(entry.point);
         } else {
-            p.at = Packet::At::INSIDE;
-            p.point = point - (numerics().gather_start_back * f.radius()) * d;
+            // The medium segment is evaluated from the actual receiver, once.
+            *missed = true;
+            *marked = true;
+            *emitted = {};
+            return {};
         }
         r.stack.push_back(p);
         Colour L{};
@@ -1808,7 +1898,7 @@ namespace bolt {
             r.stack.pop_back();
             L = L + run(next, r, false);
         }
-        *marked = r.marked;
+        *marked = r.marked || r.missed;
         *missed = r.missed;
         *emitted = (r.marked || r.missed) ? Colour{} : r.suppressed;
         return (r.marked || r.missed) ? Colour{} : L;
@@ -1849,7 +1939,7 @@ namespace bolt {
             stats->box_marked += 1;
             return Colour{};
         }
-        return node_transmittance(cell, x, d, y, target, key) * light + line_in_scatter(x, d, length(y - x), stats);
+        return node_transmittance(cell, x, d, y, target, key, stats) * light + line_in_scatter(x, d, length(y - x), stats);
     }
 
     Colour Reader::aniso_value(int medium, int box, Vec3 along, ReadStats* stats) const {
@@ -2151,6 +2241,7 @@ namespace bolt {
         r.stream = mix64(pixel ^ mix64(options_.stream));
         r.sample = static_cast<std::uint64_t>(s);
         Packet p;
+        ++stats->primary_walks;
         p.point = camera.position;
         p.direction = camera.direction(i, j);
         p.key = mix64(r.stream ^ mix64(r.sample + 1));
@@ -2198,6 +2289,7 @@ namespace bolt {
         } else {
             // The pencil gave no entry: the line is walked from the camera.
             stats->walked_from_camera += 1;
+            ++stats->primary_walks;
             if (meeting.inside >= 0) {
                 p.at = Packet::At::INSIDE;
                 p.cell = meeting.inside;

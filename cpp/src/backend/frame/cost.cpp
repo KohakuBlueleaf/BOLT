@@ -248,6 +248,15 @@ namespace bolt {
         if (read) {
             const ReadStats& s = read->stats;
             const ReadStats& b = read->built;
+            const auto launches = [&](const char* part, const ReadStats& v) {
+                std::fprintf(out, "READ DISPATCH %s: primary_walk %lld outgoing %lld bare %lld connect %ld map_fallback %ld bin %lld medium %lld TOTAL %lld\n",
+                             part, v.primary_walks, v.outgoing_walks, v.bare_walks, v.connections,
+                             v.map_unsure, v.bin_visibility, v.medium_probes, v.read_launches());
+            };
+            launches("BUILD", b);
+            launches("PIXEL", s);
+            std::fprintf(out, "AREA VISIBILITY WORK: candidate triangles SPACE %lld PIXEL %lld; shadow clip edges SPACE %lld PIXEL %lld\n",
+                         b.support_triangles, s.support_triangles, b.shadow_clip_edges, s.shadow_clip_edges);
             // The gather's build: made once for the frame (SPACE) from the camera's size, so not
             // cacheable across cameras: its raster cells, its events and draws, its look-ups, its segments.
             ClassRow build;
@@ -320,29 +329,9 @@ namespace bolt {
         std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "FIXED", sums[0][0], sums[0][1]);
         std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "PER PIXEL", sums[1][0],
                      sums[1][1]);
-        // The last line: the frame's segments (the stages' and the read's, SPACE and PIXEL) against path
-        // tracing's at one sample a pixel for the same picture. Path tracing's count is DERIVED from the
-        // read's own counted events a pixel (the pixels' walks: camera, reader, look-up and fall-back
-        // events), two segments an event, never from the frame's.
-        const OpCount frame_segments = total.segments_space + total.segments_pixel;
-        if (read && read->pixels > 0) {
-            const ReadStats& s = read->stats;
-            const OpCount events = s.camera_events + s.reader_events + s.lookup_events + s.fallback_events;
-            // (camera + reader + look-up + fall-back: the read's own counts of the pixels' walks.)
-            const Real mean_events = static_cast<Real>(events) / static_cast<Real>(read->pixels);
-            const Real path_segments = 2.0 * mean_events * static_cast<Real>(read->pixels);
-            std::fprintf(out,
-                         "AGAINST PATH TRACING at 1 sample a pixel, derived from the READ's own counted events (camera, reader, "
-                         "look-up and fall-back events of the pixels' walks, not the frame's): %ld pixels x %.3f mean events a pixel "
-                         "(%" PRId64 " events) x 2 (a chain segment and a connection an event) = %.0f segments; the frame: %" PRId64
-                         " SPACE + %" PRId64 " PIXEL = %" PRId64 " segments%s\n",
-                         read->pixels, mean_events, events, path_segments, total.segments_space, total.segments_pixel,
-                         frame_segments,
-                         events == 0 ? " (the read counted no events: read=lines share=rays e=0 gives the walk's mean chain)"
-                                     : "");
-        } else {
-            std::fprintf(out, "AGAINST PATH TRACING: no read given: the frame's segments %" PRId64 "\n", frame_segments);
-        }
+        // A comparison requires a separate path walk, not an estimate from this reader's events.
+        std::fprintf(out, "MEASURED SEGMENTS: SPACE %" PRId64 " PIXEL %" PRId64 " TOTAL %" PRId64 "\n",
+                     total.segments_space, total.segments_pixel, total.segments_space + total.segments_pixel);
     }
 
 }  // namespace bolt

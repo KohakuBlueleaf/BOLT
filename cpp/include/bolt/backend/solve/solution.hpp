@@ -53,6 +53,8 @@ namespace bolt {
         // sum (in `taken`), and this is the difference of that sum from the builder's own
         // losses: the noise between two estimates of the light that left them unmixed.
         Colour builder_gap{};
+        // Internal transfer: relation lines received on IN, not part of the lamp's laid_in.
+        Colour relation_in{};
     };
 
     struct FieldSolution {
@@ -62,9 +64,8 @@ namespace bolt {
         // By unknown: the in-field T u on the in-entries (T = hand-over + the empty
         // space's table, applied to u); zero elsewhere.
         std::vector<Colour> xu;
-        // By unknown: the in-field a cell gets as input, xu plus the flux laid on the
-        // in-entries of the cells that have no ray part (what callbacks are given as
-        // `in_field`).
+        // By unknown: xu plus both the lamp's laid_in and the relation's deposits on IN
+        // (what callbacks are given as `in_field`).
         std::vector<Colour> in_field;
         // By global entry, radiances (6.2): the first difference in position and the
         // distance in direction of the light an entry holds; empty until made.

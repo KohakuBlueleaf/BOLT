@@ -62,6 +62,9 @@ namespace bolt {
         const std::vector<std::vector<Neighbour>> neighbours = piece_neighbours(itf);
         // Whether the out-entry `o` is structurally dark (no light can ever arrive: the solve's
         // `dark`, by entry first; none given: nothing is).
+        const auto retained = [&](int o) {
+            return table.retained.empty() ? Real(1) : table.retained[static_cast<std::size_t>(o)];
+        };
         const auto is_dark = [&](int o) {
             return dark != nullptr && static_cast<std::size_t>(o) < dark->size() &&
                    (*dark)[static_cast<std::size_t>(o)] != 0;
@@ -74,7 +77,7 @@ namespace bolt {
             const int o = itf.entry(p, SIDE_OUT, k);
             // An entry of no measure holds no light (as the differences treat it): radiance 0, never a
             // division by zero that would enter every neighbour's range and slope.
-            const Real measure = itf.measure(o);
+            const Real measure = itf.measure(o) * retained(o);
             return measure > 0.0 ? Real(out_flux[static_cast<std::size_t>(o)][static_cast<std::size_t>(ch)] / measure)
                                  : Real(0.0);
         };
@@ -92,14 +95,18 @@ namespace bolt {
                 // the light is different light by construction, 6.2) nor of the other kind of
                 // light (a structurally dark entry beside a lit one: the zero is no data of the lit
                 // light's slope, 6.4: a support never reaches through the other kind).
-                const bool dark_here = is_dark(itf.entry(p, SIDE_OUT, k));
+                const int out = itf.entry(p, SIDE_OUT, k);
+                if (!(retained(out) > 0)) {
+                    continue;
+                }
+                const bool dark_here = is_dark(out);
                 std::vector<int> used;
                 std::vector<std::array<Real, 2>> offsets;
                 for (const Neighbour& nb : neighbours[static_cast<std::size_t>(p)]) {
                     const PositionPiece& q = itf.pieces[static_cast<std::size_t>(nb.piece)];
                     if (itf.parts[static_cast<std::size_t>(q.part)].shared || q.part != piece.part ||
                         (q.iu == piece.iu && q.iv == piece.iv) ||
-                        is_dark(itf.entry(nb.piece, SIDE_OUT, k)) != dark_here) {
+                        !(retained(itf.entry(nb.piece, SIDE_OUT, k)) > 0) || is_dark(itf.entry(nb.piece, SIDE_OUT, k)) != dark_here) {
                         continue;
                     }
                     const Vec2 d = shape[static_cast<std::size_t>(nb.piece)].centre - me.centre;
@@ -149,8 +156,8 @@ namespace bolt {
                     const int ku = k % K, kv = k / K;
                     const auto difference = [&](bool lower, bool upper, int step) -> Real {
                         // (a direction square of the other kind of light is no neighbour either)
-                        lower = lower && is_dark(itf.entry(p, SIDE_OUT, k - step)) == dark_here;
-                        upper = upper && is_dark(itf.entry(p, SIDE_OUT, k + step)) == dark_here;
+                        lower = lower && retained(itf.entry(p, SIDE_OUT, k - step)) > 0 && is_dark(itf.entry(p, SIDE_OUT, k - step)) == dark_here;
+                        upper = upper && retained(itf.entry(p, SIDE_OUT, k + step)) > 0 && is_dark(itf.entry(p, SIDE_OUT, k + step)) == dark_here;
                         if (lower) {
                             widen_range(here, radiance(p, k - step, ch), !upper, &lowest, &highest);
                         }
@@ -175,8 +182,13 @@ namespace bolt {
                     // square's centre (half its side); the slope is scaled so that the light stays
                     // within [lowest, highest], the values of the entry and its neighbours (the
                     // monotone limiter: a jump of the light is cut, it is the lines' work).
-                    const Real spread = std::abs(gc[0]) * me.reach.x + std::abs(gc[1]) * me.reach.y +
+                    Real spread = std::abs(gc[0]) * me.reach.x + std::abs(gc[1]) * me.reach.y +
                                         Real(0.5) * (std::abs(gc[2]) + std::abs(gc[3])) * h;
+                    if (!table.lines_moment.empty()) {
+                        for (std::size_t axis = 0; axis < 4; ++axis) {
+                            spread += std::abs(gc[axis] * table.lines_moment[static_cast<std::size_t>(out)][axis]);
+                        }
+                    }
                     scale = std::min(scale, monotone_scale(here, lowest, highest, spread));
                 }
                 for (auto& gc : g) {
@@ -189,11 +201,16 @@ namespace bolt {
         }
         for (std::size_t i = 0; i < table.G.vals.size(); ++i) {
             const int o = table.G.cols[i];
-            const std::array<Real, 4>& m = table.M[i];
+            auto m = table.M[i];
+            if (!table.lines_moment.empty()) {
+                for (std::size_t axis = 0; axis < 4; ++axis) {
+                    m[axis] += table.G.vals[i] * table.lines_moment[static_cast<std::size_t>(o)][axis];
+                }
+            }
             for (std::size_t ch = 0; ch < 3; ++ch) {
                 const std::array<Real, 4>& g = slope[static_cast<std::size_t>(o)][ch];
                 correction[static_cast<std::size_t>(table.G.rows[i])][ch] +=
-                    itf.measure(o) * (m[0] * g[0] + m[1] * g[1] + m[2] * g[2] + m[3] * g[3]);
+                    itf.measure(o) * retained(o) * (m[0] * g[0] + m[1] * g[1] + m[2] * g[2] + m[3] * g[3]);
             }
         }
         return correction;

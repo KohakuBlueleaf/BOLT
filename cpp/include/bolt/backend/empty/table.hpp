@@ -39,6 +39,12 @@ namespace bolt {
         // column is then sum_in G + sink + lost + lines = 1: such a column is booked as what it is,
         // never as sink (the sink is light that meets nothing, and the sky is laid on it).
         std::vector<Real> lines;
+        // Runtime landing plan, indexed by global OUT; geometric_sink predates conditioning.
+        std::vector<char> landing_enabled;
+        std::vector<Real> retained, geometric_sink;
+        bool can_continue(int out) const {
+            return landing_enabled.empty() || landing_enabled[static_cast<std::size_t>(out)] != 0;
+        }
         // By out-entry, empty until the landing rule has run (and where M is empty): the first
         // moment (the same four numbers as M) that the lines the landing rule continues carry:
         // sum over the column's values of M f / d, f the in_fine of the in-entry the value lands

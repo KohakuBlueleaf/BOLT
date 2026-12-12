@@ -286,7 +286,7 @@ namespace bolt {
             std::vector<char> chosen(cells.size(), 0);
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 // A cell with no ray part has no lines to carry: its blocks stay in bins.
-                chosen[c] = cells[c].geometry.has_region() && cells[c].rays.present() ? 1 : 0;
+                chosen[c] = cells[c].geometry.has_region() && cells[c].declaration.gives != Gives::FIELD_ONLY && cells[c].rays.present() ? 1 : 0;
             }
             r.products.make<std::vector<char>>(product::KEPT_CELLS, chosen, "frame");
             StageContext ctx{cells, r.scene(), r.operators(), carrier, r.products};

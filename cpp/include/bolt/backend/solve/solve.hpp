@@ -61,13 +61,15 @@ namespace bolt {
     // not make throws std::runtime_error. Callbacks run serially, cells in order, items
     // by name. `S` and `laid_in` are by unknown (`laid_in` may be empty: none): S is
     // zero on the in-entries and laid_in on the out-entries and private unknowns (else
-    // std::invalid_argument). Returns u, xu = H u, in_field = xu + laid_in, the ledger,
-    // the counts; d_pos and d_dir are left empty.
+    // std::invalid_argument). Returns u, xu = H u, in_field = xu + laid_in + relation IN
+    // deposits, the ledger, the counts; d_pos and d_dir are left empty.
     //
     // `relation` (relation.hpp; absent: today's solve, bit for bit): the unmixed light of
     // the cells it chooses goes by lines and lands as field where the lines first take a
     // field-law line, so the round is u' = T u + b with T = F X, F holding the cells'
     // other blocks and G: those cells' KEPT blocks are not applied and G x_in is added.
+    // The iterate's IN slots hold G's deposits before response; X adds them to H u
+    // on IN (docs/field_in.md). The returned u is zero there.
     // The coarse level is built from the same T (the rows of the skipped blocks left out
     // of R F, G's rows summed into the blocks of their out-entries), so the plain and the
     // two-level iteration solve one equation. The ledger takes the light G sends by

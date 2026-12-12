@@ -279,10 +279,12 @@ namespace bolt {
         // `self`: the surface the point is on (its own fragments are never beyond it).
         // `emitted`, when given, takes the same blend of the fragments' left-out emission.
         int fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference = nullptr,
-                               const GatherSelf& self = GatherSelf{}, Colour* emitted = nullptr) const;
+                               const GatherSelf& self = GatherSelf{}, Colour* emitted = nullptr,
+                               bool* may_continue = nullptr) const;
         // The transmittance of the straight segment from the world point x along the node's direction to the world
         // point y of a fragment of cell `target_cell`, through every cell it crosses (a medium's among them).
-        Colour node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell, std::uint64_t key) const;
+        Colour node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell,
+                                std::uint64_t key, ReadStats* stats) const;
         // The medium's boxes as gather nodes: the cells that hold a medium (found when the gather is built), and
         // the stored value of each box of an isotropic one, made once after the passes: the mean incident radiance
         // at its centre, (1 / 4 pi) the sum over the direction nodes of the node's solid angle times the

@@ -46,7 +46,18 @@ namespace bolt {
                     if (!(d.radius > 0.0)) {
                         throw std::invalid_argument("pencil: a parallel pencil needs the sphere");
                     }
-                    return directional_pencil(d.axis, d.centre, d.radius, d.size);
+                    // A circular aperture has no preferred transverse axis. Stagger
+                    // successive intercepts of aligned strips (transport_binding.md).
+                    Pencil pencil = directional_pencil(d.axis, d.centre, d.radius, d.size);
+                    const Real slope = (std::sqrt(Real(5)) - 1) / 2;
+                    const Real c = 1 / std::sqrt(1 + slope * slope);
+                    const Real s = c * slope;
+                    for (PencilView& v : pencil.views) {
+                        const Vec3 x = v.ax, y = v.ay;
+                        v.ax = c * x + s * y;
+                        v.ay = c * y - s * x;
+                    }
+                    return pencil;
             }
             return {};
         }
