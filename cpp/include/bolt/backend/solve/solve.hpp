@@ -44,6 +44,12 @@ namespace bolt {
         // The incident light of the lamp's rows by unknown (null: none; LampSide::incident), copied into
         // the solution and handed to the callbacks that take it. It never holds a correction's source.
         const std::vector<Colour>* incident = nullptr;
+        // The sources WITHOUT a correction (S and laid_in as the lamp end made them; null: this solve's
+        // own). A corrected solve gives them: the right-hand side the cells' callbacks are handed after
+        // the solve is made from these, so that no cell reads a correction's source as light its lines
+        // laid (the field's arrival already holds the correction, once).
+        const std::vector<Colour>* uncorrected_S = nullptr;
+        const std::vector<Colour>* uncorrected_laid_in = nullptr;
     };
 
     // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|

@@ -37,6 +37,10 @@ namespace bolt {
             ++count;
             inner_.add(unknown, weight);
         }
+        // The incident light goes on with the row (not counted: it is no item of the row).
+        void add_incident(const Unknown& unknown, Colour incident) override {
+            inner_.add_incident(unknown, incident);
+        }
         int count = 0;
 
     private:
@@ -127,9 +131,10 @@ namespace bolt {
             }
             // Whether the line begins inside a closed solid that transmits: it leaves an event of a
             // piece of such a mesh toward the piece's back side (the inside of a closed mesh). A line
-            // that begins elsewhere (a face, a point of the region) is taken to begin outside; a
-            // connection's segment (RayPart::transmit, medium_row) is given no start event and is not
-            // cut by the solids (not done).
+            // that begins elsewhere (a face, a point of the region) is taken to begin outside here; a
+            // segment with no start event (RayPart::transmit, medium_row, the passage of an answer) is
+            // cut by the solids through `solid_intervals`, which knows a start inside one by the first
+            // crossing being from behind.
             bool starts_in_solid(const Line& line) const {
                 if (line.start != Line::Start::LEAVE || line.handle.collision || solid_piece.empty()) {
                     return false;
@@ -782,7 +787,15 @@ namespace bolt {
                         ? st.lines.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
                         : line.origin;
                 const Real length = std::max<Real>(a.distance, 0.0);
-                through = std::exp(-sigma * length);
+                // The passage has the optical length the row has: the segment's length less its
+                // intervals inside a closed solid that transmits (write_medium_row's own rule).
+                std::vector<std::pair<Real, Real>> solids;
+                st.solid_intervals(start, line.direction, length, &solids);
+                Real inside = 0.0;
+                for (const auto& interval : solids) {
+                    inside += std::max<Real>(0.0, std::min(length, interval.second) - interval.first);
+                }
+                through = std::exp(-sigma * std::max<Real>(length - inside, 0.0));
                 CountingRow counting(row);
                 st.write_medium_row(start, line.direction, length, line.weight, light, counting);
                 a.segment_row_items = counting.count;

@@ -103,6 +103,9 @@ namespace bolt {
                 }
             }
             with_dark.correction = laid_colour;
+            // The callbacks read the right-hand side of the sources without the correction.
+            with_dark.uncorrected_S = &S;
+            with_dark.uncorrected_laid_in = &laid_in;
             solution = solve(cells, ops, scene, source, laid, with_dark, relation);
             multiply_adds += solution.blocks_multiply_adds * solution.rounds;
             rounds += solution.rounds;

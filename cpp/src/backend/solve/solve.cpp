@@ -469,7 +469,21 @@ namespace bolt {
                     apply_relation_incident(*relation, sources, fs.relation_incident));
             }
         }
-        run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b,
+        // The right-hand side the callbacks are handed: this solve's own, or in a corrected solve the
+        // one of the sources without the correction (SolveOptions::uncorrected_S).
+        std::vector<Colour> b_uncorrected;
+        if (options.uncorrected_S != nullptr && options.uncorrected_S->size() == N) {
+            b_uncorrected = *options.uncorrected_S;
+            if (options.uncorrected_laid_in != nullptr && options.uncorrected_laid_in->size() == N) {
+                const std::vector<Colour> deposit =
+                    apply(ops, scene, *options.uncorrected_laid_in, FORMAT_ALL, relation);
+                for (std::size_t k = 0; k < N; ++k) {
+                    b_uncorrected[k] = b_uncorrected[k] + deposit[k];
+                }
+            }
+        }
+        const std::vector<Colour>& b_callbacks = b_uncorrected.empty() ? b : b_uncorrected;
+        run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b_callbacks,
                       fs.relation_landed, fs.dark, fs);
         return fs;
     }
