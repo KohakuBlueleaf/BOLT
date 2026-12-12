@@ -73,22 +73,11 @@ namespace bolt {
                 return base_colour(scene, pc.triangle, {Real(1.0 - b.x - b.y), b.x, b.y});
             }
 
-            // The channels' positive part: the law's terms are non-negative, a negative
-            // value is rounding of a difference of two of them.
-            Colour positive(Colour c) {
-                return {std::max<Real>(0.0, c.x), std::max<Real>(0.0, c.y),
-                        std::max<Real>(0.0, c.z)};
-            }
-
-            // The diffuse base f_d(wo, wi) of the metallic-roughness law (the header).
+            // The diffuse base f_d(wo, wi) of the metallic-roughness law (the header): the law's
+            // own diffuse term (13.1), made as a term and never as a difference of two
+            // evaluations.
             Colour diffuse_base(const Material& m, const Frame& side, Vec3 wo, Vec3 wi) {
-                Material dielectric = m;
-                dielectric.metallic = 0.0;
-                Material bare = dielectric;
-                bare.rho = Colour{};
-                const Colour with = rough_response(dielectric, side, wo, wi).f;
-                const Colour without = rough_response(bare, side, wo, wi).f;
-                return (1.0 - m.metallic) * positive(with - without);
+                return rough_response(m, side, wo, wi).diffuse;
             }
 
         }  // namespace
@@ -393,11 +382,13 @@ namespace bolt {
                         d.direction = draw.direction;
                         d.density = draw.pdf;
                         if (draw.pdf > 0.0) {
+                            // The ray line carries the law's reflected part, f - f_d, made as a
+                            // sum of its own terms (each non-negative): never a difference, so
+                            // no rounding clip and no energy added.
                             const Real cosine = dot(draw.direction, n);
-                            d.weight = positive(
-                                draw.weight -
-                                (cosine / draw.pdf) *
-                                    diffuse_base(s.material, s.law, wo, draw.direction));
+                            d.weight = (cosine / draw.pdf) *
+                                       rough_response(s.material, s.law, wo, draw.direction)
+                                           .reflected;
                         }
                         return d;
                     }

@@ -340,7 +340,9 @@ namespace bolt {
         const Colour diffuse{base_of(l.base.x, eo.x, ei.x, e_mean.x),
                              base_of(l.base.y, eo.y, ei.y, e_mean.y),
                              base_of(l.base.z, eo.z, ei.z, e_mean.z)};
-        r.f = (D * V) * fresnel + ms + diffuse;
+        r.reflected = (D * V) * fresnel + ms;
+        r.diffuse = diffuse;
+        r.f = r.reflected + r.diffuse;
         const Shares share = shares_of(l, co);
         r.pdf = share.specular * smith_g1(co, l.a2) * D / (4.0 * co) +
                 share.scatter * scatter_density(l.roughness, ci) +

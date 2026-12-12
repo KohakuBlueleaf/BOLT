@@ -17,9 +17,13 @@ namespace bolt {
         Real pdf = 0.0;
     };
 
-    // f(wo, wi) and the density with which the law draws wi from wo.
+    // f(wo, wi) and the density with which the law draws wi from wo. f is the sum of its
+    // two parts, each non-negative as made (no difference of terms): `reflected`, the
+    // single-scattering reflections and their multiple scattering (what the ray lines carry),
+    // and `diffuse`, the diffuse base under the layer (what the field-law line carries).
     struct LawResponse {
         Colour f;
+        Colour reflected, diffuse;
         Real pdf = 0.0;
     };
 
