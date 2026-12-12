@@ -72,6 +72,69 @@ namespace bolt {
             // The indices of the products in the cell's product names.
             int product_field = 0, product_landed = 2, product_slopes = 5;
 
+            // The medium's in-scatter along the straight segment from `start` along `direction` for `length` (9.5): the
+            // collided part of the line, written as a row on the boxes it crosses (`light`: the leaving states of the
+            // boxes, for a line that carries light; else the arriving states through the reconstruction, the phase function
+            // toward the line for a box of squares), `line_weight` the weight of the line. The rows of an answer and the
+            // row a gather asks of a segment (RayPart::medium_row) are this one function.
+            void write_medium_row(Vec3 start, Vec3 direction, Real length, Colour line_weight, bool light,
+                                  Receiver& row) const {
+                if (!patches) {
+                    return;
+                }
+                const State& st = *this;
+                const detail::PatchSet& patches = *st.patches;
+                const Real sigma = patches.sigma();
+                if (!(sigma > 0.0)) {
+                    return;
+                }
+                std::vector<detail::PatchSet::BoxPiece> boxes;
+                patches.segment_boxes(start, direction, length, &boxes);
+                const Colour albedo = patches.medium_albedo();
+                std::vector<std::pair<int, Real>> support;
+                for (const detail::PatchSet::BoxPiece& piece : boxes) {
+                    if (piece.box < 0) {
+                        continue;
+                    }
+                    const Real collided = std::exp(-sigma * piece.t1) - std::exp(-sigma * piece.t2);
+                    const Colour weight = collided * (albedo * line_weight);
+                    const bool isotropic = patches.patch(piece.box).uniform;
+                    if (light) {
+                        if (isotropic) {
+                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(piece.box)}, weight);
+                        } else {
+                            const std::vector<Real> share =
+                                st.sphere->leaving_shares(direction, patches.medium_g());
+                            for (std::size_t k = 0; k < share.size(); ++k) {
+                                row.add({{SetKind::PRIVATE, 0},
+                                         patches.leaving_first(piece.box) + static_cast<int>(k)},
+                                        share[k] * weight);
+                            }
+                        }
+                    } else {
+                        const Vec3 middle = start + (0.5 * (piece.t1 + piece.t2)) * direction;
+                        patches.reconstruction(piece.box, middle, &support);
+                        std::vector<Real> phase_toward;
+                        if (!isotropic) {
+                            phase_toward = st.sphere->arriving_phase(-1.0 * direction,
+                                                                     patches.medium_g());
+                        }
+                        for (const auto& [r, w] : support) {
+                            if (isotropic) {
+                                row.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(r)},
+                                        w * weight);
+                            } else {
+                                for (std::size_t k = 0; k < phase_toward.size(); ++k) {
+                                    row.add({{SetKind::PRODUCT, st.product_field},
+                                             patches.arriving_first(r) + static_cast<int>(k)},
+                                            (w * 4.0 * PI * phase_toward[k]) * weight);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Makes the operator on `entries` (the cell is bound to them from now on).
             void make(const CellEntries& given) {
                 const auto t0 = std::chrono::steady_clock::now();
@@ -498,52 +561,8 @@ namespace bolt {
                         : line.origin;
                 const Real length = std::max<Real>(a.distance, 0.0);
                 through = std::exp(-sigma * length);
-                std::vector<detail::PatchSet::BoxPiece> boxes;
-                patches.segment_boxes(start, line.direction, length, &boxes);
-                const Colour albedo = patches.medium_albedo();
-                std::vector<std::pair<int, Real>> support;
                 CountingRow counting(row);
-                for (const detail::PatchSet::BoxPiece& piece : boxes) {
-                    if (piece.box < 0) {
-                        continue;
-                    }
-                    const Real collided = std::exp(-sigma * piece.t1) - std::exp(-sigma * piece.t2);
-                    const Colour weight = collided * (albedo * line.weight);
-                    const bool isotropic = patches.patch(piece.box).uniform;
-                    if (light) {
-                        if (isotropic) {
-                            counting.add({{SetKind::PRIVATE, 0}, patches.leaving_first(piece.box)}, weight);
-                        } else {
-                            const std::vector<Real> share =
-                                st.sphere->leaving_shares(line.direction, patches.medium_g());
-                            for (std::size_t k = 0; k < share.size(); ++k) {
-                                counting.add({{SetKind::PRIVATE, 0},
-                                         patches.leaving_first(piece.box) + static_cast<int>(k)},
-                                        share[k] * weight);
-                            }
-                        }
-                    } else {
-                        const Vec3 middle = start + (0.5 * (piece.t1 + piece.t2)) * line.direction;
-                        patches.reconstruction(piece.box, middle, &support);
-                        std::vector<Real> phase_toward;
-                        if (!isotropic) {
-                            phase_toward = st.sphere->arriving_phase(-1.0 * line.direction,
-                                                                     patches.medium_g());
-                        }
-                        for (const auto& [r, w] : support) {
-                            if (isotropic) {
-                                counting.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(r)},
-                                        w * weight);
-                            } else {
-                                for (std::size_t k = 0; k < phase_toward.size(); ++k) {
-                                    counting.add({{SetKind::PRODUCT, st.product_field},
-                                             patches.arriving_first(r) + static_cast<int>(k)},
-                                            (w * 4.0 * PI * phase_toward[k]) * weight);
-                                }
-                            }
-                        }
-                    }
-                }
+                st.write_medium_row(start, line.direction, length, line.weight, light, counting);
                 a.segment_row_items = counting.count;
             }
             // A walk that uses the rows: the line goes on with the weight e^(-sigma_t L) of the
@@ -941,8 +960,13 @@ namespace bolt {
                 boxes.isotropic = boxes.isotropic && patch.uniform;
                 boxes.centre.push_back(patch.centroid);
                 boxes.first.push_back(set.arriving_first(b));
+                const int next = b + 1 < set.count() ? set.arriving_first(b + 1) : set.arriving_count();
+                boxes.states.push_back(next - set.arriving_first(b));
             }
             return boxes;
+        };
+        cell.rays.medium_row = [state](Vec3 origin, Vec3 direction, Real length, Colour weight, Receiver& row) {
+            state->write_medium_row(origin, direction, length, weight, false, row);
         };
         cell.declaration.gives = Gives::BOTH;
         // The emitters of the region are the `e` of the kind's equation (EXT-SYS) where every

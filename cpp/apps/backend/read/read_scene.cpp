@@ -273,6 +273,13 @@ int main(int argc, char** argv) {
                     static_cast<double>(d.cut) / pixels, static_cast<double>(d.undecided) / pixels,
                     static_cast<double>(d.lines) / pixels);
     }
+    if (reader.gather_stats().box_made > 0) {
+        std::printf("  medium boxes as gather nodes: made %ld (SPACE), numbers stored %ld (3 an isotropic box, 3 x the "
+                    "lattice's nodes a box of squares), node lines of boxes on a marked fragment %ld; PIXEL: stored values "
+                    "read %ld, in-scatter evaluations on gather lines %ld\n",
+                    reader.gather_stats().box_made, reader.gather_stats().box_values, reader.gather_stats().box_marked,
+                    stats.box_reads, stats.scatter_evals);
+    }
     if (stats.patch_lit + stats.patch_shadow + stats.patch_mixed > 0) {
         std::printf("  per-patch list: (event, pencil) pairs answered by it: wholly lit %ld, wholly in shadow %ld; "
                     "looked up (a change across the patch or no list) %ld; the lists' own probes %ld look-ups\n",
@@ -388,6 +395,8 @@ int main(int argc, char** argv) {
                   << "\ngather_node_lookups " << stats.gather_node_lookups
                   << "\ngather_node_events " << stats.gather_node_events
                   << "\ngather_node_misses " << stats.gather_node_misses
+                  << "\nbox_made " << reader.gather_stats().box_made << "\nbox_values " << reader.gather_stats().box_values
+                  << "\nbox_reads " << stats.box_reads << "\nscatter_evals " << stats.scatter_evals
                   << "\nmap_lookups " << stats.map_asked << "\npixels " << pixels << "\nframe_seconds " << frame_seconds
                   << "\nread_seconds " << read_seconds << "\n";
     }

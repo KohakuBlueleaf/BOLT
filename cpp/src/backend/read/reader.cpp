@@ -306,8 +306,14 @@ namespace bolt {
     // largest difference of the neighbouring values the row combines (for the unknowns of a
     // product or a private set: the half range of the values the row combines).
     Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a,
-                                     const FieldSolution& sol, ReadStats* stats) const {
+                                     const FieldSolution& sol, ReadStats* stats, Vec3 along, bool stored) const {
         RowRead out;
+        // The weights of the items on the states of one box of squares, summed by box (read after the loop).
+        struct Aniso {
+            int medium, box;
+            Colour weight;
+        };
+        std::vector<Aniso> aniso;
         const EntryNumbering& num = in_.scene->numbering;
         const std::size_t c = static_cast<std::size_t>(cell);
         const CellEntries& en = in_.scene->cell_entries[c];
@@ -334,12 +340,31 @@ namespace bolt {
                         out.arrival_weight = out.arrival_weight + it.weight;
                         // A medium's box at push >= 1: the weight is pushed through the collision, so the box's
                         // arrival is its stored gather, not the solution's value (no k = 0 read inside the picture).
-                        if (!box_value_.empty()) {
-                            const auto stored = box_value_.find((static_cast<std::uint64_t>(cell) << 32) |
-                                                                static_cast<std::uint64_t>(u.index));
-                            if (stored != box_value_.end()) {
-                                value = stored->second;
+                        const std::uint64_t state_key =
+                            (static_cast<std::uint64_t>(cell) << 32) | static_cast<std::uint64_t>(u.index);
+                        if (stored && !box_value_.empty()) {
+                            const auto one = box_value_.find(state_key);
+                            if (one != box_value_.end()) {
+                                value = one->second;
                                 stats->box_reads += 1;
+                            }
+                        }
+                        if (stored && !aniso_box_.empty()) {
+                            // A box of squares: the item's weight goes to its box; the box's value toward the line
+                            // is read once, below.
+                            const auto many = aniso_box_.find(state_key);
+                            if (many != aniso_box_.end()) {
+                                bool added = false;
+                                for (Aniso& acc : aniso) {
+                                    if (acc.medium == many->second.first && acc.box == many->second.second) {
+                                        acc.weight = acc.weight + it.weight;
+                                        added = true;
+                                    }
+                                }
+                                if (!added) {
+                                    aniso.push_back({many->second.first, many->second.second, it.weight});
+                                }
+                                continue;
                             }
                         }
                     }
@@ -388,6 +413,9 @@ namespace bolt {
             weights = weights + channel_abs(it.weight);
             lo = {std::min(lo.x, value.x), std::min(lo.y, value.y), std::min(lo.z, value.z)};
             hi = channel_max(hi, value);
+        }
+        for (const Aniso& acc : aniso) {
+            out.field = out.field + acc.weight * aniso_value(acc.medium, acc.box, along, stats);
         }
         if (own_unknowns) {
             out.span = out.span + weights * (0.5 * (hi - lo));
@@ -589,7 +617,7 @@ namespace bolt {
             // an event's, a segment that ends, is turned or passes alike.
             const auto read_segment_row = [&]() {
                 if (r.lookup && !bare && !lookup_row.items.empty()) {
-                    L = L + p.share * read_row(lookup_row, cell, a, *in_.solution, &st).field;
+                    L = L + p.share * read_row(lookup_row, cell, a, *in_.solution, &st, p.direction).field;
                     st.segment_rows += 1;
                 }
             };
@@ -777,7 +805,7 @@ namespace bolt {
             const bool lookup_event = reads_here && !lookup_row.items.empty();
             RowRead rr;
             if (lookup_event) {
-                rr = read_row(lookup_row, cell, a, *in_.solution, &st);
+                rr = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction);
                 if (r.tally != nullptr) {
                     r.tally->row_sum = r.tally->row_sum + p.share * rr.arrival_weight;
                 }
@@ -797,7 +825,7 @@ namespace bolt {
                 const std::size_t count = std::min(static_cast<std::size_t>(a.segment_row_items), lookup_row.items.size());
                 segment.items.assign(lookup_row.items.begin(),
                                      lookup_row.items.begin() + static_cast<std::ptrdiff_t>(count));
-                L = L + p.share * read_row(segment, cell, a, *in_.solution, &st).field;
+                L = L + p.share * read_row(segment, cell, a, *in_.solution, &st, p.direction).field;
                 st.segment_rows += 1;
             }
             // The direct light by connection: a lattice of points a source at a camera
@@ -1099,13 +1127,20 @@ namespace bolt {
             long reference = -1;
             state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference);
             if (state[k] == 0 && has_medium_) {
-                // The line crosses a medium: what the medium takes of it (its in-scatter is the boxes').
+                // The line crosses a medium: the fragment's light is attenuated by the cells crossed, and each box
+                // crossed adds its in-scatter, its row weight times the box's SOLVED value (never a stored gather).
                 const GatherFragment& hit = field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(reference)];
-                light[k] = node_transmittance(cell, xw, nodes[k].direction, field_->point(static_cast<int>(k), reference),
-                                              hit.cell, mix64(p.key ^ (k + 1))) * light[k];
+                const Vec3 y = field_->point(static_cast<int>(k), reference);
+                light[k] = node_transmittance(cell, xw, nodes[k].direction, y, hit.cell, mix64(p.key ^ (k + 1))) * light[k] +
+                           line_in_scatter(xw, nodes[k].direction, length(y - xw), r.stats);
             }
             if (state[k] == 2) {
                 light[k] = escape_[k];
+                if (has_medium_) {
+                    const Vec3 y = xw + (static_cast<Real>(2.0) * field_->radius()) * nodes[k].direction;
+                    light[k] = node_transmittance(cell, xw, nodes[k].direction, y, -1, mix64(p.key ^ (k + 1))) * light[k] +
+                               line_in_scatter(xw, nodes[k].direction, length(y - xw), r.stats);
+                }
             }
             if (state[k] != 1) {
                 gathered = gathered + (p.weight * w[k]) * light[k];
@@ -1692,77 +1727,165 @@ namespace bolt {
         return (r.marked || r.missed) ? Colour{} : L;
     }
 
+    Colour Reader::line_in_scatter(Vec3 x, Vec3 direction, Real length, ReadStats* stats) const {
+        Colour sum{};
+        for (const std::pair<int, MediumBoxes>& medium : media_) {
+            const UnifiedCell& cell = carrier_.cell(medium.first);
+            LookupRow row;
+            cell.rays.medium_row(cell.placement.to_local(x), cell.placement.to_local_direction(direction), length,
+                                 Colour{1.0, 1.0, 1.0}, row);
+            if (row.items.empty()) {
+                continue;
+            }
+            Answer none;
+            sum = sum + read_row(row, medium.first, none, *in_.solution, stats, direction, false).field;
+            stats->scatter_evals += 1;
+        }
+        return sum;
+    }
+
+    Colour Reader::node_value(int cell, Vec3 x, int node, std::uint64_t key, ReadStats* stats) const {
+        const Vec3 d = field_->nodes()[static_cast<std::size_t>(node)].direction;
+        Colour light{};
+        long reference = -1;
+        const int state = fragment_beyond_in(*field_, node, x, &light, &reference);
+        Vec3 y{};
+        int target = -1;
+        if (state == 0) {
+            const GatherFragment& hit = field_->fragments(node)[static_cast<std::size_t>(reference)];
+            y = field_->point(node, reference);
+            target = hit.cell;
+        } else if (state == 2) {
+            y = x + (static_cast<Real>(2.0) * field_->radius()) * d;
+            light = escape_[static_cast<std::size_t>(node)];
+        } else {
+            stats->box_marked += 1;
+            return Colour{};
+        }
+        return node_transmittance(cell, x, d, y, target, key) * light + line_in_scatter(x, d, length(y - x), stats);
+    }
+
+    Colour Reader::aniso_value(int medium, int box, Vec3 along, ReadStats* stats) const {
+        const int c = media_[static_cast<std::size_t>(medium)].first;
+        const MediumBoxes& boxes = media_[static_cast<std::size_t>(medium)].second;
+        const UnifiedCell& cell = carrier_.cell(c);
+        const auto stored = box_nodes_.find((static_cast<std::uint64_t>(c) << 32) |
+                                            static_cast<std::uint64_t>(boxes.first[static_cast<std::size_t>(box)]));
+        if (stored == box_nodes_.end()) {
+            return Colour{};
+        }
+        const std::vector<Colour>& radiance = stored->second;
+        const std::vector<DirectionNode>& nodes = field_->nodes();
+        const Vec3 centre = boxes.centre[static_cast<std::size_t>(box)];
+        const Vec3 xw = cell.placement.to_world(centre);
+        // The light that arrives from node k travels along -d_k; scattered toward the line it leaves along -along.
+        const Toward toward{false, cell.placement.to_local_direction(-1.0 * along)};
+        Colour numerator{}, denominator{};
+        for (std::size_t k = 0; k < nodes.size() && k < radiance.size(); ++k) {
+            const Handle h = cell.rays.collision_handle(centre, cell.placement.to_local_direction(-1.0 * nodes[k].direction));
+            const Colour phase = nodes[k].solid_angle * cell.rays.kernel(h, toward).value;
+            numerator = numerator + phase * radiance[k];
+            denominator = denominator + phase;
+        }
+        Colour value = ratio(numerator, denominator);
+        // The sources' emission term at the box toward this line, through the collision's kernel over the albedo.
+        Answer a;
+        a.kind = Answer::Kind::EVENT;
+        a.point = centre;
+        a.handle = cell.rays.collision_handle(centre, cell.placement.to_local_direction(along));
+        a.lines = 0;
+        const std::uint64_t key = mix64(0x1f83d9abfb41bd6bULL ^ static_cast<std::uint64_t>(box));
+        Colour term{};
+        if (options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty()) {
+            term = term + lights_.direct(c, a, xw, Colour{1.0, 1.0, 1.0}, key, stats);
+        }
+        for (std::size_t k = 0; k < connector_.sources().size(); ++k) {
+            if (options_.arrival == ArrivalMode::MAP && lights_.mapped(connector_.sources()[k])) {
+                continue;
+            }
+            term = term + connector_.connection(c, a, xw, Colour{1.0, 1.0, 1.0}, key, k,
+                                                Vec2{static_cast<Real>(0.5), static_cast<Real>(0.5)}, stats, false);
+        }
+        stats->box_reads += 1;
+        return value + ratio(term, boxes.albedo);
+    }
+
     void Reader::build_boxes() {
         box_value_.clear();
+        box_nodes_.clear();
+        aniso_box_.clear();
         if (field_ == nullptr || media_.empty()) {
             return;
         }
         const std::vector<DirectionNode>& nodes = field_->nodes();
         const Real four_pi = static_cast<Real>(4.0 * PI);
-        for (const std::pair<int, MediumBoxes>& medium : media_) {
-            const int c = medium.first;
-            const MediumBoxes& boxes = medium.second;
-            if (!boxes.isotropic) {
-                // A phase function that depends on the direction needs the stored value a reading direction
-                // (N_d x N_d): not written; such a box keeps the solution's value (a k = 0 read).
-                continue;
-            }
+        for (std::size_t m = 0; m < media_.size(); ++m) {
+            const int c = media_[m].first;
+            const MediumBoxes& boxes = media_[m].second;
             const UnifiedCell& cell = carrier_.cell(c);
+            // By box: for an isotropic phase function its one value (the mean incident radiance), for a box of
+            // squares the radiance of each node (the gather at the centre by direction node).
             std::vector<Colour> values(boxes.centre.size());
+            std::vector<std::vector<Colour>> by_node(boxes.isotropic ? 0 : boxes.centre.size());
 #pragma omp parallel
             {
                 ReadStats local;
 #pragma omp for schedule(dynamic, 1)
                 for (int b = 0; b < static_cast<int>(boxes.centre.size()); ++b) {
                     const Vec3 xw = cell.placement.to_world(boxes.centre[static_cast<std::size_t>(b)]);
-                    Colour from_field{};
+                    std::vector<Colour> radiance(nodes.size());
                     for (std::size_t k = 0; k < nodes.size(); ++k) {
-                        Colour light{};
-                        long reference = -1;
-                        const int state = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light, &reference);
-                        Colour value{};
-                        if (state == 0) {
-                            const GatherFragment& hit =
-                                field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(reference)];
-                            value = node_transmittance(c, xw, nodes[k].direction,
-                                                       field_->point(static_cast<int>(k), reference), hit.cell,
-                                                       mix64(0x6a09e667f3bcc908ULL ^ (static_cast<std::uint64_t>(b) << 8) ^ k)) *
-                                    light;
-                        } else if (state == 2) {
-                            value = escape_[k];
-                        } else {
-                            local.box_marked += 1;
+                        radiance[k] = node_value(c, xw, static_cast<int>(k),
+                                                 mix64(0x6a09e667f3bcc908ULL ^ (static_cast<std::uint64_t>(b) << 8) ^ k), &local);
+                    }
+                    if (boxes.isotropic) {
+                        Colour from_field{};
+                        for (std::size_t k = 0; k < nodes.size(); ++k) {
+                            from_field = from_field + (nodes[k].solid_angle / four_pi) * radiance[k];
                         }
-                        from_field = from_field + (nodes[k].solid_angle / four_pi) * value;
-                    }
-                    // The sources' emission term at the box: by their maps or connections, as at any pushed
-                    // event, through the kernel of a collision (the phase function times the albedo), over the
-                    // albedo (the row has it).
-                    Answer a;
-                    a.kind = Answer::Kind::EVENT;
-                    a.point = boxes.centre[static_cast<std::size_t>(b)];
-                    a.handle = cell.rays.collision_handle(a.point, Vec3{0.0, 0.0, 1.0});
-                    a.lines = 0;
-                    const std::uint64_t key = mix64(0x3c6ef372fe94f82bULL ^ static_cast<std::uint64_t>(b));
-                    Colour term{};
-                    if (options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty()) {
-                        term = term + lights_.direct(c, a, xw, Colour{1.0, 1.0, 1.0}, key, &local);
-                    }
-                    for (std::size_t k = 0; k < connector_.sources().size(); ++k) {
-                        if (options_.arrival == ArrivalMode::MAP && lights_.mapped(connector_.sources()[k])) {
-                            continue;
+                        // The sources' emission term at the box: by their maps or connections, as at any pushed
+                        // event, through the kernel of a collision (the phase function times the albedo), over the
+                        // albedo (the row has it).
+                        Answer a;
+                        a.kind = Answer::Kind::EVENT;
+                        a.point = boxes.centre[static_cast<std::size_t>(b)];
+                        a.handle = cell.rays.collision_handle(a.point, Vec3{0.0, 0.0, 1.0});
+                        a.lines = 0;
+                        const std::uint64_t key = mix64(0x3c6ef372fe94f82bULL ^ static_cast<std::uint64_t>(b));
+                        Colour term{};
+                        if (options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty()) {
+                            term = term + lights_.direct(c, a, xw, Colour{1.0, 1.0, 1.0}, key, &local);
                         }
-                        term = term + connector_.connection(c, a, xw, Colour{1.0, 1.0, 1.0}, key, k,
-                                                            Vec2{static_cast<Real>(0.5), static_cast<Real>(0.5)}, &local, false);
+                        for (std::size_t k = 0; k < connector_.sources().size(); ++k) {
+                            if (options_.arrival == ArrivalMode::MAP && lights_.mapped(connector_.sources()[k])) {
+                                continue;
+                            }
+                            term = term + connector_.connection(c, a, xw, Colour{1.0, 1.0, 1.0}, key, k,
+                                                                Vec2{static_cast<Real>(0.5), static_cast<Real>(0.5)}, &local, false);
+                        }
+                        values[static_cast<std::size_t>(b)] = from_field + ratio(term, boxes.albedo);
+                        local.box_values += 3;
+                    } else {
+                        by_node[static_cast<std::size_t>(b)] = std::move(radiance);
+                        local.box_values += 3 * static_cast<long>(nodes.size());
                     }
-                    values[static_cast<std::size_t>(b)] = from_field + ratio(term, boxes.albedo);
                     local.box_made += 1;
                 }
 #pragma omp critical
                 build_stats_.add(local);
             }
-            for (std::size_t b = 0; b < values.size(); ++b) {
-                box_value_[(static_cast<std::uint64_t>(c) << 32) | static_cast<std::uint64_t>(boxes.first[b])] = values[b];
+            for (std::size_t b = 0; b < boxes.centre.size(); ++b) {
+                const std::uint64_t key = (static_cast<std::uint64_t>(c) << 32) | static_cast<std::uint64_t>(boxes.first[b]);
+                if (boxes.isotropic) {
+                    box_value_[key] = values[b];
+                } else {
+                    box_nodes_[key] = std::move(by_node[b]);
+                    const int states = b < boxes.states.size() ? boxes.states[b] : 1;
+                    for (int s = 0; s < states; ++s) {
+                        aniso_box_[(static_cast<std::uint64_t>(c) << 32) | static_cast<std::uint64_t>(boxes.first[b] + s)] =
+                            {static_cast<int>(m), static_cast<int>(b)};
+                    }
+                }
             }
         }
     }

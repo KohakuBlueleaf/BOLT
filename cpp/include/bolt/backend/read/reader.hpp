@@ -193,8 +193,22 @@ namespace bolt {
         };
         // `stats` takes the counts of what the row could not read (an item whose product the solution
         // does not hold).
+        // `along`: the world direction of the line the row is read for (the phase function of a box of squares is
+        // taken toward it); `stored`: a medium's box reads its stored gather (push >= 1), else the solution's value.
         RowRead read_row(const LookupRow& row, int cell, const Answer& a,
-                         const FieldSolution& solution, ReadStats* stats) const;
+                         const FieldSolution& solution, ReadStats* stats, Vec3 along = Vec3{},
+                         bool stored = true) const;
+        // The medium's in-scatter along the straight segment from the world point x along the unit `direction` for
+        // `length`: the cell's own row for it (RayPart::medium_row) read on the SOLVED values of the boxes crossed
+        // (the k = 0 read of each box: at push = 1 the gather reads the field, never a stored gather).
+        Colour line_in_scatter(Vec3 x, Vec3 direction, Real length, ReadStats* stats) const;
+        // What a node's line brings to the world point x: the light of the next fragment (or the environment's)
+        // times the transmittance of the cells crossed, plus the in-scatter of the boxes crossed; marked: 0.
+        Colour node_value(int cell, Vec3 x, int node, std::uint64_t key, ReadStats* stats) const;
+        // The value of the box `box` of medium `medium` for a line along `along` (a box of squares): the sum over the
+        // lattice's nodes of the phase function toward the line times the node's stored radiance times its solid
+        // angle, over the same sum of the phase function (a constant radiance reads itself), plus the sources' term.
+        Colour aniso_value(int medium, int box, Vec3 along, ReadStats* stats) const;
         // A camera line that ends on the faces of a cell: its out-field, through the
         // reconstruction.
         Colour face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
@@ -297,6 +311,10 @@ namespace bolt {
         std::vector<std::pair<int, MediumBoxes>> media_;
         bool has_medium_ = false;
         std::unordered_map<std::uint64_t, Colour> box_value_;
+        // A box of squares: its stored radiance by node of the lattice (by the same key), and for each of its states
+        // (cell << 32 | index) the medium and the box it belongs to.
+        std::unordered_map<std::uint64_t, std::vector<Colour>> box_nodes_;
+        std::unordered_map<std::uint64_t, std::pair<int, int>> aniso_box_;
         // The six views of the direction cube of the lattice (the node k = face * gk^2 + j * gk + i is the
         // cell (i, j) of view `face`): the lines inside a cut node are placed by them.
         Pencil cube_;

@@ -235,6 +235,9 @@ namespace bolt {
     struct MediumBoxes {
         std::vector<Vec3> centre;
         std::vector<int> first;
+        // By box the number of its arriving states (1 for an isotropic phase function, else the squares of the
+        // sphere): the unknowns `first[b]` ... `first[b] + states[b] - 1` of the product are the box's.
+        std::vector<int> states;
         bool isotropic = false;
         Colour albedo{};
     };
@@ -273,6 +276,10 @@ namespace bolt {
         // along a direction: what a gather at a box asks of the cell (the kernel toward a source). Empty: no medium.
         std::function<MediumBoxes()> medium_boxes;
         std::function<Handle(Vec3, Vec3)> collision_handle;
+        // The medium's in-scatter along a straight segment (the cell's frame: origin, unit direction, length) as the
+        // row an answer would write for a line of weight `weight` that crosses it (the weights of the arriving states
+        // of the boxes crossed, the phase function toward the line included). Empty: no medium.
+        std::function<void(Vec3, Vec3, Real, Colour, Receiver&)> medium_row;
 
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.
         bool present() const { return static_cast<bool>(answer); }

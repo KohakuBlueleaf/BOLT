@@ -87,6 +87,9 @@ namespace bolt {
         // of a segment that read a stored box value instead of the solution (PIXEL), and the node lines of a box
         // that landed on a marked fragment (taken as nothing).
         long box_made = 0, box_reads = 0, box_marked = 0;
+        // The numbers stored for the boxes (SPACE: an isotropic box 3, a box of squares the lattice's nodes x 3), and
+        // the evaluations of the medium's in-scatter along a gather line (PIXEL).
+        long box_values = 0, scatter_evals = 0;
         // By cell: the events read by look-up, the events read by lines, the camera lines that
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
@@ -152,6 +155,8 @@ namespace bolt {
             box_made += o.box_made;
             box_reads += o.box_reads;
             box_marked += o.box_marked;
+            box_values += o.box_values;
+            scatter_evals += o.scatter_evals;
             gather_cut += o.gather_cut;
             gather_undecided += o.gather_undecided;
             gather_sub_lines += o.gather_sub_lines;
