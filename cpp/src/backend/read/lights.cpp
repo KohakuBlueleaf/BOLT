@@ -329,7 +329,7 @@ namespace bolt {
             // receiver's own surface, tilted against the lines, is nearer in some cells and farther
             // in others and is not. Without a usable normal the plane is the point's depth.
             const Real across_normal = dot(pv.forward, normal);
-            const bool planar = std::abs(across_normal) > 1e-3;
+            const bool planar = std::abs(across_normal) > numerics().edge_normal_usable;
             const auto plane_depth = [&](int x, int y) -> Real {
                 if (!planar) {
                     return depth;
@@ -684,7 +684,7 @@ namespace bolt {
                         const Vec3 start = parallel ? pv.start(ci, cj) : pv.origin;
                         const Vec3 along = parallel ? pv.forward : pv.direction(ci, cj);
                         const Real across_normal = dot(along, normal);
-                        if (std::abs(across_normal) < 1e-3) {
+                        if (std::abs(across_normal) < numerics().edge_normal_usable) {
                             state = PatchState::MIXED;
                             break;
                         }
@@ -965,15 +965,38 @@ namespace bolt {
             }
         }
         // (the axis of a pair of neighbouring cells and the fitted normal are unit vectors)
-        // The angle: the signed distance in cells times the angular size of a cell along the normal.
-        Vec3 lit_ward{};
-        const Real lambda = angular(ni, nj, &lit_ward);
+        // THE EDGE'S IMAGE. The lattice index (i, j) goes to the angular displacement at the point by the
+        // linear map J = [ja jb] (ja, jb the angular vectors of one step along i and along j, in the plane
+        // across the point's direction). A tangent t of the edge in the index plane goes to J t; the
+        // edge's NORMAL does not go to J n (a map that is not a similarity bends angles) but to the
+        // inverse transpose, n' = J (J^T J)^{-1} n, the vector of the angular plane with J^T n' = n. Then
+        //     n' . (J t) = (J^T n') . t = n . t = 0,
+        // so n' is perpendicular to the image of the edge. The edge in the angular plane is the line
+        // n' . phi = const; the signed distance of the point (phi = 0) from it is across / |n'| (the
+        // distance across the lattice's cells, `across`, is n . (point - edge) in the index plane), and
+        // the unit normal in the angular plane, lit side positive, is lit_ward = n' / |n'|. With J a
+        // similarity of scale lambda, |n'| = 1 / lambda and this is across x lambda along J n.
+        const Vec3 step_i = pv.step_a() * pv.ax, step_j = pv.step_b() * pv.ay;
+        const Vec3 ja = (1.0 / direction_length) * (step_i - dot(step_i, unit) * unit);
+        const Vec3 jb = (1.0 / direction_length) * (step_j - dot(step_j, unit) * unit);
+        const Real g_aa = dot(ja, ja), g_ab = dot(ja, jb), g_bb = dot(jb, jb);
+        const Real gram = g_aa * g_bb - g_ab * g_ab;
         const Real blocker = map.at(vw, dark_x, dark_y).distance;
         out.kind = EdgeProbe::Kind::UNDECIDED;
+        if (!(gram > 0.0)) {
+            return out;
+        }
+        const Vec3 image = (g_bb * ni - g_ab * nj) / gram * ja + (g_aa * nj - g_ab * ni) / gram * jb;
+        const Real image_length = length(image);
+        if (!(image_length > 0.0)) {
+            return out;
+        }
+        const Vec3 lit_ward = (1.0 / image_length) * image;
+        const Real lambda = 1.0 / image_length;
         if (!(lambda > 0.0) || !std::isfinite(blocker) || blocker < nearest_blocker || !(depth_x - blocker > tol)) {
             return out;
         }
-        out.theta = across * lambda;
+        out.theta = across * lambda;  // across / |n'|
         out.lit_ward = lit_ward;
         out.blocker = blocker;
         out.kappa = 1.0 / blocker - 1.0 / depth_x;
@@ -1081,13 +1104,19 @@ namespace bolt {
             }
             return false;
         };
-        // The bin is not decidable by the form: its lines (a bin with no triangle keeps its centre).
+        // A bin resolved by lines, in every form alike (the form `lines` and the undecided bins of the
+        // others): counted undecided, its lines counted, and cut when the share that arrives is
+        // fractional. A bin with no triangle keeps its centre.
         const auto by_lines = [&]() -> Colour {
             if (!bin.shaped) {
                 return t0;
             }
             ++tally.undecided;
-            return bin_lines(s, k, e, xw, key, tally);
+            const Colour mean = bin_lines(s, k, e, xw, key, tally);
+            if (mean.x > 0.0 && mean.x < 1.0) {
+                ++tally.cut;
+            }
+            return mean;
         };
         const auto share = [&](Real v) -> Colour {
             v = std::clamp<Real>(v, 0.0, 1.0);
@@ -1105,10 +1134,12 @@ namespace bolt {
                 if (pr.kind == EdgeProbe::Kind::UNDECIDED) {
                     return by_lines();
                 }
-                // The shadow edge on the bin's plane is the line (y - y_k) . n = -theta / kappa: the
-                // lamp point moved by delta along the lit-ward vector n changes the angle of the point
-                // from the edge by kappa delta (the point's direction turns by delta / d_x, the
-                // blocker's by delta / d_b). The bin sees the point where that angle is positive.
+                // The shadow edge on the bin's plane is the line (y - y_k) . n = -theta / kappa, n the
+                // unit normal of the edge's image in the angular plane across the point's direction
+                // (probe_edge: the inverse transpose of the lattice's map, n' . (J t) = 0 for a tangent t
+                // of the edge, theta = across / |n'|). The lamp point moved by delta changes the angle of
+                // the point from the edge by kappa n . delta (the point's direction turns by delta / d_x,
+                // the blocker's by delta / d_b). The bin sees the point where that angle is positive.
                 if (bin.shaped) {
                     const Real offset = pr.theta / pr.kappa;
                     return share(positive_fraction(dot(bin.vertex[0] - centre, pr.lit_ward) + offset,
@@ -1137,7 +1168,12 @@ namespace bolt {
                 const Vec3 b2 = normalize(rest - dot(rest, b1) * b1);
                 // The linear field of the centres: the slope through the bin's centre and its
                 // neighbours' (least squares, least norm where the neighbours do not span the plane).
+                // The model has two unknowns (the gradient): it is fitted only from at least two
+                // neighbours whose differences span the plane; with fewer it is not determined (a
+                // minimum-norm slope knows one projection of the gradient and cannot keep an arbitrary
+                // straight edge): the bin is undecided and goes to lines.
                 Real mxx = 0.0, mxy = 0.0, myy = 0.0, rx = 0.0, ry = 0.0;
+                int used = 0;
                 for (const int q : bin.neighbour) {
                     if (q < 0) {
                         continue;
@@ -1162,17 +1198,15 @@ namespace bolt {
                     myy += dy * dy;
                     rx += dx * dv;
                     ry += dy * dv;
+                    ++used;
                 }
                 const Real trace = mxx + myy;
-                if (!(trace > 0.0)) {
+                const Real det = mxx * myy - mxy * mxy;
+                if (used < 2 || !(trace > 0.0) || !(det > num.march_singular * trace * trace)) {
                     return by_lines();
                 }
-                const Real det = mxx * myy - mxy * mxy;
-                Real gx = rx / trace, gy = ry / trace;
-                if (det > num.march_singular * trace * trace) {
-                    gx = (myy * rx - mxy * ry) / det;
-                    gy = (mxx * ry - mxy * rx) / det;
-                }
+                const Real gx = (myy * rx - mxy * ry) / det;
+                const Real gy = (mxx * ry - mxy * rx) / det;
                 const auto field = [&](const Vec3& corner) {
                     const Vec3 d = corner - centre;
                     return here + gx * dot(d, b1) + gy * dot(d, b2);
@@ -1183,11 +1217,7 @@ namespace bolt {
                 if (!bin.shaped || !disagrees()) {
                     return t0;
                 }
-                const Colour mean = bin_lines(s, k, e, xw, key, tally);
-                if (mean.x > 0.0 && mean.x < 1.0) {
-                    ++tally.cut;
-                }
-                return mean;
+                return by_lines();
             }
             case DirectForm::POINT:
             case DirectForm::RAMP:

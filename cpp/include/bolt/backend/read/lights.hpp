@@ -33,16 +33,26 @@ namespace bolt {
     //   RAMP   today's edge ramp (the default): the share by the nearest change of the map.
     //   SHARE  the bin's exposed share by the edge's position: the half plane that x's shadow edge
     //          cuts out of the bin's triangle, from the signed distance to the edge and the
-    //          blocker's depth AT THE EDGE. Exact for one straight edge across the bin.
-    //   MARCH  the border of the lamp's exposed part between the bins' centres, with no blocker's
-    //          depth: the centres' signed distances (positive where the map sees x), the field they
-    //          make linear in the neighbouring bins' centres, the area where it is positive. Exact
-    //          for one straight edge across a bin and its neighbours.
-    //   LINES  a bin whose centre map disagrees with a neighbouring bin's sends m x m regular lines
-    //          from x to the bin's points, each resolved by the general path; v the share that arrive.
-    // In every form v is in [0, 1]; a bin that no neighbour's map disagrees with is its centre's 1 or 0
-    // with no extra work. Where the edge is not decidable (two edges within the band, a blocker nearer
-    // than the first-order law holds, the band across a view's border) SHARE and MARCH take LINES.
+    //          blocker's depth AT THE EDGE. It reads the edge in the bin's OWN map for every bin whose
+    //          centre is hard (no neighbour's map is asked); the edge's normal goes from the map's
+    //          lattice to the lamp by the inverse transpose of the lattice's map. Exact for one
+    //          straight edge across the bin.
+    //   MARCH  asks the neighbouring bins' maps: where one disagrees with the bin's about x it takes
+    //          each centre's signed distance (positive where its map sees x) and fits the field
+    //          they make, linear over the bin and its neighbours' centres, taking the area where it is
+    //          positive. Exact for one straight edge across the bin and its neighbours; a bin with
+    //          fewer than two usable neighbours (the model has two unknowns) is undecided.
+    //   LINES  asks the neighbours' maps too: a bin whose centre map disagrees with a neighbouring
+    //          bin's sends m x m regular lines from x to the bin's points, each resolved by the general
+    //          path; v the share that arrive.
+    // In every form v is in [0, 1]. A bin whose neighbours' maps all agree with its own (MARCH, LINES)
+    // is its centre's 1 or 0 with no extra work; SHARE has no such shortcut: its probe of the edge is
+    // made for each hard bin (a bin with no edge in its band keeps its centre). Where the edge is not
+    // decidable (two edges within the band, a blocker nearer than the first-order law holds, the band
+    // across a view's border, too few neighbours) SHARE and MARCH take LINES. The counts are of one
+    // kind in every form: a bin resolved by lines is counted undecided, its lines counted, and cut when
+    // the share that arrives is fractional; a bin resolved by the form's geometry is cut when its share
+    // is fractional.
     enum class DirectForm { POINT, RAMP, SHARE, MARCH, LINES };
 
     const char* direct_form_name(DirectForm form);

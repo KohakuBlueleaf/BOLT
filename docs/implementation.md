@@ -2315,10 +2315,13 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    the bin's centre `y_k`, and `v_k(x)` the share of the bin that `x` sees. A point sees part of the lamp: bins wholly
    seen (`v = 1`), wholly hidden (`v = 0`) and the bins that an occluder's edge cuts as seen from `x` (`0 < v < 1`).
    The five forms differ only in `v_k`; `dform=` names one (`point`, `ramp`, `share`, `march`, `lines`; the default is
-   `ramp`, today's), each is tested apart, and in each `v_k` is in `[0, 1]`, a bin that no neighbouring bin's map
-   disagrees with is its centre's 1 or 0 with no work beyond the look-up, the per-patch list and the maps' products are
+   `ramp`, today's), each is tested apart, and in each `v_k` is in `[0, 1]`; in `march` and `lines` a bin that no neighbouring
+   bin's map disagrees with is its centre's 1 or 0 with no work beyond the look-up (`share` reads the edge in the bin's own map
+   for every hard bin and asks no neighbour), the per-patch list and the maps' products are
    as before, and the statistics line prints per pixel the bins summed, the bins cut, the bins undecided and the lines
-   sent. Only the pencils of an emitter group are bins: a sky's node, a point and a spot are read as before.
+   sent, counted alike in every form: a bin resolved by lines (the form `lines`, or the undecided bin of another) is
+   undecided, its lines are sent, and it is cut when the share that arrives is fractional; a bin resolved by the form's
+   geometry is cut when its share is fractional. Only the pencils of an emitter group are bins: a sky's node, a point and a spot are read as before.
    - `point`: `v_k` is the centre's map, 0 or 1 (a point the map is not sure of is resolved by one line, 7.2). The sum
      is `K` hard shadows, order one in the bins' pitch: the penumbra is a staircase of `K` steps of the lamp's share
      `a_k / A`, the bins' outline.
@@ -2327,7 +2330,9 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
      lattice cells that are lit for `x` and those that are shadow for it is the shadow's edge, found as 7.2 says and
      fitted by a straight line through the boundary pieces within two and a half cells of the nearest (the staircase
      of the cells averages out); the signed angle `theta` from the direction of `x` to it (positive on the lit side,
-     along the unit vector `n` perpendicular to the direction, toward the lit cells) and the blocker's distance `d_b`,
+     along the unit vector `n` perpendicular to the direction, toward the lit cells; the edge's normal in the lattice goes to the
+     angular plane by the inverse transpose of the lattice's map `J` (index step to angular displacement), `n' = J (J^T J)^-1 n`,
+     so that `n' . (J t) = 0` for a tangent `t` of the edge, and `theta` is the distance in cells over `|n'|`, never `J n`) and the blocker's distance `d_b`,
      that of the shadow cell next to the edge, belong to the EDGE: nothing of the point's own depth or the receiver's
      enters them, so both sides of an edge find the same one (the ramp's one-sided penumbra and its span from each
      point's own depth are gone). Moving the lamp point by `delta` along `n` turns the direction to `x` by `delta / d_x`
@@ -2353,7 +2358,11 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
      above), the border is the true one: EXACT for one straight edge across a bin and its neighbours, whatever the
      blocker's depth. The model is one linear field a bin (not continuous across bins); its error is the edge's
      curvature over the bins and the quantisation of the angles (as `share`); a bin with a neighbour that disagrees
-     and no edge in the neighbour's band is undecided and goes to `lines`.
+     and no edge in the neighbour's band is undecided and goes to `lines`. The model has two unknowns (the gradient): a bin
+     with fewer than two usable neighbours, or neighbours whose centres lie on one line with its own, is undecided and goes to
+     `lines`, never fitted by the minimum-norm slope (which knows one projection of the gradient only: on the triangle
+     (0,0),(1,0),(0,1) with the complement's centre as the one neighbour and the value `x - 1/2` it gives `(x + y - 1)/2`, a
+     positive share of 0 where the truth is 1/4).
    - `lines`: a bin whose centre map disagrees with a neighbouring bin's about `x` sends `m x m` regular lines (`dm`,
      default 2) from `x` to the centres of the `m^2` congruent triangles of the bin's own subdivision, each resolved by
      the general path (a connection's transmittance of the segment, as a look-up's unsure point is resolved), `v` the
