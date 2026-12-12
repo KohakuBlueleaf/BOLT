@@ -7,6 +7,7 @@
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
+#include "bolt/backend/frame/correction.hpp"
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/solve/relation.hpp"
 
@@ -307,8 +308,23 @@ namespace bolt {
                              " cells by lines";
             }
             settle_cost(loop);
+            StageCost correction;
+            if (counts.order > 0) {
+                if (counts.on_begin) {
+                    counts.on_begin("correction");
+                }
+                solution = corrected_solution(cells, r.operators(), r.scene(),
+                                              r.products.get<std::vector<Colour>>(product::S),
+                                              r.products.get<std::vector<Colour>>(product::LAID_IN),
+                                              counts.solve, relation, std::move(solution), counts.order,
+                                              &correction);
+                settle_cost(correction);
+            }
             r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");
             r.costs.push_back(loop);
+            if (counts.order > 0) {
+                r.costs.push_back(correction);
+            }
             for (const std::size_t i : order.after) {
                 run_stage(stages[i], ctx, r.costs, counts);
             }

@@ -36,6 +36,10 @@ namespace bolt {
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;
         SolveOptions solve;
+        // The number of first-moment corrections after the first solve (correction.hpp): 0 none
+        // (the first-order field), else that many solves added, each with the cells' correction
+        // as its source.
+        int order = 0;
         // Called with the name of each step of the frame as it begins (assembly, builder, each
         // stage, loop): a run that does not finish can be placed. Empty: none.
         std::function<void(const std::string&)> on_begin;
