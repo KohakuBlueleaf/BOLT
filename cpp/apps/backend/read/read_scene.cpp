@@ -302,10 +302,11 @@ int main(int argc, char** argv) {
     if (predicted_error != nullptr) {
         inputs.predicted = &predicted_error->solution;
         std::printf("predicted error (the field's term): D-hat on %ld out-entries (%ld held as not readable by "
-                    "the differences), summing to %.4e; e-bar (the same solve, %d rounds) sums to %.4e; "
-                    "NOT estimated (0): %ld private unknowns of the cells' own\n",
-                    predicted_error->estimated, predicted_error->unreadable, predicted_error->d_hat_sum,
+                    "the differences), summing to %.4e (by position %.4e, by direction %.4e); e-bar (the same solve, %d rounds) sums to %.4e; "
+                    "%ld out-entries jump (D_pos at least half their radiance: an edge, a shadow, a corner) and hold %.3f of D-hat; NOT estimated (0): %ld private unknowns of the cells' own\n",
+                    predicted_error->estimated, predicted_error->unreadable, predicted_error->d_hat_sum, predicted_error->d_pos_sum, predicted_error->d_dir_sum,
                     predicted_error->solution.rounds, predicted_error->e_bar_sum,
+                    predicted_error->jump_entries, static_cast<double>(predicted_error->jump_share),
                     predicted_error->private_unknowns);
     }
     ReadOptions options;

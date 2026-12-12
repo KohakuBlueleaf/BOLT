@@ -35,6 +35,12 @@ namespace bolt {
         std::vector<long> private_by_cell;
         // The sum of D-hat over the out-entries (a channel sum) and of e-bar.
         Real d_hat_sum = 0.0, e_bar_sum = 0.0;
+        // The two parts of D-hat's sum: by position (D_pos) and by direction (D_dir).
+        Real d_pos_sum = 0.0, d_dir_sum = 0.0;
+        // The out-entries whose D_pos is at least half their own radiance (the light jumps to a
+        // neighbour: an edge, a shadow, a corner), and their share of the sum of D-hat.
+        long jump_entries = 0;
+        Real jump_share = 0.0;
     };
 
     // The stage (after the loop; needs the solution, the differences, the operators): makes

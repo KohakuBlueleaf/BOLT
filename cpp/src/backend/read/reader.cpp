@@ -701,7 +701,15 @@ namespace bolt {
                 }
                 L = L + p.share * carried;
             } else if (camera_event) {
-                Dp = connect_lattice(false);
+                // (An event with no row in the read by look-up takes the direct light of the
+                // sources that have a map by the map too: the same light as their connection.)
+                const bool maps =
+                    r.lookup && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
+                Dp = connect_lattice(maps);
+                if (maps) {
+                    Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st);
+                    st.arrival_map += 1;
+                }
                 L = L + p.share * (p.weight * Dp);
             } else {
                 for (std::size_t k = 0; k < n_sources; ++k) {
