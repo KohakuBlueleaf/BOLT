@@ -84,6 +84,10 @@ namespace bolt {
                 stats->map_seen += counts.seen;
                 stats->map_hidden += counts.hidden;
                 stats->map_unsure += counts.unsure;
+                stats->map_reasons.resize(UNSURE_KINDS, 0);
+                for (int k = 0; k < UNSURE_KINDS; ++k) {
+                    stats->map_reasons[static_cast<std::size_t>(k)] += counts.by_reason[k];
+                }
                 if (v.transmittance.x <= 0.0 && v.transmittance.y <= 0.0 &&
                     v.transmittance.z <= 0.0) {
                     continue;

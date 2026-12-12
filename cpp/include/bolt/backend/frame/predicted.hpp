@@ -26,11 +26,10 @@ namespace bolt {
         constexpr const char* PREDICTED_ERROR = "predicted_error";  // PredictedError
     }
 
-    // The named product by which a cell with private unknowns gives their neighbours: a vector of
-    // Colour, for private unknown i (in the cell's own order over its private sets) and axis a (0
-    // or 1) the element 2 i + a = {lower neighbour, upper neighbour, spacing}: the two
-    // neighbours as the cell's own numbers of private unknowns (a whole number, -1: none) and the
-    // spacing along the axis in the unit of the unknowns' own extent.
+    // The named product by which a cell with private unknowns gives their neighbours (5.5): a vector of
+    // Colour, for the private unknown l (in the cell's own order over its private sets) and axis a (0 to
+    // 4) two places at 2 (5 l + a): {before, after, 0}, the cell's own numbers of the private unknowns
+    // that come before and after along the axis (-1: none), and {spacing before, spacing after, 0}.
     constexpr const char* NEIGHBOURS_PRODUCT = "neighbours";
 
     struct PredictedError {

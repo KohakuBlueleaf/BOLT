@@ -211,21 +211,35 @@ namespace bolt {
                 }
                 for (std::size_t i = 0; i < unknown.size(); ++i) {
                     out.private_unknowns += 1;
-                    bool known = given && products->second.size() >= 2 * (i + 1);
+                    // The cell's product `neighbours` (5.5): for private unknown i and axis a (of five)
+                    // two places at 2 (5 i + a): {before, after, 0} and {spacing before, spacing after, 0},
+                    // -1 and 0 where there is none.
+                    bool known = false;
                     Colour sum{};
-                    if (known) {
+                    if (given) {
+                        const std::vector<Colour>& nb = products->second;
                         const Colour u = solution.u[unknown[i]];
-                        for (int axis = 0; axis < 2; ++axis) {
-                            const Colour nb = products->second[2 * i + static_cast<std::size_t>(axis)];
-                            const long lo = static_cast<long>(std::lround(nb.x)),
-                                       hi = static_cast<long>(std::lround(nb.y));
-                            if (lo < 0 || hi < 0 || lo >= static_cast<long>(unknown.size()) ||
-                                hi >= static_cast<long>(unknown.size())) {
-                                known = false;
+                        for (std::size_t axis = 0; axis < 5; ++axis) {
+                            const std::size_t at = 2 * (5 * i + axis);
+                            if (at + 1 >= nb.size()) {
+                                break;
+                            }
+                            const long before = static_cast<long>(std::lround(nb[at].x)),
+                                       after = static_cast<long>(std::lround(nb[at].y));
+                            const Real d_before = nb[at + 1].x, d_after = nb[at + 1].y;
+                            if (before < 0 || after < 0 || before >= static_cast<long>(unknown.size()) ||
+                                after >= static_cast<long>(unknown.size()) || !(d_before > 0.0) ||
+                                !(d_after > 0.0)) {
                                 continue;
                             }
-                            sum = sum + (solution.u[unknown[static_cast<std::size_t>(lo)]] - 2.0 * u +
-                                         solution.u[unknown[static_cast<std::size_t>(hi)]]);
+                            // h^2 times the second difference over the unequal spacings, h the mean spacing.
+                            const Real h = 0.5 * (d_before + d_after);
+                            const Colour second =
+                                (2.0 / (d_before + d_after)) *
+                                ((1.0 / d_after) * (solution.u[unknown[static_cast<std::size_t>(after)]] - u) -
+                                 (1.0 / d_before) * (u - solution.u[unknown[static_cast<std::size_t>(before)]]));
+                            sum = sum + (h * h) * second;
+                            known = true;
                         }
                     }
                     if (known) {

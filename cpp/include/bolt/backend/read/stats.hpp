@@ -49,6 +49,8 @@ namespace bolt {
         long arrival_map = 0, arrival_deposit = 0, arrival_connect = 0;
         long walked_from_camera = 0, chain_lines = 0;
         long map_asked = 0, map_seen = 0, map_hidden = 0, map_unsure = 0;
+        // The not sure look-ups by reason (the order of Unsure in pencil/lookup.hpp).
+        std::vector<long> map_reasons;
         // By cell: the events read by look-up, the events read by lines, the camera lines that
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
@@ -93,6 +95,7 @@ namespace bolt {
             map_seen += o.map_seen;
             map_hidden += o.map_hidden;
             map_unsure += o.map_unsure;
+            add_to(map_reasons, o.map_reasons);
             add_to(lookup_by_cell, o.lookup_by_cell);
             add_to(fallback_by_cell, o.fallback_by_cell);
             add_to(face_by_cell, o.face_by_cell);

@@ -17,6 +17,7 @@
 //   compare=1        also the camera's map by lines and the identity against it
 //   e, g, gd         the lines read's boundary rule, its lattice at an event, the lattice of
 //                    points a source (defaults 0.02, 4, 4); samples (read=lines: default 16)
+//   kind=formula|lines  the kind of the regions' cells (default formula; lines: the line-built kind for every region), lu
 //   share=field|rays  the ray share of the lines at an exit (default field; rays with read=lines and
 //                    e=0 is path tracing by the cells, the baseline: THE REFERENCE)
 //   batch=B          read=lines: the run's keyed shifts are batch B's; the picture is written
@@ -48,6 +49,7 @@
 #include "bolt/backend/frame/predicted.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/pencil/compare.hpp"
+#include "bolt/backend/pencil/lookup.hpp"
 #include "bolt/backend/read/camera_read.hpp"
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
@@ -178,7 +180,17 @@ int main(int argc, char** argv) {
         scene = std::make_shared<const Scene>(load_scene(name, width, height));
         events = events > 0 ? events : walk_cut(largest_albedo(*scene));
         steps = steps > 0 ? steps : 4 * events;
-        UnifiedScene unified = unified_scene(scene, n, K);
+        KindChoice kind;
+        kind.formula = word("kind", "formula") != "lines";
+        kind.lattice.l_p = lp;
+        kind.lattice.l_d = ld;
+        kind.lattice.l_u = static_cast<int>(key("lu", kind.lattice.l_u));
+        UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
+        std::string kinds;
+        for (const std::string& k : unified.kinds) {
+            kinds += (kinds.empty() ? "" : ", ") + k;
+        }
+        std::printf("kinds of the regions' cells: %s\n", kinds.c_str());
         camera = unified.camera;
         region_count = scene->regions.size();
         cells = std::move(unified.cells);
@@ -268,6 +280,11 @@ int main(int argc, char** argv) {
             for (const LampSide::LightMap& l :
                  frame->products.get<std::vector<LampSide::LightMap>>(product::LIGHT_MAPS)) {
                 inputs.light_maps.push_back({l.cell, &l.map});
+                std::printf("light map of cell %d: by %s, %zu view(s) of %d x %d, %zu lattice cells kept\n", l.cell,
+                            l.map.mode == PencilMode::RASTER ? "raster" : "lines", l.map.pencil.views.size(),
+                            l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].width,
+                            l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].height,
+                            l.map.cells.empty() ? std::size_t(0) : l.map.cells[0].size());
             }
         }
     }
@@ -284,7 +301,7 @@ int main(int argc, char** argv) {
         std::printf("predicted bias (9.4, (CURV), (PRED)): curvature s on %ld in-entries (%ld with some axis that "
                     "has not both neighbours: counted, no term for that axis; %ld with NO axis estimated) and %ld "
                     "out-entries (%ld; %ld); "
-                    "%ld private unknowns, %ld with NO estimate (0; the cell gives no `neighbours`); sum |s| %.4e (in-entries: by position %.4e, by direction %.4e); "
+                    "%ld private unknowns, %ld with NO estimate (0: no axis of the cell's `neighbours` has both); sum |s| %.4e (in-entries: by position %.4e, by direction %.4e); "
                     "e-bar = (I-T)^-1 s by the solve's own entry (%d rounds) sums to %.4e\n",
                     predicted_error->in_entries, predicted_error->in_partial, predicted_error->in_missing,
                     predicted_error->out_entries, predicted_error->out_partial, predicted_error->out_missing, predicted_error->private_unknowns,
@@ -396,6 +413,16 @@ int main(int argc, char** argv) {
                 stats.lookup_events > 0 ? static_cast<double>(stats.row_entries) / stats.lookup_events : 0.0,
                 stats.fallback_events, stats.table_reads, stats.walked_from_camera, stats.chain_lines,
                 stats.lattice_lines, stats.reads, stats.refused);
+    if (stats.map_unsure > 0) {
+        std::string why;
+        for (std::size_t k = 0; k < stats.map_reasons.size(); ++k) {
+            if (stats.map_reasons[k] > 0) {
+                why += std::string(why.empty() ? "" : ", ") + unsure_name(static_cast<Unsure>(k)) + " " +
+                       std::to_string(stats.map_reasons[k]);
+            }
+        }
+        std::printf("  the look-ups the map was not sure of, by reason: %s\n", why.c_str());
+    }
     std::printf("  arrival at rows: by the lamp end's maps %ld events (%ld look-ups: seen %ld hidden %ld, "
                 "%ld not sure and resolved by a line), by the deposit %ld, by connections %ld events "
                 "(%ld connections, %ld blocked)\n",
