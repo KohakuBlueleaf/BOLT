@@ -4,7 +4,7 @@
 // arrival by the lamp end's maps, the deposit or connections) or by lines (the earlier read),
 // with beside the picture the size each class of its error is predicted to have, per pixel.
 // Usage: read_scene [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]
-// Keys: the table below (key_table) is the one list: the parser, the refusal of an unknown key, the usage
+// Keys: the table in apps/common/read_setup.hpp (key_table) is the one list: the parser, the refusal of an unknown key, the usage
 // text and the keys printed on the `counts:` and the SUMMARY lines all read it, each key with its default as
 // parsed. An unknown key, an integer key that is not an integer and a key with no effect in the chosen read are
 // refused. `read_scene` with no argument prints the usage.
@@ -45,148 +45,10 @@
 #include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
+#include "../../common/read_setup.hpp"
+
 using namespace bolt;
-
-namespace {
-
-    using Clock = std::chrono::steady_clock;
-
-    Real seconds_since(Clock::time_point t0) {
-        return std::chrono::duration<Real>(Clock::now() - t0).count();
-    }
-
-    bool ends_with(const std::string& s, const std::string& tail) {
-        return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-    }
-
-    // A key of the program: its name, its type (i integer, r real, w word), its default as parsed (the text
-    // the parser takes when the key is not given) and what it does.
-    struct KeyInfo {
-        std::string name;
-        char type;
-        std::string value;
-        std::string doc;
-    };
-
-    std::string text_of(long v) { return std::to_string(v); }
-
-    // `lookup_read`: the default of push depends on the read (1 with read=lookup, 0 with read=lines).
-    std::vector<KeyInfo> key_table(bool lookup_read) {
-        const FieldBuildCounts build{};
-        const KindChoice kind{};
-        const FrameCounts frame{};
-        const EmitterPointCounts emitter{};
-        return {
-            {"out", 'w', BOLT_OUT_DIR, "where the files go"},
-            {"tag", 'w', "", "added to the file names"},
-            {"read", 'w', "lookup", "lookup | lines: the read"},
-            {"arrival", 'w', "map", "map | deposit | connect: the line-carried arrival at a row (read=lookup)"},
-            {"push", 'i', lookup_read ? "1" : "0",
-             "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
-            {"gather", 'w', "raster",
-             "raster | lines: how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference)"},
-            {"gk", 'i', "4", "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
-            {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
-            {"nodes", 'i', "0",
-             "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels"},
-            {"patch", 'i', "16", "the split of a visible patch's per-patch list"},
-            {"edge", 'i', "1", "0 | 1: the reader's edge handling of the patches"},
-            {"recon", 'i', "1",
-             "the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison)"},
-            {"lat", 'i', "1", "lines a pixel side: N x N regular lines a pixel (read=lookup)"},
-            {"reps", 'i', "4", "repetitions of the parts made by lines with a random number (read=lookup)"},
-            {"cammap", 'w', "raster", "raster | lines: the realisation of the camera's map (read=lookup)"},
-            {"arrangement", 'i', "0", "1: SCENE is a hand-written arrangement (room_product, room_field_only, ...)"},
-            {"compare", 'i', "0", "1: also the camera's map by lines and the identity against it (read=lookup)"},
-            {"e", 'r', "0.02", "the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells)"},
-            {"g", 'i', "4", "the lines read's lattice at an event"},
-            {"gd", 'i', "4", "the lattice of points a source"},
-            {"samples", 'i', "16", "samples a pixel (read=lines)"},
-            {"kind", 'w', "formula", "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
-            {"share", 'w', "needed", "needed | field | rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells)"},
-            {"batch", 'i', "0", "the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines)"},
-            {"ref", 'w', "", "a reference picture BASE.npy and BASE_error.npy of the same size"},
-            {"cam", 'w', "", "ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical)"},
-            {"skyd", 'i', text_of(kind.sky_d), "the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines)"},
-            {"lp", 'i', text_of(build.l_p), "the builder's and the formula kind's regular lines a side"},
-            {"ld", 'i', text_of(build.l_d), "the builder's and the formula kind's directions a side"},
-            {"lu", 'i', text_of(kind.lattice.l_u), "the formula kind's law's lattice"},
-            {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
-            {"efield", 'i', "0", "1: the kind's emitters are carried by the field instead (the cheap setting)"},
-            {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
-            {"tent", 'i', "1", "1: the direction tent of the formula kind"},
-            {"field_sources", 'i', "0", "0 the cell's own carrier of a source with both forms, 1 its field form for all, 2 its lines for all"},
-            {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
-            {"K", 'i', "4", "the bins a face side (as render_scene)"},
-            {"hm", 'i', text_of(8), "the hand-over's lattice m"},
-            {"lamp", 'i', "0", "lines of the lamp end (0: its own rule)"},
-            {"lampd", 'i', "16", "the lamp end's direction side"},
-            {"rounds", 'i', "2000", "the solve's most rounds"},
-            {"events", 'i', "0", "the walks' events (0: the cut of the scene's largest albedo)"},
-            {"steps", 'i', "0", "the walks' segments (0: 4 x events)"},
-            {"stream", 'i', "11", "the run's random stream"},
-            {"eshare", 'r', "0", "the lamp end's ray share of an event with a row"},
-            {"edepth", 'i', "1", "the events of one line the lamp end's ray share is taken at"},
-            {"ejoin", 'i', text_of(static_cast<long>(emitter.join * 100.0 + 0.5)), "the emitter points' join, in hundredths"},
-            {"emax", 'i', text_of(frame.emitter.max_points), "the most points an emitting piece has a side"},
-            {"diag", 'i', "0", "1: print where the relation G lands on private unknowns"},
-            {"cost", 'i', "0", "1: print the stage table of the frame as well as the class table"},
-        };
-    }
-
-    // Keys that change only what is printed or where it goes, not the picture or the counts.
-    bool result_free(const std::string& k) {
-        return k == "out" || k == "tag" || k == "ref" || k == "cost" || k == "diag" || k == "compare";
-    }
-
-    bool parse_integer(const std::string& s, long* out) {
-        if (s.empty()) {
-            return false;
-        }
-        char* end = nullptr;
-        errno = 0;
-        const long v = std::strtol(s.c_str(), &end, 10);
-        if (errno != 0 || end != s.c_str() + s.size()) {
-            return false;
-        }
-        *out = v;
-        return true;
-    }
-
-    bool parse_real(const std::string& s, double* out) {
-        if (s.empty()) {
-            return false;
-        }
-        char* end = nullptr;
-        errno = 0;
-        const double v = std::strtod(s.c_str(), &end);
-        if (errno != 0 || end != s.c_str() + s.size()) {
-            return false;
-        }
-        *out = v;
-        return true;
-    }
-
-    void print_usage(std::FILE* out, const char* program, const std::vector<KeyInfo>& table) {
-        std::fprintf(out, "usage: %s [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]\nkeys (default as parsed):\n", program);
-        for (const KeyInfo& k : table) {
-            std::fprintf(out, "  %s=%s  %s\n", k.name.c_str(), k.value.c_str(), k.doc.c_str());
-        }
-    }
-
-    // The keys that have no effect with read=lines, and the one with read=lookup.
-    const char* const DEAD_WITH_LINES[] = {"push", "arrival", "recon", "lat", "reps", "cammap", "compare", "gather", "gk", "gr", "nodes"};
-    const char* const DEAD_WITH_LOOKUP[] = {"samples"};
-
-    Scene load_scene(const std::string& name, int width, int height) {
-        const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
-                            ends_with(name, ".gltf") || ends_with(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, width, height) : scene_by_name(name, width, height);
-    }
-
-
-}  // namespace
+using namespace bolt::setup;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
@@ -200,39 +62,13 @@ int main(int argc, char** argv) {
             positional.push_back(argv[k]);
         }
     }
-    const bool lookup_default = !(keys.count("read") && keys["read"] == "lines");
-    const std::vector<KeyInfo> table = key_table(lookup_default);
+    const ReadKeys rk = make_read_keys(keys);
     if (positional.size() != 3) {
-        print_usage(stderr, argv[0], table);
+        print_usage(stderr, argv[0], "SCENE WIDTH HEIGHT", rk.table);
         return 2;
     }
-    const auto info = [&](const std::string& k) -> const KeyInfo& {
-        for (const KeyInfo& i : table) {
-            if (i.name == k) {
-                return i;
-            }
-        }
-        throw std::logic_error("read_scene: the key " + k + " is not in the key table");
-    };
-    // Every key given is known and has the form of its type.
-    for (const auto& given : keys) {
-        const KeyInfo* found = nullptr;
-        for (const KeyInfo& i : table) {
-            found = i.name == given.first ? &i : found;
-        }
-        long iv = 0;
-        double rv = 0.0;
-        if (found == nullptr) {
-            std::fprintf(stderr, "unknown key '%s'\n", given.first.c_str());
-            print_usage(stderr, argv[0], table);
-            return 2;
-        }
-        if ((found->type == 'i' && !parse_integer(given.second, &iv)) ||
-            (found->type == 'r' && !parse_real(given.second, &rv))) {
-            std::fprintf(stderr, "the key %s is %s: '%s' is not\n", given.first.c_str(),
-                         found->type == 'i' ? "an integer" : "a number", given.second.c_str());
-            return 2;
-        }
+    if (!check_read_keys(rk, stderr, argv[0], "SCENE WIDTH HEIGHT")) {
+        return 2;
     }
     long width_value = 0, height_value = 0;
     if (!parse_integer(positional[1], &width_value) || !parse_integer(positional[2], &height_value) ||
@@ -243,70 +79,24 @@ int main(int argc, char** argv) {
     const std::string name = positional[0];
     const int width = static_cast<int>(width_value);
     const int height = static_cast<int>(height_value);
-    const auto text = [&](const char* k) {
-        const auto it = keys.find(k);
-        return it == keys.end() ? info(k).value : it->second;
-    };
-    const auto key = [&](const char* k) { return std::atol(text(k).c_str()); };
-    const auto real = [&](const char* k) { return std::atof(text(k).c_str()); };
-    const auto word = [&](const char* k) { return text(k); };
+    const auto key = [&](const char* k) { return rk.key(k); };
+    const auto word = [&](const char* k) { return rk.word(k); };
     const std::string read = word("read");
     const std::string arrival = word("arrival");
     const std::string cammap = word("cammap");
     const std::string share_name = word("share");
-    const std::string gather_name = word("gather");
-    if (gather_name != "raster" && gather_name != "lines") {
-        std::fprintf(stderr, "gather is raster or lines\n");
-        return 2;
-    }
-    if (key("nodes") < 0 || key("nodes") == 1) {
-        std::fprintf(stderr, "nodes is 0 (every pixel's own point) or M >= 2 (an M x M lattice on each patch)\n");
-        return 2;
-    }
-    if ((read != "lookup" && read != "lines") ||
-        (arrival != "map" && arrival != "deposit" && arrival != "connect") ||
-        (cammap != "raster" && cammap != "lines") ||
-        (share_name != "rays" && share_name != "field" && share_name != "needed")) {
-        std::fprintf(stderr, "read is lookup or lines; arrival map, deposit or connect; cammap "
-                             "raster or lines; share needed, field or rays\n");
-        return 2;
-    }
     const bool lookup = read == "lookup";
-    if (word("kind") != "formula" && word("kind") != "lines") {
-        std::fprintf(stderr, "kind is formula or lines\n");
-        return 2;
-    }
-    // A key with no effect in the chosen read is refused, not accepted and ignored.
-    for (const char* dead : lookup ? std::vector<const char*>(std::begin(DEAD_WITH_LOOKUP), std::end(DEAD_WITH_LOOKUP))
-                                   : std::vector<const char*>(std::begin(DEAD_WITH_LINES), std::end(DEAD_WITH_LINES))) {
-        if (keys.count(dead)) {
-            std::fprintf(stderr, "the key %s has no effect with read=%s\n", dead, read.c_str());
-            return 2;
-        }
-    }
-    // The empty space's table is made with this many sub-directions a side; nothing in the program reads the
-    // count back (the table's rule is the adaptive one of the cells), so it is not a key.
-    constexpr int TABLE_S = 8;
     // recon=0: one value an entry; 1 (default): the reconstruction with the limited linear extrapolation at a
     // part's edge; 2: the reconstruction with the edge held (the comparison).
     const int recon_value = static_cast<int>(key("recon"));
     const bool recon = recon_value != 0;
     const int lat = static_cast<int>(key("lat")), reps = static_cast<int>(key("reps"));
-    const Real e = static_cast<Real>(real("e"));
-    const int g = static_cast<int>(key("g")), gd = static_cast<int>(key("gd"));
     const int samples = static_cast<int>(key("samples"));
     const int n = static_cast<int>(key("n")), K = static_cast<int>(key("K"));
-    const int hm = static_cast<int>(key("hm"));
-    const int lp = static_cast<int>(key("lp")),
-              ld = static_cast<int>(key("ld"));
+    const int lp = static_cast<int>(key("lp")), ld = static_cast<int>(key("ld"));
     const long lamp_lines = key("lamp");
     const int lamp_d = static_cast<int>(key("lampd"));
-    const int rounds = static_cast<int>(key("rounds"));
     const long batch = key("batch");
-    const std::uint64_t stream =
-        static_cast<std::uint64_t>(key("stream") + 7919 * batch);
-    const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS
-                                : share_name == "needed" ? ShareSetting::NEEDED : ShareSetting::ALL_FIELD;
     const std::string out_dir = word("out");
     std::filesystem::create_directories(out_dir);
     const std::string tag = keys.count("tag") ? "_" + keys["tag"] : "";
@@ -315,222 +105,21 @@ int main(int argc, char** argv) {
         out_dir + "/" + stem + "_" + read + (lookup ? "_" + arrival + (recon_value == 1 ? "" : recon_value == 0 ? "_norecon" : "_held") : "") + tag +
         (keys.count("batch") ? "_b" + std::to_string(batch) : "");
 
-    // The cells: a scene of the kit or of scenes.hpp cut by the front end, or (arrangement=1)
-    // a hand-written arrangement of the unified cells (handmade/arrangements.hpp: a cell with a
-    // row on a product, a cell that gives the field only, ...).
-    auto t0 = Clock::now();
-    const bool arrangement = key("arrangement") != 0;
-    std::shared_ptr<const Scene> scene;
-    CarryCamera camera;
-    std::vector<UnifiedCell> cells;
-    std::size_t region_count = 0;
-    int events = static_cast<int>(key("events")), steps = static_cast<int>(key("steps"));
-    if (arrangement) {
-        ArrangementCounts counts;
-        counts.n = n;
-        counts.K = K;
-        counts.passage = {lp, ld, 4, stream};
-        counts.handover_m = hm;
-        counts.table_s = TABLE_S;
-        Arrangement a = make_arrangement(name, width, height, counts);
-        camera = a.camera;
-        for (HandmadeCell& h : a.cells) {
-            cells.push_back(std::move(h.cell));
-        }
-        region_count = cells.size();
-        events = events > 0 ? events : 64;
-        steps = steps > 0 ? steps : 4 * events;
-    } else {
-        Scene loaded = load_scene(name, width, height);
-        if (keys.count("cam")) {
-            // cam=ex,ey,ez,tx,ty,tz,fov[,v]: the eye, the target and the field of view in degrees (horizontal;
-            // with a last `v` the vertical one) of a camera of our own (the world's y up), for a file with none.
-            double v[7] = {0, 0, 0, 0, 0, 0, 60};
-            char tail = 'h';
-            std::sscanf(keys["cam"].c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%c", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
-                        &v[6], &tail);
-            Camera cam;
-            cam.eye = {static_cast<Real>(v[0]), static_cast<Real>(v[1]), static_cast<Real>(v[2])};
-            cam.forward = normalize(Vec3{static_cast<Real>(v[3] - v[0]), static_cast<Real>(v[4] - v[1]),
-                                         static_cast<Real>(v[5] - v[2])});
-            cam.right = normalize(cross(cam.forward, Vec3{0.0, 1.0, 0.0}));
-            cam.up = cross(cam.right, cam.forward);
-            const Real t = std::tan(0.5 * v[6] * 3.14159265358979323846 / 180.0);
-            cam.width = width;
-            cam.height = height;
-            cam.tan_half_x = tail == 'v' ? t * width / height : t;
-            cam.tan_half_y = cam.tan_half_x * height / width;
-            loaded.camera = cam;
-        }
-        scene = std::make_shared<const Scene>(std::move(loaded));
-        events = events > 0 ? events : walk_cut(largest_albedo(*scene));
-        steps = steps > 0 ? steps : 4 * events;
-        KindChoice kind;
-        kind.formula = word("kind") != "lines";
-        kind.sky_d = static_cast<int>(key("skyd"));
-        kind.lattice.l_p = lp;
-        kind.lattice.l_d = ld;
-        kind.lattice.l_u = static_cast<int>(key("lu"));
-        kind.lattice.emitter_points = static_cast<int>(key("ep"));
-        kind.lattice.emitters_in_field = key("efield") != 0;
-        kind.lattice.order = static_cast<int>(key("order"));
-        kind.lattice.direction_tent = key("tent") != 0;
-        UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
-        std::string kinds;
-        for (const std::string& k : unified.kinds) {
-            kinds += (kinds.empty() ? "" : ", ") + k;
-        }
-        std::printf("kinds of the regions' cells: %s\n", kinds.c_str());
-        camera = unified.camera;
-        region_count = scene->regions.size();
-        cells = std::move(unified.cells);
-    }
-    // Every key that changes the result with the value taken (the given or its default), the resolved walk
-    // counts and stream in place of the 0 defaults of events and steps and of the stream's batch shift.
-    std::string effective;
-    for (const KeyInfo& k : table) {
-        if (result_free(k.name)) {
-            continue;
-        }
-        std::string v = keys.count(k.name) ? keys[k.name] : k.value;
-        v = k.name == "events" ? std::to_string(events) : k.name == "steps" ? std::to_string(steps)
-            : k.name == "stream" ? std::to_string(stream) : v;
-        if (v.empty()) {
-            continue;
-        }
-        effective += (effective.empty() ? "" : " ") + k.name + "=" + v;
-    }
-    std::printf("counts: %s\n", effective.c_str());
-    if (scene) {
-        std::printf("scene %s: %zu regions, %zu triangles, %zu materials, loaded %.1f s\n",
-                    scene->name.c_str(), scene->regions.size(), scene->triangles.size(),
-                    scene->materials.size(), seconds_since(t0));
-    } else {
-        std::printf("arrangement %s: %zu cells, %.1f s\n", name.c_str(), cells.size(), seconds_since(t0));
-    }
-
-    // The back end up to the solved field. With read=lines and e=0 nothing is solved: the read
-    // follows every line (path tracing through the cells).
-    const bool solved = lookup || e != 0.0;
-    std::unique_ptr<FrameResult> frame;
-    std::unique_ptr<AssembledScene> assembled;
-    std::unique_ptr<Carrier> bare_carrier;
-    FieldSolution empty_solution;
-    t0 = Clock::now();
-    if (solved) {
-        LampCounts lamp;
-        lamp.lines = lamp_lines;
-        lamp.direction_side = lamp_d;
-        lamp.max_events = events;
-        lamp.max_steps = steps;
-        lamp.sequence_length = 4;
-        lamp.field_sources = key("field_sources");
-        lamp.stream = stream;
-        lamp.share = share;
-        lamp.event_share = static_cast<Real>(real("eshare"));
-        lamp.event_depth = static_cast<int>(key("edepth"));
-        FrameCounts fc;
-        fc.handover_m = hm;
-        fc.table_s = TABLE_S;
-        fc.builder.l_p = lp;
-        fc.builder.l_d = ld;
-        fc.builder.max_events = events;
-        fc.builder.stream = stream;
-        fc.builder.share = share;
-        fc.solve.max_rounds = rounds;
-        fc.order = static_cast<int>(key("order"));
-        fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
-        fc.emitter.max_points = static_cast<int>(key("emax"));
-        std::vector<Stage> stages = standard_stages(lamp);
-        frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
-        if (frame->emitter_report.pieces > 0) {
-            std::printf("emitter points: %ld pieces, %ld refined by their pilot, points %ld -> %ld, pilot lattice points %ld; by count p:",
-                        frame->emitter_report.pieces, frame->emitter_report.refined,
-                        frame->emitter_report.points_before, frame->emitter_report.points_after,
-                        frame->emitter_report.pilot_points);
-            for (const auto& e : frame->emitter_report.by_count) {
-                std::printf(" p=%d x%ld", e.first, e.second);
-            }
-            std::printf("\n");
-        }
-        std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
-                    frame->cells().size(), frame->scene().numbering.entry_count, frame->seconds,
-                    frame->solution().rounds, frame->solution().last_change);
-    } else {
-        // Path tracing by the cells: the assembly (the entries the cells are bound to) and the binding the
-        // frame does (a cell with a region and no ray part, or that gives the field part only, has the
-        // framework's table ray part on its entries); no builder runs: nothing is made to be thrown away.
-        assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
-        for (std::size_t c = 0; c < cells.size(); ++c) {
-            UnifiedCell& cell = cells[c];
-            if (cell.geometry.has_region() &&
-                (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY)) {
-                cell.rays = rays_from_field(cell, assembled->cell_entries[c]);
-            }
-        }
-        std::vector<const UnifiedCell*> pointers;
-        for (const UnifiedCell& c : cells) {
-            pointers.push_back(&c);
-        }
-        bare_carrier = std::make_unique<Carrier>(pointers);
-        empty_solution.u.assign(static_cast<std::size_t>(assembled->numbering.unknown_count), Colour{});
-        empty_solution.xu = empty_solution.u;
-        empty_solution.in_field = empty_solution.u;
-        empty_solution.products.resize(cells.size());
-        std::printf("e = 0, read=lines: the lamp side, the builder and the solve are not run (%.1f s)\n",
-                    seconds_since(t0));
-    }
-    const Carrier& carrier = solved ? frame->carrier() : *bare_carrier;
-    const double frame_seconds = seconds_since(t0);
-
-    ReadInputs inputs;
-    inputs.scene = solved ? &frame->scene() : assembled.get();
-    inputs.edge = key("edge") != 0;
-    inputs.patch_split = static_cast<int>(key("patch"));
-    inputs.solution = solved ? &frame->solution() : &empty_solution;
-    if (solved) {
-        for (const SourceCarrier c :
-             frame->products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS)) {
-            inputs.source_in_field.push_back(c == SourceCarrier::FIELD ? 1 : 0);
-        }
-        if (frame->products.has(product::LIGHT_MAPS)) {
-            for (const LampSide::LightMap& l :
-                 frame->products.get<std::vector<LampSide::LightMap>>(product::LIGHT_MAPS)) {
-                inputs.light_maps.push_back({l.cell, &l.map});
-                std::printf("light map of cell %d: by %s, %zu view(s) of %d x %d, %zu lattice cells kept\n", l.cell,
-                            l.map.mode == PencilMode::RASTER ? "raster" : "lines", l.map.pencil.views.size(),
-                            l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].width,
-                            l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].height,
-                            l.map.cells.empty() ? std::size_t(0) : l.map.cells[0].size());
-            }
-        }
-    }
-    ReadOptions options;
-    options.e = e;
-    options.g = g;
-    options.g_direct = gd;
-    options.push = static_cast<int>(key("push"));
-    options.gather = gather_name == "raster" ? GatherMode::RASTER : GatherMode::LINES;
-    options.gather_k = static_cast<int>(key("gk"));
-    options.gather_cells = static_cast<int>(key("gr"));
-    options.nodes = static_cast<int>(key("nodes"));
-    options.max_events = events;
-    options.max_steps = steps;
-    options.stream = stream;
-    options.arrival = arrival == "map"       ? ArrivalMode::MAP
-                      : arrival == "deposit" ? ArrivalMode::DEPOSIT
-                                             : ArrivalMode::CONNECT;
-    options.reconstruct = recon;
-    options.edge = recon_value == 2 ? Reconstruction::EdgeMode::HELD : Reconstruction::EdgeMode::EXTRAPOLATED;
-    options.skip_ray_only = false;
+    // The frame (docs/implementation.md 7): built once from the keys, in place.
+    ReadFrame rf;
+    build_read_frame(rf, name, width, height, rk);
+    const CarryCamera& camera = rf.camera;
+    const bool solved = rf.solved;
+    const std::unique_ptr<FrameResult>& frame = rf.frame;
+    const std::string& effective = rf.effective;
+    const double frame_seconds = rf.frame_seconds;
+    const Carrier& carrier = rf.carrier();
+    const ReadInputs inputs = make_read_inputs(rf, rk, true);
+    const ReadOptions options = make_read_options(rf, rk);
     Reader reader(carrier, inputs, options);
     const std::size_t cell_count = static_cast<std::size_t>(carrier.count());
-    const auto cell_name = [&](std::size_t c) {
-        if (!scene) {
-            return "cell " + std::to_string(c);
-        }
-        return c < region_count ? scene->regions[c].name : std::string("empty space");
-    };    if (solved && key("diag") != 0 && frame->products.has(product::KEPT_RELATION)) {
+    const auto cell_name = [&](std::size_t c) { return rf.cell_name(c); };
+    if (solved && key("diag") != 0 && frame->products.has(product::KEPT_RELATION)) {
         // Where the light that lands as a row on a private unknown of a cell comes from the relation G
         // (formulation 9.1: field light that a cell's answer keeps on lines, then written in a row), by
         // cell: its flux, against the flux the cell's private unknowns leave.
@@ -587,7 +176,7 @@ int main(int argc, char** argv) {
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
     long long camera_raster_points = 0;
-    t0 = Clock::now();
+    auto t0 = Clock::now();
     reader.build_gather(camera);
     ReadStats stats;
     long lines = 0, repeated = 0;
