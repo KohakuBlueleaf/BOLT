@@ -265,19 +265,6 @@ namespace bolt {
     // by the one `mode` forces.
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode);
 
-    // The read's maps (6.6, 7.2): the visibility maps of the pencils the READ looks up for the direct
-    // term at a pixel's event. A pencil of a source in the FIELD carrier (an area lamp's bin, a node
-    // of the sky: `SourcePencil::in_field`, or every pencil of a FIELD cell) has no line of the lamp
-    // end; its map is made here, by raster, once, by the rule's lattice size, with the keyed offset.
-    // The pencils the lamp end took (`lamp_maps`, its maps for its own lattices) are kept as made.
-    // The result is in the order the read needs: by cell, and within a cell in the order of its
-    // `source.pencils`, so that the k-th map of a cell is the k-th of its pencils.
-    std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
-                                                    const LampCounts& counts,
-                                                    const std::vector<SourceCarrier>& carriers,
-                                                    std::vector<LampSide::LightMap> lamp_maps,
-                                                    PencilCounts* made);
-
     // The lamp end's ray shares (6.6): by (source cell, stage, global out-entry) the share r of
     // the source's lines that leave by that out-entry after a field-law event at that stage (the
     // stage: how many such exits the line had before). `at` gives it in every setting (NEEDED:
@@ -341,6 +328,19 @@ namespace bolt {
         std::vector<LightMap> light_maps;
         PencilCounts map_counts;
     };
+
+    // The read's maps (6.6, 7.2): the visibility maps of the pencils the READ looks up for the direct
+    // term at a pixel's event. A pencil of a source in the FIELD carrier (an area lamp's bin, a node
+    // of the sky: `SourcePencil::in_field`, or every pencil of a FIELD cell) has no line of the lamp
+    // end; its map is made here, by raster, once, by the rule's lattice size, with the keyed offset.
+    // The pencils the lamp end took (`lamp_maps`, its maps for its own lattices) are kept as made.
+    // The result is in the order the read needs: by cell, and within a cell in the order of its
+    // `source.pencils`, so that the k-th map of a cell is the k-th of its pencils.
+    std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
+                                                    const LampCounts& counts,
+                                                    const std::vector<SourceCarrier>& carriers,
+                                                    std::vector<LampSide::LightMap> lamp_maps,
+                                                    PencilCounts* made);
 
     // The lamp side of `scene` (assembled from the cells the carrier holds, in the same
     // order, and those cells bound to its entries by prepare_operators: the lamp side

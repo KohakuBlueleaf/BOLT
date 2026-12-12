@@ -303,8 +303,8 @@ namespace bolt {
                 }
                 Real volume = 0.0;
                 for (const Vec3& c : corners) {
-                    volume = std::max(volume,
-                                      std::abs(dot(c - p0, cross(p1 - p0, p2 - p0))) / 6.0);
+                    volume = std::max<Real>(volume,
+                                            std::abs(dot(c - p0, cross(p1 - p0, p2 - p0))) / 6.0);
                 }
                 const Real small = std::min(A.scale, B.scale);
                 if (volume > numerics().region_overlap_volume * small * small * small) {
