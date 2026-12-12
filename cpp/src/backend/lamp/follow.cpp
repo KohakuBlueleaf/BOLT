@@ -59,8 +59,12 @@ namespace bolt {
             if (setting != ShareSetting::NEEDED) {
                 return r;
             }
+            // The statistic of a beam is BY CHANNEL (as an event bundle's): a red light on one half of the
+            // piece and a green on the other with equal totals is even in the mean of the channels and a
+            // jump in each; the beam's share is the largest of the three channels'.
             struct Beam {
-                BeamCount count;
+                bool made = false;
+                std::array<BeamCount, 3> count;
                 SubShares measure{};
                 int cell = 0, piece = 0;
             };
@@ -79,7 +83,8 @@ namespace bolt {
                 return h * 0x9E3779B97F4A7C15ULL + static_cast<std::uint64_t>(static_cast<std::uint32_t>(piece));
             };
             struct Pool {
-                BinCount count;
+                bool made = false;
+                std::array<BinCount, 3> count;
                 std::vector<Real> measure;
             };
             std::unordered_map<std::uint64_t, Beam> beams;
@@ -101,23 +106,30 @@ namespace bolt {
                 const Colour w = x.p.weight;
                 const SubCells& cells = *sub[static_cast<std::size_t>(x.p.cell)];
                 Beam& beam = beams[pair_key(beam_key[i], x.in_face, x.out)];
-                if (beam.count.sum == 0.0 && beam.count.square == 0.0) {
+                if (!beam.made) {
+                    beam.made = true;
                     beam.measure = cells.measure(true, x.out_local);
                     beam.cell = x.p.cell;
                     beam.piece = cells.piece_of(true, x.out_local);
                 }
                 const int at = cells.of(true, x.out_local, x.st, x.local_direction);
-                const Real weight = (w.x + w.y + w.z) / 3.0;
-                beam.count.add(at, weight);
                 const std::uint64_t pk = piece_key(beam_key[i], x.in_face, beam.cell, beam.piece);
                 Pool& pool = pieces[pk];
                 const std::array<Real, 2>& sq = sums.at(pk);
                 const PieceGrid& grid = cells.grid(beam.piece, grid_side(sq[0] * sq[0] / sq[1], 1));
-                if (pool.count.bin.empty()) {
-                    pool.count = BinCount(grid.side * grid.side);
+                if (!pool.made) {
+                    pool.made = true;
+                    for (BinCount& c : pool.count) {
+                        c = BinCount(grid.side * grid.side);
+                    }
                     pool.measure = grid.measure;
                 }
-                pool.count.add(grid.cell(Vec2{x.st}), weight);
+                const int grid_at = grid.cell(Vec2{x.st});
+                for (std::size_t ch = 0; ch < 3; ++ch) {
+                    const Real weight = ch == 0 ? w.x : ch == 1 ? w.y : w.z;
+                    beam.count[ch].add(at, weight);
+                    pool.count[ch].add(grid_at, weight);
+                }
             }
             std::unordered_map<std::uint64_t, Real> share;
             share.reserve(beams.size());
@@ -125,9 +137,13 @@ namespace bolt {
                 const int key = static_cast<int>(id >> 40), in_face = static_cast<int>((id >> 32) & 0xFFu),
                           out = static_cast<int>(id & 0xFFFFFFFFULL);
                 const Pool& pool = pieces.at(piece_key(key, in_face, beam.cell, beam.piece));
-                const BeamStat stat = beam_stat(beam.count, beam.measure, pool.count, pool.measure);
-                share[id] = ray_share(setting, true, &stat,
-                                      receiver ? (*receiver)[static_cast<std::size_t>(out)] : 0.0);
+                const Real spread = receiver ? (*receiver)[static_cast<std::size_t>(out)] : 0.0;
+                Real need = 0.0;
+                for (std::size_t ch = 0; ch < 3; ++ch) {
+                    const BeamStat stat = beam_stat(beam.count[ch], beam.measure, pool.count[ch], pool.measure);
+                    need = std::max(need, ray_share(setting, true, &stat, spread));
+                }
+                share[id] = need;
                 if (table) {
                     (*table)[{key, stage, out, in_face}] = share[id];
                 }

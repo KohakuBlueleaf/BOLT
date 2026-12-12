@@ -194,8 +194,12 @@ namespace bolt {
             // Only where the event's response depends on the arriving direction (a glossy lobe, not a
             // diffuse side): the arriving direction in the cell's frame; the event then also counts, ONCE,
             // in one joint (position, direction) class of the piece's 16 sub-cells. false (the default,
-            // and every event of a uniform side): the event is counted by position only. Set by the
-            // cell's declaration, which no cell makes yet.
+            // and every event of a uniform side): the event is counted by position only. NOT SET: the
+            // follower cannot tell a side of squares from a uniform side by the row it receives (both
+            // are rows on the unknowns of one private set whose `group` is 1, and a row carries no
+            // arriving-direction square), and no contract change was made for it: so EVERY event is
+            // recorded by position only. A known limit: events on sides of squares (a box of squares)
+            // are recorded by position only, their direction dependence is not seen by the event's share.
             bool directional = false;
             Vec3 local_direction{};
         };
