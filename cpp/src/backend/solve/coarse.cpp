@@ -104,6 +104,24 @@ namespace bolt {
             return false;
         }
 
+        // The private sets of the scene, every cell's in the order of the numbering, as (first
+        // unknown, count); a set with no unknown is left out. Each is ONE coarse unknown: the
+        // private unknowns of a cell belong to that cell's coarse space.
+        std::vector<std::array<int, 2>> private_sets(const EntryNumbering& num) {
+            std::vector<int> firsts;
+            for (const std::vector<int>& cell : num.private_first) {
+                firsts.insert(firsts.end(), cell.begin(), cell.end());
+            }
+            std::vector<std::array<int, 2>> sets;
+            for (std::size_t i = 0; i < firsts.size(); ++i) {
+                const int end = i + 1 < firsts.size() ? firsts[i + 1] : num.unknown_count;
+                if (end > firsts[i]) {
+                    sets.push_back({firsts[i], end - firsts[i]});
+                }
+            }
+            return sets;
+        }
+
         // The global unknown of an element of a set of a cell.
         int unknown_of(const EntryNumbering& num, std::size_t cell, SetId set, int i) {
             switch (set.kind) {
@@ -157,6 +175,7 @@ namespace bolt {
         for (int b = 1; b < largest; b *= 2) {
             int nc = 0;
             coarse_blocks(scene, b, &nc);
+            nc += static_cast<int>(private_sets(scene.numbering).size());
             const Real factor = static_cast<Real>(nc) * nc * nc / 3.0;
             if (factor <= COARSE_FACTOR_APPLICATIONS * apply_values) {
                 *unknowns = nc;
@@ -164,6 +183,7 @@ namespace bolt {
             }
         }
         coarse_blocks(scene, COARSE_FACE, unknowns);
+        *unknowns += static_cast<int>(private_sets(scene.numbering).size());
         return COARSE_FACE;
     }
 
@@ -177,8 +197,9 @@ namespace bolt {
         has_apply_ = has_apply_block(ops);
         // The blocks of out-pieces, and for each block its out-entries and their shares.
         const std::vector<int> block_of_piece = coarse_blocks(scene, b, &nc_);
-        block_of_entry_.assign(static_cast<std::size_t>(nE), -1);
-        share_of_entry_.assign(static_cast<std::size_t>(nE), 0.0);
+        // By unknown (the out-entries' blocks, then the private sets: see below).
+        block_of_entry_.assign(static_cast<std::size_t>(N), -1);
+        share_of_entry_.assign(static_cast<std::size_t>(N), 0.0);
         entries_.assign(static_cast<std::size_t>(nc_), {});
         std::vector<Real> measure(static_cast<std::size_t>(nc_), 0.0);
         for (int e = 0; e < nE; ++e) {
@@ -198,8 +219,23 @@ namespace bolt {
                     measure[static_cast<std::size_t>(c)];
             }
         }
-        // (R F): the SPARSE rows of F that end on out-entries, summed into their block,
-        // by the source unknown (an in-entry, or a private unknown).
+        // The private unknowns: a cell's private unknowns belong to that cell's coarse space, one
+        // coarse unknown for each private set of a cell (R sums its unknowns, P gives each the same
+        // share 1/count: R P = I). So the paths out-entry -> in-entry -> private unknown ->
+        // out-entry are in A_c, and the correction moves the private values too. The coarse level
+        // is a cost, never a part of the answer: the shares only decide how good the correction is.
+        for (const std::array<int, 2>& set : private_sets(num)) {
+            const int c = nc_++;
+            entries_.emplace_back();
+            for (int i = 0; i < set[1]; ++i) {
+                const int g = set[0] + i;
+                block_of_entry_[static_cast<std::size_t>(g)] = c;
+                share_of_entry_[static_cast<std::size_t>(g)] = 1.0 / static_cast<Real>(set[1]);
+                entries_[static_cast<std::size_t>(c)].push_back(g);
+            }
+        }
+        // (R F): the SPARSE rows of F that end on out-entries or private unknowns, summed into
+        // their coarse unknown, by the source unknown (an in-entry, or a private unknown).
         std::vector<std::vector<RowEntry>> bucket(static_cast<std::size_t>(nc_));
         OpCount products = 0;
         for (std::size_t u = 0; u < ops.parts.size(); ++u) {
@@ -208,41 +244,46 @@ namespace bolt {
             }
             for (const Block& blk : ops.parts[u]->blocks) {
                 if (blk.from.kind == SetKind::PRODUCT || blk.to.kind == SetKind::PRODUCT ||
-                    blk.to.kind != SetKind::OUT) {
+                    blk.to.kind == SetKind::IN) {
                     continue;
                 }
                 if (blk.format() == BlockFormat::APPLY) {
                     continue;
                 }
                 if (relation && relation->chosen(u) && blk.arrival == Arrival::KEPT &&
-                    blk.from.kind == SetKind::IN) {
+                    blk.from.kind == SetKind::IN && blk.to.kind == SetKind::OUT) {
                     continue;  // G stands in its place
                 }
                 // The rows of a block of any stored format: its values as triplets.
                 const SparseBlock s = triplets_of(blk);
                 for (std::size_t k = 0; k < s.vals.size(); ++k) {
-                    const int out = num.out_global[u][static_cast<std::size_t>(s.rows[k])];
+                    const int out = unknown_of(num, u, blk.to, s.rows[k]);
+                    const int row = block_of_entry_[static_cast<std::size_t>(out)];
+                    if (row < 0) {
+                        continue;
+                    }
                     // A chosen cell's exit of its private light: only the share (1 - r) stays the field's.
-                    const Real keep = relation && relation->chosen(u) && blk.from.kind == SetKind::PRIVATE
+                    const Real keep = relation && relation->chosen(u) && blk.from.kind == SetKind::PRIVATE &&
+                                              blk.to.kind == SetKind::OUT
                                           ? relation->scale_of(out)
                                           : Real(1.0);
-                    bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
+                    bucket[static_cast<std::size_t>(row)]
                         .push_back({unknown_of(num, u, blk.from, s.cols[k]), keep * s.vals[k]});
                     products += 1;
                 }
             }
         }
-        // G's rows: each value lands on an out-entry, from an in-entry; a value that lands on a
-        // private unknown ends on no out-entry and is left out, as the blocks to a private set are.
+        // G's rows: each value lands on an out-entry or a private unknown, from an in-entry.
         if (relation) {
             for (int in = 0; in < relation->unknowns; ++in) {
                 for (int k = relation->row_start[static_cast<std::size_t>(in)];
                      k < relation->row_start[static_cast<std::size_t>(in) + 1]; ++k) {
                     const int out = relation->row_out[static_cast<std::size_t>(k)];
-                    if (out >= nE) {
+                    const int row = block_of_entry_[static_cast<std::size_t>(out)];
+                    if (row < 0) {
                         continue;
                     }
-                    bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
+                    bucket[static_cast<std::size_t>(row)]
                         .push_back({in, relation->row_weight[static_cast<std::size_t>(k)]});
                     products += 1;
                 }
@@ -325,17 +366,18 @@ namespace bolt {
         build_count_ = products + static_cast<OpCount>(rt_.size());
         correction_count_ = static_cast<OpCount>(rt_.size()) + static_cast<OpCount>(nc_) * nc_ +
                             static_cast<OpCount>(N);
-        // A_c = I - (R T) P, a channel; (R T)'s out-entry columns times the shares.
+        // A_c = I - (R T) P, a channel; (R T)'s columns (out-entries and private unknowns) times the
+        // shares.
         const std::size_t n2 = static_cast<std::size_t>(nc_) * static_cast<std::size_t>(nc_);
         std::vector<Colour> a_colour(n2);
         for (int c = 0; c < nc_; ++c) {
             for (int a = RT_.start[static_cast<std::size_t>(c)];
                  a < RT_.start[static_cast<std::size_t>(c) + 1]; ++a) {
                 const int o = RT_.cols[static_cast<std::size_t>(a)];
-                if (o >= nE) {
+                const int q = block_of_entry_[static_cast<std::size_t>(o)];
+                if (q < 0) {
                     continue;
                 }
-                const int q = block_of_entry_[static_cast<std::size_t>(o)];
                 a_colour[static_cast<std::size_t>(c) * nc_ + static_cast<std::size_t>(q)] =
                     a_colour[static_cast<std::size_t>(c) * nc_ + static_cast<std::size_t>(q)] +
                     share_of_entry_[static_cast<std::size_t>(o)] * rt_[static_cast<std::size_t>(a)];
@@ -350,6 +392,12 @@ namespace bolt {
                 std::vector<Colour> z(static_cast<std::size_t>(N));
                 for (const int e : entries_[static_cast<std::size_t>(q)]) {
                     const Real s = share_of_entry_[static_cast<std::size_t>(e)];
+                    if (e >= nE) {
+                        // A private unknown of P e_q: X passes it straight through.
+                        z[static_cast<std::size_t>(e)] =
+                            z[static_cast<std::size_t>(e)] + s * Colour{1.0, 1.0, 1.0};
+                        continue;
+                    }
                     for (int k = HT.start[static_cast<std::size_t>(e)];
                          k < HT.start[static_cast<std::size_t>(e) + 1]; ++k) {
                         const std::size_t i = static_cast<std::size_t>(HT.cols[static_cast<std::size_t>(k)]);

@@ -1450,7 +1450,9 @@ entry the true difference is not seen by its neighbours), and nothing in the sol
   scattered by its content, or the lights of several far entries, has what it mixes.
 - **In position, `D_pos`.** The first difference of the solved light: the largest
   `|Lbar_n - Lbar_E|` over the entries `n` of the same direction square in the
-  pieces of the same part that share an edge with `E`'s piece. An edge that is a cut line
+  pieces of the same part AND THE SAME FACE that share an edge with `E`'s piece (a direction square is numbered in
+  its face's own frame: the squares of two faces are never compared by their index, and an edge between two faces
+  gives no difference). An edge that is a cut line
   inside one grid cell (section 3, M2: the planes of the cells that touch the face) is not an edge
   here: across it the light is different light by construction and no piece holds both
   sides, so the jump there says nothing of what `E`'s own mean hides. So the neighbours are
@@ -1517,10 +1519,14 @@ and nothing of what a cell is made of.
   position pieces (a part of a face, `b x b` grid cells), `R`, `P`, `R T = (R F) X` made
   block by block from the blocks of any stored format that end on out-entries (rows summed into their
   block by the source unknown, then an in-entry source times its row of `H`, a private
-  source straight through), `A_c = I - (R T) P` factored. The private unknowns are not
-  coarse unknowns: the correction `P e_c` lies on out-entries and the private unknowns are
-  carried by the fine rounds; the iteration's fixed point is the solution whatever the
-  coarse space. The block size is the rule of 6.1 with one application of `T` counted as the
+  source straight through), `A_c = I - (R T) P` factored. The private unknowns of a cell
+  belong to that cell's coarse space: each private set of a cell is ONE more coarse unknown
+  (`R` sums the set's unknowns, `P` gives each the share `1/count`, `R P = I`), its row of `R F` the sum
+  of the rows of the blocks (and of `G`'s values) that end on the set. So the paths out-entry
+  -> in-entry -> private unknown -> out-entry are in `A_c` and the correction `P e_c` moves the private
+  values too; the shares only decide how good the correction is, the iteration's fixed point is the
+  solution whatever the coarse space. The block size is the rule of 6.1 with the private sets counted
+  in `n_c`, and one application of `T` counted as the
   multiply-adds of the stored blocks (`cost_of`) plus the values of `H` plus the unknowns (an APPLY block's cost
   is the cell's and is not counted).
 - **A block whose rows cannot be read (APPLY).** It has no row to sum, so its part of `R T`
@@ -1569,8 +1575,8 @@ and nothing of what a cell is made of.
   sink, absorbed, cut, lost + the field's absorbed, taken, sunk, lost.
 - **The differences of 6.2 on blocks** (`make_differences(scene, operators, solution)`, once
   after the solve; `d_pos` and `d_dir` by global entry, radiances). An out-entry's `D_pos` is
-  6.2's first difference over its piece's neighbours (the interface's edge-sharing pieces,
-  those in one grid cell left out). An out-entry's `D_dir` is made of the lights of its KEPT columns (the block
+  6.2's first difference over its piece's neighbours (the interface's edge-sharing pieces
+  of the same face, those in one grid cell left out). An out-entry's `D_dir` is made of the lights of its KEPT columns (the block
   attribute of 5.1: each column's light keeps its radiance on its own share of the
   entry) and one light of the rest: a KEPT column `j` sends `F[e,j] in_field_j` to `e`,
   which is the in-entry's radiance `L_j = in_field_j / nu_j` over the measure `sigma =
@@ -1596,7 +1602,7 @@ and nothing of what a cell is made of.
   Lbar_i|`, `Lbar_i` the in-field `in_field_i / nu_i`. Laid light on an entry with no rest
   of measure is in `Lbar_i` and in no light (counted).
 - **Where the specification was silent.** Callbacks are serial; `in_field` includes
-  `laid_in` and `xu` does not; the coarse level skips the private unknowns; a cell with a
+  `laid_in` and `xu` does not; a cell with a
   region and neither `express` nor a ray part is refused (a cell with no operator is a
   block-less `express`).
 
@@ -1878,8 +1884,8 @@ exit), is the cell's own split `R2 = 0` and holds for a cell with no ray part:
 
 the target is ANY unknown of the field (formulation 9.1: a cell's answer writes its row on the
 field's unknowns): that out-entry or that private unknown, as the lamp end's right-hand side takes
-such rows. In the coarse level a value that lands on a private unknown is left out of the
-restriction, as the blocks to a private set are.
+such rows. In the coarse level a value that lands on a private unknown is summed into the row of its
+private set, like the blocks that end on a private set.
 
 with, by in-entry, `kept` (the share that leaves its cell as lines) and `lost` (of that, what never
 lands: absorbed on the way, sent to the sink, cut): `kept` is the row's sum plus `lost`. `G` is made
@@ -1902,8 +1908,8 @@ arrival is that flux over the albedo, as the lamp end's deposit is for the line-
   has no lines to carry, its blocks stay in the bins.
 - **The loop and the coarse level**: the round is `u' = T u + b` with `T = F X`, `F` holding the
   cells' other blocks and `G`; the coarse level is made from the same `T`: the rows of the skipped
-  blocks are left out of `R F`, and the rows of `G` are summed into the blocks of their out-entries
-  like any row, so the plain and the two-level iteration solve one equation. The storage modes act
+  blocks are left out of `R F`, and the rows of `G` are summed into the coarse unknowns of their
+  targets (an out-entry's block, a private unknown's set) like any row, so the plain and the two-level iteration solve one equation. The storage modes act
   on the blocks that stay (the MIXED ones). A cell with private unknowns or callbacks is as before.
 - **The ledger**: of the light a chosen cell's in-entries sent on as lines (`kept x`), what `G` did
   not land (`lost x`) is its own line, `lost_by_lines`; with it the ledger closes. A cell's own

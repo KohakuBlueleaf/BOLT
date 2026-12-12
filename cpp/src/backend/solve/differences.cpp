@@ -58,7 +58,11 @@ namespace bolt {
                 const EntryPiece& pe = e.pieces[p];
                 for (const EntryNeighbour& nb : e.neighbours[p]) {
                     const EntryPiece& pn = e.pieces[static_cast<std::size_t>(nb.piece)];
-                    if (pn.face == pe.face && pn.iu == pe.iu && pn.iv == pe.iv) {
+                    // A direction square is numbered in its own face's frame: square k of a piece
+                    // of another face is not the same direction as square k of e's, so the squares
+                    // are compared within one face only (an edge between two faces is not compared).
+                    // Two pieces in one grid cell are not an edge of the light either.
+                    if (pn.face != pe.face || (pn.iu == pe.iu && pn.iv == pe.iv)) {
                         continue;
                     }
                     rep.first_differences += K2;

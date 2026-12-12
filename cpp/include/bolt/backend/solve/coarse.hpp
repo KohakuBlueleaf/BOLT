@@ -1,7 +1,9 @@
 // The coarse level of the two-level iteration on unified cells (docs/implementation.md
 // 6.1, 6.4): one unknown for every block of out position pieces, R sums an out-entry's
 // value into its block, P gives each entry of a block the share of the block's measure
-// that is its own (R P = I). Made once with the operators: the coarse rows R T,
+// that is its own (R P = I); and one unknown for every private set of a cell (the private
+// unknowns belong to their cell's coarse space), R summing the set's unknowns and P giving
+// each the share 1/count (R P = I). Made once with the operators: the coarse rows R T,
 // T = F X (X puts H u on the in-entries and the private values through), made block by
 // block as (R F) X, and A_c = I - (R T) P, factored dense, a channel.
 //
@@ -29,7 +31,7 @@ namespace bolt {
     std::vector<int> coarse_blocks(const AssembledScene& scene, int b, int* blocks);
 
     // The block size by the counts (6.1): the smallest power of two b for which the
-    // factorisation's count n_c^3 / 3 (a channel) is not above eight applications of T
+    // factorisation's count n_c^3 / 3 (a channel; n_c the blocks and the private sets) is not above eight applications of T
     // (`apply_values`, the values one application touches); COARSE_FACE if none.
     int coarse_block_size(const AssembledScene& scene, Real apply_values, int* unknowns);
 
@@ -68,12 +70,13 @@ namespace bolt {
         bool has_apply_ = false;
         OpCount build_count_ = 0, correction_count_ = 0;
         long apply_passes_ = 0;
-        // By global entry: its coarse block (-1 for an in-entry); by block: its
-        // out-entries and the share of the block's measure each holds.
+        // By global unknown: its coarse unknown (-1 for an in-entry); by coarse unknown: its
+        // out-entries (a block's) or private unknowns (a private set's) and the share of the
+        // block's measure, or 1/count, each holds.
         std::vector<int> block_of_entry_;
         std::vector<Real> share_of_entry_;
         std::vector<std::vector<int>> entries_;
-        // R T: rows blocks, columns unknowns (out-entries and private unknowns).
+        // R T: rows coarse unknowns, columns unknowns (out-entries and private unknowns).
         SparseRows RT_;
         std::vector<Colour> rt_;  // R T's values, beside RT_.cols
         std::vector<Real> lu_[3];

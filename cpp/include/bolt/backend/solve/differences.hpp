@@ -43,9 +43,11 @@ namespace bolt {
     // `u`, `xu` and `in_field`, the assembly and the operators' KEPT blocks.
     //
     // OUT-ENTRIES, D_pos. Lbar_e = u_e / measure. D_pos(e) is the largest |Lbar_n -
-    // Lbar_e| over the entries n of the same direction square in the pieces that share an
-    // edge with e's piece (the assembly's neighbours of the cell) except the pieces in
-    // one grid cell (a cut line inside a grid cell is not an edge of the light).
+    // Lbar_e| over the entries n of the same direction square in the pieces OF THE SAME FACE
+    // that share an edge with e's piece (the assembly's neighbours of the cell) except the pieces
+    // in one grid cell (a cut line inside a grid cell is not an edge of the light). The squares
+    // are numbered in a face's own frame, so those of two faces are never compared by their index;
+    // an edge between two faces gives no difference.
     //
     // OUT-ENTRIES, D_dir. An out-entry is made of one light for each KEPT column j that
     // reaches it and of ONE light for everything else. A KEPT block (arrival KEPT) from
