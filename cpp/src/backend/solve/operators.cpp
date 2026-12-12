@@ -12,6 +12,7 @@
 #include <omp.h>
 #include <limits>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <stdexcept>
 #include <string>
@@ -184,7 +185,9 @@ namespace bolt {
         }
 
         // The landing rule's exits and columns (see prepare_operators).
-        void landing_rule(std::vector<UnifiedCell>& cells, AssembledScene& scene, Operators& ops) {
+        // The carrier and the channels are the frame's (made once, before this); absent, made here.
+        void landing_rule(std::vector<UnifiedCell>& cells, AssembledScene& scene, Operators& ops,
+                          const Carrier* given_carrier, const Channels* given_channels) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             bool any = false;
@@ -206,13 +209,23 @@ namespace bolt {
                     scene.table.G.vals[k] * ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
             }
             // The exits: where each line of a column that can reach fine content lands.
-            std::vector<const UnifiedCell*> pointers;
-            for (const UnifiedCell& c : cells) {
-                pointers.push_back(&c);
+            std::optional<Carrier> own_carrier;
+            std::optional<Channels> own_channels;
+            const Carrier* carrier = given_carrier;
+            if (!carrier) {
+                std::vector<const UnifiedCell*> pointers;
+                for (const UnifiedCell& c : cells) {
+                    pointers.push_back(&c);
+                }
+                own_carrier.emplace(pointers);
+                carrier = &*own_carrier;
             }
-            const Carrier carrier(pointers);
-            const Channels channels(carrier, scene);
-            const Lander landing(carrier, scene, channels);
+            const Channels* channels = given_channels;
+            if (!channels) {
+                own_channels.emplace(*carrier, scene);
+                channels = &*own_channels;
+            }
+            const Lander landing(*carrier, scene, *channels);
             ops.exit_fine.assign(cells.size(), {});
             for (std::size_t u = 0; u < cells.size(); ++u) {
                 const BuiltFieldPart* built = ops.built[u].get();
@@ -515,7 +528,8 @@ namespace bolt {
     }  // namespace
 
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
-                                const FieldBuildCounts& counts, const StorageMode& mode) {
+                                const FieldBuildCounts& counts, const StorageMode& mode,
+                                const Carrier* carrier, const Channels* channels) {
         if (cells.size() != scene.cell_entries.size()) {
             throw std::invalid_argument("prepare_operators: the cells of the assembly");
         }
@@ -619,7 +633,7 @@ namespace bolt {
         // their values); an in-entry with in_fine 1 receives no field; a column with d at rounding
         // has all its light on lines and is booked as `lines`, not as sink.
         if (counts.share == ShareSetting::NEEDED) {
-            landing_rule(cells, scene, ops);
+            landing_rule(cells, scene, ops, carrier, channels);
         }
         shares_and_spreads(ops, scene, counts.share);
         // The second pass: the builder's cells, with the ray shares of their out-entries.

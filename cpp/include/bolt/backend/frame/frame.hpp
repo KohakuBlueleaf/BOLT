@@ -2,8 +2,9 @@
 // cells and the counts to the solved field, with every other operation of the back end a
 // stage that runs once before the loop or once after it.
 //
-//   assemble -> bind (prepare_operators; a cell that gives the field part only gets the
-//   framework's table ray part) -> the carrier of the bound cells
+//   assemble -> the carrier and the channels (once: they need the cells' geometry and
+//   placement and the assembly's entries only) -> bind (prepare_operators, which hands them to
+//   the landing rule; a cell that gives the field part only gets the framework's table ray part)
 //   -> the stages once BEFORE the loop, in the order their needs give
 //   -> THE LOOP (the solve, with the cells' own BEFORE_SOLVE and AFTER_SOLVE callbacks in
 //      the same two places)

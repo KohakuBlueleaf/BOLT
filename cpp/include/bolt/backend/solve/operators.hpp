@@ -19,6 +19,8 @@
 namespace bolt {
 
     struct EntryRelation;  // relation.hpp
+    class Carrier;         // carry/carrier.hpp
+    class Channels;        // channels/channels.hpp
 
     // The field parts of all cells of a scene.
     struct Operators {
@@ -103,9 +105,18 @@ namespace bolt {
     // hold the converted part while the cell keeps its own `field`. LOW_RANK's tolerance
     // is the cost-against-quality knob (storage.hpp); APPLY blocks and private sets'
     // blocks are as the cell gave them.
+    //
+    // The landing rule (under NEEDED, where a cell has fine content) steps lines one
+    // cell-to-cell step with the carrier and the channels of the scene: `carrier` and `channels`,
+    // when given (the frame makes them once, from the cells and the assembly before this call,
+    // and keeps them as its own products), are the ones used; both must be made from these cells
+    // and this scene (the scene object itself: the channels refer to it) and outlive the call.
+    // Absent, the landing rule makes its own for the call (a caller outside the frame).
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
                                 const FieldBuildCounts& counts,
-                                const StorageMode& mode = StorageMode{});
+                                const StorageMode& mode = StorageMode{},
+                                const Carrier* carrier = nullptr,
+                                const Channels* channels = nullptr);
 
     // The storage formats an `apply` takes, as bits of a mask (BlockFormat's order).
     constexpr unsigned FORMAT_SPARSE = 1u, FORMAT_LOW_RANK = 2u, FORMAT_DENSE = 4u,

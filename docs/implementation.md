@@ -1033,7 +1033,10 @@ surface, where both outcomes occur among them (else 0; a mean of lines, its nois
 Light that will meet such content must arrive as a line, and which carrier a LINE's light takes may depend on the
 line itself: so it is asked of each exit line where it lands. After the rule's own `r` (untouched), a line that
 leaves by an out-entry after a field-law event is followed ONE cell-to-cell step by the channels' own step
-(`Lander`), and the `in_fine` of the in-entry it lands on, `f`, says how much of it goes on whole as a ray:
+(`Lander`, made on the frame's own carrier and channels: they need only the cells' geometry and placement and the
+assembly's entries, so the frame makes them ONCE, after the assembly and before the builder, hands them to
+`prepare_operators` and keeps them as its products), and the `in_fine` of the in-entry it lands on, `f`, says how
+much of it goes on whole as a ray:
 `r_line = f + (1 - f) r` (the line's weight is split `f : (1 - f)`: the expectation of the draw "with probability
 `f` the whole line goes on", the same in mean, nothing sampled; for `f = 1` the two are one). The same function in
 the builder's exits (`Operators::exit_fine`, the blocks made with `r_line`), the lamp end's and the relation's

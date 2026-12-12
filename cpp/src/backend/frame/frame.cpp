@@ -217,9 +217,10 @@ namespace bolt {
             costs.push_back(cost);
         }
 
-        // From the bound cells, scene and operators in the registry to the result.
-        void run_from_bound(FrameResult& r, const FrameCounts& counts,
-                            const std::vector<Stage>& stages, const StageOrder& order) {
+        // The carrier and the channels of the cells and the scene in the registry, made ONCE
+        // (the landing rule of prepare_operators and the stages read these), their products; the
+        // channels' row of the cost table is returned (settled).
+        StageCost make_carrier_and_channels(FrameResult& r, const FrameCounts& counts) {
             const std::vector<UnifiedCell>& cells = r.cells();
             std::vector<const UnifiedCell*> pointers;
             for (const UnifiedCell& c : cells) {
@@ -246,7 +247,19 @@ namespace bolt {
                         std::to_string(b.listed) + "; pieces " + std::to_string(b.pieces) +
                         ", candidates " + std::to_string(b.candidates);
             settle_cost(made);
-            r.costs.push_back(made);
+            return made;
+        }
+
+        // From the bound cells, scene and operators in the registry to the result.
+        void run_from_bound(FrameResult& r, const FrameCounts& counts,
+                            const std::vector<Stage>& stages, const StageOrder& order) {
+            const std::vector<UnifiedCell>& cells = r.cells();
+            // The carrier and the channels are made before the builder by run_frame (the landing
+            // rule uses them); a caller that binds the cells itself has none yet.
+            if (!r.products.has(product::CARRIER)) {
+                r.costs.push_back(make_carrier_and_channels(r, counts));
+            }
+            const Carrier& carrier = r.products.get<Carrier>(product::CARRIER);
             // The cells whose unmixed light goes by lines (the empty space never).
             std::vector<char> chosen(cells.size(), 0);
             for (std::size_t c = 0; c < cells.size(); ++c) {
@@ -449,13 +462,21 @@ namespace bolt {
             counts.on_begin("assembly");
         }
         auto t0 = Clock::now();
-        AssembledScene scene = assemble(bound, counts.handover_m, counts.table_s, counts.table_c);
+        // The scene is the registry's from here on (the channels refer to it, and it must not move).
+        AssembledScene& scene = r.products.make<AssembledScene>(
+            product::SCENE, assemble(bound, counts.handover_m, counts.table_s, counts.table_c), "frame");
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
+        // The carrier and the channels need the cells' geometry and placement and the assembly's
+        // entries only: made ONCE here, before the builder, which hands them to the landing rule,
+        // and kept as the frame's products. Their row follows the builder's (the order of the table).
+        const StageCost channels_row = make_carrier_and_channels(r, counts);
         if (counts.on_begin) {
             counts.on_begin("builder");
         }
         t0 = Clock::now();
-        Operators ops = prepare_operators(bound, scene, counts.builder, counts.storage);
+        Operators ops = prepare_operators(bound, scene, counts.builder, counts.storage,
+                                          &r.products.get<Carrier>(product::CARRIER),
+                                          &r.products.get<Channels>(product::CHANNELS));
         for (std::size_t c = 0; c < bound.size(); ++c) {
             UnifiedCell& cell = bound[c];
             // A cell with a field part and no ray part, or that gives the field part
@@ -466,8 +487,8 @@ namespace bolt {
             }
         }
         r.costs.push_back(builder_row(ops, seconds_since(t0)));
+        r.costs.push_back(channels_row);
         r.emitter_report = refine_emitter_points(bound, counts.emitter);
-        r.products.make<AssembledScene>(product::SCENE, std::move(scene), "frame");
         r.products.make<Operators>(product::OPERATORS, std::move(ops), "frame");
         run_from_bound(r, counts, stages, order);
         r.seconds = seconds_since(t_all);
