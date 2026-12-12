@@ -121,11 +121,11 @@ int main(int argc, char** argv) {
     const std::string read = word("read", "lookup");
     const std::string arrival = word("arrival", "map");
     const std::string cammap = word("cammap", "raster");
-    const std::string share_name = word("share", "field");
+    const std::string share_name = word("share", "needed");
     if ((read != "lookup" && read != "lines") ||
         (arrival != "map" && arrival != "deposit" && arrival != "connect") ||
         (cammap != "raster" && cammap != "lines") ||
-        (share_name != "rays" && share_name != "field")) {
+        (share_name != "rays" && share_name != "field" && share_name != "needed")) {
         std::fprintf(stderr, "read is lookup or lines; arrival map, deposit or connect; cammap "
                              "raster or lines; share field or rays\n");
         return 2;
