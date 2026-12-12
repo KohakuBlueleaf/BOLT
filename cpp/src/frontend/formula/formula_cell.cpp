@@ -373,9 +373,22 @@ namespace bolt {
                     }
                 }
             }
+            // A walk that uses the rows: the line goes on with the weight e^(-sigma_t L) of the
+            // passage, no draw (its collided part is the row); a walk by lines alone is given the
+            // collisions by lines (the answer below) and its lines go on with the weight they had.
+            const Real passage = line.rows ? through : 1.0;
+            if (a.kind == Answer::Kind::PASS) {
+                a.weight = passage * a.weight;
+            } else if (a.kind == Answer::Kind::EMIT) {
+                a.radiance = passage * a.radiance;
+            }
             if (a.kind != Answer::Kind::EVENT) {
                 return a;
             }
+            if (a.value) {
+                a.value = passage * *a.value;
+            }
+            a.handle.carried = passage;
             const Colour carried = through * line.weight;
             const int piece = static_cast<int>(a.visibility.key);
             const Piece& pc = st.pieces[static_cast<std::size_t>(piece)];
@@ -441,14 +454,15 @@ namespace bolt {
             }
             return a;
         };
-        // The lines of the medium's collisions (9.5, the line form of the collided part): a line
-        // that flies in the medium collides where its free flight, drawn for the line's own key
-        // with the exact density sigma_t e^(-sigma_t t), ends before the line's first meeting;
-        // the collision is then the line's event (a handle that holds the point and the
-        // direction), with the one line the phase function draws (weight: the albedo). A line
-        // that meets its surface or leaves first goes on with the weight it had (the weights
-        // of a line drawn this way are in expectation the collided part and e^(-sigma_t L)
-        // of (VOL); the rows above are those expectations, written in either case).
+        // The lines of the medium's collisions (9.5, the line form of the collided part), for a
+        // walk by lines alone (`Line::rows` false; a walk that uses the rows is answered with no
+        // draw above): a line that flies in the medium collides where its free flight, drawn for
+        // the line's own key with the exact density sigma_t e^(-sigma_t t), ends before the line's
+        // first meeting; the collision is then the line's event (a handle that holds the point
+        // and the direction), with the one line the phase function draws (weight: the albedo). A
+        // line that meets its surface or leaves first goes on with the weight it had (the
+        // weights of a line drawn this way are in expectation the collided part and e^(-sigma_t
+        // L) of (VOL)).
         const Real sigma_medium = medium != nullptr ? medium->extinction : 0.0;
         cell.rays.answer = [state, inner, sigma_medium](const Line& given, Receiver& row) {
             Line line = given;
@@ -456,7 +470,7 @@ namespace bolt {
                 line.start = Line::Start::INSIDE;
             }
             Answer a = inner(line, row);
-            if (!(sigma_medium > 0.0) || !state->patches) {
+            if (line.rows || !(sigma_medium > 0.0) || !state->patches) {
                 return a;
             }
             const Vec3 start =
@@ -498,13 +512,15 @@ namespace bolt {
             }
             const detail::LawSplit split = detail::split_law(base, h, n);
             if (i < static_cast<int>(split.branches.size())) {
-                return base.line(h, split.branches[static_cast<std::size_t>(i)], u);
+                LineDraw d = base.line(h, split.branches[static_cast<std::size_t>(i)], u);
+                d.weight = h.carried * d.weight;
+                return d;
             }
             const int nd = static_cast<int>(split.density.size());
             const Real x = u.x * nd;
             const int t = std::min(nd - 1, static_cast<int>(x));
             LineDraw d = base.line(h, split.density[static_cast<std::size_t>(t)], {x - t, u.y});
-            d.weight = static_cast<Real>(nd) * d.weight;
+            d.weight = (h.carried * static_cast<Real>(nd)) * d.weight;
             return d;
         };
 
