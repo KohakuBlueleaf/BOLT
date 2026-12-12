@@ -200,6 +200,17 @@ namespace bolt {
         LineSegment leaving;
     };
 
+    // One of the leaving lines of a private unknown (RayPart::leaving): where it starts (a
+    // point of the unknown's support, cell frame), its unit direction, its weight per unit of
+    // the unknown, and the record with which the cell answers it as a LEAVE line from that
+    // point (Line::Start::LEAVE with this handle and origin).
+    struct LeavingDraw {
+        Vec3 origin{};
+        Vec3 direction{};
+        Colour weight{};
+        Handle handle;
+    };
+
     struct RayPart {
         // The line's first event (or its leaving the cell, or its end), the row of an
         // event written to the receiver.
@@ -214,6 +225,16 @@ namespace bolt {
         // and the cell takes only what its own content does to the part of it that lies
         // in the cell.
         std::function<Colour(const LineSegment&)> transmit;
+        // FIELD IN, RAYS OUT (the definition: every exit of a cell is field and rays at once):
+        // the i-th of n leaving lines of a private unknown (u two numbers in [0, 1)): the light
+        // that unknown holds (a patch side's leaving light, a medium box's scattered light),
+        // started as lines of the cell's own measure, the measure its tables were made with:
+        // the n weights sum to what one unit of the unknown sends out, a channel each (its
+        // column of the cell's tables: arriving states, out-entries and sink together). The
+        // back end follows such a line as any LEAVE line; the part that leaves the cell is the
+        // ray form of the unknown's exit. A cell that has private unknowns and leaves this
+        // empty exits by its tables alone (field out only): legal, and said in its declaration.
+        std::function<LeavingDraw(const Unknown& unknown, int i, int n, Vec2 u)> leaving;
 
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.
         bool present() const { return static_cast<bool>(answer); }
