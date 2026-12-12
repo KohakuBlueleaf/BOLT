@@ -15,7 +15,7 @@ namespace bolt {
 
     using Real = BOLT_REAL;
 
-    // The two types of a stored file's records (earlier/read/reference_store.hpp): the
+    // The two types of a stored file's records (pathtracer/reference_store.hpp): the
     // file's bytes are the same under both builds, so its reals have a type of their own.
     using StoredReal = float;
     using StoredWide = double;

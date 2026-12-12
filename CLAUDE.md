@@ -34,9 +34,9 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   `apps/<path>/NAME.cpp`. `core`, `geometry`, `io`, `material`, `scene` are the shared
   base; `unified` is the boundary type; `frontend/<kind>/` a kind of cell each, producing
   unified cells; `backend/<stage>/` the stages from unified cells to pixels, including
-  nothing of `frontend/`, `scene/`, `material/` or `earlier/` (`backend_includes`);
-  `earlier/` what remains of the earlier chain: the reference path tracer and its stored
-  reference of a scene (`earlier/read`), to be given a module of its own.
+  nothing of `frontend/`, `scene/`, `material/` or `pathtracer/` (`backend_includes`);
+  `pathtracer/` the reference path tracer and its stored reference of a scene: a module beside the front end
+  and the back end, belonging to neither.
 - One responsibility a module; a folder holds about a dozen files at most. A file holds one
   scoped thing and its name says what; content that should be separate is not coupled in
   one file; there is no cap on a file's size. One cell, one check, one program a file.

@@ -68,7 +68,7 @@ From `../CLAUDE.md` and `../cpp/README.md`:
   the build by its folder.
 - `backend/<stage>/` is a stage from unified cells to pixels; it includes `core`, `geometry`, `io`,
   `unified` and other back-end folders only, and nothing of `frontend/`, `scene/`, `material/` or
-  `earlier/` (the check `backend_includes` tests it, transitively). A stage outside the front end never
+  `pathtracer/` (the check `backend_includes` tests it, transitively). A stage outside the front end never
   tests a primitive or reads a material: it asks the cell.
 - One responsibility a module; a folder holds about a dozen files at most; a file holds one scoped thing
   and its name says what; one cell, one check, one program a file.

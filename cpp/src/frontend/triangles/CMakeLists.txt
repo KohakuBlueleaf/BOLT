@@ -12,7 +12,7 @@ bolt_app(frontend/triangles render_scene bolt_frontend_triangles bolt_backend_re
          bolt_io)
 
 bolt_check(frontend/triangles unified_kind bolt_frontend_triangles bolt_backend_read
-           bolt_backend_assembly bolt_backend_carry bolt_backend_solve bolt_earlier_read)
+           bolt_backend_assembly bolt_backend_carry bolt_backend_solve bolt_pathtracer)
 
 bolt_app(frontend/triangles legal_scene bolt_frontend_triangles bolt_backend_assembly
          bolt_unified)

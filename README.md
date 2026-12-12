@@ -140,7 +140,7 @@ What the tree holds, as it stands:
   channels, solve, lamp, read, with the frame that runs them and the pencil of regular lines.
 - Both real types are built from the same source: every program is built for double precision
   (`fp64`) and single precision (`fp32`), and the user picks one at start-up.
-- `cpp/src/earlier/` holds the reference path tracer and its stored reference of a scene: the
+- `cpp/src/pathtracer/` holds the reference path tracer and its stored reference of a scene: the
   reference that several programs and checks hold the new chain against.
 
 What does not work, and what is left, is in [`docs/limits.md`](docs/limits.md).

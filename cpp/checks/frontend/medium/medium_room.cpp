@@ -1,6 +1,6 @@
 // Check: the medium kind of cell in the room under the lamp (docs/implementation.md 13).
 // The rays-only walk of the room with the medium cell (the hand-written room with the
-// kind in place of the block of fog) against the earlier path tracer's picture of the
+// kind in place of the block of fog) against the reference path tracer's picture of the
 // scene fog with the same medium, by blocks of 8 x 8 pixels in standard errors (a
 // pixel's three channels are one sample): the mean of the picture within 4 and every
 // block within 5 standard errors, on a thin (optical depth 0.2 across the block), the
@@ -26,7 +26,7 @@
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/core/numerics.hpp"
-#include "bolt/earlier/read/control.hpp"
+#include "bolt/pathtracer/control.hpp"
 #include "common/fog_room.hpp"
 
 using namespace bolt;

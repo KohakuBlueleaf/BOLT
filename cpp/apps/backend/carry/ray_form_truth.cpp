@@ -5,10 +5,10 @@
 //      light particles from the cells' sources followed by the WHOLE ray form of the
 //      unified cells, counted at the entries they cross (before + after = all the light
 //      that crosses an entry).
-//  (2) WITH NO CELL: the earlier chain's particles (earlier/read/particles: traced on
+//  (2) WITH NO CELL: the path tracer's particles (pathtracer/particles: traced on
 //      the Scene's own triangles and materials, counted where they cross the regions'
 //      faces), used as a comparison only. They are not traced here: the reference of the
-//      scene is read from its store (earlier/read/reference_store, made once by
+//      scene is read from its store (pathtracer/reference_store, made once by
 //      reference_store SCENE OUT).
 // Both are reported by FACE and DIRECTION (the flux entering and leaving a region by a
 // face), and, for a scene of the triangle kind, by PIECE and by ENTRY: the cell-free
@@ -56,9 +56,9 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
-#include "bolt/earlier/read/particles.hpp"
-#include "bolt/earlier/read/reference_scene.hpp"
-#include "bolt/earlier/read/reference_store.hpp"
+#include "bolt/pathtracer/particles.hpp"
+#include "bolt/pathtracer/reference_scene.hpp"
+#include "bolt/pathtracer/reference_store.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"

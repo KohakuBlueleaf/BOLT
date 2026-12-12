@@ -1,6 +1,6 @@
 // The room of the hand-written arrangements with a block of fog of the medium kind in it
 // (a medium box [1.25, 2.75] x [0, 1.5] x [1.75, 3.25] under the lamp), and the scene of
-// the earlier path tracer with the same medium: what the medium kind's pictures are held
+// the reference path tracer with the same medium: what the medium kind's pictures are held
 // against. Shared by the check and the programs of frontend/medium.
 #pragma once
 
@@ -69,7 +69,7 @@ namespace fog_room {
         return out;
     }
 
-    // The scene fog of the earlier path tracer with the same medium.
+    // The scene fog of the reference path tracer with the same medium.
     inline Scene scene(const Fog& fog, int width, int height, bool with_fog = true) {
         if (!with_fog) {
             return scene_by_name("room", width, height);

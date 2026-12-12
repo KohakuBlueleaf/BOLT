@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
-#include "bolt/earlier/read/control.hpp"
-#include "bolt/earlier/read/world.hpp"
+#include "bolt/pathtracer/control.hpp"
+#include "bolt/pathtracer/world.hpp"
 #include "bolt/frontend/triangles/guard.hpp"
 #include "bolt/frontend/triangles/make_cells.hpp"
 #include "bolt/core/numerics.hpp"

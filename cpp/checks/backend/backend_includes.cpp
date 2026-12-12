@@ -1,6 +1,6 @@
 // Check (docs/implementation.md 5, the back end): the back end reads nothing of the front
 // end. No source file of include/bolt/backend/, src/backend/ or unified/ (include/ and
-// src/) includes a header of frontend/, scene/, material/ or earlier/, directly or
+// src/) includes a header of frontend/, scene/, material/ or pathtracer/, directly or
 // through the headers it includes.
 #include <cstdio>
 #include <filesystem>
@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     const fs::path root = BOLT_SOURCE_DIR;
     const std::regex quoted("^\\s*#\\s*include\\s*\"(bolt/[^\"]+)\"");
     const char* forbidden[] = {"bolt/frontend/", "bolt/scene/", "bolt/material/",
-                               "bolt/earlier/"};
+                               "bolt/pathtracer/"};
     long files = 0, reached = 0, faults = 0;
     std::vector<fs::path> todo;
     for (const char* folder : {"include/bolt/backend", "src/backend", "include/bolt/unified",
@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
     }
     const bool ok = files > 0 && faults == 0;
     std::printf("files of backend/ and unified/: %ld, includes followed: %ld, reaching "
-                "frontend/, scene/, material/ or earlier/: %ld  %s\n",
+                "frontend/, scene/, material/ or pathtracer/: %ld  %s\n",
                 files, reached, faults, ok ? "ok" : "FAIL");
     return ok ? 0 : 1;
 }

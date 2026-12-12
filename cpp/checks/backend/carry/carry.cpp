@@ -39,8 +39,8 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/handmade/box.hpp"
 #include "bolt/io/npy.hpp"
-#include "bolt/earlier/read/control.hpp"
-#include "bolt/earlier/read/world.hpp"
+#include "bolt/pathtracer/control.hpp"
+#include "bolt/pathtracer/world.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;

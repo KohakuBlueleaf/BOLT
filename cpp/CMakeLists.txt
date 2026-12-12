@@ -44,7 +44,7 @@ foreach(area
         backend/solve backend/lamp backend/read backend/frame   # the back end
         backend/pencil                            # a pencil of lines and its map
         backend                                   # the checks of the whole back end
-        earlier/read)                             # the reference path tracer and its store
+        pathtracer)                               # the reference path tracer and its store
     if(EXISTS ${BOLT_ROOT}/src/${area}/CMakeLists.txt)
         include(src/${area}/CMakeLists.txt)
     endif()

@@ -1,6 +1,6 @@
 // The medium kind of cell in the room under the lamp, against its references
 // (docs/implementation.md 13): the rays-only picture of the arrangement (the room of the
-// hand-written cells with a medium cell in place of the box of fog) against the earlier
+// hand-written cells with a medium cell in place of the box of fog) against the reference
 // path tracer's picture of the scene fog with the same medium, by blocks with standard
 // errors; with g = 0 also against the hand-written scattering box's picture (the same
 // law: within noise); and through the back end's frame (assembly, builder, lamp end,
@@ -32,7 +32,7 @@
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/core/numerics.hpp"
-#include "bolt/earlier/read/control.hpp"
+#include "bolt/pathtracer/control.hpp"
 #include "bolt/io/npy.hpp"
 #include "common/fog_room.hpp"
 
@@ -221,7 +221,7 @@ static int run(int argc, char** argv) {
     std::printf("rays-only walk of the medium kind: %.1f s\n", seconds_since(t0));
     write_picture(base + "_carry", w, h, rays.mean);
 
-    // The earlier path tracer's picture of the same scene.
+    // The reference path tracer's picture of the same scene.
     t0 = std::chrono::steady_clock::now();
     const Scene scene = fog_room::scene(fog, w, h, with_fog);
     const Rendering control = render(ControlTracer(scene), scene.camera, truth_samples);

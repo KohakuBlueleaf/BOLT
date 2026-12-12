@@ -32,7 +32,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
-#include "bolt/earlier/read/control.hpp"
+#include "bolt/pathtracer/control.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/unified/legal.hpp"

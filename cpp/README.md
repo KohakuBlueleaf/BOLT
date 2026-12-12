@@ -24,21 +24,18 @@ cell; the back end sees only unified cells and never includes the front end (che
 `backend_includes`). The shared base under both is `core`, `geometry`, `io`, `material` and
 `scene`.
 
-`earlier/read` is the reference path tracer and its stored reference of a scene: the control (path
+`pathtracer` is the reference path tracer and its stored reference of a scene: the control (path
 tracing over all surfaces), the traced estimator through the cells, the light particles and their
 count by entry, the stored reference and the caustic's truth. It is the truth the new chain is held
-against. Nothing in `src/` or `include/` outside `earlier/` includes it, and no library of the new
-chain links it. What uses it, from outside `earlier/`:
+against. Nothing in `src/` or `include/` outside `pathtracer/` includes it, and no library of the new
+chain links it. What uses it, from outside `pathtracer/`:
 
 - the programs `reference_variants` and `ray_form_truth` (area `backend/carry`) and `fog_kind`
   (area `frontend/medium`), and the checks `carry`, `unified_kind` and `medium_room`: they take
-  their pictures and tallies from the path tracer (`earlier/read/control.hpp`, `world.hpp`,
+  their pictures and tallies from the path tracer (`pathtracer/control.hpp`, `world.hpp`,
   `estimator.hpp`) and from the stored reference of a scene (`particles.hpp`,
   `reference_scene.hpp`, `reference_store.hpp`);
-- the check `numerics` (`checks/core/numerics.cpp`) names files of `earlier/` by path.
-
-The folder is to be given a module of its own; the older chain beside it (a cell's field form, the
-two linear systems and the field read) has been removed from the tree.
+- the check `numerics` (`checks/core/numerics.cpp`) names files of `pathtracer/` by path.
 
 ### Folders
 
@@ -72,7 +69,7 @@ line says what the folder holds, from its headers.
 | `backend/read` | the read of the solved field to pixels: the reader, the camera as a pencil, the gather, the direct light by connection and by the lamps' maps, the reconstruction, the boundary rule between field and rays, the comparison of two pictures |
 | `backend/frame` | the back end's frame and its one entry: unified cells to the solved field, each other operation a stage once before or once after the loop; the registry of named products, the cost by stage, the deferred correction |
 | `backend/pencil` | a pencil of regular lines (the camera's, a light's) and its visibility map, by lines and by raster of the lent triangles, and the look-up in it |
-| `earlier/read` | the reference path tracer: the control (path tracing over all surfaces), the traced estimator through the cells, the light particles and their count by entry, the stored reference of a scene, the caustic's truth |
+| `pathtracer` | the reference path tracer: the control (path tracing over all surfaces), the traced estimator through the cells, the light particles and their count by entry, the stored reference of a scene, the caustic's truth |
 | `apps/common` | what the programs share: the launcher (`--dtype`); the read programs' keys (`read_keys.hpp`: the key table, the parsing and the refusals) and frame (`read_frame.hpp`: the scene cut into cells, solved once, the read's inputs and options); the toy scenes' expected lines (`toy_expected.hpp`); the stage log (`progress.hpp`); the `cam=` key (`camera_key.hpp`) |
 
 A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
@@ -92,8 +89,8 @@ of areas in `CMakeLists.txt`.
 Every program is registered by `bolt_app` in its area's build list. A program is built for both
 real types (see Build and run) and writes under `cpp/out/`. The table is ordered by the chain:
 the base, the front end's kinds, the back end's stages, then the reference path tracer. The last column
-marks the programs of `earlier/read` (`earlier`) and those outside `earlier/` that use it
-(`uses earlier`). The usage is the line the program prints when it is given the wrong arguments;
+marks the programs outside `pathtracer/` that use it
+(`uses pathtracer`). The usage is the line the program prints when it is given the wrong arguments;
 `%s` is the program's name. The programs that take `key=value` pairs and name a "key table"
 share the keys of `apps/common/read_keys.hpp` (below).
 
@@ -106,14 +103,14 @@ share the keys of `apps/common/read_keys.hpp` (below).
 | `render_analytic` | `frontend/analytic` | the whole chain on a hand-made room whose cells are replaced by the analytic kind, read at three boundaries, each against the rays-only picture of the hand-made room | `ROOM WIDTH HEIGHT [key=value ...]` | |
 | `render_emitter` | `frontend/emitter` | the whole chain on a floor or a room under an emitter box (surface or volume), each read against the rays-only truth | `LAYOUT KIND WIDTH HEIGHT [key=value ...]` | |
 | `render_sources` | `frontend/empty` | the whole chain on an arrangement under the empty space's sources (point, spot, directional, constant, map, sky), each read against the rays-only truth | `LAYOUT SOURCES WIDTH HEIGHT [key=value ...]` | |
-| `fog_kind` | `frontend/medium` | the medium kind of cell in the room under the lamp against its references (the earlier path tracer's picture of the scene `fog`, the hand-written scattering box), through the frame and the read | `WIDTH HEIGHT SAMPLES [key=value ...]` | uses earlier |
+| `fog_kind` | `frontend/medium` | the medium kind of cell in the room under the lamp against its references (the reference path tracer's picture of the scene `fog`, the hand-written scattering box), through the frame and the read | `WIDTH HEIGHT SAMPLES [key=value ...]` | uses pathtracer |
 | `render_table` | `frontend/table` | the table kind in a scene: the hand-made room's floor tabulated on its own bins into a table cell, the whole chain on that room and beside it on the hand-made room | `WIDTH HEIGHT [table_only] [key=value ...]` | |
 | `interface_dump` | `backend/interface` | the scene's interface (faces, parts, pieces, entries, the hand-over) written to files | `interface_dump SCENE n K [m] [OUT]` | |
 | `empty_table` | `backend/empty` | the empty space's table by geometry, from the interface's files alone, written to files | `empty_table SCENE n K [OUT [s [c]]]` | |
 | `trace_handmade` | `backend/carry` | the rays-only walk on a hand-written arrangement: every operator followed by lines alone, the truth the other stages are held to | `NAME WIDTH HEIGHT SAMPLES [N K]` | |
 | `arrangement_legal` | `backend/carry` | the legality of every cell of a hand-written arrangement, as the arrangement gives them, on their own entries | `NAME` | |
-| `ray_form_truth` | `backend/carry` | the cells' ray form against cell-free particles, by face, no camera and no read (the cell-free side is read from a stored reference) | `SCENE [key=value ...]` | uses earlier |
-| `reference_variants` | `backend/carry` | the path tracer's own picture of the scenes the hand-written arrangements are held to (a program that knows nothing of unified cells) | `NAME WIDTH HEIGHT SAMPLES` | uses earlier |
+| `ray_form_truth` | `backend/carry` | the cells' ray form against cell-free particles, by face, no camera and no read (the cell-free side is read from a stored reference) | `SCENE [key=value ...]` | uses pathtracer |
+| `reference_variants` | `backend/carry` | the path tracer's own picture of the scenes the hand-written arrangements are held to (a program that knows nothing of unified cells) | `NAME WIDTH HEIGHT SAMPLES` | uses pathtracer |
 | `solve_truth` | `backend/lamp` | the solve against lamp particles on a scene, with no read-out: one table of rows, each independent of the others | `SCENE [key=value ...]` | |
 | `pencil_camera` | `backend/pencil` | use (a): the map of a scene from its camera by both realisations (by lines, by raster), the comparison and the counts | `SCENE WIDTH HEIGHT [glass=1] [tag=NAME]` | |
 | `pencil_light` | `backend/pencil` | use (b): a point light's, a spot's or a directional light's pencil, and the lit-or-shadowed picture at the camera's first hits by the map's look-up against the general path | `SCENE WIDTH HEIGHT [light=point\|spot\|directional] [size=N] [pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]` | |
@@ -124,14 +121,14 @@ share the keys of `apps/common/read_keys.hpp` (below).
 | `read_combine` | `backend/read` | the batches of a reference read made apart (`read_scene batch=B read=lines`) averaged into one reference with its standard error by pixel | `WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]` | |
 | `read_stats` | `backend/read` | the statistics of one configuration: R runs of `read_scene` with different `batch=` against the reference's batches, read by pixel | `WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]` | |
 | `read_table` | `backend/read` | error against cost beside path tracing: for a list of pictures with their cost files, the error against the reference split by scale | `WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...` | |
-| `render_control` | `earlier/read` | the control: path tracing over one list of all surfaces; SCENE is any name or a glTF path, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera, and `--batch=BASE --first-sample=N` writes a batch (`BASE.npy`, `BASE_sumsq.npy`, `BASE_samples.txt`) that `read_combine` adds up with the others into a reference | `[--numerics=FILE] [--progress=SECONDS] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1]` | earlier |
-| `render_traced` | `earlier/read` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
-| `control_segments` | `earlier/read` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line; takes `cam=` as `render_control` does | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
-| `stage_times` | `earlier/read` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
-| `render_reference` | `earlier/read` | the reference picture: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
-| `render_reference_caustic` | `earlier/read` | the reference with the caustic's truth: the traced estimator without the family seen directly, plus that family by light tracing | `[--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES PARTICLES` | earlier |
-| `rough_entry_truth` | `earlier/read` | a third count of the flux by entry (the adjoint count, by the path tracer's own estimate) and the weights of the rough law's draw | `rough_entry_truth SCENE [key=value ...]` | earlier |
-| `reference_store` | `earlier/read` | makes the reference of a scene once: the cell-free particles' crossings of every region face, written to a store that the other programs read | `[--numerics=FILE] SCENE OUT [particles=N] [batches=B] [first=F]` | earlier |
+| `render_control` | `pathtracer` | the control: path tracing over one list of all surfaces; SCENE is any name or a glTF path, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera, and `--batch=BASE --first-sample=N` writes a batch (`BASE.npy`, `BASE_sumsq.npy`, `BASE_samples.txt`) that `read_combine` adds up with the others into a reference | `[--numerics=FILE] [--progress=SECONDS] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1]` | |
+| `render_traced` | `pathtracer` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES` | |
+| `control_segments` | `pathtracer` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line; takes `cam=` as `render_control` does | `SCENE WIDTH HEIGHT SAMPLES` | |
+| `stage_times` | `pathtracer` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES` | |
+| `render_reference` | `pathtracer` | the reference picture: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES` | |
+| `render_reference_caustic` | `pathtracer` | the reference with the caustic's truth: the traced estimator without the family seen directly, plus that family by light tracing | `[--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES PARTICLES` | |
+| `rough_entry_truth` | `pathtracer` | a third count of the flux by entry (the adjoint count, by the path tracer's own estimate) and the weights of the rough law's draw | `rough_entry_truth SCENE [key=value ...]` | |
+| `reference_store` | `pathtracer` | makes the reference of a scene once: the cell-free particles' crossings of every region face, written to a store that the other programs read | `[--numerics=FILE] SCENE OUT [particles=N] [batches=B] [first=F]` | |
 
 ## Build and run
 

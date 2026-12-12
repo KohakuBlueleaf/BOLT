@@ -2811,7 +2811,7 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   is the surface's own).
 - **The reference of a scene is made once and read.** The cell-free particles of a scene are
   traced once (`reference_store SCENE OUT`) and every crossing of a region's face is written to a
-  file (`earlier/read/reference_store`): the point on the face in the face's own axes, the
+  file (`pathtracer/reference_store`): the point on the face in the face's own axes, the
   direction, the flux by channel, the ordinal among its particle's crossings, the region, the
   face and the flags (into, scattered, environment, born here), 40 bytes in 32-bit reals, a
   particle's crossings one after another; a header holds the scene's name and a digest of its

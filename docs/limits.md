@@ -47,8 +47,6 @@ material on a primitive without texture coordinates, a file with no regions file
   `read_bench`, time measurements and printed counts, the diagnostics of the formula kind), and a number of
   small thresholds are written as literals in the code instead of as named members. They are known and listed
   for repair.
-- **Reference path tracer.** It lives in `cpp/src/earlier/` (its name is that of the chain it was written
-  beside); it is to be given a module of its own.
 
 ## Directions
 
