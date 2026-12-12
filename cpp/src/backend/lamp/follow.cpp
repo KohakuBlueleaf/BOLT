@@ -703,7 +703,9 @@ namespace bolt {
         }  // namespace
 
         int Follower::first_cell(Vec3 origin, Vec3 direction, int start_cell, std::uint64_t key) const {
-            const PencilHit hit = meet_by_lines(carrier_, origin, direction, start_cell, key, nullptr,
+            // The walk counts into its argument without a test: a count of its own here.
+            PencilCounts walked;
+            const PencilHit hit = meet_by_lines(carrier_, origin, direction, start_cell, key, &walked,
                                                 nullptr, true);
             int cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
             if (cell >= 0 && !carrier_.cell(cell).geometry.has_region()) {
