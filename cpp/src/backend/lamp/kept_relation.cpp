@@ -9,6 +9,7 @@
 #include <string>
 
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/unified/locate.hpp"
 #include "follow.hpp"
@@ -23,14 +24,22 @@ namespace bolt {
 
         // The builder's own measure of an entry's lines (unified/build_field.cpp: its pieces
         // are private there, this is the same rule): a piece's position is cut into strata
-        // (each convex polygon a fan of triangles, triangle t of k_t x k_t sub-cells, k_t =
-        // max(1, round(l_p sqrt(A_t / A_cell)))), each a share of the piece's area; each
+        // (piece_strata below: a count of the entry, not of its polygons), each a share of the piece's area; each
         // stratum has l_d x l_d lines, one in each sub-square of the entry's square, each
         // with its own position in its stratum and direction in its sub-square.
         struct Stratum {
             Vec2 a, b, c;
             int x = 0, y = 0, k = 1;
             Real weight = 0.0;
+            // A stratum of equal area cut along a piece's fan (k = 0): its number among
+            // the `of` strata of the piece.
+            int s = 0, of = 0;
+        };
+
+        // One fan triangle of a piece, with the area before it along the fan.
+        struct FanTriangle {
+            Vec2 a, b, c;
+            Real before = 0.0, area = 0.0;
         };
 
         Vec2 triangle_map(Vec2 a, Vec2 b, Vec2 c, Real u, Real v) {
@@ -44,9 +53,21 @@ namespace bolt {
             return (hi.x - lo.x) / g.grid.nu * ((hi.y - lo.y) / g.grid.nv) * g.scale();
         }
 
-        std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc, int l_p) {
+        // The strata of a piece's positions. The lines of an in-entry are a count of the
+        // entry, not of its polygons: a piece of exactly two fan triangles of equal area
+        // (a plain rectangle) has the two triangles, triangle t cut into k_t x k_t
+        // sub-cells, k_t = max(1, round(l_p sqrt(A_t / A_cell))), each a stratum of weight
+        // A_t / k_t^2. Any other piece has the number of strata that a plain rectangle of
+        // its area has, N = 2 max(1, round(l_p sqrt(A / (2 A_cell))))^2, each of the area
+        // A / N: the cumulative area along the piece's fan triangles, in their order, cut
+        // into N equal intervals (a stratum may lie across several triangles; `fan` is
+        // filled for stratum_point). A line takes its position by jittering inside its
+        // stratum with numbers of its own: no two lines share a position.
+        std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc,
+                                          int l_p, std::vector<FanTriangle>& fan) {
             const Real cell = grid_cell_area(g);
-            std::vector<Stratum> out;
+            fan.clear();
+            Real total = 0.0;
             for (const Polygon& poly : pc.polygons) {
                 for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
                     const Vec2 a = poly[0], b = poly[i], c = poly[i + 1];
@@ -54,23 +75,59 @@ namespace bolt {
                     if (area_t == 0.0) {
                         continue;
                     }
-                    const int k = std::max(
-                        1, static_cast<int>(std::lround(l_p * std::sqrt(area_t / cell))));
-                    const Real w = area_t / (static_cast<Real>(k) * k);
+                    fan.push_back({a, b, c, total, area_t});
+                    total += area_t;
+                }
+            }
+            std::vector<Stratum> out;
+            if (fan.size() == 2 &&
+                std::abs(fan[0].area - fan[1].area) <=
+                    numerics().piece_polygon_sliver * total) {
+                for (const FanTriangle& f : fan) {
+                    const int k = std::max(1, static_cast<int>(std::lround(
+                                                  l_p * std::sqrt(f.area / cell))));
+                    const Real w = f.area / (static_cast<Real>(k) * k);
                     for (int y = 0; y < k; ++y) {
                         for (int x = 0; x < k; ++x) {
-                            out.push_back({a, b, c, x, y, k, w});
+                            out.push_back({f.a, f.b, f.c, x, y, k, w, 0, 0});
                         }
                     }
                 }
+                return out;
+            }
+            if (fan.empty()) {
+                return out;
+            }
+            const int k = std::max(1, static_cast<int>(std::lround(
+                                          l_p * std::sqrt(total / (2.0 * cell)))));
+            const int n = 2 * k * k;
+            for (int s = 0; s < n; ++s) {
+                out.push_back({{}, {}, {}, 0, 0, 0, total / n, s, n});
             }
             return out;
         }
 
-        Vec2 stratum_point(const Stratum& t, std::uint64_t stream, std::uint64_t ray) {
-            const Real u = (t.x + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_U)) / t.k;
-            const Real v = (t.y + keyed_uniform(stream, ray, 0, PURPOSE_POSITION_V)) / t.k;
-            return triangle_map(t.a, t.b, t.c, u, v);
+        // The point of a stratum jittered by the line's own numbers.
+        Vec2 stratum_point(const Stratum& t, const std::vector<FanTriangle>& fan,
+                           std::uint64_t stream, std::uint64_t ray) {
+            const Real ju = keyed_uniform(stream, ray, 0, PURPOSE_POSITION_U);
+            const Real jv = keyed_uniform(stream, ray, 0, PURPOSE_POSITION_V);
+            if (t.k > 0) {
+                return triangle_map(t.a, t.b, t.c, (t.x + ju) / t.k, (t.y + jv) / t.k);
+            }
+            // The area along the fan drawn uniformly inside the stratum's interval; in
+            // its triangle the fraction f of the triangle's area (the apex strip) and
+            // r = sqrt(v) along the strip: uniform over the stratum.
+            const Real total = fan.back().before + fan.back().area;
+            const Real at = (t.s + ju) * (total / t.of);
+            std::size_t i = 0;
+            while (i + 1 < fan.size() && at >= fan[i + 1].before) {
+                ++i;
+            }
+            const FanTriangle& f = fan[i];
+            const Real fraction = std::min<Real>(1.0, std::max<Real>(0.0, (at - f.before) / f.area));
+            const Vec2 far = f.b + fraction * (f.c - f.b);
+            return f.a + std::sqrt(jv) * (far - f.a);
         }
 
     }  // namespace
@@ -161,7 +218,8 @@ namespace bolt {
                     const FaceGeometry& face =
                         cell.geometry.faces[static_cast<std::size_t>(pc.face)];
                     const Frame frame = face.frame();
-                    const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p);
+                    std::vector<FanTriangle> fan;
+                    const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
                     Real total = 0.0;
                     for (const Stratum& s : strata) {
                         total += s.weight;
@@ -181,7 +239,7 @@ namespace bolt {
                                     (k / K + (b + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_V)) /
                                                  counts.l_d) /
                                         K};
-                                follower.follow_enter(c, pc.face, stratum_point(s, stream, ray),
+                                follower.follow_enter(c, pc.face, stratum_point(s, fan, stream, ray),
                                                       face_square_direction(frame, sq, false),
                                                       {each, each, each}, mix64(stream ^ ray));
                             }

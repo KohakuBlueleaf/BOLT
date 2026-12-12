@@ -780,7 +780,7 @@ every in-entry, to rounding, `absorbed` booked by the walk.
 
 **The builder's default counts** (`l_p`, `l_d`) are a QUALITY KNOB; the default is `l_p 1, l_d 3`. A piece
 that is a grid cell has two triangles, each `k x k` positions with `k = round(0.707 l_p)`, so a column
-has `2 k^2 l_d^2` lines: 18 at the default (`l_p 3, l_d 6` is 288). The expected noise is arithmetic.
+has `2 k^2 l_d^2` lines: 18 at the default (`l_p 3, l_d 6` is 288). The lines of an in-entry are a count of the entry, not of its polygons: any other piece has the count of a plain rectangle of its area, `2 max(1, round(l_p sqrt(A / (2 A_cell))))^2` strata of equal area cut along its fan triangles in their order, `l_d^2` lines each. The expected noise is arithmetic.
 A column's value made of `N` lines, each an independent draw in its own stratum, has a standard error
 of at most `sqrt(p (1 - p) / N)` on a share `p`: 0.24 at `p = 1/2` for `N = 18`, and it falls as
 `1/sqrt(N)`. A face's flux is a sum of `E` entries whose lines are independent, so its noise falls by
