@@ -298,9 +298,8 @@ namespace bolt {
     }
 
     // The row of an event, read by look-up (7.1). A named product or a private unknown: weight
-    // times the value the cell wrote (the cell reconstructs across its own unknowns itself); the
-    // row's unknowns of `arrival_field` are read on `arrival_lines` beside it where the cell
-    // gives that product. An in-entry: the flux of xu, through the reconstruction of the entries
+    // times the value the cell wrote (the cell reconstructs across its own unknowns itself);
+    // `arrival_field` is the whole arrival, so nothing is read beside it. An in-entry: the flux of xu, through the reconstruction of the entries
     // around the line that stands for it (or as one value an entry where `reconstruct` is off).
     // The predicted size is the first order of the representation term: delta the weights times
     // the reconstructed read less the read of one value an entry, span the weights times the

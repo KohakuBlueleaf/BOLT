@@ -60,12 +60,10 @@ namespace bolt {
     // neighbouring node's by more than `e` times the event's gathered sum).
     enum class GatherDetect { MAP, VALUE };
 
-    // The names of the two products of a cell that carry the arrival at its patches (the
-    // contract of a kind that computes its operator by the formula): the field-carried and the
-    // line-carried irradiance, the same unknowns.
+    // The name of the product of a cell that carries the arrival at its patches (the contract of a
+    // kind that computes its operator by the formula): the WHOLE arrival, each light once (the
+    // solved field holds all the light: the lamp is the solve's initial value).
     constexpr const char* ARRIVAL_FIELD = "arrival_field";
-    constexpr const char* ARRIVAL_LINES = "arrival_lines";
-    constexpr const char* ARRIVAL_LINES_GIVEN = "arrival_lines_given";
 
     // The counts and the choices of a read. The defaults are stated HERE, once (the program's key table
     // takes them from a default-constructed ReadOptions); max_events and max_steps are the scene's (0: not set).
