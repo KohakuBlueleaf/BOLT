@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "bolt/core/squares.hpp"
 #include "kit.hpp"
@@ -59,14 +60,18 @@ namespace bolt {
             k.region(name, {Real(cx - hx), Real(y - 0.02), Real(cz - hz)}, {Real(cx + hx), y, Real(cz + hz)});
         }
 
-        // The irradiance a Lambert-radiance-L rectangle of half sides hx, hz gives at the point h below its
-        // centre, normal to the axis: E = L [ a / sqrt(1 + a^2) atan(b / sqrt(1 + a^2))
-        //                                   + b / sqrt(1 + b^2) atan(a / sqrt(1 + b^2)) ], a = hx / h, b = hz / h
-        // (four times the corner formula; a and b to infinity give pi L).
+        // The irradiance a diffuse rectangle of radiance L and half sides hx, hz gives at the point h below
+        // its centre, on a surface normal to the axis. The corner formula: a point at height h under a corner
+        // of a rectangle of sides A h and B h has the configuration factor
+        //   F = 1 / (2 pi) [ A / sqrt(1 + A^2) atan(B / sqrt(1 + A^2)) + B / sqrt(1 + B^2) atan(A / sqrt(1 + B^2)) ],
+        // so the irradiance pi L F = (L / 2) bracket(A, B). The point under the CENTRE of the rectangle is four
+        // corners, of sides a h and b h (a = hx / h, b = hz / h): E = 4 (L / 2) bracket(a, b) = 2 L bracket(a, b).
+        // Checks: a small lamp (area 4 hx hz) gives bracket = 2 a b, E = 4 L a b = L A / h^2; a and b to
+        // infinity at a fixed ratio give bracket -> atan(b / a) + atan(a / b) = pi / 2, so E -> pi L.
         Real rectangle_irradiance(Real L, Real hx, Real hz, Real h) {
             const Real a = hx / h, b = hz / h;
             const Real sa = std::sqrt(1.0 + a * a), sb = std::sqrt(1.0 + b * b);
-            return L * (a / sa * std::atan(b / sa) + b / sb * std::atan(a / sb));
+            return 2.0 * L * (a / sa * std::atan(b / sa) + b / sb * std::atan(a / sb));
         }
 
         // The beam of a spot lamp of equal inner and outer angle alpha (s = 1 inside) of intensity I about
@@ -100,7 +105,12 @@ namespace bolt {
         // ---- toy_ramp ----------------------------------------------------------------------------------
         // A strip x in [0, 1], z in [-0.5, 0.5] of base colour 0.99 x (a texture, linear in x) under a sun of
         // irradiance E straight down. With nothing else in the scene its radiance is L(x) = 0.99 x E / pi: a
-        // linear ramp (the texture is 8-bit sRGB: its own quantisation is under half a percent).
+        // linear ramp (the texture is 8-bit sRGB: its own quantisation is under half a percent). WHICH
+        // COORDINATE RUNS ALONG WHICH AXIS (kit.hpp, Kit::solid): on a box's face of axis a (the top face is a = 1)
+        // the coordinate u is the position along axis (a + 1) % 3 and v along axis (a + 2) % 3 (times uv_per_metre,
+        // here 1): on the top face u runs along z and v along x. The texture is a function of v alone (the second
+        // argument of image_of; rows run with v, v = (row + 0.5) / 256, bilinear between texels), so the ramp
+        // runs along x, and the strip's x in [0, 1] covers v in [0, 1].
         constexpr Real RAMP_E = 3.0;
         Scene toy_ramp(int w, int h) {
             Kit k("toy_ramp");
@@ -159,7 +169,11 @@ namespace bolt {
         // irradiance pi L_B F(s), F(s) = (1 - s / sqrt(s^2 + H^2)) / 2 (the 2-D view factor of an unbounded wall
         // of height H), so its radiance is rho_F L_B F(s) plus the later bounces (a few percent, which only
         // add B's colour); a gather that saw the layer behind would have a blue part, one that saw nothing
-        // would have none.
+        // would have none. THE REST OF THE BOUNCES has a bound: a point of the wall sees the floor in at most
+        // half its hemisphere, a point of the floor the wall in at most half, so the wall's radiance is at most
+        // L_B1 / (1 - rho_B rho_F / 4) (L_B <= L_B1 + rho_B / 2 max L_F, max L_F <= rho_F / 2 max L_B), and the
+        // floor's radiance lies between the first bounce and the first bounce over (1 - rho_B rho_F / 4): 1.163
+        // of it in red, 1.018 in green and blue. Both ends are printed: the comparison's tolerance is that band.
         constexpr Real CORNER_E = 3.0, CORNER_H = 4.0;
         constexpr Real CORNER_FLOOR = 0.7, CORNER_B[3] = {0.8, 0.1, 0.1};
         Real corner_view_factor(Real s) { return 0.5 * (1.0 - s / std::sqrt(s * s + CORNER_H * CORNER_H)); }
@@ -225,13 +239,18 @@ namespace bolt {
         // A square area lamp (half side `half`) facing down at height 2 over a floor; plates (thin boxes
         // spanning z in [-1.6, 1.6], so every blocking is a blocking of the lamp's x range) at heights hb, each
         // blocking an x interval [lo, hi]. From the floor point P = (xP, 0, 0) a point x of a plate at height hb
-        // is seen at x_lamp = xP + (x - xP) k, k = 2 / hb, in the lamp's plane: the lit fraction of the lamp's
-        // area is 1 less the length of the union of the plates' projected intervals clipped to
-        // [-half, half], over 2 half. (a) nothing between; (b) two slits (open x in [-0.3, -0.1] and
-        // [0.1, 0.3]) in a plate at 1.0; (c) two plates whose projections overlap (at 0.8 blocking [-0.5, 0] and
-        // at 1.4 blocking [-0.2, 0.4]); (d) a lamp of half side 0.01, which lies inside one direction node of
-        // the gather (0.02 / 2 = 0.01 rad), under a plate at 1.0 blocking x >= 0, with the points at
-        // xP = -0.005, 0, 0.005.
+        // is seen at x_lamp = xP + (x - xP) k, k = 2 / hb, in the lamp's plane. So the lamp's lit part is the
+        // lamp less the union of the plates' projected intervals (clipped to [-half, half]), whole in z. What a
+        // right read gives is the IRRADIANCE fraction: the lamp's area weighted by cos(t_P) cos(t_L) / r^2 =
+        // h^2 / (h^2 + d^2)^2 (d the horizontal distance of the lamp's point to P) over the lit part, divided by
+        // the same over the whole lamp. It is computed here by a midpoint quadrature (400 x 400 on the whole
+        // lamp, the same density on each lit interval; the lit intervals are exact) and printed as such; the
+        // AREA fraction is printed beside it (it is the irradiance fraction for a lamp small against h).
+        // (a) nothing between; (b) a plate at 1.0 with two slits (open x in [-0.3, -0.1] and [0.1, 0.3]);
+        // (c) two plates whose projections overlap (at 0.8 blocking [-0.5, 0] and at 1.4 blocking [-0.2, 0.2]),
+        // at xP = 0, 0.1, 0.2, where the lit part is the right end of the lamp (never 0); (d) a lamp of half
+        // side 0.01, which lies inside one direction node of the gather (0.02 / 2 = 0.01 rad), under a plate at
+        // 1.0 blocking x >= 0, with the points at xP = -0.005, 0, 0.005.
         struct Plate {
             Real height, lo, hi;
         };
@@ -251,12 +270,12 @@ namespace bolt {
                         {-0.3, 0.0, 0.4}};
             }
             if (variant == "overlap") {
-                return {0.5, {{0.8, -0.5, 0.0}, {1.4, -0.2, 0.4}}, {-0.3, 0.0, 0.4}};
+                return {0.5, {{0.8, -0.5, 0.0}, {1.4, -0.2, 0.2}}, {0.0, 0.1, 0.2}};
             }
             return {0.01, {{1.0, 0.0, OCCLUDER_REACH}}, {-0.005, 0.0, 0.005}};
         }
-        // The lit fraction at xP: 1 - (the union of the projected intervals clipped to the lamp) / (2 half).
-        Real lit_fraction(const OccluderSetup& s, Real xP) {
+        // The lit intervals of the lamp's x range from P = (xP, 0, 0): the lamp less the projected plates.
+        std::vector<std::pair<Real, Real>> lit_intervals(const OccluderSetup& s, Real xP) {
             std::vector<std::pair<Real, Real>> blocked;
             for (const Plate& p : s.plates) {
                 const Real k = OCCLUDER_LAMP_H / p.height;
@@ -266,15 +285,51 @@ namespace bolt {
                 }
             }
             std::sort(blocked.begin(), blocked.end());
-            Real length = 0.0, end = -s.half;
+            std::vector<std::pair<Real, Real>> lit;
+            Real end = -s.half;
             for (const auto& iv : blocked) {
-                const Real a = std::max(iv.first, end);
-                if (iv.second > a) {
-                    length += iv.second - a;
-                    end = iv.second;
+                if (iv.first > end) {
+                    lit.push_back({end, iv.first});
                 }
+                end = std::max(end, iv.second);
             }
-            return 1.0 - length / (2.0 * s.half);
+            if (end < s.half) {
+                lit.push_back({end, s.half});
+            }
+            return lit;
+        }
+        // The area fraction of the lamp that is lit.
+        Real lit_fraction(const OccluderSetup& s, Real xP) {
+            Real length = 0.0;
+            for (const auto& iv : lit_intervals(s, xP)) {
+                length += iv.second - iv.first;
+            }
+            return length / (2.0 * s.half);
+        }
+        // The irradiance fraction at xP: the weight h^2 / (h^2 + d^2)^2 summed (midpoint, 400 samples across
+        // the lamp's width, the same density in each lit interval, 400 across z) over the lit part, over the
+        // same over the whole lamp (always positive: the weight is).
+        Real irradiance_fraction(const OccluderSetup& s, Real xP) {
+            const int N = 400;
+            const auto integral = [&](Real u0, Real u1) {
+                const int nu = std::max(16, static_cast<int>(std::lround(N * (u1 - u0) / (2.0 * s.half))));
+                double sum = 0.0;
+                for (int i = 0; i < nu; ++i) {
+                    const double u = u0 + (u1 - u0) * (i + 0.5) / nu;
+                    for (int j = 0; j < N; ++j) {
+                        const double v = -s.half + 2.0 * s.half * (j + 0.5) / N;
+                        const double d2 = (u - xP) * (u - xP) + v * v;
+                        const double r2 = OCCLUDER_LAMP_H * OCCLUDER_LAMP_H + d2;
+                        sum += OCCLUDER_LAMP_H * OCCLUDER_LAMP_H / (r2 * r2) * (u1 - u0) / nu;
+                    }
+                }
+                return sum * 2.0 * s.half / N;
+            };
+            double lit = 0.0;
+            for (const auto& iv : lit_intervals(s, xP)) {
+                lit += integral(iv.first, iv.second);
+            }
+            return static_cast<Real>(lit / integral(-s.half, s.half));
         }
         Scene toy_occluders(const std::string& variant, int w, int h) {
             const OccluderSetup s = occluder_setup(variant);
@@ -392,11 +447,14 @@ namespace bolt {
             for (const Real s : {0.05, 0.5, 2.0}) {
                 for (int c = 0; c < 3; ++c) {
                     const Real L_B = CORNER_B[c] * CORNER_E / PI;
-                    out.push_back({std::string("floor radiance, first bounce, ") + channel[c] + ", s = " +
-                                       std::to_string(s).substr(0, 4),
-                                   CORNER_FLOOR * L_B * corner_view_factor(s),
-                                   "rho_F L_B (1 - s / sqrt(s^2 + H^2)) / 2; later bounces add B's colour only; "
-                                   "the layer behind must add nothing"});
+                    const Real first = CORNER_FLOOR * L_B * corner_view_factor(s);
+                    const std::string at = std::string(channel[c]) + ", s = " + std::to_string(s).substr(0, 4);
+                    out.push_back({"floor radiance, first bounce (lower end), " + at, first,
+                                   "rho_F L_B (1 - s / sqrt(s^2 + H^2)) / 2; the layer behind must add nothing"});
+                    out.push_back({"floor radiance, all bounces (upper end), " + at,
+                                   first / (1.0 - CORNER_B[c] * CORNER_FLOOR / 4.0),
+                                   "first bounce / (1 - rho_B rho_F / 4): the wall and the floor each see the other in "
+                                   "at most half their hemisphere"});
                 }
             }
         } else if (name == "toy_two_sheets") {
@@ -411,8 +469,12 @@ namespace bolt {
         } else if (name.rfind("toy_occluders_", 0) == 0) {
             const OccluderSetup s = occluder_setup(name.substr(14));
             for (const Real x : s.points) {
-                out.push_back({"lit fraction at x = " + std::to_string(x).substr(0, 6), lit_fraction(s, x),
-                               "1 - |union of the plates' intervals projected on the lamp's plane, clipped| / (2 half)"});
+                const std::string at = " at x = " + std::to_string(x).substr(0, 6);
+                out.push_back({"irradiance fraction" + at, irradiance_fraction(s, x),
+                               "the lit part of the lamp (its area less the plates' intervals projected on the lamp's "
+                               "plane) weighted by h^2 / (h^2 + d^2)^2, over the whole lamp's: quadrature"});
+                out.push_back({"area fraction" + at, lit_fraction(s, x),
+                               "the lit area over the lamp's area (the irradiance fraction for a small lamp)"});
             }
         } else if (name == "toy_fog_slab") {
             out.push_back({"straight transmission (fog alone)", std::exp(-FOG_SIGMA * (FOG_D - FOG_L)),
