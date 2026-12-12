@@ -52,6 +52,7 @@
 // those cells' KEPT blocks.
 #include <algorithm>
 #include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -594,8 +595,8 @@ int main(int argc, char** argv) {
                 loop_seconds = c.seconds;
             }
         }
-        std::printf("mode: storage %s tol %g; cells' blocks stored %.4e, multiply-adds a round %.4e; "
-                    "transport stored %.4e, multiply-adds a round %.4e; rounds %d, loop %.2f s\n",
+        std::printf("mode: storage %s tol %g; cells' blocks stored %" PRId64 ", multiply-adds a round %" PRId64
+                    "; transport stored %" PRId64 ", multiply-adds a round %" PRId64 "; rounds %d, loop %.2f s\n",
                     storage.c_str(), fc.storage.tolerance, sol.blocks_stored, sol.blocks_multiply_adds,
                     sol.transport_stored, sol.transport_multiply_adds, sol.rounds, loop_seconds);
     }
