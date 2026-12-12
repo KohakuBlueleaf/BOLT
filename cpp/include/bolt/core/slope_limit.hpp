@@ -56,9 +56,18 @@ namespace bolt {
         return true;
     }
 
+    // LIGHT IS NOT NEGATIVE: the range of a non-negative element never reaches below zero, whatever
+    // the neighbours' values or a mirrored value say (a mirror is an extrapolation, not a bound of
+    // the light: an element 1 beside its one neighbour 5 has the mirrored range [-3, 5], and the
+    // unlimited slope would read -1 at its far end; with the floor the slope is halved and the end
+    // reads 0). A linear light that is itself non-negative over the element is still never limited:
+    // u = x on [0, h] has here = h/2 and falls by h/2 to exactly 0.
     inline Real monotone_scale(Real here, Real lowest, Real highest, Real spread) {
         if (!(spread > 0.0)) {
             return 1.0;
+        }
+        if (here >= 0.0) {
+            lowest = std::max<Real>(lowest, 0.0);
         }
         Real scale = 1.0;
         const Real up = highest - here, down = here - lowest;
