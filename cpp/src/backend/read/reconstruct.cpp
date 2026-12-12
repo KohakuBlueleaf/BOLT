@@ -361,9 +361,14 @@ namespace bolt {
                 // The slope is limited MONOTONE (core/slope_limit.hpp): the linear light about u over the reach
                 // (+- slope x r) stays within the range of u and its neighbours along the axis, so a plateau
                 // beside a jump (u at an end of the range) gets slope 0 and no overshoot is read.
+                // A piece with a neighbour on one side only along the axis has the ONE-SIDED EXTRAPOLATED
+                // range: the missing side's value is the neighbour's mirrored about u, so that a linear
+                // field is never limited at a part's end (the rule of the other users of the limiter).
                 for (int ch = 0; ch < 3; ++ch) {
-                    const Real lo = std::min({u[ch], u_lo[ch], u_hi[ch]});
-                    const Real hi = std::max({u[ch], u_lo[ch], u_hi[ch]});
+                    const Real below = have_lo ? u_lo[ch] : (have_hi ? 2.0 * u[ch] - u_hi[ch] : u[ch]);
+                    const Real above = have_hi ? u_hi[ch] : (have_lo ? 2.0 * u[ch] - u_lo[ch] : u[ch]);
+                    const Real lo = std::min({u[ch], below, above});
+                    const Real hi = std::max({u[ch], below, above});
                     const Real keep = monotone_scale(u[ch], lo, hi, std::fabs(slope[axis][ch]) * r);
                     (ch == 0 ? slope[axis].x : ch == 1 ? slope[axis].y : slope[axis].z) *= keep;
                 }

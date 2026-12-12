@@ -470,7 +470,12 @@ namespace bolt {
         // integrating events exactly, by lines, before the solved values are read by their rows;
         // no face is read by the rule on the way (e = 0).
         const bool pushing = r.lookup && options_.push > 0;
-        const Real e = bare ? std::numeric_limits<Real>::infinity() : pushing ? 0.0 : options_.e;
+        // In the read by look-up no line reads the field in flight (also at push = 0, where a camera event
+        // with no row falls back to lines): the solved field holds the sources' own light, which the
+        // event took by its connections, so a read in flight would count it twice. Only the classical
+        // lines read uses the rule `e`, and it is defined with the sources as rays (the programs refuse
+        // it otherwise).
+        const Real e = bare ? std::numeric_limits<Real>::infinity() : (pushing || r.lookup) ? 0.0 : options_.e;
         ReadStats& st = bare ? r.scratch : *r.stats;
         const std::size_t n_sources = connector_.sources().size();
         const auto uniform = [&](const Packet& q, std::uint64_t purpose) {

@@ -340,6 +340,13 @@ namespace bolt::setup {
             std::fprintf(err, "sources is split or rays\n");
             return false;
         }
+        if (rk.word("read") == "lines" && rk.real("e") > 0.0 && rk.word("sources") != "rays") {
+            // The classical lines read connects every source at an event and lets its lines read the field
+            // in flight; with the lamp as the solve's initial value the field holds the sources' own light,
+            // which would be counted twice. It is defined with the sources as rays.
+            std::fprintf(err, "read=lines with e > 0 (the classical rule) needs sources=rays; e=0 is path tracing by the cells\n");
+            return false;
+        }
         if (rk.word("kind") != "formula" && rk.word("kind") != "lines") {
             std::fprintf(err, "kind is formula or lines\n");
             return false;
