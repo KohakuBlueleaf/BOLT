@@ -566,8 +566,11 @@ namespace bolt {
         }
         cell.declaration.gives = Gives::BOTH;
         // The emitters of the region are the `e` of the kind's equation (EXT-SYS) where every
-        // surface that emits is a uniform side (the field form holds the whole source): the kind
-        // asks the FIELD carrier for them; any other emitter is carried by its lines.
+        // surface that emits is a uniform side (the field form holds the whole source). They are
+        // carried by regular PENCILS (a source is regular pencils wherever it can declare them):
+        // each emitting piece a lattice of CONE pencils along its normal with the cosine law. The
+        // argument `emitters_in_field` asks the FIELD carrier for them instead (the cheap setting).
+        // Any other emitter is carried by its lines.
         if (emits) {
             bool all_uniform = true;
             for (const Piece& pc : state->pieces) {
@@ -577,8 +580,44 @@ namespace bolt {
                         *scene, m, scene->triangles[static_cast<std::size_t>(pc.triangle)]);
                 }
             }
-            if (all_uniform) {
+            if (all_uniform && counts.emitters_in_field) {
                 cell.declaration.source = SourceAsks::FIELD;
+            } else if (all_uniform && counts.emitter_points >= 1) {
+                const int p = counts.emitter_points;
+                const Real cone = counts.emitter_cone;
+                const Real held = std::sin(cone) * std::sin(cone);
+                for (const Piece& pc : state->pieces) {
+                    const Material& m = scene->materials[static_cast<std::size_t>(pc.material)];
+                    if (!(m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0)) {
+                        continue;
+                    }
+                    const Real piece_area = 0.5 * length(cross(pc.p[1] - pc.p[0], pc.p[2] - pc.p[0]));
+                    const Real point_area = piece_area / static_cast<Real>(p * p);
+                    const auto point_at = [&](Real b1, Real b2) {
+                        return pc.p[0] + (b1 / static_cast<Real>(p)) * (pc.p[1] - pc.p[0]) +
+                               (b2 / static_cast<Real>(p)) * (pc.p[2] - pc.p[0]);
+                    };
+                    const auto declare = [&](Vec3 origin) {
+                        SourcePencil pencil;
+                        pencil.shape = SourcePencil::Shape::CONE;
+                        pencil.origin = origin;
+                        pencil.axis = pc.frame.m;
+                        pencil.cone_angle = cone;
+                        pencil.law = [](Real cosine) { return cosine; };
+                        pencil.strength = point_area * m.emitted;
+                        pencil.power = (PI * held) * pencil.strength;
+                        cell.source.pencils.push_back(std::move(pencil));
+                    };
+                    // The centres of the p^2 congruent triangles of the edge subdivision.
+                    for (int i = 0; i < p; ++i) {
+                        for (int j = 0; i + j < p; ++j) {
+                            declare(point_at(i + 1.0 / 3.0, j + 1.0 / 3.0));
+                            if (i + j + 1 < p) {
+                                declare(point_at(i + 2.0 / 3.0, j + 2.0 / 3.0));
+                            }
+                        }
+                    }
+                }
             }
         }
         cell.declaration.costs.lines_a_entry = counts.l_p * counts.l_p * counts.l_d * counts.l_d;

@@ -46,6 +46,19 @@ namespace bolt {
         // a surface's response is drawn where the material's matrix is made and where a line that
         // meets a surface writes its row.
         int l_u = 4;
+        // The kind's surface emitters are regular PENCILS (a source is regular pencils wherever it
+        // can declare them): each emitting triangle piece of the cell carries `emitter_points` x
+        // `emitter_points` points (the centres of the p^2 congruent triangles of its edge
+        // subdivision), each a CONE pencil along the piece's normal with the cosine law (a
+        // Lambert point: radiant intensity L a cos, a the area the point stands for), the cone's
+        // half angle `emitter_horizon` radians short of pi / 2 (the share sin^2 of it is the
+        // light the cone does not hold, left out). 0 points: no pencil (the emitters' lines).
+        int emitter_points = 2;
+        Real emitter_cone = 1.4835298641951802;
+        // The cheap setting: the emitters are carried by the field (the cell asks the FIELD carrier
+        // for them: no line, no pencil; direct shadows at the patches' resolution) instead of by
+        // their pencils.
+        bool emitters_in_field = false;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a
