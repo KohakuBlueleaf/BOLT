@@ -565,6 +565,22 @@ namespace bolt {
             cell.abilities.flags &= ~(1u << static_cast<unsigned>(Ability::PASSES_UNCHANGED));
         }
         cell.declaration.gives = Gives::BOTH;
+        // The emitters of the region are the `e` of the kind's equation (EXT-SYS) where every
+        // surface that emits is a uniform side (the field form holds the whole source): the kind
+        // asks the FIELD carrier for them; any other emitter is carried by its lines.
+        if (emits) {
+            bool all_uniform = true;
+            for (const Piece& pc : state->pieces) {
+                const Material& m = scene->materials[static_cast<std::size_t>(pc.material)];
+                if (m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0) {
+                    all_uniform = all_uniform && detail::PatchSet::uniform_surface(
+                        *scene, m, scene->triangles[static_cast<std::size_t>(pc.triangle)]);
+                }
+            }
+            if (all_uniform) {
+                cell.declaration.source = SourceAsks::FIELD;
+            }
+        }
         cell.declaration.costs.lines_a_entry = counts.l_p * counts.l_p * counts.l_d * counts.l_d;
         cell.declaration.premise =
             "the field part is a quadrature of (TAU) with the material's matrix made by the law at "
