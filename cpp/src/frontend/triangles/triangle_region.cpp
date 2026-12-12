@@ -297,10 +297,15 @@ namespace bolt {
             const Piece& pc = p->content.pieces()[i];
             c.abilities.triangles.push_back(
                 {pc.p, pc.two_sided, static_cast<std::uint64_t>(i)});
-            // A perfect mirror on a flat triangle (no shading normal) is a flat mirror piece: one
-            // reflected line, no spread. A smooth (curved) or rough mirror is not.
+            // A perfect mirror on a flat triangle is a flat mirror piece: one reflected line, no
+            // spread, the weight of its constant reflectance. It is listed only where the
+            // event's law IS that constant mirror: a flat triangle (no shading normal), a base
+            // colour that is the constant rho (no base texture), no normal map, no partial
+            // opacity, no coat; a mirror that reads any of those, a smooth (curved) or a rough
+            // one, is answered line by line.
             const Material& m = p->scene->materials[static_cast<std::size_t>(pc.material)];
-            if (m.mirror && !m.gltf && pc.triangle >= 0 &&
+            if (m.mirror && !m.gltf && pc.triangle >= 0 && m.base_texture < 0 &&
+                !m.normal.present() && !m.opacity.partial() && !m.coat.present() &&
                 !p->scene->triangles[static_cast<std::size_t>(pc.triangle)].smooth()) {
                 c.abilities.mirrors.push_back({pc.p, m.rho, static_cast<std::uint64_t>(i)});
                 c.abilities.set(Ability::FLAT_MIRRORS);
@@ -343,14 +348,20 @@ namespace bolt {
         c.declaration.gives = Gives::RAYS_ONLY;
         c.declaration.premise =
             "the field part is the framework's builder's, from the ray part";
-        bool sharp = false;
+        // An event: its ray lines (the law's branches, the coat's lobe, the straight pass of a
+        // partly covered surface: line_layout) and the field-law line, which comes after them;
+        // the most of any surface of the cell, and of a scattering in its medium (one ray line
+        // where the phase lobe is sharp). It writes no row.
+        int most = 1;
         for (const Piece& pc : p->content.pieces()) {
-            sharp = sharp || surface_kind(p->scene->materials[static_cast<std::size_t>(
-                                 pc.material)]) != SurfaceKind::LAMBERT;
+            most = std::max(
+                most,
+                1 + event_lines(p->scene->materials[static_cast<std::size_t>(pc.material)]));
         }
-        // An event: its ray line (a sharp or rough surface has one) and the field-law
-        // line; it writes no row.
-        c.declaration.costs.max_event_lines = sharp ? 4 : 1;
+        if (p->medium) {
+            most = std::max(most, p->medium->sharp ? 2 : 1);
+        }
+        c.declaration.costs.max_event_lines = most;
         c.declaration.costs.max_row_entries = 0;
         return c;
     }
