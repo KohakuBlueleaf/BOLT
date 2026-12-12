@@ -153,7 +153,7 @@ namespace {
                     loop = &c;
                 }
             }
-            std::printf("  %-14s %7d %7ld %12ld %12.4g %12.4g %12.2e %+9.2e %10.2e %9.5f %10.2e\n",
+            std::printf("  %-14s %7d %7ld %12ld %12ld %12ld %12.2e %+9.2e %10.2e %9.5f %10.2e\n",
                         modes[i].name.c_str(), s.rounds, stored_count(r.operators()),
                         apply_count(r.operators(), &rel), s.t_count, loop->stored_values, diff,
                         (total - sparse_total) / sparse_total, over, taken_in_all(r), residual);

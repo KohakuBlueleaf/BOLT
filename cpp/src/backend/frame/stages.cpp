@@ -146,10 +146,10 @@ namespace bolt {
                     : nullptr;
             make_differences(ctx.scene, ctx.ops, solution, &report, relation);
             cost.entries = ctx.scene.numbering.entry_count;
-            cost.matrices = {{"the KEPT blocks' values", 0.0, 0, static_cast<OpCount>(report.kept_values)},
-                             {"the transport (two passes)", 0.0, 0, static_cast<OpCount>(report.transport_values)},
-                             {"the first differences", 0.0, 0, static_cast<OpCount>(report.first_differences)}};
-            cost.stored = {{"d_pos and d_dir", 2.0 * static_cast<OpCount>(ctx.scene.numbering.entry_count)}};
+            cost.matrices = {{"the KEPT blocks' values", 0, 0, static_cast<OpCount>(report.kept_values)},
+                             {"the transport (two passes)", 0, 0, static_cast<OpCount>(report.transport_values)},
+                             {"the first differences", 0, 0, static_cast<OpCount>(report.first_differences)}};
+            cost.stored = {{"d_pos and d_dir", 2 * static_cast<OpCount>(ctx.scene.numbering.entry_count)}};
             cost.note = text("overfilled %ld, unreadable %ld, laid light unplaced %ld",
                              report.overfilled, report.unreadable, report.laid_unplaced);
             ctx.products.make(product::DIFFERENCES, report, name);

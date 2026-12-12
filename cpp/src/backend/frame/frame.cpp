@@ -110,7 +110,7 @@ namespace bolt {
             // The hand-over's direction part: an m x m lattice in every square of both sides
             // of a shared part, each direction looked up in the other side's squares.
             const OpCount mm = static_cast<OpCount>(scene.handover_m) * scene.handover_m;
-            OpCount handover_directions = 0.0;
+            OpCount handover_directions = 0;
             for (const Part& p : itf.parts) {
                 if (p.shared) {
                     handover_directions +=
@@ -119,19 +119,19 @@ namespace bolt {
             }
             const auto& f = itf.counts;
             const auto& t = scene.table.counts;
-            const auto real = [](long v) { return static_cast<OpCount>(v); };
-            row.geometric = {{"interface face pairs tested", real(f.face_pairs)},
-                             {"shared parts scanned", real(f.shared_scanned)},
-                             {"polygon subtractions", real(f.subtractions)},
-                             {"grid cells intersected", real(f.grid_cells)},
-                             {"cut lines", real(f.cut_lines)},
+            const auto count = [](long v) { return static_cast<OpCount>(v); };
+            row.geometric = {{"interface face pairs tested", count(f.face_pairs)},
+                             {"shared parts scanned", count(f.shared_scanned)},
+                             {"polygon subtractions", count(f.subtractions)},
+                             {"grid cells intersected", count(f.grid_cells)},
+                             {"cut lines", count(f.cut_lines)},
                              {"hand-over directions looked up", handover_directions},
-                             {"table directions landed", real(t.directions)},
-                             {"receiving faces examined", real(t.faces_tested)},
-                             {"receivers clipped", real(t.receivers)},
-                             {"fragment splits", real(t.splits)},
-                             {"receiving pieces intersected", real(t.piece_tests)},
-                             {"sub-directions looked up", real(t.sub_directions)}};
+                             {"table directions landed", count(t.directions)},
+                             {"receiving faces examined", count(t.faces_tested)},
+                             {"receivers clipped", count(t.receivers)},
+                             {"fragment splits", count(t.splits)},
+                             {"receiving pieces intersected", count(t.piece_tests)},
+                             {"sub-directions looked up", count(t.sub_directions)}};
             row.stored = {{"hand-over", static_cast<OpCount>(scene.handover.vals.size())},
                           {"table", static_cast<OpCount>(scene.table.G.vals.size())},
                           {"table's sink by entry", static_cast<OpCount>(scene.table.sink.size())}};
@@ -256,18 +256,18 @@ namespace bolt {
                 const OpCount blocks = with_relation - g;
                 const OpCount unknowns = static_cast<OpCount>(r.scene().numbering.unknown_count);
                 const OpCount transport = solution.t_count - with_relation - unknowns;
-                const long applications = solution.t_applications;
+                const OpCount applications = solution.t_applications;
                 const OpCount nc = static_cast<OpCount>(solution.coarse_unknowns);
-                loop.matrices = {{"the cells' blocks", blocks, applications, 2.0 * blocks},
+                loop.matrices = {{"the cells' blocks", blocks, applications, 2 * blocks},
                                  {"G", g, applications, g},
                                  {"the transport (hand-over and table)", transport, applications, transport},
-                                 {"the unknowns", unknowns, applications, 0.0},
-                                 {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0.0},
-                                 {"the coarse rows R T", 0.0, 0, solution.coarse_build_count},
-                                 {"the factorisation of A_c", 0.0, 0, nc * nc * nc / 3.0}};
+                                 {"the unknowns", unknowns, applications, 0},
+                                 {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0},
+                                 {"the coarse rows R T", 0, 0, solution.coarse_build_count},
+                                 {"the factorisation of A_c (n_c^3 / 3, integer division)", 0, 0, nc * nc * nc / 3}};
                 loop.stored = {{"coarse rows R T", solution.coarse_row_values},
                                {"factors of A_c", nc * nc},
-                               {"u, xu and the in-field", 3.0 * unknowns}};
+                               {"u, xu and the in-field", 3 * unknowns}};
             }
             loop.note = "corrections " + std::to_string(solution.corrections) +
                         ", coarse unknowns " + std::to_string(solution.coarse_unknowns);

@@ -5,6 +5,8 @@
 // name below.
 #pragma once
 
+#include <cstdint>
+
 #ifndef BOLT_REAL
 #error "BOLT_REAL is set by the build (CMake: the _fp64 and _fp32 targets)"
 #endif
@@ -18,8 +20,8 @@ namespace bolt {
     using StoredReal = float;
     using StoredWide = double;
 
-    // A count of operations or values (the cost table's): wide in either build, since a
-    // float is wrong in the eighth digit of a count of 1e9.
-    using OpCount = double;
+    // A count of operations or values (the cost table's): an integer of 64 bits in either
+    // build, since it is a count.
+    using OpCount = std::int64_t;
 
 }  // namespace bolt

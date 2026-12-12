@@ -161,14 +161,14 @@ namespace {
         } cases[] = {{"every content cell", &all}, {"every second cell", &subset}};
         std::printf("  %-20s %7s %10s %10s %11s %11s %11s %12s %12s\n", "G from the blocks", "rounds", "|du|", "|dxu|",
                     "ledger res", "taken", "lost G", "T mult-adds", "G mult-adds");
-        std::printf("  %-20s %7d %10s %10s %11.2e %11.5f %11s %12.4g %12s\n", "none (bins)", base.rounds,
+        std::printf("  %-20s %7d %10s %10s %11.2e %11.5f %11s %12ld %12s\n", "none (bins)", base.rounds,
                     "-", "-", mean3(base.ledger.residual) / mean3(base.ledger.S + base.ledger.laid_in),
                     taken_in_all(base.ledger), "-", base.t_count, "-");
         for (const auto& c : cases) {
             const FieldSolution& f = *c.r;
             const Real du = largest_difference(base.u, f.u), dxu = largest_difference(base.xu, f.xu);
             const Real input = mean3(f.ledger.S + f.ledger.laid_in);
-            std::printf("  %-20s %7d %10.2e %10.2e %11.2e %11.5f %11.2e %12.4g %12.4g\n", c.what, f.rounds,
+            std::printf("  %-20s %7d %10.2e %10.2e %11.2e %11.5f %11.2e %12ld %12ld\n", c.what, f.rounds,
                         du, dxu, mean3(f.ledger.residual) / input, taken_in_all(f.ledger),
                         mean3(f.ledger.lost_by_lines), f.t_count, f.relation_count);
             const Real tol = numerics().check_two_level;

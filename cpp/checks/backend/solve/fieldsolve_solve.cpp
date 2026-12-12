@@ -145,8 +145,8 @@ namespace {
 
     void print_counts(const char* what, const FieldSolution& f) {
         std::printf("    %-22s rounds %3d, applications of T %3ld, corrections %3ld, APPLY passes "
-                    "%ld, coarse block %d (%d unknowns), set-up %.3g values, a correction %.3g, "
-                    "T %.3g values, last change %.1e\n",
+                    "%ld, coarse block %d (%d unknowns), set-up %ld values, a correction %ld, "
+                    "T %ld values, last change %.1e\n",
                     what, f.rounds, f.t_applications, f.corrections, f.apply_passes,
                     f.coarse_block, f.coarse_unknowns, f.coarse_build_count,
                     f.coarse_correction_count, f.t_count, f.last_change);

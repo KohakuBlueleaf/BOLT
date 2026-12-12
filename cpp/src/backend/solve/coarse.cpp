@@ -134,7 +134,7 @@ namespace bolt {
         return out;
     }
 
-    int coarse_block_size(const AssembledScene& scene, OpCount apply_values, int* unknowns) {
+    int coarse_block_size(const AssembledScene& scene, Real apply_values, int* unknowns) {
         const Interface& itf = scene.faces;
         int largest = 1;
         for (std::size_t f = 0; f < itf.face_nu.size(); ++f) {
@@ -143,7 +143,7 @@ namespace bolt {
         for (int b = 1; b < largest; b *= 2) {
             int nc = 0;
             coarse_blocks(scene, b, &nc);
-            const OpCount factor = static_cast<OpCount>(nc) * nc * nc / 3.0;
+            const Real factor = static_cast<Real>(nc) * nc * nc / 3.0;
             if (factor <= 8.0 * apply_values) {
                 *unknowns = nc;
                 return b;
@@ -187,7 +187,7 @@ namespace bolt {
         // (R F): the SPARSE rows of F that end on out-entries, summed into their block,
         // by the source unknown (an in-entry, or a private unknown).
         std::vector<std::vector<RowEntry>> bucket(static_cast<std::size_t>(nc_));
-        OpCount products = 0.0;
+        OpCount products = 0;
         for (std::size_t u = 0; u < ops.parts.size(); ++u) {
             if (!ops.parts[u]) {
                 continue;
@@ -210,7 +210,7 @@ namespace bolt {
                     const int out = num.out_global[u][static_cast<std::size_t>(s.rows[k])];
                     bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
                         .push_back({unknown_of(num, u, blk.from, s.cols[k]), s.vals[k]});
-                    products += 1.0;
+                    products += 1;
                 }
             }
         }
@@ -222,7 +222,7 @@ namespace bolt {
                     const int out = relation->row_out[static_cast<std::size_t>(k)];
                     bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
                         .push_back({in, relation->row_weight[static_cast<std::size_t>(k)]});
-                    products += 1.0;
+                    products += 1;
                 }
             }
         }
@@ -269,7 +269,7 @@ namespace bolt {
                     } else {
                         touch(j);
                         acc[j] = acc[j] + f;
-                        products += 1.0;
+                        products += 1;
                     }
                     rf[j] = {};
                     rf_used[j] = 0;

@@ -31,7 +31,7 @@ namespace bolt {
     // The block size by the counts (6.1): the smallest power of two b for which the
     // factorisation's count n_c^3 / 3 (a channel) is not above eight applications of T
     // (`apply_values`, the values one application touches); COARSE_FACE if none.
-    int coarse_block_size(const AssembledScene& scene, OpCount apply_values, int* unknowns);
+    int coarse_block_size(const AssembledScene& scene, Real apply_values, int* unknowns);
 
     class CoarseLevel {
     public:
@@ -66,7 +66,7 @@ namespace bolt {
         const Transport& transport_;
         int nc_ = 0;
         bool has_apply_ = false;
-        OpCount build_count_ = 0.0, correction_count_ = 0.0;
+        OpCount build_count_ = 0, correction_count_ = 0;
         long apply_passes_ = 0;
         // By global entry: its coarse block (-1 for an in-entry); by block: its
         // out-entries and the share of the block's measure each holds.

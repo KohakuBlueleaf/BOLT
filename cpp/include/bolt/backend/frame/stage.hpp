@@ -28,7 +28,7 @@ namespace bolt {
     // A count of one kind inside a class, named by its unit.
     struct NamedCount {
         std::string name;
-        OpCount count = 0.0;
+        OpCount count = 0;
     };
 
     // The multiply-adds of one matrix (a channel): `per_round` times the `applications`
@@ -36,11 +36,11 @@ namespace bolt {
     // rounds).
     struct MatrixCount {
         std::string matrix;
-        OpCount per_round = 0.0;
-        long applications = 0;
-        OpCount once = 0.0;
+        OpCount per_round = 0;
+        OpCount applications = 0;
+        OpCount once = 0;
 
-        OpCount total() const { return per_round * static_cast<OpCount>(applications) + once; }
+        OpCount total() const { return per_round * applications + once; }
     };
 
     // What a stage did, by class, as counts (the time beside; docs/implementation.md 6,
@@ -53,15 +53,15 @@ namespace bolt {
     struct StageCost {
         std::string name;
         When when = When::BEFORE_LOOP;
-        long lines = 0, segments = 0, events = 0, draws = 0;
+        OpCount lines = 0, segments = 0, events = 0, draws = 0;
         std::vector<NamedCount> geometric;
         std::vector<MatrixCount> matrices;
         std::vector<NamedCount> stored;
-        OpCount multiply_adds = 0.0, stored_values = 0.0;
+        OpCount multiply_adds = 0, stored_values = 0;
         // The multiply-adds of one round (the loop only), the rounds, the entries a stage
         // made a value for.
-        OpCount multiply_adds_per_round = 0.0;
-        long rounds = 0, entries = 0;
+        OpCount multiply_adds_per_round = 0;
+        OpCount rounds = 0, entries = 0;
         Real seconds = 0.0;
         // What else the stage counted that is not a cost (shares, faults counted), in words.
         std::string note;
@@ -72,7 +72,7 @@ namespace bolt {
 
         // The sum of the geometric operations (all units).
         OpCount geometric_total() const {
-            OpCount s = 0.0;
+            OpCount s = 0;
             for (const NamedCount& g : geometric) {
                 s += g.count;
             }

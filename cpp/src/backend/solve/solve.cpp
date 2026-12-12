@@ -168,11 +168,11 @@ namespace bolt {
         const OpCount values = static_cast<OpCount>(apply_count(ops, relation)) +
                              static_cast<OpCount>(transport.H.vals.size()) + static_cast<OpCount>(N);
         fs.t_count = values;
-        fs.relation_count = relation ? static_cast<OpCount>(relation->multiply_adds()) : OpCount(0);
+        fs.relation_count = relation ? static_cast<OpCount>(relation->multiply_adds()) : 0;
         int coarse_unknowns = 0;
         int block = options.coarse_block;
         if (block == COARSE_BY_COUNTS) {
-            block = coarse_block_size(scene, values, &coarse_unknowns);
+            block = coarse_block_size(scene, static_cast<Real>(values), &coarse_unknowns);
         } else if (block >= 0) {
             coarse_blocks(scene, block, &coarse_unknowns);
         }
