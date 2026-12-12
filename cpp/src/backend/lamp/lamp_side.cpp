@@ -892,9 +892,171 @@ namespace bolt {
         // The lines that leave a cell after a field-law event, stopped there (stage 0: the
         // sources' own lines), in the lines' order.
         std::vector<lamp_detail::ExitRecord> records;
+        // The lines of one block of the lamp end: the main pass's, and the pilot's that records the
+        // arriving bundles of the events with a row (`events` not null: the pilot's records, the bundle
+        // of a line being its source's cell).
+        const auto follow_block = [&](lamp_detail::Follower& follower, long block,
+                                      std::vector<lamp_detail::EventRecord>* events) {
+                    const long end = std::min(total, (block + 1) * lamp_detail::BLOCK_LINES);
+                    std::size_t s = 0, q = 0;
+                    for (long g = block * lamp_detail::BLOCK_LINES; g < end; ++g) {
+                        if (g >= ordinary) {
+                            // A lattice point of a pencil: its first segment is the map's.
+                            while (g >= lattices[q].first + lattices[q].points) {
+                                ++q;
+                            }
+                            const Lattice& l = lattices[q];
+                            const long k = g - l.first;
+                            std::size_t view = l.view_first.size() - 1;
+                            while (l.view_first[view] > k) {
+                                --view;
+                            }
+                            const PencilView& v = l.map->pencil.views[view];
+                            const long local = k - l.view_first[view];
+                            const int i = static_cast<int>(local % v.width),
+                                      j = static_cast<int>(local / v.width);
+                            const Colour raw = pencil_point_power(*l.description, v, i, j);
+                            const Colour power{raw.x * l.scale.x, raw.y * l.scale.y, raw.z * l.scale.z};
+                            if (!(power.x > 0.0 || power.y > 0.0 || power.z > 0.0)) {
+                                // A lattice point that carries no light is no line.
+                                continue;
+                            }
+                            const PencilHit& hit = l.map->at(view, i, j);
+                            bool skip = false;
+                            Colour skip_reflectance{};
+                            if (!l.image && q < images.skips.size() && hit.kind != PencilHit::Kind::NONE &&
+                                hit.cell >= 0 && hit.key_known) {
+                                const auto found = images.skips[q].find({hit.cell, hit.key});
+                                if (found != images.skips[q].end()) {
+                                    skip = true;
+                                    skip_reflectance = found->second;
+                                }
+                            }
+                            if (skip) {
+                                // A flat mirror piece with an image pencil: the image's lines
+                                // carry what it reflects; the line is booked, what the mirror
+                                // absorbs of it (1 - reflectance) is its share of the emission.
+                                follower.book_mirror_skip(power, skip_reflectance);
+                                continue;
+                            }
+                            int hit_cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
+                            if (hit_cell >= 0 &&
+                                !carrier.cell(hit_cell).geometry.has_region()) {
+                                hit_cell = -1;
+                            }
+                            // The key of a lattice's line: the stream, the cell, the lattice (several
+                            // pencils of one cell, and the cell's ordinary lines, never share a key)
+                            // and the point.
+                            const std::uint64_t line_key =
+                                mix64(mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
+                                            (0x70656e63696cULL + static_cast<std::uint64_t>(q))) ^
+                                      static_cast<std::uint64_t>(k));
+                            if (events) {
+                                follower.record_events(events, l.cell);
+                            }
+                            // A5 (7.2): a lattice cell whose centre line turns before it lands is
+                            // laid over the quad of its four corners' landing points.
+                            Real limit = -1.0;
+                            bool laid = false;
+                            if (numerics().quad_split_depth >= 0.0) {
+                                const lamp_detail::LatticeLines lattice_lines{
+                                    [&v](Real a, Real b) { return std::make_pair(v.start(a, b), v.direction(a, b)); },
+                                    [&v](Real a, Real b) {
+                                        return v.kind == PencilKind::PERSPECTIVE
+                                                   ? std::pow(dot(v.direction(a, b), v.forward), 3.0)
+                                                   : Real(1.0);
+                                    },
+                                    [&carrier, &l, &v, view](Vec3 origin) {
+                                        return v.kind == PencilKind::PERSPECTIVE
+                                                   ? (view < l.map->origin_cell.size() ? l.map->origin_cell[view] : -1)
+                                                   : carrier.inside(origin);
+                                    }};
+                                const Real ca = v.coord_a(static_cast<Real>(i)), cb = v.coord_b(static_cast<Real>(j));
+                                laid = follower.lay_lattice_cell(
+                                    l.cell, power, line_key, lattice_lines, std::max(ca - v.half_a(), Real(-1.0)),
+                                    std::min(ca + v.half_a(), Real(1.0)), std::max(cb - v.half_b(), v.b_lo),
+                                    std::min(cb + v.half_b(), v.b_hi), hit_cell, v.start(i, j), v.direction(i, j),
+                                    &limit);
+                            }
+                            if (!laid) {
+                                limit = follower.follow_hit(l.cell, power, v.start(i, j), v.direction(i, j),
+                                                            hit_cell, line_key);
+                            }
+                            if (limit >= 0.0 && view < l.map->crossing_first.size()) {
+                                // The faces the line crossed before it met what it met.
+                                const std::vector<int>& first = l.map->crossing_first[view];
+                                const std::vector<PencilCrossing>& list = l.map->crossing_list[view];
+                                const std::size_t point = static_cast<std::size_t>(local);
+                                follower.cross_first(list.data() + first[point],
+                                                     list.data() + first[point + 1], hit_cell,
+                                                     limit, v.direction(i, j), power);
+                            }
+                            continue;
+                        }
+                        while (g >= plans[s].first + plans[s].of) {
+                            ++s;
+                        }
+                        const lamp_detail::SourcePlan& plan = plans[s];
+                        const long k = g - plan.first;
+                        const Line line = lamp_detail::source_line(
+                            carrier.cell(plan.cell), plan, k, counts.direction_side,
+                            counts.stream);
+                        if (events) {
+                            follower.record_events(events, plan.cell);
+                        }
+                        follower.follow(plan.cell, line,
+                                        mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(
+                                                                         plan.cell)) ^
+                                              static_cast<std::uint64_t>(k)));
+                    }
+        };
+        // THE EVENT'S SHARE BY NEED (6.5): an event with a row is field and rays at once, and the share
+        // of its field-law line that goes on as a line is the exit's rule (ray_share) applied to the
+        // arriving bundle over the event's patch: the same lines are followed once as a PILOT (one block
+        // in `pilot_stride`; its S and ledger are discarded) recording the arriving bundles, and the
+        // table of shares by (cell, piece) is made from them. `counts.event_share` >= 0 forces a
+        // constant (comparison only); with a share setting other than NEEDED the table is 0 or 1.
+        lamp_detail::EventShares event_table;
+        if (counts.event_share >= 0.0) {
+            event_table.forced = counts.event_share;
+        } else if (counts.share == ShareSetting::NEEDED) {
+            constexpr long pilot_stride = 4;
+            std::vector<std::vector<lamp_detail::EventRecord>> by_block(static_cast<std::size_t>(blocks));
+            std::string pilot_error;
+#pragma omp parallel
+            {
+                lamp_detail::Follower pilot(carrier, scene, locators, channels, counts);
+#pragma omp for schedule(dynamic, 1)
+                for (long block = 0; block < blocks; block += pilot_stride) {
+                    try {
+                        follow_block(pilot, block, &by_block[static_cast<std::size_t>(block)]);
+                    } catch (const std::exception& e) {
+#pragma omp critical(lamp_side_error)
+                        if (pilot_error.empty()) {
+                            pilot_error = e.what();
+                        }
+                    }
+                }
+            }
+            if (!pilot_error.empty()) {
+                throw std::invalid_argument(pilot_error);
+            }
+            std::vector<lamp_detail::EventRecord> pooled;
+            for (std::vector<lamp_detail::EventRecord>& v : by_block) {
+                for (lamp_detail::EventRecord& r : v) {
+                    pooled.push_back(std::move(r));
+                }
+            }
+            const std::vector<std::unique_ptr<SubCells>> event_sub = lamp_detail::make_sub_cells(carrier, scene);
+            event_table = lamp_detail::make_event_shares(carrier, scene, pooled, counts.share, event_sub, receiver);
+        } else {
+            const std::vector<std::unique_ptr<SubCells>> none;
+            event_table = lamp_detail::make_event_shares(carrier, scene, {}, counts.share, none, nullptr);
+        }
 #pragma omp parallel
         {
             lamp_detail::Follower follower(carrier, scene, locators, channels, counts);
+            follower.set_event_shares(&event_table);
             std::vector<lamp_detail::ExitRecord> block_records;
             follower.record_exits(&block_records);
 #pragma omp for ordered schedule(dynamic, 1)
@@ -1075,6 +1237,7 @@ namespace bolt {
 #pragma omp parallel
             {
                 lamp_detail::Follower follower(carrier, scene, locators, channels, counts);
+                follower.set_event_shares(&event_table);
                 std::vector<lamp_detail::ExitRecord> block_records;
                 follower.record_exits(&block_records);
 #pragma omp for ordered schedule(dynamic, 1)

@@ -106,8 +106,10 @@ namespace bolt {
         // rays out): (1 - event_share) of the row is added to S and event_share of the event's
         // field-law line goes on as a never-mixed line, which enters the field at its next
         // field-law event the same way; after `event_depth` such events of one line the row takes
-        // all of it. 0: the row takes all (the field end).
-        Real event_share = 0.0;
+        // all of it. -1 (the default): the share BY NEED, the exit's rule (ray_share) applied to the
+        // arriving bundle over the event's patch, made from a pilot pass of the same lines
+        // (make_event_shares); >= 0 forces a constant, for comparison only (0: the row takes all).
+        Real event_share = -1.0;
         int event_depth = 1;
         std::uint64_t stream = 0;
     };

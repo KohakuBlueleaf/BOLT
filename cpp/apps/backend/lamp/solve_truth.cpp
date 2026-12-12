@@ -494,6 +494,14 @@ int main(int argc, char** argv) {
         const auto it = keys.find(k);
         return it == keys.end() ? fallback : std::atol(it->second.c_str());
     };
+    // sources=split (the default: the area lamps and the sky are the field form, a point, a spot and a
+    // directional light one raster each) or sources=rays (the comparison setting).
+    const std::string sources_mode = keys.count("sources") ? keys.at("sources") : "split";
+    if (sources_mode != "split" && sources_mode != "rays") {
+        std::fprintf(stderr, "sources is split or rays\n");
+        return 2;
+    }
+    const bool sources_rays = sources_mode == "rays";
     const std::string name = positional[0];
     const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
     const int hm = static_cast<int>(key("hm", 8)),
@@ -593,12 +601,12 @@ int main(int argc, char** argv) {
         KindChoice choice;
         choice.formula = !(keys.count("kind") && keys.at("kind") == "lines");
         choice.sky_d = static_cast<int>(key("skyd", 8));
-        // lamp=rays is the COMPARISON setting: every source moved to its pencils and lines (the
+        // sources=rays is the COMPARISON setting (sources=split, the default: the area lamps and the sky in the field form): every source moved to its pencils and lines (the
         // emitter points refined by their pilot, the hemisphere pencils, the sky's lattice drawn by
         // the lamp end, a lattice doubled by its boundary share). Never the default: by default
         // the area lamps and the sky are the field form (the solve's right-hand side b) and a
         // point, a spot, a directional light one raster each.
-        choice.sources_as_rays = keys.count("lamp") && keys.at("lamp") == "rays";
+        choice.sources_as_rays = sources_rays;
         choice.lattice = {lp, ld, static_cast<int>(key("lu", FormulaCounts().l_u))};
         choice.lattice.emitter_points = static_cast<int>(key("ep", choice.lattice.emitter_points));
         choice.lattice.emitters_in_field = key("efield", 0) != 0;
@@ -637,7 +645,7 @@ int main(int argc, char** argv) {
     lamp.max_events = events;
     lamp.max_steps = steps;
     lamp.sequence_length = 4;
-    lamp.field_sources = keys.count("lamp") && keys.at("lamp") == "rays" ? SOURCES_RAYS
+    lamp.field_sources = sources_rays ? SOURCES_RAYS
                                                                           : static_cast<int>(key("field_sources", 0));
     lamp.stream = stream;
     lamp.share = share;
@@ -646,7 +654,7 @@ int main(int argc, char** argv) {
     fc.table_s = s;
     fc.builder.l_p = lp;
     fc.order = static_cast<int>(key("order", 2));
-    fc.emitter.pilot = keys.count("lamp") && keys.at("lamp") == "rays";
+    fc.emitter.pilot = sources_rays;
     fc.emitter.join = static_cast<Real>(key("ejoin", 8)) / 100.0;
     fc.emitter.max_points = static_cast<int>(key("emax", fc.emitter.max_points));
     fc.builder.l_d = ld;
