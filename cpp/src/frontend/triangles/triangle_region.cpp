@@ -93,13 +93,23 @@ namespace bolt {
                 add(bits(m.metallic));
                 add(bits(m.roughness));
                 add(static_cast<std::uint64_t>(m.base_texture + 1));
-                if (m.base_texture >= 0) {
-                    // The colour depends on where the piece lies in its parent.
+                // The material itself: every other number of it that the event reads (transmission,
+                // index, attenuation, the opacity law, the coat, the normal map) is the same for
+                // one material and no other; two materials of equal numbers only miss a share.
+                add(0x6d6174ULL + static_cast<std::uint64_t>(pc.material));
+                add(static_cast<std::uint64_t>(pc.mesh + 1));
+                if (pc.triangle >= 0) {
+                    // What the piece takes from its parent triangle: where it lies in it (a texture
+                    // of any kind, the corners' normals and tangents are interpolated there).
                     const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
                     for (int k = 0; k < 3; ++k) {
-                        add_vec(t.p[static_cast<std::size_t>(k)] - content.origin());
-                        add(bits(t.uv[static_cast<std::size_t>(k)].x));
-                        add(bits(t.uv[static_cast<std::size_t>(k)].y));
+                        const std::size_t c = static_cast<std::size_t>(k);
+                        add_vec(t.p[c] - content.origin());
+                        add(bits(t.uv[c].x));
+                        add(bits(t.uv[c].y));
+                        add_vec(t.normal[c]);
+                        add_vec(t.tangent[c]);
+                        add(bits(t.tangent_w[c]));
                     }
                 }
             }
