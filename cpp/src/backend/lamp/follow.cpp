@@ -26,8 +26,8 @@ namespace bolt {
 
             // a / b by channel, 0 where b is 0 (a visit's throughput: the exit's weight over the entering weight).
             Colour channel_ratio(Colour a, Colour b) {
-                return Colour{b.x > 0.0 ? a.x / b.x : 0.0, b.y > 0.0 ? a.y / b.y : 0.0,
-                              b.z > 0.0 ? a.z / b.z : 0.0};
+                return Colour{b.x > 0.0 ? Real(a.x / b.x) : Real(0.0), b.y > 0.0 ? Real(a.y / b.y) : Real(0.0),
+                              b.z > 0.0 ? Real(a.z / b.z) : Real(0.0)};
             }
 
             Real largest(Colour c) {

@@ -558,7 +558,7 @@ namespace bolt {
             std::printf("lamp end: %s: %zu maps by raster over %d cells, sides %d to %d, %.1f M lattice points, "
                         "%.2f GB held (%.0f bytes a point), the largest %.2f GB",
                         what, descriptions.size(), carrier_cells, side_min, side_max, total / 1e6,
-                        total * per_point / 1e9, largest * per_point / 1e9);
+                        total * per_point / 1e9, static_cast<double>(per_point), largest * per_point / 1e9);
             if (doubling) {
                 std::printf("; at a doubling the old and the new map of the largest pencil together %.2f GB",
                             (largest + doubled) * per_point / 1e9);
@@ -1341,7 +1341,6 @@ namespace bolt {
                                                     const std::vector<SourceCarrier>& carriers,
                                                     std::vector<LampSide::LightMap> lamp_maps,
                                                     PencilCounts* made) {
-        const bool comparison = counts.field_sources == SOURCES_RAYS;
         const PieceScale pieces = piece_scale(scene);
         const int cap = static_cast<int>(numerics().pencil_lattice_side_max);
         PencilWork work;

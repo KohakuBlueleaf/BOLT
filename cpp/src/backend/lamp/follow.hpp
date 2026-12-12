@@ -411,8 +411,8 @@ namespace bolt {
             // (1 - reflectance) of `power`, is its emission and its absorption; the reflected part
             // is the image pencil's.
             void book_mirror_skip(Colour power, Colour reflectance) {
-                const Colour absorbed{(1.0 - reflectance.x) * power.x, (1.0 - reflectance.y) * power.y,
-                                      (1.0 - reflectance.z) * power.z};
+                const Colour absorbed{Real((1.0 - reflectance.x) * power.x), Real((1.0 - reflectance.y) * power.y),
+                                      Real((1.0 - reflectance.z) * power.z)};
                 ledger_.lines += 1;
                 ledger_.emitted = ledger_.emitted + absorbed;
                 ledger_.absorbed = ledger_.absorbed + absorbed;
