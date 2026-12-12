@@ -3323,10 +3323,11 @@ the one facing the line, `wo` the direction toward the viewer. This is the stand
 base law is evaluated about the shading normal, as for any renderer.
 - The diffuse normal `n_d`: `n_s` turned to `n_g`'s side; where the viewer lies below its horizon (`wo . n_s <
   0` with `wo . n_g > 0`: the silhouette of a smooth mesh) bent toward the viewer in their plane until the
-  viewer is 0.01 above the horizon, `n_d = 0.01 wo + sqrt(1 - 0.01^2) q`, `q` the unit vector orthogonal to
-  `wo` in the plane of `wo` and `n_s`, on `n_s`'s side.
+  viewer is `b` above the horizon, `n_d = b wo + sqrt(1 - b^2) q`, `q` the unit vector orthogonal to
+  `wo` in the plane of `wo` and `n_s`, on `n_s`'s side; `b` is the numerics' `shading_bend_cosine` (0.01).
 - The glossy normal `n_l`: `n_d` raised where the mirror reflection `R = 2 (n.wo) n - wo` of the viewer would
-  leave below the geometric surface by less than `t = min(0.9 wo.n_g, 0.01)` (`R . n_g < t`): rotated toward
+  leave below the geometric surface by less than `t = min(f wo.n_g, h)` (`R . n_g < t`; `f` the numerics'
+  `shading_raise_fraction` (0.9), `h` its `shading_raise_height` (0.01)): rotated toward
   `n_g`, in their plane, just far enough that `R' . n_g = t`. With `X` the unit part of `n_d` across `n_g`,
   `I_x = wo . X`, `I_z = wo . n_g`, `a = I_x^2 + I_z^2`, `b = 2 (a + I_z t)`, `c = (I_z + t)^2`: `n' = N_x X +
   N_z n_g`, `N_z^2 = (b - sqrt(b^2 - 4 a c)) / (4 a)` for `I_x >= 0` (plus for `I_x < 0`), `N_x = sqrt(1 -
@@ -3362,7 +3363,7 @@ path tracer calls the same functions (`material/shading`: `shading_normals`, `ra
 
 **Identities (checks `shading_law`, `shading_control`, `particles_ledger`).**
 - the law: `raised_normal` unit, `R' . n_g = t` where it acts and the identity where it does not, never farther
-  from `n_g` than the normal it raises; the bend puts the viewer at 0.01.
+  from `n_g` than the normal it raises; the bend puts the viewer at `shading_bend_cosine`.
 - the furnace: the smooth-shaded Lambert ball shows `rho (1 + cos tau) / 2` per pixel (the angle from the
   interpolated normal at the hit), its mean falling toward `rho` as the facets shrink (8 x 16, 16 x 32, 32 x 64
   facets) and no pixel above `rho`; the mirror ball `k` at every pixel; the smooth-shaded glass ball the smooth

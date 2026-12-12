@@ -3,14 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "bolt/core/numerics.hpp"
+
 namespace bolt {
-
-    namespace {
-
-        // The cosine above its horizon a bent normal puts the viewer at (13.4).
-        constexpr Real BEND_COSINE = 0.01;
-
-    }  // namespace
 
     Frame frame_about_normal(Vec3 n) {
         const Vec3 helper = std::abs(n.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
@@ -20,7 +15,8 @@ namespace bolt {
 
     Vec3 raised_normal(Vec3 n_g, Vec3 n, Vec3 wo) {
         const Real iz = dot(wo, n_g);
-        const Real t = std::min<Real>(0.9 * iz, 0.01);
+        const Real t = std::min<Real>(numerics().shading_raise_fraction * iz,
+                                      numerics().shading_raise_height);
         const Vec3 r = (2.0 * dot(n, wo)) * n - wo;
         if (dot(r, n_g) >= t) {
             return n;
@@ -46,11 +42,12 @@ namespace bolt {
         // Turned to the geometric normal's side.
         Vec3 n = dot(n_s, n_g) < 0.0 ? -1.0 * n_s : n_s;
         // A viewer below the shading normal's horizon: the normal bent toward it, in the
-        // plane of the two, until the viewer lies BEND_COSINE above.
+        // plane of the two, until the viewer lies shading_bend_cosine above.
+        const Real bend = numerics().shading_bend_cosine;
         const Real cos_o = dot(wo, n);
         if (cos_o < 0.0) {
             const Vec3 q = normalize(n - cos_o * wo);
-            n = normalize(BEND_COSINE * wo + std::sqrt(1.0 - BEND_COSINE * BEND_COSINE) * q);
+            n = normalize(bend * wo + std::sqrt(1.0 - bend * bend) * q);
         }
         ShadingNormals out;
         out.diffuse = n;

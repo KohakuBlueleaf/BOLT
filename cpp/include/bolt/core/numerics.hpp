@@ -31,6 +31,18 @@ namespace bolt {
         // The glTF model's GGX alpha is at least this (a narrower lobe is not
         // represented; a mirror is the sharp law).
         Real rough_alpha_min;
+        // Shading normals (13.4): a viewer below the shading normal's horizon is put this
+        // cosine above it by the bend (the viewer's cosine with the bent normal).
+        Real shading_bend_cosine;
+        // Shading normals (13.4): the mirror reflection of the viewer about the glossy normal
+        // lies at least min(shading_raise_fraction x the viewer's cosine with the geometric
+        // normal, shading_raise_height) above the geometric surface (the cosine of its
+        // direction with the geometric normal; the normal is raised to it where it lies lower).
+        Real shading_raise_height;
+        // The share of the viewer's cosine with the geometric normal that bounds the height
+        // above (in (0, 1): a reflection of a viewer at the horizon is not asked higher
+        // than the viewer).
+        Real shading_raise_fraction;
         // A region plane's normal and u count as unit vectors (|length - 1|
         // at most this).
         Real region_unit_length;
