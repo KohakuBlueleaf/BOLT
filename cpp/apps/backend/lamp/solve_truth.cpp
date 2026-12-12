@@ -552,6 +552,9 @@ int main(int argc, char** argv) {
         choice.formula = !(keys.count("kind") && keys.at("kind") == "lines");
         choice.sky_d = static_cast<int>(key("skyd", 8));
         choice.lattice = {lp, ld, static_cast<int>(key("lu", FormulaCounts().l_u))};
+        choice.lattice.emitter_points = static_cast<int>(key("ep", choice.lattice.emitter_points));
+        choice.lattice.emitters_in_field = key("efield", 0) != 0;
+        choice.lattice.emitter_cone = static_cast<Real>(key("econe", 85)) * PI / 180.0;
         UnifiedScene unified = unified_scene(scene, n, K, {}, choice);
         for (std::size_t r = 0; r < unified.kinds.size(); ++r) {
             std::printf("region %zu: %s\n", r, unified.kinds[r].c_str());

@@ -27,6 +27,10 @@
 //                    loop (default 1; not made when nothing is solved)
 //   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
 //   skyd=D           the sky's lattice of parallel pencils: 2 D^2 directions (default 8; 0: its lines)
+//   lp, ld, lu       the formula kind's lattice (its regular lines and the law's numbers), the
+//                    builder's for the line-built kind; ep=P the kind's emitters are P x P cone
+//                    pencils a piece (default 2; 0: lines); efield=1 the kind's emitters are
+//                    carried by the field instead (the cheap setting)
 //   field_sources=0|1|2  the carrier of a source that has both forms, as solve_truth's key of the
 //                    same name: 0 the cell's own (default), 1 its field form for all (no lamp
 //                    line is drawn for them), 2 its lines for all
@@ -45,6 +49,7 @@
 #include <vector>
 
 #include "bolt/backend/assembly/assemble.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/frame/cost.hpp"
 #include "bolt/backend/frame/frame.hpp"
@@ -189,6 +194,9 @@ int main(int argc, char** argv) {
         kind.lattice.l_p = lp;
         kind.lattice.l_d = ld;
         kind.lattice.l_u = static_cast<int>(key("lu", kind.lattice.l_u));
+        kind.lattice.emitter_points = static_cast<int>(key("ep", kind.lattice.emitter_points));
+        kind.lattice.emitters_in_field = key("efield", 0) != 0;
+        kind.lattice.emitter_cone = static_cast<Real>(key("econe", 85)) * PI / 180.0;
         UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
         std::string kinds;
         for (const std::string& k : unified.kinds) {
