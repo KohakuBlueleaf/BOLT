@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "box_cell.hpp"
 
@@ -13,6 +14,15 @@ namespace bolt {
     using namespace detail;
 
     HandmadeCell lamp(Vec3 half, int n, int K, int face, Vec2 lo, Vec2 hi, Colour Le) {
+        if (face < 0 || face >= 6) {
+            throw std::invalid_argument("lamp: the face is out of range (0 to 5)");
+        }
+        if (!(Le.x >= 0.0 && Le.y >= 0.0 && Le.z >= 0.0)) {
+            throw std::invalid_argument("lamp: a negative radiance");
+        }
+        if (!(lo.x < hi.x && lo.y < hi.y)) {
+            throw std::invalid_argument("lamp: the rectangle has no area (lo below hi)");
+        }
         std::shared_ptr<const Box> box;
         HandmadeCell h = shell(half, n, K, face, &box);
         const FaceGeometry& fg = box->surface();
@@ -22,7 +32,7 @@ namespace bolt {
             return st.x >= lo.x && st.x <= hi.x && st.y >= lo.y && st.y <= hi.y;
         };
         h.cell.declaration.content =
-            content_id(3, *box, Le, area + lo.x + 3.0 * lo.y + 5.0 * hi.x + 7.0 * hi.y);
+            content_id(3, *box, {Le.x, Le.y, Le.z, lo.x, lo.y, hi.x, hi.y});
         h.cell.declaration.gives = Gives::BOTH;
         h.cell.abilities.set(Ability::SOURCE_ONLY);
         h.cell.abilities.set(Ability::ANALYTIC_SOURCE);

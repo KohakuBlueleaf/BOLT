@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <initializer_list>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "bolt/core/keyed.hpp"
@@ -130,10 +132,13 @@ namespace bolt {
             return w;
         }
 
-        inline std::uint64_t content_id(std::uint64_t tag, const Box& b, Colour c,
-                                        Real extra) {
+        // The id of a cell by its numbers, every one of them in the order given (a number
+        // folded into another would give two different cells one id), then the box's own:
+        // the face, K, the faces' lengths and grids.
+        inline std::uint64_t content_id(std::uint64_t tag, const Box& b,
+                                        std::initializer_list<Real> numbers) {
             std::uint64_t h = mix64(tag);
-            for (const Real r : {c.x, c.y, c.z, extra}) {
+            for (const Real r : numbers) {
                 h = mix64(h ^ bits(r));
             }
             h = mix64(h ^ static_cast<std::uint64_t>(b.face));
@@ -145,9 +150,17 @@ namespace bolt {
             return h;
         }
 
+        inline std::uint64_t content_id(std::uint64_t tag, const Box& b, Colour c,
+                                        Real extra) {
+            return content_id(tag, b, {c.x, c.y, c.z, extra});
+        }
+
         // The box and its cell shell: geometry, the box's entries, ability flags.
         inline HandmadeCell shell(Vec3 half, int n, int K, int face,
                                   std::shared_ptr<const Box>* box) {
+            if (face >= 6) {
+                throw std::invalid_argument("box: the face is out of range (0 to 5, or -1)");
+            }
             HandmadeCell h;
             CellGeometry g = box_geometry(half, n, K);
             // The surface in face `face` covers the whole face: its footprint.

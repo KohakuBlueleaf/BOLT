@@ -139,6 +139,9 @@ namespace bolt {
 
     Vec2 sample_polygon(const Polygon& polygon, Vec2 u) {
         const std::size_t m = polygon.size();
+        if (m < 3) {
+            throw std::invalid_argument("sample_polygon: a polygon has three vertices or more");
+        }
         std::vector<Real> cumulative(m - 1, 0.0);
         Real total = 0.0;
         for (std::size_t i = 1; i + 1 < m; ++i) {

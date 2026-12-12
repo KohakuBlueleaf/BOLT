@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "box_cell.hpp"
 
@@ -13,6 +14,14 @@ namespace bolt {
     using namespace detail;
 
     HandmadeCell scattering_box(Vec3 half, int n, int K, Real sigma, Colour albedo) {
+        if (!(sigma >= 0.0 && std::isfinite(sigma))) {
+            throw std::invalid_argument("scattering box: an extinction below 0");
+        }
+        for (const Real v : {albedo.x, albedo.y, albedo.z}) {
+            if (!(v >= 0.0 && v < 1.0)) {
+                throw std::invalid_argument("scattering box: an albedo outside [0, 1)");
+            }
+        }
         std::shared_ptr<const Box> box;
         HandmadeCell h = shell(half, n, K, -1, &box);
         h.cell.declaration.content = content_id(8, *box, albedo, sigma);

@@ -58,7 +58,7 @@ namespace bolt {
         RegionCell rc = region_cell(region, n, K);
         const LawKind kind = law_of(surface.material);
         const int faces = static_cast<int>(rc.geometry.faces.size());
-        if (surface.in_face >= faces) {
+        if (surface.in_face >= faces || surface.in_face < -1) {
             throw std::invalid_argument("analytic plane: the face is out of range");
         }
         if (surface.in_face >= 0 && surface.two_sided) {

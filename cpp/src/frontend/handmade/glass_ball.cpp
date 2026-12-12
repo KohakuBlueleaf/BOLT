@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "bolt/core/numerics.hpp"
 #include "box_cell.hpp"
@@ -137,9 +138,18 @@ namespace bolt {
     }  // namespace
 
     HandmadeCell glass_ball(Vec3 half, int n, int K, Real radius, Real index) {
+        if (!(index >= 1.0)) {
+            throw std::invalid_argument("glass ball: an index of refraction below 1");
+        }
+        if (!(radius > 0.0)) {
+            throw std::invalid_argument("glass ball: the radius");
+        }
+        if (!(radius <= std::min({half.x, half.y, half.z}))) {
+            throw std::invalid_argument("glass ball: the ball is not inside the box");
+        }
         std::shared_ptr<const Box> box;
         HandmadeCell h = shell(half, n, K, -1, &box);
-        h.cell.declaration.content = content_id(6, *box, {radius, index, 0.0}, 0.0);
+        h.cell.declaration.content = content_id(6, *box, {radius, index});
         h.cell.declaration.gives = Gives::RAYS_ONLY;
         h.cell.declaration.premise =
             "the framework builds the field part from the lines";

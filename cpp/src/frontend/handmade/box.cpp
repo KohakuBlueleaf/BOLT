@@ -2,12 +2,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include "bolt/core/squares.hpp"
 
 namespace bolt {
 
     CellGeometry box_geometry(Vec3 half, int n, int K) {
+        if (n < 1 || K < 1) {
+            throw std::invalid_argument("box: n and K are counts of 1 or more");
+        }
+        if (!(half.x > 0.0 && half.y > 0.0 && half.z > 0.0)) {
+            throw std::invalid_argument("box: every half-extent is positive");
+        }
         CellGeometry g;
         g.K = K;
         const Vec3 e[3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
