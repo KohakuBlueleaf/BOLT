@@ -109,6 +109,9 @@ namespace bolt {
     // estimates.
     struct LookupTally {
         Colour delta{}, span{};
+        // The field's term (c): the predicted error e-bar read through the same rows (not
+        // negative: e-bar is a solve of a not negative source).
+        Colour field{};
         bool random = false;
     };
 

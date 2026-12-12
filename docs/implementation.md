@@ -1641,6 +1641,57 @@ lines differ, 0 fall back; faces tested a line 3.35, 3.42 and 3.48 against the l
 
 ## 7. The read
 
+The read is (READ2) of the formulation (9.3), written as code: `y = s + R H y + F H u_F + F H u_R`.
+A camera line is constant in free flight, so it asks the first cell it meets, and the cell ANSWERS
+(5.1): its emission (`s`), the lines that go on (`R H y`: the same question to the next cell) and a ROW
+(`F`). The row reads the arrival at the point, and every arrival is in exactly one carrier, so none is
+missed and none is counted twice:
+
+| term | what it is | who computes it |
+| --- | --- | --- |
+| `s` | the emission the answer gives (`value`, or an `EMIT`) | the cell; the read adds it by the classical rule (a line that is connected and meets a source with `toward` counts none) |
+| `R H y` | each line the answer gives goes on as a line (a mirror, a refraction, a pass that turns): the existing walk | the cell's `line(h, i, u)`; the read follows it as a camera line |
+| `F H u_F` | the FIELD-carried arrival: the row's weights times the solution (a look-up) | the cell writes the row; the read multiplies it by the solved field (`xu` at an in-entry through the reconstruction, `u` at the out-entry of a face the line ends on, a named product or a private unknown as the cell wrote it) |
+| `F H u_R` | the LINE-carried arrival, in the line form, by `arrival=`: `map` (a source that declares a pencil: the lamp end's visibility map looked up at the row's point, exact edges, no line), `deposit` (the row read on the cell's product `arrival_lines`, the deposit the lamp end made, kept by where it arrived), `connect` (connections from the camera's side) | the lamp end's maps (`product::LIGHT_MAPS`), the cell's product, or the read's own connections |
+
+The default is the read by look-up (7.1); the earlier read is kept whole as **the read by lines (the
+fallback and the comparison)**, below it. A camera event whose answer has no row (a cell that gives
+rays only) is read by lines, and the output says which cells were read by which path.
+
+**The predicted error, beside every picture.** The error of a picture is the terms of 8.2 seen; the read
+gives, per pixel, the size each is predicted to have (formulation 9.4), and a picture is right when its
+difference from the reference lies inside their sum.
+
+- **(a) the read's own term**, from the look-up's reconstruction, a FIRST-ORDER ESTIMATE and not a bound. For
+  an in-entry `j` of the row (weight `w_j`) the reading line of the entry is reconstructed over the entries
+  `s` around it (convex weights `c_s`, 7.1): `delta = sum_j w_j (sum_s c_s v_s - v_j)` (signed, with `v` the
+  radiance times the entry's own measure: the reconstructed read less the read of one value an entry) and
+  `span = sum_j |w_j| max_s |v_s - v_j|` (the weights times the largest difference between the neighbouring
+  values the row combines). For a row on a named product or a private unknown the cell reconstructs itself
+  and `span` is the row's total weight times half the range of the values it combines. `span` is the term
+  reported (the size of what the one-value read can differ from the continuous field by, at first order);
+  it assumes nothing of the sign.
+- **(b) the drawn lines' term**: the standard error of the pixel's mean over `reps` repetitions, each with
+  other keys, of the parts made by lines with a random number (a connection's lattice, the draws of a chain,
+  the reader lines of an event with no row; `read=lines`: the samples' standard error). A pixel none of whose
+  parts is drawn has 0.
+- **(c) the field's term carried to the pixels (PRED)**: a stage once after the loop (`predicted_error`,
+  `backend/frame/predicted.hpp`) takes `D-hat_e = measure_e (D_pos(e) + D_dir(e))` (the first-order estimates of 6.2,
+  as the flux an out-entry cannot hold), hands it over (`X D-hat`, laid on the in-entries) and calls the solve's own
+  entry with that right-hand side: `e-bar = (I - T)^-1 T D-hat`, `theta = 1`. The read reads `e-bar` through the same
+  rows and the same reads as the picture (an in-entry's `xu`, an out-entry's `u`; a cell's products are made by its own
+  callbacks from the in-field `X e-bar` plus the laid `X D-hat`). A private unknown has no estimate: its `D-hat` is 0, and
+  the output names the count. D_pos is the LARGEST difference to a neighbour, so `D-hat` over-estimates the mean absolute
+  deviation of a linearly varying light by up to a factor 4.
+
+The output names the classes it does NOT estimate: the quadrature of the tables (the builder's and the lamp end's
+lines), a kind's inner projection, the line-carried light that turned after a mirror or a refraction (`map` and `connect`
+take the lamps' direct light; `deposit` has it), and the reference's own noise. With a reference the program
+writes the signed difference, its size over `(a) + (c) + 3` standard errors of the difference ((b) and the
+reference's), and the share of pixels inside.
+
+### The read by lines (the fallback)
+
 A camera ray is followed through the cells by the contract's question (the hand-over is the
 identity on rays: at a face the ray continues into the cell on the other side with nothing
 changed) to its first surface event at `p`, in cell `c`. The pixel is
@@ -1675,7 +1726,9 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   entry with the same sign), so it is not traded against noise: a line reads an entry only
   where its bias stays below `e`, the fraction at which an outline is seen, and goes on as a
   ray otherwise: through the face into the next cell, by the same walk, reading where the
-  rule next allows. For a line that would read in-entry `E` after a last segment `d`:
+  rule next allows. `e` is a QUALITY KNOB of this fallback (not part of the definition: the look-up has none),
+  and `D_pos`, `D_dir` are first-order ESTIMATES of the covariance (COV), not bounds (6.2). For a line that would read
+  in-entry `E` after a last segment `d`:
 
       w ( b_pos(t) D_pos(E) + D_dir(E) ) <= e L(p),     t = d / sqrt(area of E's piece)
 
@@ -1729,7 +1782,50 @@ Three pictures are made of every scene, by one program:
 
 ### 7.1 The read on unified cells
 
-Section 7 gives the mathematics of the read; this is its form on unified cells (5.1). The
+**The read by look-up (the default, `read=lookup`).** The read (`backend/read/`: `camera_read`, `reader`, `reconstruct`,
+`lights`) sees a cell only as a unified cell. It is given the assembly, the solution (`u`, `xu`, the cells' named products),
+the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, and, when it is made, the predicted error.
+
+1. **The camera is a pencil (7.2).** The pixels' lines are the regular lines of one origin: a fixed lattice of `lat x lat`
+   positions in each pixel, no random number (the camera at `lat` times the pixels, its pixel centres). Their first
+   meeting is found ONCE by the pencil's map for all cells that lend triangles and pass unchanged
+   (`PASSES_UNCHANGED`); a cell that does not is a MEETING AT ITS FACE: met where the line enters its region, it answers the
+   line itself; a cell with no ray part, or that gives the field only, is where the line ends (its region is its
+   visibility). The line is resumed from the meeting (the entering face of the map's crossings, or by the region's planes for
+   a meeting at a face); no cell before it is walked. A line the map has no entry for is walked from the camera and
+   counted (`walked from the camera`). By lines the map is the comparison (equal entry by entry, 7.2).
+2. **The cell answers and the read follows the answer and nothing else.** The value is added by the classical rule; each
+   line the answer gives (`line(h, i, u)`) goes on as a camera line; the row is read:
+   - the unknowns of a named product or a private set: weight times the value as the cell wrote them;
+   - an in-entry (or, at a cell the line ends on, the out-entry of its face): through the RECONSTRUCTION (below), or as
+     one value an entry with `recon=0` (the comparison).
+   An event whose answer has no row is read by lines (the fallback below), for that event only.
+3. **The line-carried arrival at a row (`arrival=`), one integral three ways.** `map` (the default) for every source cell all
+   of whose pencils have a light map: at the event, the kernel toward the source (`kernel`), the source's declared strength
+   and law (`Source::pencils`; the same irradiance `toward` gives a delta source), and the map's SEEN or HIDDEN at the event's
+   point (`visible_exact`: a point the map is not sure of is resolved by one line of the general path, so the answer is exact);
+   no line. A source with no pencil (an area emitter, a sky) falls to `deposit` where the cell gives
+   `arrival_lines` beside the `arrival_field` of its row (then the whole deposit, pencil sources too, is read once: the deposit
+   holds every source), else to `connect` for those sources (the existing connections: a lattice of `gd x gd` points a source
+   by a keyed offset, the event's kernel, the segment's `transmit`; a source that no line reaches and that the maps take is left
+   out of it). `deposit` reads the row on `arrival_lines`; `connect` uses connections for every source.
+4. **The reconstruction (9.3).** The value of a field at a reading line is the convex combination of the values (radiances)
+   of the entries around it, in position and in direction: in position the pieces of the same part within the reach of the
+   entry's piece (its neighbours and theirs, `CellEntries::neighbours`, never across a part's boundary) with the weight
+   `psi_q = max(0, 1 - d_q / h_q)` (`d_q` the distance of the point to the piece `q`, `h_q` half the side of the square of its
+   area; the weights are `psi_q` over their sum: 1 inside a piece beyond its neighbours' reach, 1/2 and 1/2 on the border of two
+   equal pieces, continuous across borders); in direction the bilinear tent of the cell's `K x K` squares in the square
+   coordinates of the direction (the edge squares hold the edge). The weights are not negative, sum to one, keep a
+   constant a constant and read no value above the largest. The reading line of an in-entry `j` of a row is the line from the
+   event's point along the centre of its direction square to the face of its piece, moved to the nearest point of the piece
+   when it meets the face's plane elsewhere. A line that ends on a face reads at its own point and direction. The
+   reconstruction changes the read's own term only.
+5. **No random number of the pencil.** In the default path the lines walked a pixel are the chains' (the lines an answer gives),
+   the connections of a source with no map and no deposit, and, for an event with no row, the fallback's lattice; the output
+   counts each, per pixel, beside the row entries a pixel.
+
+**The read by lines on unified cells (the fallback, `read=lines`; its mathematics as before).**
+Section 7 gives the mathematics of this read; this is its form on unified cells (5.1). The
 read (`backend/read/`) sees a cell only as a unified cell: it never reads a triangle, a material or
 an albedo, never asks what kind a cell is and never refuses a legal operator. It is given
 the assembly (the global numbering, each cell's entries) and the solve's solution (`u`,

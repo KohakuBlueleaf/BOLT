@@ -256,9 +256,9 @@ namespace bolt {
     // the reconstructed read less the read of one value an entry, span the weights times the
     // largest difference of the neighbouring values the row combines (for the unknowns of a
     // product or a private set: the half range of the values the row combines).
-    Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a) const {
+    Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a,
+                                     const FieldSolution& sol) const {
         RowRead out;
-        const FieldSolution& sol = *in_.solution;
         const EntryNumbering& num = in_.scene->numbering;
         const std::size_t c = static_cast<std::size_t>(cell);
         const CellEntries& en = in_.scene->cell_entries[c];
@@ -332,15 +332,24 @@ namespace bolt {
 
     // A camera line that meets the faces of a cell with no ray part (or that gives the field
     // only): the radiance of the out-entry that holds the point and the direction back toward
-    // the camera, through the reconstruction; `scale` is the line's share and weight.
+    // the camera, through the reconstruction; `scale` is the line's share and weight. The
+    // field's term (c) is the same read of the predicted error.
     Colour Reader::face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
                              LookupTally* tally) const {
+        if (in_.predicted != nullptr && tally != nullptr) {
+            tally->field = tally->field +
+                           face_value(*in_.predicted, cell, face, st, w_out, scale, nullptr);
+        }
+        return face_value(*in_.solution, cell, face, st, w_out, scale, tally);
+    }
+
+    Colour Reader::face_value(const FieldSolution& sol, int cell, int face, Vec2 st, Vec3 w_out,
+                              Colour scale, LookupTally* tally) const {
         const std::size_t c = static_cast<std::size_t>(cell);
         const int local = locators_[c]->find(face, st, w_out);
         if (local < 0) {
             return {};
         }
-        const FieldSolution& sol = *in_.solution;
         const CellEntries& en = in_.scene->cell_entries[c];
         const Colour one = radiance(sol.u, cell, false, local);
         std::vector<Reconstruction::Term> terms;
@@ -474,10 +483,15 @@ namespace bolt {
                     if (local >= 0) {
                         if (r.lookup) {
                             L = L + face_read(cell, p.face, p.st, -1.0 * line.direction,
-                                              p.share * p.weight, r.tally);
+                                              p.share * p.weight, bare ? nullptr : r.tally);
                             bump(st.face_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
                         } else {
                             L = L + p.share * (p.weight * radiance(in_.solution->u, cell, false, local));
+                            if (in_.predicted != nullptr && r.tally != nullptr && !bare) {
+                                r.tally->field =
+                                    r.tally->field +
+                                    p.share * (p.weight * radiance(in_.predicted->u, cell, false, local));
+                            }
                         }
                         st.table_reads += 1;
                     }
@@ -534,6 +548,12 @@ namespace bolt {
                                             p.lref)) {
                                 L = L + p.share * (p.weight * radiance(in_.solution->xu, cell, true,
                                                                        local));
+                                if (in_.predicted != nullptr && r.tally != nullptr && !bare) {
+                                    r.tally->field =
+                                        r.tally->field +
+                                        p.share * (p.weight * radiance(in_.predicted->xu, cell,
+                                                                       true, local));
+                                }
                                 st.reads += 1;
                                 // The field holds mixed light only: the never-mixed light
                                 // that arrives along this line is carried on by the line as
@@ -615,7 +635,11 @@ namespace bolt {
             const bool lookup_event = r.lookup && camera_event && !lookup_row.items.empty();
             RowRead rr;
             if (lookup_event) {
-                rr = read_row(lookup_row, cell, a);
+                rr = read_row(lookup_row, cell, a, *in_.solution);
+                if (in_.predicted != nullptr && r.tally != nullptr) {
+                    r.tally->field = r.tally->field +
+                                     p.share * read_row(lookup_row, cell, a, *in_.predicted).field;
+                }
             } else if (r.lookup && camera_event) {
                 st.fallback_events += 1;
                 bump(st.fallback_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
@@ -664,7 +688,7 @@ namespace bolt {
                     carried = rr.lines;
                     st.arrival_deposit += 1;
                 } else {
-                    if (mode == ArrivalMode::MAP) {
+                    if (mode == ArrivalMode::MAP && !lights_.mapped_cells().empty()) {
                         carried = lights_.direct(cell, a, xw, p.weight, p.key, &st);
                         st.arrival_map += 1;
                     }
@@ -813,9 +837,10 @@ namespace bolt {
     }
 
     Colour Reader::sample(const CarryCamera& camera, int i, int j, int s,
-                          ReadStats* stats) const {
+                          ReadStats* stats, LookupTally* tally) const {
         Run r;
         r.stats = stats;
+        r.tally = tally;
         const std::uint64_t pixel =
             static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(camera.width) +
             static_cast<std::uint64_t>(i);
@@ -893,6 +918,10 @@ namespace bolt {
         const int n = camera.width * camera.height;
         out.mean.assign(static_cast<std::size_t>(3 * n), 0.0);
         out.error.assign(static_cast<std::size_t>(3 * n), 0.0);
+        out.sumsq.assign(static_cast<std::size_t>(3 * n), 0.0);
+        if (reader.has_predicted()) {
+            out.field.assign(static_cast<std::size_t>(3 * n), 0.0);
+        }
 #pragma omp parallel
         {
             ReadStats local;
@@ -900,8 +929,9 @@ namespace bolt {
             for (int p = 0; p < n; ++p) {
                 const int i = p % camera.width, j = p / camera.width;
                 Colour sum{}, sq{};
+                LookupTally tally;
                 for (int s = 0; s < samples; ++s) {
-                    const Colour c = reader.sample(camera, i, j, s, &local);
+                    const Colour c = reader.sample(camera, i, j, s, &local, &tally);
                     sum = sum + c;
                     sq = sq + c * c;
                 }
@@ -912,6 +942,10 @@ namespace bolt {
                                           samples / (samples - 1)
                                     : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
+                    out.sumsq[static_cast<std::size_t>(3 * p + ch)] = sq[ch];
+                    if (!out.field.empty()) {
+                        out.field[static_cast<std::size_t>(3 * p + ch)] = tally.field[ch] / samples;
+                    }
                     out.error[static_cast<std::size_t>(3 * p + ch)] =
                         std::sqrt(var / samples);
                 }

@@ -72,7 +72,9 @@ namespace bolt {
                 return m;
             }
             const UnifiedCell& cc = carrier.cell(cell);
-            if (reader.ends_on_faces(cell)) {
+            // A cell the line ends on (its faces are its visibility) and a cell met at its
+            // face (it answers the line itself) are met where the line enters its region.
+            if (reader.ends_on_faces(cell) || meets_at_face(cc)) {
                 Real t_in, t_out;
                 int face;
                 if (cell != m.inside && region_entry(cc, o, d, &t_in, &face, &t_out) && t_in > 0.0) {
@@ -131,6 +133,9 @@ namespace bolt {
         out.error.assign(cells, 0.0);
         out.delta.assign(cells, 0.0);
         out.span.assign(cells, 0.0);
+        if (reader.has_predicted()) {
+            out.field.assign(cells, 0.0);
+        }
         out.predicted.assign(cells, 0.0);
         out.path.assign(static_cast<std::size_t>(n), 0);
         out.cell.assign(static_cast<std::size_t>(n), -1);
@@ -143,7 +148,7 @@ namespace bolt {
             for (int p = 0; p < n; ++p) {
                 const int i = p % camera.width, j = p / camera.width;
                 std::vector<Colour> by_rep(static_cast<std::size_t>(reps), Colour{});
-                Colour delta{}, span{};
+                Colour delta{}, span{}, field{};
                 bool random = false;
                 const long lookups = local.lookup_events, fallbacks = local.fallback_events,
                            faces = local.table_reads, walked = local.walked_from_camera;
@@ -164,6 +169,7 @@ namespace bolt {
                         by_rep[0] = by_rep[0] + v0;
                         delta = delta + t0.delta;
                         span = span + t0.span;
+                        field = field + t0.field;
                         random = random || t0.random;
                         for (int r = 1; r < reps; ++r) {
                             if (t0.random) {
@@ -200,7 +206,10 @@ namespace bolt {
                     out.error[k] = se;
                     out.delta[k] = inv * delta[ch];
                     out.span[k] = inv * span[ch];
-                    out.predicted[k] = std::sqrt(out.span[k] * out.span[k] + se * se);
+                    if (!out.field.empty()) {
+                        out.field[k] = inv * field[ch];
+                    }
+                    out.predicted[k] = out.span[k] + (out.field.empty() ? Real(0) : out.field[k]) + 3.0 * se;
                 }
                 std::uint8_t bits = 0;
                 bits |= local.lookup_events > lookups ? LookupPicture::LOOKUP : 0;

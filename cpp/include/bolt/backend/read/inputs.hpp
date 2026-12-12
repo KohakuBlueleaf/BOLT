@@ -39,6 +39,10 @@ namespace bolt {
         // The lamp end's light maps, in the order it made them (the k-th map of a cell is its
         // k-th declared pencil's); empty: none, every source is connected to.
         std::vector<ReadLightMap> light_maps;
+        // The field's term of the predicted error (frame/predicted.hpp): the solution of the
+        // same solve with T D-hat as its source, read through the same rows as the picture;
+        // null: not made, the term is not estimated. It must outlive the read.
+        const FieldSolution* predicted = nullptr;
     };
 
 }  // namespace bolt

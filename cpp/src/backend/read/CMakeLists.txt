@@ -9,5 +9,7 @@ bolt_app(backend/read render_unified bolt_backend_read bolt_backend_frame bolt_b
          bolt_backend_carry bolt_backend_assembly bolt_frontend_handmade bolt_io)
 
 bolt_app(backend/read read_scene bolt_backend_read bolt_backend_pencil bolt_backend_frame bolt_backend_solve
-         bolt_backend_lamp bolt_backend_carry bolt_backend_assembly bolt_frontend_triangles bolt_scene
-         bolt_io)
+         bolt_backend_lamp bolt_backend_carry bolt_backend_assembly bolt_frontend_triangles bolt_frontend_handmade
+         bolt_scene bolt_io)
+
+bolt_app(backend/read read_combine bolt_io)

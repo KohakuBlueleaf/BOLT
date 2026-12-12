@@ -23,9 +23,10 @@ namespace bolt {
         // random number), the signed first-order estimate `delta` of what the reconstruction
         // changes in the look-ups (the reconstructed read less the read of one value an entry),
         // `span` the weights times the largest difference of the neighbouring values the
-        // look-ups combine (not negative, a first-order estimate and not a bound), and the
-        // predicted size sqrt(span^2 + error^2).
-        std::vector<Real> mean, error, delta, span, predicted;
+        // look-ups combine (not negative, a first-order estimate and not a bound), `field` the
+        // field's term (c) (the predicted error of the field read through the same rows; empty
+        // when the read was not given it), and the predicted size span + field + 3 error.
+        std::vector<Real> mean, error, delta, span, field, predicted;
         // Per pixel, the paths its lines took (a bit each).
         static constexpr std::uint8_t LOOKUP = 1, LINES = 2, FACES = 4, WALKED = 8, RANDOM = 16;
         std::vector<std::uint8_t> path;

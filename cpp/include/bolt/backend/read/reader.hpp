@@ -97,14 +97,18 @@ namespace bolt {
 
         // One sample of pixel (i, j) (the camera line through the pixel's centre); the
         // counts are added to *stats.
+        // `tally` (if given) gets the field's term (c) of the reads of the field by the rule.
         Colour sample(const CarryCamera& camera, int i, int j, int s,
-                      ReadStats* stats) const;
+                      ReadStats* stats, LookupTally* tally = nullptr) const;
 
         // One line of the read by look-up (7.1): the camera's line of key `line` (replicate
         // `rep`: the keys of the parts made by lines) from its first meeting; what its row
         // events predict of their own error is added to *tally. Counts go to *stats.
         Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep,
                               ReadStats* stats, LookupTally* tally) const;
+
+        // Whether the field's term (c) is made (the read was given the predicted error).
+        bool has_predicted() const { return in_.predicted != nullptr; }
 
         // Whether a camera line that meets the cell ends on its faces: a cell with no ray part,
         // or that gives the field only (its bins are its resolution).
@@ -121,11 +125,15 @@ namespace bolt {
             Colour field{}, lines{}, delta{}, span{};
             bool twin = false;
         };
-        RowRead read_row(const LookupRow& row, int cell, const Answer& a) const;
+        RowRead read_row(const LookupRow& row, int cell, const Answer& a,
+                         const FieldSolution& solution) const;
         // A camera line that ends on the faces of a cell: its out-field, through the
         // reconstruction.
         Colour face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
                          LookupTally* tally) const;
+        // The same read of the out-field of a cell's face on `solution`.
+        Colour face_value(const FieldSolution& solution, int cell, int face, Vec2 st, Vec3 w_out,
+                          Colour scale, LookupTally* delta_span) const;
 
         Colour run(Packet p, Run& r, bool bare) const;
         // Radiance of the field at an entry: flux over the cell's measure.
@@ -154,6 +162,10 @@ namespace bolt {
         // Per pixel (rows from the top) three channels: the mean of the samples and the
         // standard error of that mean.
         std::vector<Real> mean, error;
+        // Per pixel and channel: the sum over the samples of the squares of a sample (so that
+        // batches of samples combine into one standard error), and the field's term (c), the
+        // mean over the samples of what the predicted error reads (empty: not made).
+        std::vector<Real> sumsq, field;
         ReadStats stats;
     };
 
