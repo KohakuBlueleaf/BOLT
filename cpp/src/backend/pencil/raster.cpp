@@ -367,7 +367,7 @@ namespace bolt {
         }
 
         void rasterise_view(const PencilView& v, const std::vector<Flat>& flat,
-                            const std::vector<char>& active, bool lookup,
+                            const std::vector<char>& active,
                             const Adjacency& adjacency, std::vector<PencilHit>* hits,
                             std::vector<PencilCell>* cells, std::vector<int>* component,
                             PencilCounts* counts) {
@@ -382,8 +382,8 @@ namespace bolt {
                 }
             }
             // The surfaces this pencil sees: the triangles joined across the edges they
-            // share when they face alike (for the look-up only).
-            if (lookup) {
+            // share when they face alike.
+            {
                 std::vector<signed char> facing(flat.size());
                 for (std::size_t t = 0; t < flat.size(); ++t) {
                     facing[t] = setups[t].facing;
@@ -462,7 +462,7 @@ namespace bolt {
                                 covers = covers && s.sign * e[k] - reach[k] > slack[k];
                             }
                             PencilCell::Group* group = nullptr;
-                            if (lookup && overlaps) {
+                            if (overlaps) {
                                 PencilCell& cell =
                                     (*cells)[static_cast<std::size_t>(j) *
                                                  static_cast<std::size_t>(v.width) +
@@ -695,7 +695,7 @@ namespace bolt {
     }  // namespace
 
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts, bool lamp_end, bool lookup) {
+                            PencilCounts* counts, bool lamp_end) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::RASTER;
@@ -731,16 +731,13 @@ namespace bolt {
         // The adjacency of the lent triangles, once.
         std::vector<std::array<Vec3, 3>> triangles;
         triangles.reserve(flat.size());
-        Adjacency adjacency;
-        if (lookup) {
-            for (std::size_t t = 0; t < flat.size(); ++t) {
-                triangles.push_back(flat[t].w);
-                map.triangle_index[{flat[t].cell, flat[t].key}] = static_cast<int>(t);
-            }
-            adjacency = build_adjacency(triangles);
-            total.edges_looked_up += adjacency.edges;
-            total.edges_shared += adjacency.shared;
+        for (std::size_t t = 0; t < flat.size(); ++t) {
+            triangles.push_back(flat[t].w);
+            map.triangle_index[{flat[t].cell, flat[t].key}] = static_cast<int>(t);
         }
+        const Adjacency adjacency = build_adjacency(triangles);
+        total.edges_looked_up += adjacency.edges;
+        total.edges_shared += adjacency.shared;
 
         for (std::size_t w = 0; w < pencil.views.size(); ++w) {
             const PencilView& v = pencil.views[w];
@@ -748,16 +745,15 @@ namespace bolt {
                 v.kind == PencilKind::PERSPECTIVE ? carrier.inside(v.origin) : -1);
             map.hits.emplace_back(static_cast<std::size_t>(v.width) *
                                   static_cast<std::size_t>(v.height));
-            map.cells.emplace_back(lookup ? static_cast<std::size_t>(v.width) *
-                                                static_cast<std::size_t>(v.height)
-                                          : 0);
+            map.cells.emplace_back(static_cast<std::size_t>(v.width) *
+                                   static_cast<std::size_t>(v.height));
             map.component.emplace_back();
             std::vector<char> active(static_cast<std::size_t>(carrier.count()), 0);
             for (int c = 0; c < carrier.count(); ++c) {
                 active[static_cast<std::size_t>(c)] =
                     carrier.cell(c).geometry.has_region() && region_meets_view(carrier.cell(c), v);
             }
-            rasterise_view(v, flat, active, lookup, adjacency, &map.hits[w], &map.cells[w],
+            rasterise_view(v, flat, active, adjacency, &map.hits[w], &map.cells[w],
                            &map.component[w], &total);
             if (lamp_end) {
                 map.crossing_first.emplace_back();

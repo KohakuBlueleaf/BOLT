@@ -203,11 +203,8 @@ namespace bolt {
     // a MEETING AT ITS FACE (meets_at_face) is met where the line enters its region: the hit is
     // TURNED at that distance, the line is resumed there and the cell answers it itself (its
     // pass, its weight, its crossings). Both realisations do the same.
-    // `lookup` false: the hits only (and crossings): the raster makes no cells' planes, no surfaces
-    // (adjacency, components) and no triangle index, which only the look-up (`visible`) reads; a
-    // lamp end that resumes the lines at their hits asks for it.
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool lamp_end = false, bool lookup = true);
+                       PencilCounts* counts, bool lamp_end = false);
 
     // The first meeting of one world line (start o, unit direction d) by lines: the
     // carrier's walk through the cells, from the cell `start_cell` that holds o (-1:
