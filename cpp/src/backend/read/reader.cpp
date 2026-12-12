@@ -774,7 +774,7 @@ namespace bolt {
             // the event's field part (no lattice of lines is drawn), the line-carried arrival at
             // it is taken by the realisation asked.
             const bool lookup_event = r.lookup && !lookup_row.items.empty() &&
-                                      (r.fragment ? p.fragment_root || p.pushes >= options_.push
+                                      (r.fragment ? p.fragment_root || p.pushes >= r.pass
                                                   : pushing ? p.pushes >= options_.push : camera_event);
             RowRead rr;
             if (lookup_event) {
