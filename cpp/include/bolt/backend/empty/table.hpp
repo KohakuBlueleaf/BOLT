@@ -5,17 +5,18 @@
 
 #include <vector>
 
+#include "bolt/backend/empty/reach.hpp"
 #include "bolt/backend/interface/interface.hpp"
 
 namespace bolt {
 
     struct EmptyTable {
-        int q = 0;
-        // The s x s rule of sub-directions that divides a direction's weight among the
-        // receiving squares (1: the square of the direction's centre).
+        // The s x s rule of sub-directions that divides a node's weight among the
+        // receiving squares (1: the square of the node's own direction).
         int s = 1;
-        // The strata across d_n (section 4): a sub-square whose landing moves by m is
-        // divided into t = ceil(m / c) strata equal in d_n, at most 16; c = 0: none.
+        // The one quality parameter (section 4): a node is divided while the landing of the
+        // piece's centroid moves across it by more than c of a receiving piece; 0: no
+        // division, one node a square (the comparison's).
         Real c = 0.0;
         Triplets G;                // rows in-entries, columns out-entries on exposed parts
         std::vector<Real> sink;  // by entry: the share of an out-entry that meets nothing
@@ -23,40 +24,40 @@ namespace bolt {
         // part, a blocked set, a dropped piece): nothing from the empty space can, so this
         // is rounding; reported, never added anywhere.
         std::vector<Real> lost;
-        // Counts of the work done (not products): directions landed, faces examined as
-        // receivers, receivers kept, of them those that took nothing, fragment splits,
+        // Counts of the work done (not products): nodes landed (directions), faces examined
+        // as receivers, receivers kept, of them those that took nothing, fragment splits,
         // receiving pieces intersected, values written.
         struct Counts {
             long directions = 0, faces_tested = 0, receivers = 0, receivers_idle = 0,
                  splits = 0, splits_idle = 0, piece_tests = 0, values = 0;
-            // Samples divided into strata, the strata landed, and samples whose t
-            // reached the cap of 16 with m / c above it.
+            // The squares (out-entries) that had a node divided, the nodes made by dividing,
+            // and the nodes that reached the cap with a landing that still moves by more than
+            // c; and the weight (in squares) of those last.
             long strata_samples = 0, strata = 0, at_cap = 0;
-            // The sub-directions (s x s a landed direction) looked up in a receiving face's
+            Real cap_weight = 0.0;
+            // The sub-directions (s x s a landed node) looked up in a receiving face's
             // squares.
             long sub_directions = 0;
         } counts;
     };
 
-    // The table with a q x q rule of directions in every square (midpoints in the square's
-    // own coordinates, equal shares of its projected solid angle; the squares of the
-    // emitting and of the receiving face each in that face's own frame and of its own cell's
-    // K; a direction within 1e-12 of a receiving square's interior boundary shared equally
-    // by the squares that meet there): for each direction the
-    // out-entry's piece is partitioned exactly into the parts whose parallel projection
-    // first meets each receiving face, and those by the receiving pieces. Each landed share is
-    // divided among the receiving face's squares by an s x s rule of sub-directions over the
-    // sub-square the direction stands for (section 4; s = 1: the centre's square alone, the
-    // landing always the centre's).
-    // Across d_n (section 4): a sub-square whose centroid landing moves by m (over the
-    // square root of the receiving piece's area) between its inner and outer edges is
-    // divided into t = ceil(m / c) strata equal in d_n (at most 16; m infinite, so 16,
-    // where an edge direction does not reach a receiver's plane, or the centroid's lines
-    // along the centre and along an edge meet a face and none), each with its exact
-    // share and its node at its mean d_n at the centre's azimuth, each landed and
-    // attributed by the s x s rule over its own part of the sub-square. Every sub-square
-    // of every square is tested. c = 0: no strata.
-    EmptyTable empty_table(const Interface& itf, int q, int s = 8, Real c = 0.25);
+    // The table by nodes (section 4). For each out-entry (a piece by a direction square) the
+    // faces its bundle can meet are found once (reach.hpp); the square's directions are
+    // covered by nodes, each a part of the square (a rectangle of its own coordinates, cut
+    // by a band of rho) standing for its directions with one direction, the part's mean d_n
+    // at its centre's azimuth, and the weight of its share of the square's projected solid
+    // angle. A node is divided, in the coordinate or coordinates in which the landing of the
+    // piece's centroid moves across it by more than c of a receiving piece (m, in units of
+    // the receiving piece), until every node moves by at most c or reaches the cap (16 parts
+    // a coordinate of the square); m is infinite where an edge direction does not reach the
+    // receiver's plane or meets another face (or none) than the node's direction. Across the
+    // radial coordinate the parts are equal in d_n (the rim's square-root branch), across
+    // the other in the square's own coordinate. For each node the out-piece is partitioned
+    // exactly into the parts whose parallel projection along its direction first meets each
+    // receiving face, and those by the receiving pieces; each landed share is divided among
+    // the receiving face's squares by an s x s rule of sub-directions over the node's part
+    // (section 4; s = 1: the part's rectangles' centres).
+    EmptyTable empty_table(const Interface& itf, int s = 8, Real c = 0.25);
 
     // The part of the computation for one out-piece and one direction d (d . normal > 0):
     // for each receiving in-entry, the share of the piece's area; and the shares to the
@@ -71,20 +72,11 @@ namespace bolt {
     Landing land(const Interface& itf, int piece, Vec3 d);
 
     // The pieces' bounding boxes (a receiving piece is intersected only when its box meets
-    // the landing fragment's), and a tree over the regions' boxes (each widened by 1e-9 of
-    // its size) that gives, for a
-    // piece and a direction, the regions whose box's shadow along the direction on the
-    // piece's plane meets the piece's bounding box: a superset of the receivers the
-    // per-face test keeps, so land's answer is the same, found without testing every
-    // region.
+    // the landing fragment's), and the regions' boxes (each widened by receiver_tree_pad of
+    // its size) for the test of a line against a region before its planes.
     class ReceiverIndex {
     public:
         explicit ReceiverIndex(const Interface& itf);
-        // The candidate regions, in increasing index, for the plane coordinates `pe` with
-        // the point `at3` and normal `ne`, the direction d (d . ne = dne) and the bounding
-        // box [lo, hi] in pe's (s, t).
-        void candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, Real dne, Vec3 d, Vec2 lo,
-                        Vec2 hi, std::vector<int>* out) const;
 
         // Whether the line from x along w meets the (padded) box of region `r`: a cheap
         // test before a region's planes.
@@ -95,17 +87,13 @@ namespace bolt {
         Vec2 piece_hi(int piece) const { return piece_hi_[piece]; }
 
     private:
-        struct Node {
-            Vec3 lo, hi;
-            int first = 0, count = 0, second = 0;
-        };
         std::vector<Vec2> piece_lo_, piece_hi_;
-        int build(int begin, int end);
         std::vector<Vec3> lo_, hi_;
-        std::vector<int> members_;
-        std::vector<Node> nodes_;
     };
 
-    Landing land(const Interface& itf, const ReceiverIndex& index, int piece, Vec3 d);
+    // The landing of a piece along d among the faces `faces` (a superset of those the
+    // piece's bundle can meet; the receivers are those of them that d enters).
+    Landing land(const Interface& itf, const ReceiverIndex& index,
+                 const std::vector<FaceRef>& faces, int piece, Vec3 d);
 
 }  // namespace bolt

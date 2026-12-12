@@ -57,7 +57,7 @@ namespace bolt {
     struct ArrangementCounts {
         int n = 0, K = 0;
         FieldBuildCounts passage;
-        int handover_m = 0, table_q = 0, table_s = 0;
+        int handover_m = 0, table_s = 0;
     };
 
     struct Arrangement {

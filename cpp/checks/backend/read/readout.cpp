@@ -119,7 +119,7 @@ namespace {
         AssembledScene scene;
         Operators ops;
         explicit Prepared(std::vector<UnifiedCell>& cells)
-            : scene(assemble(cells, 8, 4, 8)),
+            : scene(assemble(cells, 8, 8)),
               ops(prepare_operators(cells, scene, counts().passage)) {}
     };
 
@@ -440,7 +440,6 @@ namespace {
     std::unique_ptr<Chain> run_chain(const std::string& name, int width, int height) {
         ArrangementCounts k = counts();
         k.handover_m = 8;
-        k.table_q = 4;
         k.table_s = 8;
         auto c = std::make_unique<Chain>();
         c->bound = bind(make_arrangement(name, width, height, k), k);

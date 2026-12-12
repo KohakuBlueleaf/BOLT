@@ -35,7 +35,6 @@ int main(int argc, char** argv) {
     counts.K = argc == 7 ? std::atoi(argv[6]) : 4;
     counts.passage = {2, 2, 16, 1};
     counts.handover_m = 8;
-    counts.table_q = 4;
     counts.table_s = 8;
     WalkOptions walk;
     walk.max_events = 128;

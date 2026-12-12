@@ -75,7 +75,7 @@ namespace {
         Bound b;
         b.cells = std::move(cells);
         b.light = light;
-        b.scene = assemble(b.cells, 8, 4, 8);
+        b.scene = assemble(b.cells, 8, 8);
         FieldBuildCounts build;
         build.l_p = 2;
         build.l_d = 2;
@@ -300,7 +300,6 @@ namespace {
         counts.K = 4;
         counts.passage = {2, 2, 4, 1};
         counts.handover_m = 8;
-        counts.table_q = 4;
         counts.table_s = 8;
         Arrangement a = empty_check::make_layout("corner", space, 8, 8, counts, 0.0);
         BoundArrangement b = bind(std::move(a), counts);
@@ -341,7 +340,6 @@ namespace {
         counts.K = 4;
         counts.passage = {2, 2, 4, 1};
         counts.handover_m = 8;
-        counts.table_q = 4;
         counts.table_s = 8;
         BoundArrangement b = bind(make_arrangement("room_point", 8, 8, counts), counts);
         Bound bound;
@@ -390,7 +388,6 @@ namespace {
         counts.K = 4;
         counts.passage = {2, 2, 4, 1};
         counts.handover_m = 8;
-        counts.table_q = 4;
         counts.table_s = 8;
         PencilDescription d;
         d.shape = PencilDescription::Shape::SPHERE;
@@ -413,7 +410,6 @@ namespace {
             }
             FrameCounts fc;
             fc.handover_m = counts.handover_m;
-            fc.table_q = counts.table_q;
             fc.table_s = counts.table_s;
             fc.builder = counts.passage;
             fc.solve.max_rounds = 400;

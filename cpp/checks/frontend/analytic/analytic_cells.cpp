@@ -45,7 +45,7 @@ namespace {
 
     CellEntries entries_of(const UnifiedCell& cell) {
         std::vector<UnifiedCell> lone{cell};
-        return assemble(lone, 1, 1, 1).cell_entries[0];
+        return assemble(lone, 1, 1).cell_entries[0];
     }
 
     Line enter(const UnifiedCell& c, int face, Vec2 st, Vec3 d) {

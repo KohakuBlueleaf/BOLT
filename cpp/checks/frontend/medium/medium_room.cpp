@@ -42,7 +42,6 @@ namespace {
         c.K = 2;
         c.passage = {2, 2, 16, 1};
         c.handover_m = 4;
-        c.table_q = 2;
         c.table_s = 4;
         return c;
     }
@@ -86,7 +85,6 @@ namespace {
         }
         FrameCounts frame_counts;
         frame_counts.handover_m = ac.handover_m;
-        frame_counts.table_q = ac.table_q;
         frame_counts.table_s = ac.table_s;
         frame_counts.builder = ac.passage;
         frame_counts.solve.max_rounds = 400;

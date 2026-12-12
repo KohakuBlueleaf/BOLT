@@ -8,7 +8,7 @@
 // the solve are then not run, the read never reads the field; inf: the bare field); g: the
 // lattice of lines g x g at a camera event; samples: a pixel's samples of the read.
 // Keys (every count is an argument; those not given take the value printed in the first line):
-// gd (the lattice of points a source), n, K (the cells' bins), hm, q, s (the assembly's
+// gd (the lattice of points a source), n, K (the cells' bins), hm, s (the assembly's
 // lattices), lp, ld (the builder's positions and directions), events, steps (the walks' cuts;
 // events 0 takes the scene's walk cut), lamp (the lamp side's lines), lampd (its direction
 // lattice side), rounds (the solve's most rounds), coarse (-1 by the counts, -2 none, 0 a face
@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
         std::make_shared<const Scene>(load_scene(name, width, height));
     const int walk_events = walk_cut(largest_albedo(*scene));
     const int gd = key("gd", g), n = key("n", 8), K = key("K", 4);
-    const int hm = key("hm", 8), q = key("q", 4), s = key("s", 8);
+    const int hm = key("hm", 8), s = key("s", 8);
     const int lp = key("lp", FieldBuildCounts().l_p), ld = key("ld", FieldBuildCounts().l_d);
     const int events = key("events", 0) > 0 ? key("events", 0) : walk_events;
     const int steps = key("steps", 0) > 0 ? key("steps", 0) : 4 * events;
@@ -120,10 +120,10 @@ int main(int argc, char** argv) {
     const int rounds = key("rounds", 2000), coarse = key("coarse", COARSE_BY_COUNTS);
     const int stream = key("stream", 11);
     const bool run_field = e != 0.0 || key("force", 0) != 0;
-    std::printf("counts: e %s, g %d, gd %d, samples %d, n %d, K %d, assembly m %d q %d s %d, "
+    std::printf("counts: e %s, g %d, gd %d, samples %d, n %d, K %d, assembly m %d s %d, "
                 "builder lp %d ld %d, cuts %d events %d steps, lamp %d lines d %d, solve %d "
                 "rounds coarse %d, stream %d\n",
-                number(e).c_str(), g, gd, samples, n, K, hm, q, s, lp, ld, events, steps,
+                number(e).c_str(), g, gd, samples, n, K, hm, s, lp, ld, events, steps,
                 lamp_lines, lamp_d, rounds, coarse, stream);
     std::printf("scene %s: %zu regions, %zu triangles, %zu materials, loaded %.1f s\n",
                 scene->name.c_str(), scene->regions.size(), scene->triangles.size(),
@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
                 seconds_since(t0));
 
     t0 = std::chrono::steady_clock::now();
-    AssembledScene assembled = assemble(cells, hm, q, s);
+    AssembledScene assembled = assemble(cells, hm, s);
     std::printf("assembly: %d entries, %d unknowns, %zu pieces, %.1f s\n",
                 assembled.numbering.entry_count, assembled.numbering.unknown_count,
                 assembled.faces.pieces.size(), seconds_since(t0));

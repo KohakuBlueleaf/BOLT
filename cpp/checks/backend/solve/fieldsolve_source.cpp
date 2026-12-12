@@ -59,13 +59,12 @@ namespace {
     constexpr int PANEL_FACE = 2;
     const Colour PANEL_LE{12.0, 11.0, 9.5};
 
-    BoundArrangement bound_room(int n, int K, int q, bool field_form) {
+    BoundArrangement bound_room(int n, int K, bool field_form) {
         ArrangementCounts counts;
         counts.n = n;
         counts.K = K;
         counts.passage = {3, 3, 64, 1};
         counts.handover_m = 4;
-        counts.table_q = q;
         counts.table_s = 4;
         Arrangement a = make_arrangement("room", 8, 8, counts);
         if (field_form) {
@@ -131,7 +130,7 @@ namespace {
     // (a) and (b)
     void check_room(int n, int K, int q) {
         std::printf("the room (n %d, K %d, the table's q %d): the panel's source in both forms\n", n, K, q);
-        BoundArrangement field = bound_room(n, K, q, true);
+        BoundArrangement field = bound_room(n, K, true);
         const std::size_t panel = panel_of(field);
         const UnifiedCell& cell = field.cells[panel];
         const CellEntries& entries = field.scene.cell_entries[panel];
@@ -220,7 +219,7 @@ namespace {
         expect(same && lamp_f.ledger.lines == 0 &&
                    std::fabs(mean3(e) - field_sum) <= numerics().check_same_values * field_sum,
                "the lamp side's S on the panel's out-entries is the field form; no line is drawn");
-        BoundArrangement lines = bound_room(n, K, q, false);
+        BoundArrangement lines = bound_room(n, K, false);
         const Carrier carrier_lines(lines.pointers());
         const LampSide lamp_la = lamp_of(lines, carrier_lines, 800000, 1);
         const LampSide lamp_lb = lamp_of(lines, carrier_lines, 800000, 2);
@@ -315,7 +314,7 @@ namespace {
             (*v.products)["rhs"] = *seen;
         };
         cells[0].callbacks.add("before", before);
-        AssembledScene scene = assemble(cells, 4, 4, 4);
+        AssembledScene scene = assemble(cells, 4, 4);
         const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
         const Carrier carrier({&cells[0]});
         LampCounts lc;
@@ -350,7 +349,7 @@ namespace {
              {std::tuple<std::size_t, bool, const char*>{2, true, "a vector of the wrong length"},
               {3, false, "a vector on a private set the cell does not declare"}}) {
             std::vector<UnifiedCell> bad_cells{make(count, declared)};
-            AssembledScene bad_scene = assemble(bad_cells, 4, 4, 4);
+            AssembledScene bad_scene = assemble(bad_cells, 4, 4);
             std::string said;
             try {
                 prepare_operators(bad_cells, bad_scene, FieldBuildCounts{});

@@ -25,7 +25,7 @@
 //           has a scene twin (room, mirror_wall, room_env, room_zero_field, room_twice,
 //           room_fog, slab_env); its faces are compared by geometry (a face of the
 //           scene against the cell faces that lie in it), no entries.
-//   keys    n, K (the cells' bins), hm, q, s (the assembly's lattices), lp, ld (the
+//   keys    n, K (the cells' bins), hm, s (the assembly's lattices), lp, ld (the
 //           builder), events, steps (the walks' cuts; events 0 takes the scene's walk
 //           cut), calls, per_call (the tally: calls of two batches of per_call
 //           particles; 8 and 10000: with no key a run is seconds and the faces that
@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
     };
     const bool arrangement = name.rfind("arr:", 0) == 0;
     const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
-    const int hm = static_cast<int>(key("hm", 8)), q = static_cast<int>(key("q", 4)),
+    const int hm = static_cast<int>(key("hm", 8)),
               s = static_cast<int>(key("s", 8));
     const int lp = static_cast<int>(key("lp", FieldBuildCounts().l_p)), ld = static_cast<int>(key("ld", FieldBuildCounts().l_d));
     const int calls = static_cast<int>(key("calls", 8));
@@ -383,7 +383,6 @@ int main(int argc, char** argv) {
         counts.K = 4;
         counts.passage = {lp, ld, walk_events, static_cast<std::uint64_t>(stream)};
         counts.handover_m = hm;
-        counts.table_q = q;
         counts.table_s = s;
         bound = bind(make_arrangement(arr, 16, 9, counts), counts);
         cells = &bound.cells;
@@ -392,7 +391,7 @@ int main(int argc, char** argv) {
         walk_events = walk_cut(largest_albedo(*scene));
         UnifiedScene unified = unified_scene(scene, n, K);
         own_cells = std::move(unified.cells);
-        assembled = assemble(own_cells, hm, q, s);
+        assembled = assemble(own_cells, hm, s);
         build.l_p = lp;
         build.l_d = ld;
         build.max_events = walk_events;

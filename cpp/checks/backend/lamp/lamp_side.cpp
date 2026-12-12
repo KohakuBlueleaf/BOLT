@@ -70,7 +70,7 @@ namespace {
     }
 
     // The assembly's rules of this check (counts of the run, no default elsewhere).
-    constexpr int HANDOVER = 2, TABLE_Q = 2, TABLE_S = 1;
+    constexpr int HANDOVER = 2, TABLE_S = 1;
 
     // The counts of the framework's builder for the cells that give no operator of their
     // own (a glass ball, a scattering box).
@@ -91,12 +91,12 @@ namespace {
         std::unique_ptr<Carrier> carrier;
 
         explicit World(const std::vector<HandmadeCell>& hs, int handover = HANDOVER,
-                       int table_q = TABLE_Q, int table_s = TABLE_S,
+                       int table_s = TABLE_S,
                        const FieldBuildCounts& build_counts = default_build()) {
             for (const HandmadeCell& h : hs) {
                 cells.push_back(h.cell);
             }
-            scene = assemble(cells, handover, table_q, table_s);
+            scene = assemble(cells, handover, table_s);
             // The stage that puts every cell on the assembly's entries.
             ops = prepare_operators(cells, scene, build_counts);
             rebuild();
@@ -953,7 +953,7 @@ namespace {
         tc.max_steps = 4096;
         tc.stream = 21;
         for (const std::string& n : {std::string("room"), std::string("mirror_wall")}) {
-            const World w(arrangement_cells(n), 4, 2, 4);
+            const World w(arrangement_cells(n), 4, 4);
             const SideBlocks bs = side_blocks_of(w);
             const LampSide ls = w.run(counts_of(lines, d));
             SolveOptions so;

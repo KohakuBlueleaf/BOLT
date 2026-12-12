@@ -113,7 +113,7 @@ namespace {
         };
         Real worst_h = 0.0, worst_g = 0.0, worst_s = 0.0;
         const bool h_same = compare(hand_over(ia, 32), hand_over(ib, 32), worst_h);
-        const EmptyTable ga = empty_table(ia, 2, 2), gb = empty_table(ib, 2, 2);
+        const EmptyTable ga = empty_table(ia, 2), gb = empty_table(ib, 2);
         const bool g_same = compare(ga.G, gb.G, worst_g);
         for (int e = 0; e < ia.entry_count(); ++e) {
             worst_s = std::max<Real>(worst_s, std::fabs(ga.sink[e] - gb.sink[entry(e)]));

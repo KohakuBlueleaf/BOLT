@@ -227,8 +227,8 @@ namespace bolt {
         // Two pieces share an edge (on one line and overlapping by more than
         // this, relative to the pair's extent).
         Real neighbour_edge;
-        // The table's tree boxes over the regions are widened by this of
-        // their size, so a cull never decides a receiver.
+        // The table's boxes over the regions (the test of a line against a region before
+        // its planes) are widened by this of their size, so a cull never decides a receiver.
         Real receiver_tree_pad;
         // A landing fragment is too small to place (its share of the out-
         // piece) and is booked as lost.
@@ -291,12 +291,11 @@ namespace bolt {
         // Check empty_table: at K 4, q 16, with the strata across the rim, the mean of
         // R - 1 over the pieces of one row from a face's edge (the rule's order).
         Real check_rows_position;
-        // The empty table's strata across the rim: a sample's move over c within this
-        // (relative) above an integer counts as that integer.
+        // The empty table's nodes: a ratio m / c within this (relative) above an integer
+        // counts as that integer, so that rounding decides no count of parts.
         Real strata_count_tie;
-        // The empty table's strata across the rim: a direction whose cosine with a
-        // receiving plane's normal is within this of 0 does not reach that plane
-        // (absolute).
+        // The empty table's nodes: a direction whose cosine with a receiving plane's
+        // normal is within this of 0 does not reach that plane (absolute).
         Real strata_plane_reach;
         // The solve's two-level iteration stops when the change of a plain
         // round is at most this (relative to the solution's sum, every channel).
@@ -337,7 +336,7 @@ namespace bolt {
         // Rounding: the carried walk takes a pass for one that keeps the line's direction
         // (the length of the difference of the two unit directions, absolute).
         Real carry_pass_straight;
-        // Rounding: the channels' reach of a bundle: its bounds of directions, the box of
+        // Rounding: the reach of a bundle (the channels' and the empty table's): its bounds of directions, the box of
         // the vectors from the piece to a face and the distance of a face from a blocker's
         // plane are widened by this (relative to their size), so a face a line reaches
         // by rounding is listed and a face is blocked only if it is by more than rounding.

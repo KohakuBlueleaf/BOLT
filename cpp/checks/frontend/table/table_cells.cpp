@@ -78,7 +78,7 @@ namespace {
                                           {2, 2, 8, 1});
         other.cell.placement.origin = {table_half.x + 0.5, 0.3, 0.1};
         c.cells.push_back(other.cell);
-        c.scene = assemble(c.cells, 2, 2, 2);
+        c.scene = assemble(c.cells, 2, 2);
         return c;
     }
 

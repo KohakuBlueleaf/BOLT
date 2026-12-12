@@ -499,7 +499,6 @@ namespace {
         counts.K = 2;
         counts.passage = {2, 2, WALK_EVENTS, 1};
         counts.handover_m = 4;
-        counts.table_q = 2;
         counts.table_s = 4;
         BoundArrangement b = bind(make_arrangement(name, 8, 8, counts), counts);
         std::vector<Subject> out;

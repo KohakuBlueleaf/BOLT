@@ -25,7 +25,7 @@ namespace solve_truth {
     // The run's counts a scene may use (the cells' bins n and K, the builder's lp and ld,
     // the assembly's, the walks' cuts: 0 = the scene's own, the stream).
     struct SceneCounts {
-        int n = 8, K = 4, lp = 3, ld = 6, hm = 8, q = 4, s = 8, events = 0, steps = 0;
+        int n = 8, K = 4, lp = 3, ld = 6, hm = 8, s = 8, events = 0, steps = 0;
         unsigned long long stream = 11;
     };
 
@@ -74,7 +74,7 @@ namespace solve_truth {
             list.push_back({name, [name](const SceneCounts& c) {
                                 kinds_solve::Counts k;
                                 k.n = c.n, k.K = c.K, k.lp = c.lp, k.ld = c.ld, k.hm = c.hm;
-                                k.q = c.q, k.s = c.s, k.stream = c.stream;
+                                k.s = c.s, k.stream = c.stream;
                                 MadeScene m;
                                 m.cells = kinds_solve::scene(name, k);
                                 m.regions = m.cells.size() - 1;

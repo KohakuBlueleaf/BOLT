@@ -6,7 +6,7 @@
 // premise). No picture, no read, no solve.
 // Usage: legal_scene [--numerics=FILE] SCENE [key=value ...]
 // Keys (every count is an argument; those not given take the value printed in the first
-// line): n, K (the cells' bins), hm, q, s (the assembly's lattices), lp, ld (the builder's
+// line): n, K (the cells' bins), hm, s (the assembly's lattices), lp, ld (the builder's
 // positions and directions), events (the builder's cut; 0 takes the scene's walk cut), se
 // (the standard errors a sampled quantity may stand from its truth), only (a cell number:
 // only that cell), recheck (default 0; 1: a failing cell is run again with the builder's lines
@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
         return it == keys.end() ? fallback : std::atoi(it->second.c_str());
     };
     const std::string name = positional[0];
-    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8), q = key("q", 4),
+    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8),
               s = key("s", 8), lp = key("lp", FieldBuildCounts().l_p), ld = key("ld", FieldBuildCounts().l_d);
     const int only = key("only", -1), recheck = key("recheck", 0), finer = key("finer", 0);
     const Real standard_errors = static_cast<Real>(key("se", 6));
@@ -287,11 +287,11 @@ int main(int argc, char** argv) {
                    : scene_by_name(name, key("width", 64), key("height", 36))));
     const int events = key("events", 0) > 0 ? key("events", 0)
                                             : walk_cut(largest_albedo(*scene));
-    std::printf("counts: n %d, K %d, assembly m %d q %d s %d, builder lp %d ld %d cut %d "
+    std::printf("counts: n %d, K %d, assembly m %d s %d, builder lp %d ld %d cut %d "
                 "events, standard errors %g\n",
-                n, K, hm, q, s, lp, ld, events, static_cast<double>(standard_errors));
+                n, K, hm, s, lp, ld, events, static_cast<double>(standard_errors));
     UnifiedScene u = unified_scene(scene, n, K);
-    const AssembledScene assembled = assemble(u.cells, hm, q, s);
+    const AssembledScene assembled = assemble(u.cells, hm, s);
     std::printf("scene %s: %zu cells, %d entries\n", scene->name.c_str(), u.cells.size(),
                 assembled.numbering.entry_count);
 

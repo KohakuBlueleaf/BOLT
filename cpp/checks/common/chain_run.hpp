@@ -94,7 +94,6 @@ namespace chain_run {
         c.K = o.K;
         c.passage = {3, 3, 64, 1};
         c.handover_m = o.hm;
-        c.table_q = o.q;
         c.table_s = o.s;
         return c;
     }
@@ -183,7 +182,6 @@ namespace chain_run {
     inline FrameResult solve_chain(BoundArrangement& b, const Options& o) {
         FrameCounts counts;
         counts.handover_m = o.hm;
-        counts.table_q = o.q;
         counts.table_s = o.s;
         counts.builder = counts_of(o).passage;
         counts.solve.max_rounds = 400;

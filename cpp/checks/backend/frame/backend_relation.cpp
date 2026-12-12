@@ -93,7 +93,6 @@ namespace {
         c.K = s.K;
         c.passage = {3, 3, 64, 1};
         c.handover_m = 8;
-        c.table_q = 4;
         c.table_s = 4;
         return c;
     }
@@ -111,7 +110,6 @@ namespace {
     FrameCounts frame_counts(const ArrangementCounts& a, int coarse) {
         FrameCounts f;
         f.handover_m = a.handover_m;
-        f.table_q = a.table_q;
         f.table_s = a.table_s;
         f.builder = a.passage;
         f.solve.max_rounds = 800;
@@ -403,7 +401,7 @@ namespace {
         };
         const auto solved = [&](bool with_g) {
             std::vector<UnifiedCell> cells = make();
-            AssembledScene scene = assemble(cells, 4, 4, 4);
+            AssembledScene scene = assemble(cells, 4, 4);
             Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
             std::vector<Colour> S(static_cast<std::size_t>(scene.numbering.unknown_count));
             for (const int g : scene.numbering.out_global[0]) {

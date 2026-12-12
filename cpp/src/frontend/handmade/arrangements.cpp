@@ -341,9 +341,9 @@ namespace bolt {
     }
 
     BoundArrangement bind(Arrangement arrangement, const ArrangementCounts& counts) {
-        if (counts.handover_m < 1 || counts.table_q < 1 || counts.table_s < 1) {
+        if (counts.handover_m < 1 || counts.table_s < 1) {
             throw std::invalid_argument(
-                "bind: handover_m, table_q and table_s are counts of 1 or more");
+                "bind: handover_m and table_s are counts of 1 or more");
         }
         BoundArrangement b;
         b.name = arrangement.name;
@@ -351,7 +351,7 @@ namespace bolt {
         for (HandmadeCell& h : arrangement.cells) {
             b.cells.push_back(std::move(h.cell));
         }
-        b.scene = assemble(b.cells, counts.handover_m, counts.table_q, counts.table_s);
+        b.scene = assemble(b.cells, counts.handover_m, counts.table_s);
         b.operators = prepare_operators(b.cells, b.scene, counts.passage);
         for (std::size_t c = 0; c < b.cells.size(); ++c) {
             UnifiedCell& cell = b.cells[c];

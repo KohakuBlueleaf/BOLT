@@ -125,11 +125,11 @@ namespace empty_check {
     // (configs::placed_cells) against the scene's: the assembly from the placements and
     // the geometry alone gives the same table.
     inline TableDiff placed_same(const Scene& s, int n, int K,
-                                 const std::vector<CellCounts>& c, int q) {
+                                 const std::vector<CellCounts>& c) {
         const std::vector<AssemblyCell> world = assembly_cells(s, n, K, c);
         const Interface a = build_interface(world);
         const Interface b = build_interface(configs::placed_cells(world));
-        return compare_tables(empty_table(a, q), a.entry_count(), empty_table(b, q),
+        return compare_tables(empty_table(a), a.entry_count(), empty_table(b),
                               b.entry_count());
     }
 
@@ -162,9 +162,9 @@ namespace empty_check {
             lost = std::max<Real>(lost, t.lost[e]);
             sink += t.sink[e];
         }
-        std::printf("  %-8s q %d: %d out-entries, %zu values; worst |sum G + sink - 1| %.2e, "
+        std::printf("  %-8s: %d out-entries, %zu values; worst |sum G + sink - 1| %.2e, "
                     "worst lost %.2e, mean sink %.4f\n",
-                    name, t.q, count, t.G.vals.size(), worst, lost, sink / count);
+                    name, count, t.G.vals.size(), worst, lost, sink / count);
         if (worst > numerics().check_table_sum) {
             std::printf("    in units of the out-entry's leaf: worst %.2e\n", worst_cell);
         }

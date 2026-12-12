@@ -96,8 +96,8 @@ namespace bolt {
         }
 
         void check_counts(const FrameCounts& counts) {
-            if (counts.handover_m < 1 || counts.table_q < 1 || counts.table_s < 1) {
-                refuse("handover_m, table_q and table_s are counts of 1 or more");
+            if (counts.handover_m < 1 || counts.table_s < 1) {
+                refuse("handover_m and table_s are counts of 1 or more");
             }
         }
 
@@ -375,8 +375,7 @@ namespace bolt {
             counts.on_begin("assembly");
         }
         auto t0 = Clock::now();
-        AssembledScene scene = assemble(bound, counts.handover_m, counts.table_q,
-                                        counts.table_s);
+        AssembledScene scene = assemble(bound, counts.handover_m, counts.table_s);
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
         if (counts.on_begin) {
             counts.on_begin("builder");

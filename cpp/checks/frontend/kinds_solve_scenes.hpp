@@ -38,7 +38,6 @@ namespace kinds_solve {
         a.K = c.K;
         a.passage = {c.lp, c.ld, 4, c.stream};
         a.handover_m = c.hm;
-        a.table_q = c.q;
         a.table_s = c.s;
         return a;
     }

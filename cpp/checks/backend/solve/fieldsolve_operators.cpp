@@ -64,7 +64,7 @@ namespace {
             cells.push_back(h.cell);
         }
         const auto t0 = std::chrono::steady_clock::now();
-        AssembledScene scene = assemble(cells, 4, 4, 4);
+        AssembledScene scene = assemble(cells, 4, 4);
         const Real t_assemble = seconds_since(t0);
         FieldBuildCounts build;
         build.l_p = 3;
@@ -155,7 +155,7 @@ namespace {
                                      [as_apply](const CellEntries& e) {
                                          return toy_part(e, 2, as_apply);
                                      }));
-            AssembledScene scene = assemble(cells, 4, 4, 4);
+            AssembledScene scene = assemble(cells, 4, 4);
             const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
             const EntryNumbering& num = scene.numbering;
             const CellEntries& e = scene.cell_entries[0];
@@ -255,7 +255,7 @@ namespace {
                  {StorageMode{BlockFormat::SPARSE, 0.0}, StorageMode{BlockFormat::DENSE, 0.0},
                   StorageMode{BlockFormat::LOW_RANK, 1e-3}}) {
                 std::vector<UnifiedCell> cells{cell_with({SetKind::IN, 0}, {SetKind::OUT, 0})};
-                AssembledScene scene = assemble(cells, 4, 4, 4);
+                AssembledScene scene = assemble(cells, 4, 4);
                 const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{}, mode);
                 std::vector<Colour> x(static_cast<std::size_t>(scene.numbering.unknown_count));
                 for (std::size_t k = 0; k < x.size(); ++k) {
@@ -303,7 +303,7 @@ namespace {
         {
             std::vector<UnifiedCell> cells{
                 cell_with({SetKind::OUT, 0}, {SetKind::OUT, 0})};
-            AssembledScene scene = assemble(cells, 4, 4, 4);
+            AssembledScene scene = assemble(cells, 4, 4);
             std::string said;
             try {
                 prepare_operators(cells, scene, FieldBuildCounts{});
@@ -315,7 +315,7 @@ namespace {
         // A region with neither `express` nor a ray part is refused.
         {
             std::vector<UnifiedCell> cells{box_cell({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0}, nullptr)};
-            AssembledScene scene = assemble(cells, 4, 4, 4);
+            AssembledScene scene = assemble(cells, 4, 4);
             std::string said;
             try {
                 prepare_operators(cells, scene, FieldBuildCounts{});

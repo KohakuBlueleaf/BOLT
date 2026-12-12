@@ -31,7 +31,7 @@ namespace bolt {
     // entry relation G, relation.hpp), made with the builder's l_p and l_d, its max_events (the
     // walks' events), 64 times that for the segments and its stream plus 2000.
     struct FrameCounts {
-        int handover_m = 0, table_q = 0, table_s = 0;
+        int handover_m = 0, table_s = 0;
         FieldBuildCounts builder;
         // The storage of the cells' IN -> OUT blocks in the operators (prepare_operators).
         StorageMode storage;

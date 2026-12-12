@@ -105,7 +105,7 @@ namespace {
             }
         }
         // G between the floor's top face and the wall's two long faces.
-        const EmptyTable g = empty_table(itf, 3);
+        const EmptyTable g = empty_table(itf);
         int crossing = 0, links = 0;
         for (size_t k = 0; k < g.G.vals.size(); ++k) {
             const int a = itf.entry_piece(g.G.cols[k]), b = itf.entry_piece(g.G.rows[k]);

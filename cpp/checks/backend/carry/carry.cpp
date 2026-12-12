@@ -138,7 +138,6 @@ namespace {
         c.K = 2;
         c.passage = {2, 2, 16, 1};
         c.handover_m = 4;
-        c.table_q = 2;
         c.table_s = 4;
         return c;
     }

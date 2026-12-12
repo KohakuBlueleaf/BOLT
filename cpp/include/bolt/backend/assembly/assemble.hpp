@@ -16,15 +16,15 @@ namespace bolt {
     // space) takes no part in the faces and gets no entries (a shared part has the same pieces on
     // both sides, section 3, and the position hand-over across it is the identity). `handover_m`
     // is the lattice of the
-    // direction part of the hand-over, `table_q` and `table_s` the empty space's table's rules; counts
+    // direction part of the hand-over, `table_s` the empty space's table's s x s rule of sub-directions; counts
     // given by the run, with no default.
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m,
-                            int table_q, int table_s);
+                            int table_s);
 
     // The same from cells already in the assembly's own input form (the scene's regions
     // through cells/scene_cells.hpp); every cell has a region.
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m,
-                            int table_q, int table_s);
+                            int table_s);
 
     // The unified cell in the assembly's own input form: its region carried as faces
     // with their own frames, its placement, its grid counts and leaves, its blocked

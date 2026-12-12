@@ -78,7 +78,6 @@ namespace {
         counts.K = K;
         counts.passage = {3, 3, 64, 1};
         counts.handover_m = 8;
-        counts.table_q = 4;
         counts.table_s = 4;
         LampCounts lamp;
         lamp.lines = 300000;
@@ -102,7 +101,6 @@ namespace {
             }
             FrameCounts f;
             f.handover_m = counts.handover_m;
-            f.table_q = counts.table_q;
             f.table_s = counts.table_s;
             f.builder = counts.passage;
             f.storage = m.storage;

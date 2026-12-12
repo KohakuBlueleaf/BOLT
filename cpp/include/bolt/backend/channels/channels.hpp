@@ -7,7 +7,7 @@
 //     cone of the bundle (its piece, its direction square) meets that no blocker hides
 //     (channels.cpp, reach_of_exposed_bundles). The empty space's table holds the same
 //     relation for the field (which in-entries an out-entry reaches: its support is a
-//     sample of this list, taken at a q x q rule of directions); the list is the whole of
+//     sample of this list, taken at the nodes of the quadrature); the list is the whole of
 //     it, by geometry, so the field's cell-to-cell relation and the rays' are ONE relation
 //     in two uses. A bundle whose cone meets no face is the sink.
 // A line that leaves a cell knows its bundle (its piece and square: found where it

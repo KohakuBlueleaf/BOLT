@@ -41,7 +41,7 @@ namespace table_check {
         for (HandmadeCell& h : a.cells) {
             b.cells.push_back(std::move(h.cell));
         }
-        b.scene = assemble(b.cells, counts.handover_m, counts.table_q, counts.table_s);
+        b.scene = assemble(b.cells, counts.handover_m, counts.table_s);
         b.operators = prepare_operators(b.cells, b.scene, counts.passage);
         return b;
     }

@@ -75,9 +75,9 @@ namespace bolt {
         Triplets handover;
         int handover_m = 0;
         // The empty space's table in the global numbering (section 4): G[in-entry <-
-        // out-entry] and sink[out-entry], sum G + sink = 1 for every out-entry on an
-        // exposed part; computed with a q x q rule of directions in every square and an
-        // s x s rule of sub-directions (EmptyTable::q and ::s).
+        // out-entry] and sink[out-entry], sum G + sink + lost = 1 for every out-entry on
+        // an exposed part; computed by nodes in every square (the bound c) and an s x s rule
+        // of sub-directions (EmptyTable::c and ::s).
         EmptyTable table;
 
         // The measure nu = area x pi / K^2 of a global entry (BIN).

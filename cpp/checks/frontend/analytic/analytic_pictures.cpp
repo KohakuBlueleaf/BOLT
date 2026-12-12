@@ -40,7 +40,6 @@ namespace {
         c.K = 4;
         c.passage = {3, 3, 64, 1};
         c.handover_m = 4;
-        c.table_q = 4;
         c.table_s = 4;
         return c;
     }

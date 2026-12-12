@@ -47,7 +47,7 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int n = 4, K = 2, m = 8, q = 4, s = 8;
+    const int n = 4, K = 2, m = 8, s = 8;
     // A floor [-2, 2] x [-0.2, 0] x [-2, 2] and a block [-1, 1] x [0, 1] x [-1, 1]
     // standing on it: the block's bottom lies in the floor's top.
     FieldBuildCounts passage;
@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
     UnifiedCell empty;
     cells.push_back(empty);
 
-    AssembledScene scene = assemble(cells, m, q, s);
+    AssembledScene scene = assemble(cells, m, s);
     number_private_unknowns(scene, cells);
     const Interface& itf = scene.faces;
     const EntryNumbering& num = scene.numbering;
@@ -88,9 +88,9 @@ int main(int argc, char** argv) {
                     cells[u].geometry.K);
     }
     std::printf("global entries %d (unknowns %d); hand-over %zu values (m %d); table %zu "
-                "values (q %d, s %d), sink total %.4f\n",
+                "values (s %d), sink total %.4f\n",
                 num.entry_count, num.unknown_count, scene.handover.vals.size(),
-                scene.handover_m, scene.table.G.vals.size(), scene.table.q, scene.table.s,
+                scene.handover_m, scene.table.G.vals.size(), scene.table.s,
                 [&] {
                     Real total = 0.0;
                     for (const Real v : scene.table.sink) {

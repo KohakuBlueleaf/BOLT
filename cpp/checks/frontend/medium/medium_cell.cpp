@@ -122,7 +122,7 @@ namespace {
         Fixture f;
         f.region = region;
         f.cell = MediumCell(region, m).unified(n, K);
-        const AssembledScene scene = assemble({f.cell}, 4, 4, 4);
+        const AssembledScene scene = assemble({f.cell}, 4, 4);
         f.entries = scene.cell_entries[0];
         return f;
     }

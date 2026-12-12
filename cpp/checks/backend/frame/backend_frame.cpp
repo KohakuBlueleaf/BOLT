@@ -48,7 +48,6 @@ namespace {
         c.K = K;
         c.passage = {3, 3, 64, 1};
         c.handover_m = 8;
-        c.table_q = 4;
         c.table_s = 4;
         return c;
     }
@@ -66,7 +65,6 @@ namespace {
     FrameCounts frame_counts(const ArrangementCounts& a) {
         FrameCounts f;
         f.handover_m = a.handover_m;
-        f.table_q = a.table_q;
         f.table_s = a.table_s;
         f.builder = a.passage;
         f.solve.max_rounds = 400;

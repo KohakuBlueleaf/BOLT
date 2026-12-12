@@ -54,7 +54,6 @@ namespace {
         counts.K = 4;
         counts.passage = {3, 6, 64, 1};
         counts.handover_m = 8;
-        counts.table_q = 4;
         counts.table_s = 8;
         auto s = std::make_unique<Setup>();
         s->bound = bind(make_arrangement(name, 8, 8, counts), counts);

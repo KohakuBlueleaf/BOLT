@@ -155,7 +155,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_shared<const Scene>(scene_by_name("two_boxes", 32, 18)));
     for (const auto& scene : scenes) {
         UnifiedScene u = unified_scene(scene, 3, 3);
-        const AssembledScene assembled = assemble(u.cells, 4, 2, 4);
+        const AssembledScene assembled = assemble(u.cells, 4, 4);
         const int events = walk_cut(largest_albedo(*scene));
         std::printf("%s: %zu cells, %d entries\n", scene->name.c_str(), u.cells.size(),
                     assembled.numbering.entry_count);
@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
         const auto scene =
             std::make_shared<const Scene>(scene_by_name("room", width, height));
         UnifiedScene u = unified_scene(scene, 4, 3);
-        AssembledScene assembled = assemble(u.cells, 4, 2, 4);
+        AssembledScene assembled = assemble(u.cells, 4, 4);
         const int events = walk_cut(largest_albedo(*scene));
         prepare_operators(u.cells, assembled, builder_counts(events));
         std::vector<const UnifiedCell*> pointers;
@@ -233,7 +233,7 @@ int main(int argc, char** argv) {
     {
         const auto scene = std::make_shared<const Scene>(two_cubes());
         UnifiedScene u = unified_scene(scene, 3, 3);
-        AssembledScene assembled = assemble(u.cells, 4, 2, 4);
+        AssembledScene assembled = assemble(u.cells, 4, 4);
         const Operators ops = prepare_operators(u.cells, assembled, builder_counts(40));
         std::printf("two equal cubes: %ld built, %ld cache hits\n", ops.builds,
                     ops.cache_hits);
@@ -248,7 +248,7 @@ int main(int argc, char** argv) {
         const bool mask = std::string(name) == "opacity_mask";
         const auto scene = std::make_shared<const Scene>(triangle_scenes::make(name, 32, 18));
         UnifiedScene u = unified_scene(scene, 4, 3);
-        const AssembledScene assembled = assemble(u.cells, 4, 2, 4);
+        const AssembledScene assembled = assemble(u.cells, 4, 4);
         const std::size_t screen = scene->regions.size() - 1;
         LegalOptions o;
         o.build = builder_counts(walk_cut(largest_albedo(*scene)));
@@ -323,7 +323,7 @@ int main(int argc, char** argv) {
         for (const char* name : {"mapped_flat", "mapped_furnace", "mapped_plate"}) {
             const auto scene = std::make_shared<const Scene>(triangle_scenes::make(name, 32, 18));
             UnifiedScene u = unified_scene(scene, 4, 3);
-            const AssembledScene assembled = assemble(u.cells, 4, 2, 4);
+            const AssembledScene assembled = assemble(u.cells, 4, 4);
             const std::size_t screen = scene->regions.size() - 1;
             LegalOptions o;
             o.build = builder_counts(64);  // a lossless surface's walk is cut by count

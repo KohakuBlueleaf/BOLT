@@ -10,7 +10,7 @@
 // measure. A lossy surface (a frosted one: the law shadows part of the light; a body of base
 // colour below 1) shows its loss, printed beside the face.
 // Usage: furnace_faces [--numerics=FILE] SCENE [key=value ...]
-// Keys: n, K (the cells' bins), hm, q, s (the assembly's lattices), batches, particles (the
+// Keys: n, K (the cells' bins), hm, s (the assembly's lattices), batches, particles (the
 // tally: batches and particles a batch), events, steps (the walks' cuts), clear (1: the
 // transmitting materials are made lossless: base colour 1 less 1e-9, no volume), fog (1: a box
 // of lossless fog in the middle of the room, 2: also a box of emitting surfaces inside its
@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         const auto it = keys.find(k);
         return it == keys.end() ? fallback : std::atoi(it->second.c_str());
     };
-    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8), q = key("q", 4),
+    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8),
               s = key("s", 8), batches = key("batches", 16), particles = key("particles", 262144),
               events = key("events", 20000), steps = key("steps", 80000),
               clear = key("clear", 1), top = key("top", 8), fog = key("fog", 0);
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
     }
     const auto shared = std::make_shared<const Scene>(scene);
     UnifiedScene u = unified_scene(shared, n, K);
-    AssembledScene assembled = assemble(u.cells, hm, q, s);
+    AssembledScene assembled = assemble(u.cells, hm, s);
     std::vector<const UnifiedCell*> pointers;
     for (const UnifiedCell& c : u.cells) {
         pointers.push_back(&c);

@@ -26,7 +26,7 @@
 // Usage: rough_entry_truth SCENE [key=value ...]
 //   SCENE   a scene of the kit or of scenes.hpp (the triangle kind's cells as
 //           render_scene makes them).
-//   keys    n, K, hm, q, s (the assembly's counts, as ray_form_truth's), rays (samples
+//   keys    n, K, hm, s (the assembly's counts, as ray_form_truth's), rays (samples
 //           an entry), draws (draws a case in B), roughness (B: the nine of the rough
 //           row if absent, else one value), entries (PIECE:SIDE:SQUARE[:CELLS:CELLS_SE:
 //           FREE:FREE_SE],... side 0 in, 1 out; with the four values the other counts'
@@ -506,7 +506,7 @@ static int run(int argc, char** argv) {
         return it == keys.end() ? fallback : std::atol(it->second.c_str());
     };
     const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
-    const int hm = static_cast<int>(key("hm", 8)), q = static_cast<int>(key("q", 4)),
+    const int hm = static_cast<int>(key("hm", 8)),
               s = static_cast<int>(key("s", 8));
     const long rays = key("rays", 200000);
     const long draws = key("draws", 4000000);
@@ -574,7 +574,7 @@ static int run(int argc, char** argv) {
     }
     const std::shared_ptr<const Scene> scene = std::make_shared<const Scene>(loaded);
     UnifiedScene unified = unified_scene(scene, n, K);
-    const AssembledScene assembled = assemble(unified.cells, hm, q, s);
+    const AssembledScene assembled = assemble(unified.cells, hm, s);
     const Interface& itf = assembled.faces;
     std::printf("(A) scene %s: %d entries, %zu pieces\n", positional[0].c_str(),
                 assembled.numbering.entry_count, itf.pieces.size());

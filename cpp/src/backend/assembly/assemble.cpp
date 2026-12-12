@@ -67,7 +67,7 @@ namespace bolt {
         // The scene from the interface of its cells with a region; `face_cell_of` is by
         // cell given (-1: no region).
         AssembledScene assembled(Interface itf, const std::vector<int>& face_cell_of,
-                                 int handover_m, int table_q, int table_s) {
+                                 int handover_m, int table_s) {
             AssembledScene out;
             out.faces = std::move(itf);
             const Interface& f = out.faces;
@@ -80,7 +80,7 @@ namespace bolt {
             }
             out.handover = hand_over(f, handover_m);
             out.handover_m = handover_m;
-            out.table = empty_table(f, table_q, table_s);
+            out.table = empty_table(f, table_s);
             // The cells' entries and the numbering.
             EntryNumbering& num = out.numbering;
             num.entry_count = f.entry_count();
@@ -147,7 +147,7 @@ namespace bolt {
     }
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m,
-                            int table_q, int table_s) {
+                            int table_s) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -156,18 +156,16 @@ namespace bolt {
                 in.push_back(assembly_cell(cells[u]));
             }
         }
-        return assembled(build_interface(in), face_cell_of, handover_m, table_q,
-                         table_s);
+        return assembled(build_interface(in), face_cell_of, handover_m, table_s);
     }
 
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m,
-                            int table_q, int table_s) {
+                            int table_s) {
         std::vector<int> face_cell_of(cells.size());
         for (std::size_t u = 0; u < cells.size(); ++u) {
             face_cell_of[u] = static_cast<int>(u);
         }
-        return assembled(build_interface(cells), face_cell_of, handover_m, table_q,
-                         table_s);
+        return assembled(build_interface(cells), face_cell_of, handover_m, table_s);
     }
 
     void number_private_unknowns(AssembledScene& scene, const std::vector<UnifiedCell>& cells) {

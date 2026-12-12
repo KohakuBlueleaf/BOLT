@@ -171,7 +171,6 @@ static int run(int argc, char** argv) {
     counts.K = int_key("K", 4);
     counts.passage = {3, 3, 64, 1};
     counts.handover_m = 8;
-    counts.table_q = 4;
     counts.table_s = 8;
     const int truth_samples = int_key("truth", 2 * samples);
     const bool with_fog = int_key("nofog", 0) == 0;
@@ -200,7 +199,6 @@ static int run(int argc, char** argv) {
     }
     FrameCounts frame_counts;
     frame_counts.handover_m = counts.handover_m;
-    frame_counts.table_q = counts.table_q;
     frame_counts.table_s = counts.table_s;
     frame_counts.builder = counts.passage;
     frame_counts.solve.max_rounds = 400;

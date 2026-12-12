@@ -63,7 +63,7 @@ namespace {
         const int n = 2, K = 2;
         std::vector<UnifiedCell> cells{box_with_toy({1.0, 1.0, 1.0}, n, K, {0.0, 0.0, 0.0}),
                                        box_with_toy({1.0, 0.5, 1.0}, n, K, {0.0, 1.5, 0.0})};
-        AssembledScene scene = assemble(cells, 4, 4, 4);
+        AssembledScene scene = assemble(cells, 4, 4);
         const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
         const EntryNumbering& num = scene.numbering;
         const std::size_t nE = static_cast<std::size_t>(num.entry_count);
@@ -200,7 +200,6 @@ namespace {
         counts.K = K;
         counts.passage = {3, 3, 64, 1};
         counts.handover_m = 4;
-        counts.table_q = 4;
         counts.table_s = 4;
         BoundArrangement b = bind(make_arrangement(name, 8, 8, counts), counts);
         const Carrier carrier(b.pointers());
@@ -285,7 +284,7 @@ namespace {
                                                     [K, a, w](const CellEntries& e) {
                                                         return kept_part(e, K, a, w, false);
                                                     })};
-            AssembledScene scene = assemble(cells, 4, 4, 4);
+            AssembledScene scene = assemble(cells, 4, 4);
             const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
             const EntryNumbering& num = scene.numbering;
             const CellEntries& e = scene.cell_entries[0];
@@ -356,7 +355,7 @@ namespace {
                                                     [K](const CellEntries& e) {
                                                         return kept_part(e, K, 0.6, {1.0, 1.0, 1.0}, true);
                                                     })};
-            AssembledScene scene = assemble(cells, 4, 4, 4);
+            AssembledScene scene = assemble(cells, 4, 4);
             const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{});
             const EntryNumbering& num = scene.numbering;
             std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count));
@@ -397,7 +396,7 @@ namespace {
                                                         [K](const CellEntries& e) {
                                                             return kept_part(e, K, 0.7, {0.9, 0.8, 0.7}, false);
                                                         })};
-                AssembledScene scene = assemble(cells, 4, 4, 4);
+                AssembledScene scene = assemble(cells, 4, 4);
                 const Operators ops = prepare_operators(cells, scene, FieldBuildCounts{}, mode);
                 const EntryNumbering& num = scene.numbering;
                 std::vector<Colour> x(static_cast<std::size_t>(num.unknown_count));
@@ -436,7 +435,7 @@ namespace {
     void check_mirror_by_hand() {
         std::printf("(e) the mirror slab's passage columns, two radiances by hand\n");
         std::vector<UnifiedCell> cells{mirror_slab({1.0, 0.5, 1.0}, 4, 2, 3, {0.9, 0.85, 0.8}).cell};
-        AssembledScene scene = assemble(cells, 4, 4, 4);
+        AssembledScene scene = assemble(cells, 4, 4);
         FieldBuildCounts build;
         build.l_p = 4;
         build.l_d = 4;
@@ -527,7 +526,6 @@ namespace {
             counts.K = 2;
             counts.passage = {l, l, 64, 1};
             counts.handover_m = 4;
-            counts.table_q = 4;
             counts.table_s = 4;
             BoundArrangement b = bind(make_arrangement("mirror_wall", 8, 8, counts), counts);
             const Carrier carrier(b.pointers());

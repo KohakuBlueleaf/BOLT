@@ -168,16 +168,15 @@ namespace bolt {
             return alo.x <= hi.x && lo.x <= ahi.x && alo.y <= hi.y && lo.y <= ahi.y;
         }
 
-        // The face (region, face) a line from `x` along `w` first enters among the
-        // regions other than `own` (a convex region: the last of its entering planes
-        // before the first of its leaving planes), as region * 64 + face; -1 when it
-        // meets none.
-        int first_face(const Interface& itf, const ReceiverIndex& index, int own,
-                       Vec3 x, Vec3 w) {
+        // The face (region, face) a line from `x` along `w` first enters among the regions
+        // `regions` (a convex region: the last of its entering planes before the first of its
+        // leaving planes), as region * 64 + face; -1 when it meets none.
+        int first_face(const Interface& itf, const ReceiverIndex& index,
+                       const std::vector<int>& regions, Vec3 x, Vec3 w) {
             int best = -1;
             Real best_t = INFINITY;
-            for (int r = 0; r < static_cast<int>(itf.regions.size()); ++r) {
-                if (r == own || !index.ray_meets_box(r, x, w)) {
+            for (const int r : regions) {
+                if (!index.ray_meets_box(r, x, w)) {
                     continue;
                 }
                 Real t_in = 0.0, t_out = INFINITY;
@@ -236,86 +235,6 @@ namespace bolt {
             lo_.push_back(lo - Vec3{w, w, w});
             hi_.push_back(hi + Vec3{w, w, w});
         }
-        for (int i = 0; i < static_cast<int>(lo_.size()); ++i) {
-            members_.push_back(i);
-        }
-        if (!members_.empty()) {
-            build(0, static_cast<int>(members_.size()));
-        }
-    }
-
-    int ReceiverIndex::build(int begin, int end) {
-        const int id = static_cast<int>(nodes_.size());
-        nodes_.emplace_back();
-        Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
-        for (int i = begin; i < end; ++i) {
-            const int m = members_[i];
-            lo = {std::min(lo.x, lo_[m].x), std::min(lo.y, lo_[m].y), std::min(lo.z, lo_[m].z)};
-            hi = {std::max(hi.x, hi_[m].x), std::max(hi.y, hi_[m].y), std::max(hi.z, hi_[m].z)};
-        }
-        nodes_[id].lo = lo;
-        nodes_[id].hi = hi;
-        if (end - begin <= 2) {
-            nodes_[id].first = begin;
-            nodes_[id].count = end - begin;
-            return id;
-        }
-        // Split at the median of the boxes' centres along the longest side.
-        const Vec3 ext = hi - lo;
-        const int axis = ext.x >= ext.y && ext.x >= ext.z ? 0 : (ext.y >= ext.z ? 1 : 2);
-        const int mid = (begin + end) / 2;
-        std::nth_element(members_.begin() + begin, members_.begin() + mid, members_.begin() + end,
-                         [&](int a, int b) {
-                             return lo_[a][axis] + hi_[a][axis] < lo_[b][axis] + hi_[b][axis];
-                         });
-        const int left = build(begin, mid);
-        const int right = build(mid, end);
-        nodes_[id].first = left;
-        nodes_[id].second = right;
-        return id;
-    }
-
-    void ReceiverIndex::candidates(const PlaneCoords& pe, Vec3 at3, Vec3 ne, Real dne, Vec3 d,
-                                   Vec2 plo, Vec2 phi, std::vector<int>* out) const {
-        out->clear();
-        if (nodes_.empty()) {
-            return;
-        }
-        // The shadow of a box: its eight corners carried along d onto the plane; the
-        // box's subtree is left when their bounding box misses the piece's.
-        auto meets = [&](Vec3 lo, Vec3 hi) {
-            Vec2 a{INFINITY, INFINITY}, b{-INFINITY, -INFINITY};
-            Real ahead = -INFINITY;
-            for (int c = 0; c < 8; ++c) {
-                const Vec3 x{(c & 1) ? hi.x : lo.x, (c & 2) ? hi.y : lo.y, (c & 4) ? hi.z : lo.z};
-                const Real back = dot(x - at3, ne) / dne;
-                ahead = std::max(ahead, back);
-                const Vec2 st = pe.coords(x - back * d);
-                a = {std::min(a.x, st.x), std::min(a.y, st.y)};
-                b = {std::max(b.x, st.x), std::max(b.y, st.y)};
-            }
-            // A box that lies wholly at or behind the emitting plane along d holds no
-            // receiver (its faces' depth is not above 0).
-            return ahead > 0.0 && a.x <= phi.x && plo.x <= b.x && a.y <= phi.y && plo.y <= b.y;
-        };
-        static thread_local std::vector<int> stack;
-        stack.assign(1, 0);
-        while (!stack.empty()) {
-            const Node& node = nodes_[stack.back()];
-            stack.pop_back();
-            if (!meets(node.lo, node.hi)) {
-                continue;
-            }
-            if (node.count > 0) {
-                for (int i = node.first; i < node.first + node.count; ++i) {
-                    out->push_back(members_[i]);
-                }
-            } else {
-                stack.push_back(node.first);
-                stack.push_back(node.second);
-            }
-        }
-        std::sort(out->begin(), out->end());
     }
 
     bool ReceiverIndex::ray_meets_box(int r, Vec3 x, Vec3 w) const {
@@ -342,10 +261,13 @@ namespace bolt {
     }
 
     Landing land(const Interface& itf, int piece_id, Vec3 d) {
-        return land(itf, ReceiverIndex(itf), piece_id, d);
+        std::vector<FaceRef> faces;
+        BundleReach(itf).of(piece_id).direction(d, &faces);
+        return land(itf, ReceiverIndex(itf), faces, piece_id, d);
     }
 
-    Landing land(const Interface& itf, const ReceiverIndex& index, int piece_id, Vec3 d) {
+    Landing land(const Interface& itf, const ReceiverIndex& index,
+                 const std::vector<FaceRef>& faces, int piece_id, Vec3 d) {
         Landing out;
         const PositionPiece& piece = itf.pieces[piece_id];
         const PlaneCoords pe = itf.plane(piece.cell, piece.face);
@@ -365,17 +287,13 @@ namespace bolt {
         }
         const Vec2 at = piece.polygons[0][0];
         const Vec3 at3 = pe.point(at);
-        // The receivers: every face of every other region that d enters, among the regions
-        // whose shadow can meet the piece (the index's candidates, in increasing index).
+        // The receivers: every face of the list that d enters (the list is the bundle's
+        // reach, in increasing (cell, face)).
         static thread_local std::vector<Receiver> rec;
         rec.clear();
-        static thread_local std::vector<int> near;
-        index.candidates(pe, at3, ne, dne, d, plo, phi, &near);
-        for (const int c : near) {
-            if (c == piece.cell) {
-                continue;
-            }
-            for (int f = 0; f < itf.face_count(c); ++f) {
+        for (const FaceRef& fref : faces) {
+            const int c = fref.cell, f = fref.face;
+            {
                 out.faces_tested += 1;
                 const RegionFace rf = itf.regions[c].face(f);
                 const Real dn = dot(d, rf.normal);
@@ -593,122 +511,369 @@ namespace bolt {
     namespace {
 
         // A rectangle of the direction square, [x0, x1] x [y0, y1], and its share of a
-        // stratum's measure.
+        // node's part.
         struct Rect {
             Real x0, x1, y0, y1, share;
         };
 
-        // One stratum across the rim: its share of the sub-square's projected solid
-        // angle, its node (a point of the square) and its part of the sub-square.
-        struct Stratum {
-            Real weight;
-            Vec2 node;
-            std::vector<Rect> rects;
-        };
-
-        // The strata, equal in d_n = sqrt(1 - rho^2), of the sub-square
-        // [x0, x1] x [y0, y1] of the square (lying in one quadrant of the disc
-        // coordinates a = 2x - 1, b = 2y - 1). In |a|, |b| the concentric map is
-        // uniform and rho = max(|a|, |b|), so the measure with rho <= r is
-        // A(r) = clamp(r - a_lo) clamp(r - b_lo) (each clamped to its side), a
-        // stratum's part is an L of two rectangles, and its mean d_n is the integral of
+        // The directions of a rectangle [x0, x1] x [y0, y1] of the square's own coordinates,
+        // which lies in one quadrant of the disc coordinates a = 2x - 1, b = 2y - 1, cut by a
+        // band of rho = max(|a|, |b|). In |a|, |b| the concentric map is uniform and rho is
+        // the radial coordinate, so the measure with rho <= r is
+        // A(r) = clamp(r - a_lo) clamp(r - b_lo) (each clamped to its side), a band's part is
+        // an L of two rectangles, and its mean d_n = sqrt(1 - rho^2) is the integral of
         // sqrt(1 - r^2) against A'(r), linear between the sides' ends.
-        std::vector<Stratum> rim_strata(Real x0, Real x1, Real y0, Real y1, int t) {
-            const Real a0 = 2 * x0 - 1, a1 = 2 * x1 - 1;
-            const Real b0 = 2 * y0 - 1, b1 = 2 * y1 - 1;
-            const Real sa = a0 + a1 < 0 ? -1.0 : 1.0, sb = b0 + b1 < 0 ? -1.0 : 1.0;
-            const Real alo = std::min(std::fabs(a0), std::fabs(a1));
-            const Real ahi = std::max(std::fabs(a0), std::fabs(a1));
-            const Real blo = std::min(std::fabs(b0), std::fabs(b1));
-            const Real bhi = std::max(std::fabs(b0), std::fabs(b1));
-            const Real wa = ahi - alo, wb = bhi - blo;
-            auto clampw = [](Real v, Real hi) {
+        class RectMeasure {
+        public:
+            RectMeasure(Real x0, Real x1, Real y0, Real y1) {
+                const Real a0 = 2 * x0 - 1, a1 = 2 * x1 - 1;
+                const Real b0 = 2 * y0 - 1, b1 = 2 * y1 - 1;
+                sa_ = a0 + a1 < 0 ? -1.0 : 1.0;
+                sb_ = b0 + b1 < 0 ? -1.0 : 1.0;
+                alo_ = std::min(std::fabs(a0), std::fabs(a1));
+                ahi_ = std::max(std::fabs(a0), std::fabs(a1));
+                blo_ = std::min(std::fabs(b0), std::fabs(b1));
+                bhi_ = std::max(std::fabs(b0), std::fabs(b1));
+                wa_ = ahi_ - alo_;
+                wb_ = bhi_ - blo_;
+                rmin = std::max(alo_, blo_);
+                rmax = std::max(ahi_, bhi_);
+            }
+
+            // The range of rho the rectangle holds.
+            Real rmin, rmax;
+
+            // The measure (in the disc coordinates a, b) of the rectangle with rho in [lo, hi].
+            Real mass(Real lo, Real hi) const { return A(hi) - A(lo); }
+
+            // The mean d_n over the part with rho in [lo, hi] (the part must have mass).
+            Real mean_dn(Real lo, Real hi) const { return moment(lo, hi) / mass(lo, hi); }
+
+            // The part with rho in [lo, hi] as an L of at most two rectangles of the square's
+            // coordinates, each with its share of the part's measure.
+            std::vector<Rect> rects(Real lo, Real hi) const {
+                const Real m = mass(lo, hi);
+                const Real A1 = alo_ + clampw(lo - alo_, wa_);
+                const Real A2 = alo_ + clampw(hi - alo_, wa_);
+                const Real B1 = blo_ + clampw(lo - blo_, wb_);
+                const Real B2 = blo_ + clampw(hi - blo_, wb_);
+                const Real s1 = (A2 - A1) * (B2 - blo_), s2 = (A1 - alo_) * (B2 - B1);
+                std::vector<Rect> out;
+                for (const auto& [ua, va, ub, vb, ar] :
+                     {std::array<Real, 5>{A1, A2, blo_, B2, s1},
+                      std::array<Real, 5>{alo_, A1, B1, B2, s2}}) {
+                    if (ar > 0.0) {
+                        out.push_back({std::min(to_x(ua), to_x(va)), std::max(to_x(ua), to_x(va)),
+                                       std::min(to_y(ub), to_y(vb)), std::max(to_y(ub), to_y(vb)),
+                                       ar / m});
+                    }
+                }
+                return out;
+            }
+
+        private:
+            Real sa_, sb_, alo_, ahi_, blo_, bhi_, wa_, wb_;
+
+            static Real clampw(Real v, Real hi) {
                 return std::min<Real>(std::max<Real>(v, 0.0), hi);
-            };
-            auto A = [&](Real r) { return clampw(r - alo, wa) * clampw(r - blo, wb); };
-            auto dA = [&](Real r) {
-                const Real fa = r > alo && r < ahi ? 1.0 : 0.0;
-                const Real fb = r > blo && r < bhi ? 1.0 : 0.0;
-                return fa * clampw(r - blo, wb) + clampw(r - alo, wa) * fb;
-            };
-            auto F1 = [](Real r) {
+            }
+            Real to_x(Real v) const { return 0.5 * (sa_ * v + 1); }
+            Real to_y(Real v) const { return 0.5 * (sb_ * v + 1); }
+            Real A(Real r) const { return clampw(r - alo_, wa_) * clampw(r - blo_, wb_); }
+            static Real F1(Real r) {
                 return 0.5 * (r * std::sqrt(std::max<Real>(0.0, 1 - r * r)) +
                               std::asin(std::min<Real>(1.0, r)));
-            };
-            auto F2 = [](Real r) {
+            }
+            static Real F2(Real r) {
                 const Real u = std::max<Real>(0.0, 1 - r * r);
                 return -u * std::sqrt(u) / 3.0;
-            };
-            // The integral of sqrt(1 - r^2) A'(r) over [r1, r2].
-            auto moment = [&](Real r1, Real r2) {
+            }
+            // The integral of sqrt(1 - r^2) A'(r) over [r1, r2]. A'(r) is linear between the
+            // ends of the sides (clamp(r - a_lo) is r - a_lo inside the side, 0 below it and
+            // its width above it, and A' = [r in the a side] clamp(r - b_lo) + clamp(r - a_lo)
+            // [r in the b side]), so on each stretch it is alpha + beta r, found from the
+            // stretch's middle.
+            Real moment(Real r1, Real r2) const {
                 std::vector<Real> cuts{r1, r2};
-                for (const Real e : {alo, ahi, blo, bhi}) {
+                for (const Real e : {alo_, ahi_, blo_, bhi_}) {
                     if (e > r1 && e < r2) {
                         cuts.push_back(e);
                     }
                 }
                 std::sort(cuts.begin(), cuts.end());
+                // clamp(r - lo, w) on the stretch around `mid`: alpha + beta r.
+                const auto clamp_line = [](Real mid, Real lo, Real w) {
+                    return mid <= lo ? std::array<Real, 2>{0.0, 0.0}
+                           : mid >= lo + w ? std::array<Real, 2>{w, 0.0}
+                                           : std::array<Real, 2>{-lo, 1.0};
+                };
                 Real sum = 0.0;
                 for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
                     const Real u = cuts[i], v = cuts[i + 1];
                     if (!(v > u)) {
                         continue;
                     }
-                    // A' is linear on (u, v): alpha + beta r from two inner points.
-                    const Real p = u + (v - u) / 3, q2 = u + 2 * (v - u) / 3;
-                    const Real beta = (dA(q2) - dA(p)) / (q2 - p);
-                    const Real alpha = dA(p) - beta * p;
+                    const Real mid = 0.5 * (u + v);
+                    const Real fa = mid > alo_ && mid < ahi_ ? 1.0 : 0.0;
+                    const Real fb = mid > blo_ && mid < bhi_ ? 1.0 : 0.0;
+                    const std::array<Real, 2> la = clamp_line(mid, alo_, wa_);
+                    const std::array<Real, 2> lb = clamp_line(mid, blo_, wb_);
+                    const Real alpha = fa * lb[0] + fb * la[0], beta = fa * lb[1] + fb * la[1];
                     sum += alpha * (F1(v) - F1(u)) + beta * (F2(v) - F2(u));
                 }
                 return sum;
-            };
-            const Real rmin = std::max(alo, blo), rmax = std::max(ahi, bhi);
-            const Real dlo = std::sqrt(std::max<Real>(0.0, 1 - rmax * rmax));
-            const Real dhi = std::sqrt(std::max<Real>(0.0, 1 - rmin * rmin));
-            // The centre's azimuth on the disc.
-            const Vec2 dc = square_to_disc({Real(0.5 * (x0 + x1)), Real(0.5 * (y0 + y1))});
-            const Real lc = std::sqrt(dot(dc, dc));
-            auto to_x = [&](Real v) -> Real { return 0.5 * (sa * v + 1); };
-            auto to_y = [&](Real v) -> Real { return 0.5 * (sb * v + 1); };
-            std::vector<Stratum> out;
-            const Real total = wa * wb;
-            for (int k = 0; k < t; ++k) {
-                // Stratum k: d_n in [d_k, d_k+1], so rho in [r_lo, r_hi].
-                const Real dk = dlo + (dhi - dlo) * k / t;
-                const Real dk1 = dlo + (dhi - dlo) * (k + 1) / t;
-                const Real r_hi =
-                    k == 0 ? rmax : std::sqrt(std::max<Real>(0.0, 1 - dk * dk));
-                const Real r_lo =
-                    k + 1 == t ? rmin : std::sqrt(std::max<Real>(0.0, 1 - dk1 * dk1));
-                const Real m = A(r_hi) - A(r_lo);
-                if (!(m > 0.0)) {
-                    continue;
-                }
-                const Real dbar = moment(r_lo, r_hi) / m;
-                const Real rho = std::sqrt(std::max<Real>(0.0, 1 - dbar * dbar));
-                Stratum st;
-                st.weight = m / total;
-                st.node = disc_to_square((rho / lc) * dc);
-                // The L: [A1, A2] x [b_lo, B2] and [a_lo, A1] x [B1, B2].
-                const Real A1 = alo + clampw(r_lo - alo, wa);
-                const Real A2 = alo + clampw(r_hi - alo, wa);
-                const Real B1 = blo + clampw(r_lo - blo, wb);
-                const Real B2 = blo + clampw(r_hi - blo, wb);
-                const Real s1 = (A2 - A1) * (B2 - blo), s2 = (A1 - alo) * (B2 - B1);
-                for (const auto& [ua, va, ub, vb, ar] :
-                     {std::array<Real, 5>{A1, A2, blo, B2, s1},
-                      std::array<Real, 5>{alo, A1, B1, B2, s2}}) {
-                    if (ar > 0.0) {
-                        st.rects.push_back(
-                            {std::min(to_x(ua), to_x(va)), std::max(to_x(ua), to_x(va)),
-                             std::min(to_y(ub), to_y(vb)), std::max(to_y(ub), to_y(vb)),
-                             ar / m});
+            }
+        };
+
+        // The most parts a node's size may stand for along a coordinate of its square
+        // (x, y or d_n): a node is divided only while the parts of the square it stands for
+        // stay at or below it, so the nodes of a square are at most CAP^3 and a node at the
+        // cap is a node of at least 1 / CAP of the square's width. A count; the quadrature
+        // error of a node left at the cap is bounded by its weight (section 4). To become a
+        // Numerics member when the checks are opened again: src/backend/empty/table.cpp, 16.
+        constexpr int NODE_CAP = 16;
+
+        // A node: a rectangle of the square's coordinates cut by a band of rho, and the parts
+        // of the square its size stands for along x, y and d_n.
+        struct Node {
+            Real x0, x1, y0, y1, lo, hi;
+            int px = 1, py = 1, pd = 1;
+            bool divided = false;
+        };
+
+        // What a node stands for: its weight (its share of the square's projected solid
+        // angle), its direction's square point, and its part as rectangles with their shares.
+        struct Leaf {
+            Real weight;
+            Vec2 point;
+            std::vector<Rect> rects;
+            bool divided;
+        };
+
+        // The nodes of one out-entry (a piece by a direction square): the square divided by
+        // the bound m <= c of section 4, from one node down.
+        class NodeRule {
+        public:
+            NodeRule(const Interface& itf, const ReceiverIndex& index,
+                     const std::vector<FaceRef>& faces, int piece, Real c)
+                : itf_(itf), index_(index), piece_(itf.pieces[piece]), c_(c) {
+                frame_ = itf.regions[piece_.cell].frame(piece_.face);
+                K_ = itf.K_of(piece_.cell);
+                for (const FaceRef& f : faces) {
+                    if (regions_.empty() || regions_.back() != f.cell) {
+                        regions_.push_back(f.cell);
                     }
                 }
-                out.push_back(std::move(st));
+                // The piece's centroid.
+                const PlaneCoords pp = itf.plane(piece_.cell, piece_.face);
+                Real twice = 0.0;
+                Vec2 m{0.0, 0.0};
+                for (const Polygon& poly : piece_.polygons) {
+                    for (std::size_t i = 0; i < poly.size(); ++i) {
+                        const Vec2 u = poly[i], v = poly[(i + 1) % poly.size()];
+                        const Real cr = u.x * v.y - v.x * u.y;
+                        twice += cr;
+                        m = m + cr * (u + v);
+                    }
+                }
+                centroid_ = pp.point((1.0 / (3.0 * twice)) * m);
             }
-            return out;
-        }
+
+            // The nodes of square (ku, kv): the square cut at the lines a = 0 and b = 0 (a
+            // node lies in one quadrant of the disc coordinates), each part divided.
+            // `at_cap`, if given, is added the nodes left at the cap with a landing that
+            // still moves by more than c, and `cap_weight` their weights.
+            void nodes(int ku, int kv, std::vector<Leaf>* out, long* at_cap, Real* cap_weight) {
+                out->clear();
+                at_cap_ = at_cap;
+                cap_weight_ = cap_weight;
+                const Real x0 = static_cast<Real>(ku) / K_, x1 = static_cast<Real>(ku + 1) / K_;
+                const Real y0 = static_cast<Real>(kv) / K_, y1 = static_cast<Real>(kv + 1) / K_;
+                std::vector<std::array<Real, 2>> xs{{x0, x1}}, ys{{y0, y1}};
+                if (x0 < 0.5 && 0.5 < x1) {
+                    xs = {{x0, 0.5}, {0.5, x1}};
+                }
+                if (y0 < 0.5 && 0.5 < y1) {
+                    ys = {{y0, 0.5}, {0.5, y1}};
+                }
+                for (const auto& xr : xs) {
+                    for (const auto& yr : ys) {
+                        Node nd{xr[0], xr[1], yr[0], yr[1], 0.0, 1.0};
+                        nd.px = static_cast<int>(xs.size());
+                        nd.py = static_cast<int>(ys.size());
+                        divide(nd, out);
+                    }
+                }
+            }
+
+        private:
+            const Interface& itf_;
+            const ReceiverIndex& index_;
+            const PositionPiece& piece_;
+            Real c_;
+            Frame frame_;
+            int K_ = 1;
+            std::vector<int> regions_;
+            Vec3 centroid_;
+            long* at_cap_ = nullptr;
+            Real* cap_weight_ = nullptr;
+
+            Vec3 direction(Vec2 st) const { return face_square_direction(frame_, st, true); }
+
+            // The face the line from the centroid along w first enters.
+            int first(Vec3 w) const { return first_face(itf_, index_, regions_, centroid_, w); }
+
+            // How far the landing of the centroid moves between the directions e1 and e2, in
+            // units of the receiving piece (section 4), when the line along the node's own
+            // direction d0 enters the face `f0`; infinite where it has no bound: a line along
+            // e1 or e2 enters another face than f0 (or none, or f0 and the line along d0
+            // none), which includes an edge direction that does not reach f0's plane.
+            Real move(Vec3 e1, Vec3 e2, Vec3 d0, int f0) const {
+                if (first(e1) != f0 || first(e2) != f0) {
+                    return INFINITY;
+                }
+                if (f0 < 0) {
+                    return 0.0;
+                }
+                const int r = f0 / 64, f = f0 % 64;
+                const RegionFace rf = itf_.regions[r].face(f);
+                const Real h = dot(rf.origin - centroid_, rf.normal);
+                const Real t0 = h / dot(d0, rf.normal);
+                const Real t1 = h / dot(e1, rf.normal), t2 = h / dot(e2, rf.normal);
+                // The receiving piece the node's own line meets (the face's grid cell where
+                // it meets none: a part that takes no light).
+                Real unit;
+                const int e = find_entry_at(itf_, r, f, centroid_ + t0 * d0, d0);
+                if (e >= 0) {
+                    unit = std::sqrt(itf_.pieces[itf_.entry_piece(e)].area);
+                } else {
+                    const PlaneCoords pc = itf_.plane(r, f);
+                    const int fi = itf_.face_index(r, f);
+                    unit = std::sqrt(length(pc.eu) * length(pc.ev) /
+                                     (static_cast<Real>(itf_.face_nu[fi]) * itf_.face_nv[fi]));
+                }
+                return length(t1 * e1 - t2 * e2) / unit;
+            }
+
+            // The number of parts a node is divided into along a coordinate: ceil(m / c)
+            // (a ratio within strata_count_tie of an integer above it counts as that integer,
+            // so that rounding decides no count) at most `room`; where m is infinite (no
+            // bound) the node is halved and its halves are tested in their turn; 1: not
+            // divided.
+            int parts(Real m, int room) const {
+                const Real ratio = m / c_ * (1.0 - numerics().strata_count_tie);
+                if (!(ratio > 1.0) || room < 2) {
+                    return 1;
+                }
+                if (std::isinf(ratio)) {
+                    return 2;
+                }
+                return ratio >= room ? room : static_cast<int>(std::ceil(ratio));
+            }
+
+            void divide(const Node& nd, std::vector<Leaf>* out) {
+                const RectMeasure geo(nd.x0, nd.x1, nd.y0, nd.y1);
+                const Real mass = geo.mass(nd.lo, nd.hi);
+                if (!(mass > 0.0)) {
+                    return;
+                }
+                // The band the part actually holds, the part as rectangles, its centroid and
+                // its box in the square's own coordinates.
+                const Real lo = std::max(nd.lo, geo.rmin), hi = std::min(nd.hi, geo.rmax);
+                std::vector<Rect> rects = geo.rects(nd.lo, nd.hi);
+                Vec2 ctr{0.0, 0.0}, box_lo{INFINITY, INFINITY}, box_hi{-INFINITY, -INFINITY};
+                for (const Rect& rc : rects) {
+                    ctr = ctr + rc.share * Vec2{Real(0.5 * (rc.x0 + rc.x1)), Real(0.5 * (rc.y0 + rc.y1))};
+                    box_lo = {std::min(box_lo.x, rc.x0), std::min(box_lo.y, rc.y0)};
+                    box_hi = {std::max(box_hi.x, rc.x1), std::max(box_hi.y, rc.y1)};
+                }
+                // The node: the part's mean d_n at the azimuth of its centroid.
+                const Vec2 dc = square_to_disc(ctr);
+                const Real lc = std::sqrt(dot(dc, dc));
+                const auto at_rho = [&](Real r) { return lc > 0.0 ? disc_to_square((r / lc) * dc) : ctr; };
+                const Real dbar = geo.mean_dn(nd.lo, nd.hi);
+                const Real rho = std::sqrt(std::max<Real>(0.0, 1 - dbar * dbar));
+                const Vec2 point = at_rho(rho);
+                // Along which coordinate the landing is radial: the one of the larger |.|.
+                const bool x_radial = std::fabs(2 * ctr.x - 1) >= std::fabs(2 * ctr.y - 1);
+                Real m_radial = 0.0, m_tangent = 0.0;
+                if (c_ > 0.0) {
+                    const Vec3 d0 = direction(point);
+                    const int f0 = first(d0);
+                    m_radial = move(direction(at_rho(lo)), direction(at_rho(hi)), d0, f0);
+                    // Across the other coordinate, over the part's box, at the node's rho.
+                    const Vec2 t1 = x_radial ? Vec2{point.x, box_lo.y} : Vec2{box_lo.x, point.y};
+                    const Vec2 t2 = x_radial ? Vec2{point.x, box_hi.y} : Vec2{box_hi.x, point.y};
+                    m_tangent = move(direction(t1), direction(t2), d0, f0);
+                }
+                const int p_tangent = x_radial ? nd.py : nd.px;
+                const int room_radial = NODE_CAP / nd.pd, room_tangent = NODE_CAP / p_tangent;
+                const int t_radial = parts(m_radial, room_radial);
+                const int t_tangent = parts(m_tangent, room_tangent);
+                if (t_radial < 2 && t_tangent < 2) {
+                    // Its share of the square: the square's measure in a, b is 4 / K^2.
+                    const Real weight = mass * static_cast<Real>(K_ * K_) / 4;
+                    const Real tie = numerics().strata_count_tie;
+                    if (c_ > 0.0 && (m_radial > c_ * (1.0 - tie) || m_tangent > c_ * (1.0 - tie)) &&
+                        at_cap_ != nullptr) {
+                        *at_cap_ += 1;
+                        *cap_weight_ += weight;
+                    }
+                    out->push_back({weight, point, std::move(rects), nd.divided});
+                    return;
+                }
+                // The slices across the tangential coordinate (over the part's box, in the
+                // square's own coordinate: equal measure), each cut into its strata equal in
+                // d_n.
+                Node whole = nd;
+                if (t_tangent > 1) {
+                    if (x_radial) {
+                        whole.y0 = box_lo.y;
+                        whole.y1 = box_hi.y;
+                    } else {
+                        whole.x0 = box_lo.x;
+                        whole.x1 = box_hi.x;
+                    }
+                }
+                for (int j = 0; j < t_tangent; ++j) {
+                    Node slice = whole;
+                    slice.divided = true;
+                    if (t_tangent > 1) {
+                        const Real f0 = static_cast<Real>(j) / t_tangent, f1 = static_cast<Real>(j + 1) / t_tangent;
+                        if (x_radial) {
+                            slice.y0 = j == 0 ? whole.y0 : whole.y0 + (whole.y1 - whole.y0) * f0;
+                            slice.y1 = j + 1 == t_tangent ? whole.y1 : whole.y0 + (whole.y1 - whole.y0) * f1;
+                            slice.py = nd.py * t_tangent;
+                        } else {
+                            slice.x0 = j == 0 ? whole.x0 : whole.x0 + (whole.x1 - whole.x0) * f0;
+                            slice.x1 = j + 1 == t_tangent ? whole.x1 : whole.x0 + (whole.x1 - whole.x0) * f1;
+                            slice.px = nd.px * t_tangent;
+                        }
+                    }
+                    if (t_radial < 2) {
+                        divide(slice, out);
+                        continue;
+                    }
+                    const RectMeasure sg(slice.x0, slice.x1, slice.y0, slice.y1);
+                    const Real slo = std::max(slice.lo, sg.rmin), shi = std::min(slice.hi, sg.rmax);
+                    if (!(shi > slo)) {
+                        divide(slice, out);
+                        continue;
+                    }
+                    const Real dlo = std::sqrt(std::max<Real>(0.0, 1 - shi * shi));
+                    const Real dhi = std::sqrt(std::max<Real>(0.0, 1 - slo * slo));
+                    slice.pd = nd.pd * t_radial;
+                    for (int k = 0; k < t_radial; ++k) {
+                        const Real dk = dlo + (dhi - dlo) * k / t_radial;
+                        const Real dk1 = dlo + (dhi - dlo) * (k + 1) / t_radial;
+                        Node stratum = slice;
+                        stratum.hi = k == 0 ? shi : std::sqrt(std::max<Real>(0.0, 1 - dk * dk));
+                        stratum.lo = k + 1 == t_radial ? slo : std::sqrt(std::max<Real>(0.0, 1 - dk1 * dk1));
+                        divide(stratum, out);
+                    }
+                }
+            }
+        };
 
     }  // namespace
 
@@ -767,7 +932,7 @@ namespace bolt {
 
     }  // namespace
 
-    EmptyTable empty_table(const Interface& itf, int q, int s, Real c) {
+    EmptyTable empty_table(const Interface& itf, int s, Real c) {
         if (s < 1) {
             throw std::invalid_argument("empty_table: s must be at least 1");
         }
@@ -775,7 +940,6 @@ namespace bolt {
             throw std::invalid_argument("empty_table: c must not be negative");
         }
         EmptyTable t;
-        t.q = q;
         t.s = s;
         t.c = c;
         const int ne = itf.entry_count();
@@ -784,8 +948,8 @@ namespace bolt {
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<Triplets> by_piece(P);
         std::vector<EmptyTable::Counts> counted(P);
-        const Real w = 1.0 / static_cast<Real>(q * q);
         const ReceiverIndex index(itf);
+        const BundleReach reach(itf);
 #pragma omp parallel for schedule(dynamic)
         for (int p = 0; p < P; ++p) {
             const PositionPiece& piece = itf.pieces[p];
@@ -793,194 +957,57 @@ namespace bolt {
                 continue;
             }
             const Frame frame = itf.regions[piece.cell].frame(piece.face);
-            // The q rule in the squares of the sending cell's own K.
             const int K = itf.K_of(piece.cell);
-            // The piece's centroid (for the strata's move).
-            Vec3 centroid{0.0, 0.0, 0.0};
-            if (c > 0.0) {
-                const PlaneCoords pp = itf.plane(piece.cell, piece.face);
-                Real twice = 0.0;
-                Vec2 m{0.0, 0.0};
-                for (const Polygon& poly : piece.polygons) {
-                    for (std::size_t i = 0; i < poly.size(); ++i) {
-                        const Vec2 u = poly[i], v = poly[(i + 1) % poly.size()];
-                        const Real cr = u.x * v.y - v.x * u.y;
-                        twice += cr;
-                        m = m + cr * (u + v);
-                    }
-                }
-                centroid = pp.point((1.0 / (3.0 * twice)) * m);
-            }
-            const int N = K * q;
+            const BundleReach::OfPiece of_piece = reach.of(p);
+            std::vector<FaceRef> faces;
+            std::vector<Leaf> leaves;
             for (int k = 0; k < K * K; ++k) {
-                const int ku = k % K, kv = k / K;
+                // The faces the bundle can meet, once; the nodes of the square by the bound.
+                of_piece.square(k, &faces);
+                NodeRule rule(itf, index, faces, p, c);
+                EmptyTable::Counts& n = counted[p];
+                rule.nodes(k % K, k / K, &leaves, &n.at_cap, &n.cap_weight);
                 Sums column;
                 Real sink = 0.0, lost = 0.0;
-                std::vector<Vec3> sub(static_cast<std::size_t>(s) * s);
-                for (int b = 0; b < q; ++b) {
-                    for (int a = 0; a < q; ++a) {
-                        const Vec2 ctr{Real((ku + (a + 0.5) / q) / K),
-                                       Real((kv + (b + 0.5) / q) / K)};
-                        const Vec3 d_centre = face_square_direction(frame, ctr, true);
-                        const Landing l = land(itf, index, p, d_centre);
-                        EmptyTable::Counts& n = counted[p];
-                        n.directions += 1;
-                        n.faces_tested += l.faces_tested;
-                        n.receivers += l.receivers;
-                        n.receivers_idle += l.receivers_idle;
-                        n.splits += l.splits;
-                        n.splits_idle += l.splits_idle;
-                        n.piece_tests += l.piece_tests;
-                        // Across d_n: t strata when the landing moves by more than c of a
-                        // receiving piece between the sub-square's inner and outer edges
-                        // (every sub-square is tested; the rim's are the ones that move).
-                        const int gu = ku * q + a, gv = kv * q + b;
-                        std::vector<Stratum> strata;
-                        if (c > 0.0) {
-                            const Real x0 = static_cast<Real>(gu) / N;
-                            const Real x1 = static_cast<Real>(gu + 1) / N;
-                            const Real y0 = static_cast<Real>(gv) / N;
-                            const Real y1 = static_cast<Real>(gv + 1) / N;
-                            const bool across_u =
-                                std::fabs(2 * ctr.x - 1) >= std::fabs(2 * ctr.y - 1);
-                            const Vec2 in_edge = across_u ? Vec2{x0, ctr.y}
-                                                          : Vec2{ctr.x, y0};
-                            const Vec2 out_edge = across_u ? Vec2{x1, ctr.y}
-                                                           : Vec2{ctr.x, y1};
-                            const Vec3 e1 =
-                                face_square_direction(frame, in_edge, true);
-                            const Vec3 e2 =
-                                face_square_direction(frame, out_edge, true);
-                            Real move = 0.0;
-                            // The centroid's lines along the centre and along the two
-                            // edges meet a face or none (the sink): where the centre meets
-                            // one and an edge the other, the sub-square's lines cross the
-                            // silhouette of the receivers (the edge of a wall against the
-                            // sky) and the landing has no bound.
-                            const bool hits_centre = !l.entries.empty();
-                            for (const Vec3 d : {e1, e2}) {
-                                if ((first_face(itf, index, piece.cell, centroid, d) >=
-                                     0) != hits_centre) {
-                                    move = INFINITY;
-                                }
-                            }
-                            for (const int e : l.entries) {
-                                const PositionPiece& rp =
-                                    itf.pieces[itf.entry_piece(e)];
-                                const RegionFace rf =
-                                    itf.regions[rp.cell].face(rp.face);
-                                // An edge direction within strata_plane_reach of the
-                                // receiving plane does not reach it (the rim's outer
-                                // edge lies in the sending plane: parallel to a plane
-                                // facing it): the landing of the sub-square has no
-                                // bound, its move is infinite and it is divided to the
-                                // cap (section 4).
-                                const Real g1 = dot(e1, rf.normal);
-                                const Real g2 = dot(e2, rf.normal);
-                                const Real reach = numerics().strata_plane_reach;
-                                if (!(g1 < -reach) || !(g2 < -reach)) {
-                                    move = INFINITY;
-                                    continue;
-                                }
-                                const Real h = dot(rf.origin - centroid, rf.normal);
-                                const Real t1 = h / g1, t2 = h / g2;
-                                if (!(t1 > 0.0) || !(t2 > 0.0)) {
-                                    continue;
-                                }
-                                move = std::max<Real>(move, length(t1 * e1 - t2 * e2) /
-                                                                std::sqrt(rp.area));
-                            }
-                            // A ratio within strata_count_tie of an integer above it
-                            // counts as that integer, so that rounding decides no
-                            // count.
-                            const Real ratio =
-                                move / c * (1.0 - numerics().strata_count_tie);
-                            if (ratio > 1.0) {
-                                const int tt = ratio >= 16.0
-                                                   ? 16
-                                                   : static_cast<int>(std::ceil(ratio));
-                                n.at_cap += ratio > 16.0 ? 1 : 0;
-                                strata = rim_strata(x0, x1, y0, y1, tt);
-                            }
-                        }
-                        if (!strata.empty()) {
-                            n.strata_samples += 1;
-                            for (const Stratum& st : strata) {
-                                const Landing ls = land(
-                                    itf, index, p,
-                                    face_square_direction(frame, st.node, true));
-                                n.directions += 1;
-                                n.strata += 1;
-                                n.faces_tested += ls.faces_tested;
-                                n.receivers += ls.receivers;
-                                n.receivers_idle += ls.receivers_idle;
-                                n.splits += ls.splits;
-                                n.splits_idle += ls.splits_idle;
-                                n.piece_tests += ls.piece_tests;
-                                // The s x s rule over each rectangle of the stratum's
-                                // part (at s 1 the rectangle's centre, not the node).
-                                std::vector<std::pair<Vec3, Real>> dirs;
-                                for (const Rect& rc : st.rects) {
-                                    for (int j = 0; j < s; ++j) {
-                                        for (int i = 0; i < s; ++i) {
-                                            const Real fx = (rc.x1 - rc.x0) * (i + 0.5);
-                                            const Real fy = (rc.y1 - rc.y0) * (j + 0.5);
-                                            const Vec2 u{rc.x0 + fx / s,
-                                                         rc.y0 + fy / s};
-                                            dirs.push_back(
-                                                {face_square_direction(frame, u, true),
-                                                 rc.share / static_cast<Real>(s * s)});
-                                        }
-                                    }
-                                }
-                                FaceWeights weights;
-                                for (size_t i = 0; i < ls.entries.size(); ++i) {
-                                    const int rp = itf.entry_piece(ls.entries[i]);
-                                    const PositionPiece& r = itf.pieces[rp];
-                                    for (const auto& [sq, sw] : weights.of(itf, r, dirs)) {
-                                        column.add(itf.entry(rp, SIDE_IN, sq),
-                                                   w * st.weight * sw * ls.shares[i]);
-                                    }
-                                }
-                                n.sub_directions += weights.lookups;
-                                sink += w * st.weight * ls.sink;
-                                lost += w * st.weight * ls.lost;
-                            }
-                            continue;
-                        }
-                        if (s == 1) {
-                            for (size_t i = 0; i < l.entries.size(); ++i) {
-                                column.add(l.entries[i], w * l.shares[i]);
-                            }
-                        } else {
-                            // The sub-directions of the sub-square this direction stands
-                            // for; each landed share divided among their receiving squares.
-                            for (int j = 0; j < s; ++j) {
-                                for (int i = 0; i < s; ++i) {
-                                    const Vec2 u{Real((ku + (a + (i + 0.5) / s) / q) / K),
-                                                 Real((kv + (b + (j + 0.5) / s) / q) / K)};
-                                    sub[i + s * j] = face_square_direction(frame, u, true);
-                                }
-                            }
-                            const Real ws = w / static_cast<Real>(s * s);
-                            std::vector<std::pair<Vec3, Real>> dirs;
-                            for (const Vec3 dsub : sub) {
-                                dirs.push_back({dsub, 1.0});
-                            }
-                            FaceWeights weights;
-                            for (size_t i = 0; i < l.entries.size(); ++i) {
-                                const int rp = itf.entry_piece(l.entries[i]);
-                                const PositionPiece& r = itf.pieces[rp];
-                                for (const auto& [sq, sw] : weights.of(itf, r, dirs)) {
-                                    column.add(itf.entry(rp, SIDE_IN, sq), ws * sw * l.shares[i]);
-                                }
-                            }
-                            n.sub_directions += weights.lookups;
-                        }
-                        sink += w * l.sink;
-                        lost += w * l.lost;
+                for (const Leaf& leaf : leaves) {
+                    const Landing l = land(itf, index, faces, p, face_square_direction(frame, leaf.point, true));
+                    n.directions += 1;
+                    n.faces_tested += l.faces_tested;
+                    n.receivers += l.receivers;
+                    n.receivers_idle += l.receivers_idle;
+                    n.splits += l.splits;
+                    n.splits_idle += l.splits_idle;
+                    n.piece_tests += l.piece_tests;
+                    if (leaf.divided) {
+                        n.strata += 1;
                     }
+                    // The s x s rule over each rectangle of the node's part (at s 1 the
+                    // rectangle's centre).
+                    std::vector<std::pair<Vec3, Real>> dirs;
+                    for (const Rect& rc : leaf.rects) {
+                        for (int j = 0; j < s; ++j) {
+                            for (int i = 0; i < s; ++i) {
+                                const Vec2 u{Real(rc.x0 + (rc.x1 - rc.x0) * (i + 0.5) / s),
+                                             Real(rc.y0 + (rc.y1 - rc.y0) * (j + 0.5) / s)};
+                                dirs.push_back({face_square_direction(frame, u, true),
+                                                rc.share / static_cast<Real>(s * s)});
+                            }
+                        }
+                    }
+                    FaceWeights weights;
+                    for (size_t i = 0; i < l.entries.size(); ++i) {
+                        const int rp = itf.entry_piece(l.entries[i]);
+                        const PositionPiece& r = itf.pieces[rp];
+                        for (const auto& [sq, sw] : weights.of(itf, r, dirs)) {
+                            column.add(itf.entry(rp, SIDE_IN, sq), leaf.weight * sw * l.shares[i]);
+                        }
+                    }
+                    n.sub_directions += weights.lookups;
+                    sink += leaf.weight * l.sink;
+                    lost += leaf.weight * l.lost;
                 }
+                n.strata_samples += static_cast<long>(std::count_if(
+                    leaves.begin(), leaves.end(), [](const Leaf& lf) { return lf.divided; }) > 0);
                 const int col = itf.entry(p, SIDE_OUT, k);
                 t.sink[col] = sink;
                 t.lost[col] = lost;
@@ -1001,6 +1028,7 @@ namespace bolt {
             t.counts.strata_samples += n.strata_samples;
             t.counts.strata += n.strata;
             t.counts.at_cap += n.at_cap;
+            t.counts.cap_weight += n.cap_weight;
             t.counts.piece_tests += n.piece_tests;
             t.counts.sub_directions += n.sub_directions;
         }

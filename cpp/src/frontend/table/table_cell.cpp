@@ -91,7 +91,7 @@ namespace bolt {
             s->arrival = arrival;
             // The entries of the region alone: a lone cell through the assembly.
             std::vector<UnifiedCell> lone{s->cell};
-            const AssembledScene scene = assemble(lone, 1, 1, 1);
+            const AssembledScene scene = assemble(lone, 1, 1);
             s->entries = scene.cell_entries[0];
             return s;
         }

@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
     std::vector<Scene> scenes = {gap(), configs::room(), configs::turned_box()};
     for (const Scene& s : scenes) {
         const Interface itf = build_interface(s, 4, 3);
-        sums(itf, empty_table(itf, 3), s.name.c_str());
+        sums(itf, empty_table(itf), s.name.c_str());
     }
     section_done("1");
     // 2. Reciprocity, falling with q.
@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
         const Interface itf = build_interface(s, 3, 2);
         Real prev = INFINITY;
         for (const int q : {2, 4}) {
-            const EmptyTable t = empty_table(itf, q);
+            const EmptyTable t = empty_table(itf);
             const Real r = reciprocity(itf, t);
             std::printf("  %-8s n 3 K 2 q %d: %.3e\n", s.name.c_str(), q, r);
             if (!(r < prev)) {
@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
         // (A) holds the rule's own directions: the table without the strata across the
         // rim (which land some samples along other nodes; (B) holds the table with
         // them).
-        const EmptyTable t4 = empty_table(itf, 4, 8, 0.0);
+        const EmptyTable t4 = empty_table(itf, 8, 0.0);
         Real prev = INFINITY;
         std::printf("  (A) q 4, lines in the rule's 4 x 4 directions, L x L positions:");
         for (const int L : {4, 8, 16, 32}) {
@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
         std::printf("\n  (B) lines 8 x 8 positions by 31 x 31 directions:");
         prev = INFINITY;
         for (const int q : {2, 4, 8}) {
-            const Real x = compare(empty_table(itf, q), 8, 31);
+            const Real x = compare(empty_table(itf), 8, 31);
             std::printf("  q %d %.3e", q, x);
             if (!(x < prev)) {
                 failures += 1;
@@ -117,12 +117,12 @@ int main(int argc, char** argv) {
     {
         const Scene s = gap();
         const Interface a = build_interface(s, 3, 2);
-        const EmptyTable ta = empty_table(a, 4);
+        const EmptyTable ta = empty_table(a);
         for (const Real angle : {0.0, 37.0}) {
             const Interface b = build_interface(
                 configs::moved(s, 10.0, normalize({1, 2, -0.7}), angle * PI / 180.0, {3, -7, 11}),
                 3, 2);
-            const EmptyTable tb = empty_table(b, 4);
+            const EmptyTable tb = empty_table(b);
             const TableDiff diff =
                 compare_tables(ta, a.entry_count(), tb, b.entry_count());
             std::printf("  scaled by 10, turned by %.0f degrees, moved: entries %d / %d, values "
@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
         write_interface(a, "gap", 32, dir);
         const Interface b = read_interface(dir);
         std::filesystem::remove_all(dir);
-        const EmptyTable ta = empty_table(a, 3), tb = empty_table(b, 3);
+        const EmptyTable ta = empty_table(a), tb = empty_table(b);
         const bool same = ta.G.rows == tb.G.rows && ta.G.cols == tb.G.cols &&
                           ta.G.vals == tb.G.vals && ta.sink == tb.sink;
         std::printf("files: the interface read back gives the same table: %s\n",
@@ -236,8 +236,8 @@ int main(int argc, char** argv) {
                     "out-entries), mean of "
                     "sum |G - lines| with the sink:\n",
                     probe.size());
-        const EmptyTable with = empty_table(itf, 4, 8);
-        const EmptyTable without = empty_table(itf, 4, 8, 0.0);
+        const EmptyTable with = empty_table(itf, 8);
+        const EmptyTable without = empty_table(itf, 8, 0.0);
         const Real x_with = compare(with), x_without = compare(without);
         std::printf("  q 4: with the strata %.3e (samples divided %ld, at the cap "
                     "%ld), without "
@@ -261,7 +261,7 @@ int main(int argc, char** argv) {
         failures += with.counts.at_cap > 0 ? 0 : 1;
         failures += x_with < x_without ? 0 : 1;
         // Falling with q: the table at q 2 is further from the lines than at q 4.
-        const Real x_two = compare(empty_table(itf, 2, 8));
+        const Real x_two = compare(empty_table(itf, 8));
         std::printf("  q 2: %.3e\n", x_two);
         failures += x_with < x_two ? 0 : 1;
     }
@@ -277,10 +277,10 @@ int main(int argc, char** argv) {
             cg.push_back(r.name == "block" ? CellCounts{0, 4} : CellCounts{0, 2});
         }
         const Interface itf = build_interface(g, 3, 2, cg);
-        sums(itf, empty_table(itf, 3), "gap, block K 4, the rest K 2,");
+        sums(itf, empty_table(itf), "gap, block K 4, the rest K 2,");
         Real prev = INFINITY;
         for (const int q : {2, 4}) {
-            const Real r = reciprocity(itf, empty_table(itf, q));
+            const Real r = reciprocity(itf, empty_table(itf));
             std::printf("  gap, block K 4, the rest K 2, n 3, reciprocity q %d: %.3e\n", q, r);
             failures += r < prev ? 0 : 1;
             prev = r;
@@ -289,12 +289,12 @@ int main(int argc, char** argv) {
             configs::moved(g, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}), 3, 2,
             cg);
         const TableDiff mg =
-            compare_tables(empty_table(itf, 2), itf.entry_count(), empty_table(moved, 2),
+            compare_tables(empty_table(itf), itf.entry_count(), empty_table(moved),
                            moved.entry_count());
         std::printf("  gap mixed, scaled by 10, turned by 37 degrees, moved, q 2: %s\n",
                     mg.text().c_str());
         failures += mg.worst() <= numerics().check_same_values ? 0 : 1;
-        const TableDiff pg = placed_same(g, 3, 2, cg, 2);
+        const TableDiff pg = placed_same(g, 3, 2, cg);
         std::printf("  gap mixed, every cell in its own frame and placed, q 2: %s\n",
                     pg.text().c_str());
         failures += pg.worst() <= numerics().check_same_values ? 0 : 1;
@@ -306,16 +306,16 @@ int main(int argc, char** argv) {
     for (const char* name : {"sphere_tight", "prism", "ramp"}) {
         const Scene s = scene_by_name(name, 4, 4);
         const Interface a = build_interface(s, 4, 2);
-        const EmptyTable ta = empty_table(a, 2);
+        const EmptyTable ta = empty_table(a);
         sums(a, ta, name);
         const Interface b = build_interface(
             configs::moved(s, 10.0, normalize({1, 2, -0.7}), 37.0 * PI / 180.0, {3, -7, 11}), 4, 2);
-        const EmptyTable tb = empty_table(b, 2);
+        const EmptyTable tb = empty_table(b);
         const TableDiff diff = compare_tables(ta, a.entry_count(), tb, b.entry_count());
         std::printf("  %s n 4 K 2 q 2, scaled by 10, turned by 37 degrees, moved: values %zu / %zu, %s\n",
                     name, ta.G.vals.size(), tb.G.vals.size(), diff.text().c_str());
         failures += diff.worst() <= numerics().check_same_values ? 0 : 1;
-        const TableDiff pw = placed_same(s, 4, 2, {}, 2);
+        const TableDiff pw = placed_same(s, 4, 2, {});
         std::printf("  %s n 4 K 2 q 2, every cell in its own frame and placed: %s\n", name,
                     pw.text().c_str());
         failures += pw.worst() <= numerics().check_same_values ? 0 : 1;
@@ -329,7 +329,7 @@ int main(int argc, char** argv) {
     std::printf("rows, uniform radiance (R - 1 by receiving square):\n");
     {
         const Interface itf = build_interface(scene_by_name("room", 4, 4), 3, 4);
-        const Rows r1 = rows(itf, empty_table(itf, 8, 1)), r8 = rows(itf, empty_table(itf, 8, 8));
+        const Rows r1 = rows(itf, empty_table(itf, 1)), r8 = rows(itf, empty_table(itf, 8));
         Real worst = 0.0;
         for (int c = 0; c < 3; ++c) {
             worst = std::max<Real>(worst, std::fabs(r8.by_class[c]));
@@ -341,15 +341,15 @@ int main(int argc, char** argv) {
         failures += worst <= numerics().check_rows_class_mean ? 0 : 1;
         failures += opp <= numerics().check_rows_same_rule ? 0 : 1;
         const Interface i2 = build_interface(scene_by_name("room", 4, 4), 3, 2);
-        const TableDiff k2 = compare_tables(empty_table(i2, 8, 1), i2.entry_count(),
-                                            empty_table(i2, 8, 8), i2.entry_count());
+        const TableDiff k2 = compare_tables(empty_table(i2, 1), i2.entry_count(),
+                                            empty_table(i2, 8), i2.entry_count());
         std::printf("  room n 3 K 2 q 8: s 1 against s 8: %s\n", k2.text().c_str());
         failures += k2.worst() <= numerics().check_rows_same_rule ? 0 : 1;
         Real prev = INFINITY;
         bool falls = true;
         std::printf("  room n 3 K 4 s 8 mean |R - 1| by q:");
         for (const int q : {2, 4, 8}) {
-            const Real m = rows(itf, empty_table(itf, q, 8)).mean_abs;
+            const Real m = rows(itf, empty_table(itf, 8)).mean_abs;
             std::printf(" q %d %.3e", q, m);
             falls = falls && m < prev;
             prev = m;
@@ -364,7 +364,7 @@ int main(int argc, char** argv) {
     std::printf("rows by position, strata across the rim:\n");
     {
         const Interface itf = build_interface(scene_by_name("room", 4, 4), 6, 4);
-        const EmptyTable on = empty_table(itf, 8, 8), off = empty_table(itf, 8, 8, 0.0);
+        const EmptyTable on = empty_table(itf, 8), off = empty_table(itf, 8, 0.0);
         const std::array<Real, 3> r1 = rows_by_position(itf, on), r0 = rows_by_position(itf, off);
         std::vector<Real> col(itf.entry_count(), 0.0);
         for (std::size_t k = 0; k < on.G.vals.size(); ++k) {

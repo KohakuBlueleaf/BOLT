@@ -12,7 +12,7 @@
 // given take the value printed in the first line of the output): gd (lattice of points a
 // source), truth (samples of the rays-only truth), truthfile (a truth NAME.npy and
 // NAME_error.npy of the picture's own size: another size is refused), n, K (the cells'
-// bins), hm, q, s (the assembly's lattices), lp, ld, bev, bkey (the builder's counts:
+// bins), hm, s (the assembly's lattices), lp, ld, bev, bkey (the builder's counts:
 // positions, directions, cut, key), lamp, lside, lkey (the lamp side: lines, direction
 // side, key), chan (the channels' sequence length), fieldsrc (1: the lamp's panel gets its
 // field form and the FIELD carrier is asked for it), skip (default 1: the short cut by the
@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
     counts.K = key("K", 4);
     counts.passage = {key("lp", FieldBuildCounts().l_p), key("ld", FieldBuildCounts().l_d), key("bev", 4),
                       static_cast<std::uint64_t>(key("bkey", 1))};
-    const int hm = key("hm", 8), q = key("q", 4), s = key("s", 8);
+    const int hm = key("hm", 8), s = key("s", 8);
     const int events = key("events", 128), steps = key("steps", 512);
     LampCounts lamp;
     lamp.lines = key("lamp", 2000000);
@@ -127,10 +127,10 @@ int main(int argc, char** argv) {
         e_list += (e_list.empty() ? "" : ", ") + number(e);
     }
     std::printf("counts: e %s, g %d, gd %d, samples %d, truth samples %d, n %d, K %d, assembly "
-                "m %d q %d s %d, builder l_p %d l_d %d (cut %d, key %d), lamp %ld lines "
+                "m %d s %d, builder l_p %d l_d %d (cut %d, key %d), lamp %ld lines "
                 "(direction side %d, key %d), solve at most %d rounds, cuts %d events %d "
                 "steps\n",
-                e_list.c_str(), g, gd, samples, truth_samples, counts.n, counts.K, hm, q, s,
+                e_list.c_str(), g, gd, samples, truth_samples, counts.n, counts.K, hm, s,
                 counts.passage.l_p, counts.passage.l_d, counts.passage.max_events,
                 key("bkey", 1), lamp.lines, lamp.direction_side, key("lkey", 5),
                 solve_options.max_rounds, events, steps);
@@ -140,7 +140,6 @@ int main(int argc, char** argv) {
     // differences.
     FrameCounts frame_counts;
     frame_counts.handover_m = hm;
-    frame_counts.table_q = q;
     frame_counts.table_s = s;
     frame_counts.builder = counts.passage;
     frame_counts.solve = solve_options;

@@ -1,8 +1,8 @@
-// empty_table SCENE n K q [OUT [s [c]]]: the empty space's table by geometry
-// with a q x q rule, an s x s rule of sub-directions for the receiving squares (s 8
-// when not given) and the strata across d_n (c 1/4 when not given;
-// c "off" or 0: none), from the interface in OUT/SCENE/n<n>_K<K>/interface alone,
-// written to .../empty_q<q> (OUT = the build's cpp/out when not given or given as -).
+// empty_table SCENE n K [OUT [s [c]]]: the empty space's table by geometry with the nodes
+// of the bound c (1/4 when not given; c "off" or 0: one node a square), an s x s rule of
+// sub-directions for the receiving squares (s 8 when not given), from the interface in
+// OUT/SCENE/n<n>_K<K>/interface alone, written to .../empty (OUT = the build's cpp/out when
+// not given or given as -).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -17,25 +17,25 @@ using namespace bolt;
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (argc < 5) {
-        std::fprintf(stderr, "usage: empty_table SCENE n K q [OUT [s [c]]]\n");
+    if (argc < 4) {
+        std::fprintf(stderr, "usage: empty_table SCENE n K [OUT [s [c]]]\n");
         return 2;
     }
     const std::string name = argv[1];
-    const int n = std::stoi(argv[2]), K = std::stoi(argv[3]), q = std::stoi(argv[4]);
-    const std::string out = argc > 5 && std::string(argv[5]) != "-" ? argv[5] : BOLT_OUT_DIR;
-    const int s = argc > 6 ? std::stoi(argv[6]) : 8;
-    const Real c = argc > 7 ? (std::string(argv[7]) == "off"
+    const int n = std::stoi(argv[2]), K = std::stoi(argv[3]);
+    const std::string out = argc > 4 && std::string(argv[4]) != "-" ? argv[4] : BOLT_OUT_DIR;
+    const int s = argc > 5 ? std::stoi(argv[5]) : 8;
+    const Real c = argc > 6 ? (std::string(argv[6]) == "off"
                                    ? Real(0.0)
-                                   : static_cast<Real>(std::stod(argv[7])))
+                                   : static_cast<Real>(std::stod(argv[6])))
                             : Real(0.25);
     const std::string base = out + "/" + name + "/n" + std::to_string(n) + "_K" + std::to_string(K);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = read_interface(base + "/interface");
     const auto t1 = std::chrono::steady_clock::now();
-    const EmptyTable t = empty_table(itf, q, s, c);
+    const EmptyTable t = empty_table(itf, s, c);
     const auto t2 = std::chrono::steady_clock::now();
-    const std::string dir = base + "/empty_q" + std::to_string(q);
+    const std::string dir = base + "/empty";
     write_empty_table(t, itf, dir);
     // sum G + sink = 1 for every exposed out-entry.
     std::vector<Real> col(itf.entry_count(), 0.0);
@@ -58,10 +58,18 @@ int main(int argc, char** argv) {
         lost = std::max<Real>(lost, t.lost[e]);
         sink += t.sink[e];
     }
-    std::printf("%s n %d K %d q %d: %d exposed out-entries, %zu values; worst |sum G + sink - 1| "
+    std::printf("%s n %d K %d: %d exposed out-entries, %zu values; worst |sum G + sink - 1| "
                 "%.2e, worst lost %.2e, mean sink %.4f; read %.3f s, table %.3f s -> %s\n",
-                name.c_str(), n, K, q, outs, t.G.vals.size(), worst, lost, sink / outs,
+                name.c_str(), n, K, outs, t.G.vals.size(), worst, lost, sink / outs,
                 std::chrono::duration<Real>(t1 - t0).count(),
                 std::chrono::duration<Real>(t2 - t1).count(), dir.c_str());
+    const EmptyTable::Counts& k = t.counts;
+    std::printf("work: nodes landed %ld (%.2f an out-entry), faces examined %ld (%.2f a node), receivers %ld, "
+                "fragment splits %ld, receiving pieces intersected %ld, sub-directions %ld; values %ld; "
+                "nodes made by division %ld, at the cap %ld (weight %.4f of %d out-entries' squares)\n",
+                k.directions, static_cast<double>(k.directions) / outs, k.faces_tested,
+                static_cast<double>(k.faces_tested) / static_cast<double>(k.directions), k.receivers, k.splits,
+                k.piece_tests, k.sub_directions, k.values, k.strata, k.at_cap,
+                static_cast<double>(k.cap_weight) / outs, outs);
     return worst_leaf <= numerics().check_table_sum ? 0 : 1;
 }

@@ -56,7 +56,7 @@ namespace {
     }
 
     // The counts of the assembly of this check (arguments, no default elsewhere).
-    constexpr int HANDOVER_M = 4, TABLE_Q = 4, TABLE_S = 4;
+    constexpr int HANDOVER_M = 4, TABLE_S = 4;
 
     struct Built {
         std::vector<UnifiedCell> cells;
@@ -69,7 +69,7 @@ namespace {
     std::unique_ptr<Built> build(std::vector<UnifiedCell> cells, const FieldBuildCounts& counts) {
         auto b = std::make_unique<Built>();
         b->cells = std::move(cells);
-        b->scene = assemble(b->cells, HANDOVER_M, TABLE_Q, TABLE_S);
+        b->scene = assemble(b->cells, HANDOVER_M, TABLE_S);
         b->ops = prepare_operators(b->cells, b->scene, counts);
         std::vector<const UnifiedCell*> pointers;
         for (const UnifiedCell& c : b->cells) {

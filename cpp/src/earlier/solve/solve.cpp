@@ -71,7 +71,7 @@ namespace bolt {
         tr.q = q;
         const int n = itf.entry_count();
         Triplets h = hand_over(itf, m);
-        const EmptyTable g = empty_table(itf, q);
+        const EmptyTable g = empty_table(itf);
         h.rows.insert(h.rows.end(), g.G.rows.begin(), g.G.rows.end());
         h.cols.insert(h.cols.end(), g.G.cols.begin(), g.G.cols.end());
         h.vals.insert(h.vals.end(), g.G.vals.begin(), g.G.vals.end());

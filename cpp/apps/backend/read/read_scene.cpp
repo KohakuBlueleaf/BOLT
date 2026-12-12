@@ -25,7 +25,7 @@
 //   pred=1|0         the field's term (c) of the predicted error: a second solve once after the
 //                    loop (default 1; not made when nothing is solved)
 //   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
-//   n, K, hm, q, s, lp, ld, lamp, lampd, rounds, events, steps, stream: as render_scene
+//   n, K, hm, s, lp, ld, lamp, lampd, rounds, events, steps, stream: as render_scene
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
     const int g = static_cast<int>(key("g", 4)), gd = static_cast<int>(key("gd", 4));
     const int samples = static_cast<int>(key("samples", 16));
     const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
-    const int hm = static_cast<int>(key("hm", 8)), q = static_cast<int>(key("q", 4)),
+    const int hm = static_cast<int>(key("hm", 8)),
               s = static_cast<int>(key("s", 8));
     const int lp = static_cast<int>(key("lp", FieldBuildCounts().l_p)),
               ld = static_cast<int>(key("ld", FieldBuildCounts().l_d));
@@ -187,7 +187,6 @@ int main(int argc, char** argv) {
         counts.K = K;
         counts.passage = {lp, ld, 4, stream};
         counts.handover_m = hm;
-        counts.table_q = q;
         counts.table_s = s;
         Arrangement a = make_arrangement(name, width, height, counts);
         camera = a.camera;
@@ -207,10 +206,10 @@ int main(int argc, char** argv) {
         cells = std::move(unified.cells);
     }
     std::printf("counts: read %s arrival %s recon %d lat %d reps %d e %g g %d gd %d samples %d share %s "
-                "cammap %s, n %d K %d assembly m %d q %d s %d, builder lp %d ld %d, cuts %d events %d "
+                "cammap %s, n %d K %d assembly m %d s %d, builder lp %d ld %d, cuts %d events %d "
                 "steps, lamp %ld lines d %d, solve %d rounds, stream %llu\n",
                 read.c_str(), arrival.c_str(), recon ? 1 : 0, lat, reps, static_cast<double>(e), g, gd,
-                samples, share_name.c_str(), cammap.c_str(), n, K, hm, q, s, lp, ld, events, steps,
+                samples, share_name.c_str(), cammap.c_str(), n, K, hm, s, lp, ld, events, steps,
                 lamp_lines, lamp_d, rounds, static_cast<unsigned long long>(stream));
     if (scene) {
         std::printf("scene %s: %zu regions, %zu triangles, %zu materials, loaded %.1f s\n",
@@ -239,7 +238,6 @@ int main(int argc, char** argv) {
         lamp.share = share;
         FrameCounts fc;
         fc.handover_m = hm;
-        fc.table_q = q;
         fc.table_s = s;
         fc.builder.l_p = lp;
         fc.builder.l_d = ld;
@@ -256,7 +254,7 @@ int main(int argc, char** argv) {
                     frame->cells().size(), frame->scene().numbering.entry_count, frame->seconds,
                     frame->solution().rounds, frame->solution().last_change);
     } else {
-        assembled = std::make_unique<AssembledScene>(assemble(cells, hm, q, s));
+        assembled = std::make_unique<AssembledScene>(assemble(cells, hm, s));
         FieldBuildCounts build;
         build.l_p = lp;
         build.l_d = ld;

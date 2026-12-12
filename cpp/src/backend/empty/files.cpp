@@ -15,7 +15,6 @@ namespace bolt {
         write_npy(dir + "/empty_lost.npy", t.lost);
         std::ofstream j(dir + "/empty.json");
         j << "{\n"
-          << "  \"q\": " << t.q << ",\n"
           << "  \"s\": " << t.s << ",\n"
           << "  \"c\": " << t.c << ",\n"
           << "  \"entries\": " << itf.entry_count() << ",\n"

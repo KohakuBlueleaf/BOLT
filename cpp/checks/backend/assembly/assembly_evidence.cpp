@@ -115,7 +115,7 @@ namespace {
             h.cell.placement.axis = r.axis;
             cells.push_back(std::move(h.cell));
         }
-        const AssembledScene a = assemble(cells, m, q, s);
+        const AssembledScene a = assemble(cells, m, s);
         const Interface b = build_interface(room, n, K);
         const Interface& f = a.faces;
         bool grids = f.face_nu == b.face_nu && f.face_nv == b.face_nv;
@@ -149,7 +149,7 @@ namespace {
         std::printf("  hand-over: %zu values, %ld bit equal, largest difference %.2e\n",
                     a.handover.vals.size(), bits, worst);
         expect(worst >= 0.0 && worst <= numerics().check_same_values, "hand-over equal");
-        const EmptyTable tb = empty_table(b, q, s);
+        const EmptyTable tb = empty_table(b, s);
         compare_triplets(a.table.G, tb.G, bits, worst);
         Real sink = 0.0;
         for (std::size_t e = 0; e < tb.sink.size(); ++e) {
@@ -208,7 +208,7 @@ namespace {
         std::printf("(b) floor (n 8, K 4) and a block (n 4, K 2) turned 30 degrees on it:\n");
         const std::vector<UnifiedCell> cells = floor_and_block(8, 4, 4, 2, 30.0);
         for (const int m : {8, 16, 32}) {
-            const AssembledScene a = assemble(cells, m, 2, 8);
+            const AssembledScene a = assemble(cells, m, 8);
             const Interface& f = a.faces;
             std::vector<Real> col(a.numbering.entry_count, 0.0), row(a.numbering.entry_count, 0.0);
             for (std::size_t k = 0; k < a.handover.vals.size(); ++k) {
@@ -239,7 +239,7 @@ namespace {
         }
         Real prev = INFINITY;
         for (const int q : {2, 4, 8}) {
-            const AssembledScene a = assemble(cells, 8, q, 8);
+            const AssembledScene a = assemble(cells, 8, 8);
             const Interface& f = a.faces;
             std::vector<Real> col(a.numbering.entry_count, 0.0);
             for (std::size_t k = 0; k < a.table.G.vals.size(); ++k) {
@@ -390,7 +390,7 @@ namespace {
         std::printf("  n   hand-over shared part   empty space (dense lines, uniform piece against ramp)\n");
         for (const int n : {4, 8, 16}) {
             const std::vector<UnifiedCell> cells = floor_and_block(n, 2, n, 2, 30.0);
-            const AssembledScene a = assemble(cells, 64, 2, 1);
+            const AssembledScene a = assemble(cells, 64, 1);
             const Real hand = handover_premise(a, ramp);
             std::map<int, Real> exact, uniform;
             exposed_lines(a.faces, 1, ramp, 4, 6, exact, uniform);
