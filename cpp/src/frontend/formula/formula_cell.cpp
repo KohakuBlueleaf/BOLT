@@ -485,7 +485,7 @@ namespace bolt {
             return h;
         }
 
-        // The length of the segment inside the region (a convex polyhedron of the geometry's faces).
+        // The region is a convex polyhedron of the geometry's faces.
         // The ends [lo, hi] of the part of the segment inside the region (hi <= lo: none).
         void chord_range(const CellGeometry& geometry, const LineSegment& s, Real* lo_out, Real* hi_out) {
             Real lo = 0.0, hi = s.length;
@@ -503,10 +503,6 @@ namespace bolt {
             }
             *lo_out = lo;
             *hi_out = hi;
-        }
-
-            }
-            return std::max<Real>(0.0, hi - lo);
         }
 
         // The handle of the cell's own event on the piece `piece` at `point` (a point of the piece,

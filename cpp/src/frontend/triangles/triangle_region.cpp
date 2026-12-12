@@ -333,7 +333,8 @@ namespace bolt {
     TriangleRegion::TriangleRegion(std::shared_ptr<const Scene> scene, int region,
                                    const std::vector<Piece>& pieces, int n, int K,
                                    std::vector<ConvexSet> blocked, Real plane_tolerance,
-                                   const Medium* medium) {
+                                   const Medium* medium,
+                                   std::vector<std::vector<BodySection>> bodies) {
         if (n < 1 || K < 1) {
             throw std::invalid_argument("TriangleRegion: n and K are counts of 1 or more");
         }

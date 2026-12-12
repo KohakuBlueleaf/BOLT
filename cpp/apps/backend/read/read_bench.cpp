@@ -41,7 +41,7 @@ using namespace bolt::setup;
 
 namespace {
 
-    struct Region {
+    struct PixelBox {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     };
 
@@ -182,7 +182,7 @@ namespace {
     // pixel's own value in a denominator, and no absolute number), and the same after a low-pass of 4 pixels (the
     // mean over a 4 x 4 window clipped to the region: the systematic part, what noise averages out of), with its
     // largest absolute value.
-    Errors errors_of(const std::vector<Real>& a, const std::vector<Real>& r, int width, const Region& box) {
+    Errors errors_of(const std::vector<Real>& a, const std::vector<Real>& r, int width, const PixelBox& box) {
         Errors out;
         const int w = box.x1 - box.x0, h = box.y1 - box.y0;
         double sum_a = 0.0, sum_r = 0.0;
@@ -263,7 +263,7 @@ int main(int argc, char** argv) {
     }
     const std::string name = positional[0];
     const int width = static_cast<int>(width_value), height = static_cast<int>(height_value);
-    Region box{0, 0, width, height};
+    PixelBox box{0, 0, width, height};
     if (has_box) {
         long v[4] = {0, 0, 0, 0};
         std::size_t at = 0;

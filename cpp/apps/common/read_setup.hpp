@@ -613,7 +613,9 @@ namespace bolt::setup {
                                     l.map.mode == PencilMode::RASTER ? "raster" : "lines", l.map.pencil.views.size(),
                                     l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].width,
                                     l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].height,
-                                    l.map.cells.empty() ? std::size_t(0) : l.map.cells[0].size());
+                                    l.map.cells.empty() ? std::size_t(0)
+                                                        : static_cast<std::size_t>(l.map.cells[0].width) *
+                                                              static_cast<std::size_t>(l.map.cells[0].height));
                     }
                 }
             }
