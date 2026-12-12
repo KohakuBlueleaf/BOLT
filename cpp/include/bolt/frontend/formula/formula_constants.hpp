@@ -32,6 +32,31 @@ namespace bolt {
         // the residual halving per doubling at twice the cost, and its loss no longer moves).
         constexpr Real BALANCE_GAIN = 1e-4;
 
+        // A hit nearer than this along a line that starts on a surface is that surface itself (the
+        // tables' lines of a state start on its fragment: rounding of the intersection, in the cell's
+        // own length unit, below any fragment).
+        constexpr Real SELF_HIT = 1e-9;
+
+        // A direction of the neighbours' spread whose eigenvalue is below this share of the largest
+        // carries no slope (the neighbours lie along one line: the spread's smaller axis is rounding).
+        constexpr Real SLOPE_EIGENVALUE_FLOOR = 1e-3;
+
+        // How far past a segment's end the solid intervals look for the crossing of the solid's
+        // surface the segment ends on, as a share of the segment's length (a segment that ends on
+        // the surface of the solid it is inside has that surface as a crossing from behind: the
+        // rounding of the end point, no length of the scene).
+        constexpr Real SOLID_END_MARGIN = 1e-6;
+
+        // A probe from a point of a piece along its normal meets the piece itself when the distance
+        // it finds agrees with the one it was sent for within this share (rounding of the cell's
+        // answer for a piece lying in a face).
+        constexpr Real PROBE_DISTANCE_MATCH = 1e-3;
+
+        // The measurement counts an element as receiving nothing when its uniform furnace (the
+        // share of its measure the other elements send it) is at most this: rounding of the sums, far
+        // below any share a line can make.
+        constexpr Real ZERO_FURNACE = 1e-9;
+
         // The tolerance of the kind's own tests of the tables: this many units of the last place of
         // the type for each term added to a sum (the rounding of the sum, nothing else: never a
         // picture's tolerance).

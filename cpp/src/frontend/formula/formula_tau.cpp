@@ -26,8 +26,10 @@ namespace bolt {
 
         namespace {
 
-            // A hit nearer than this along a line that starts on a surface is that surface itself.
-            constexpr Real SELF_HIT = 1e-9;
+            using formula_constants::SELF_HIT;
+            // Every this-many-th arrival of a collector is drawn again with another lattice shift for the
+            // kind's own invariance test of the material's response.
+            constexpr long MATERIAL_SHIFT_TEST_EVERY = 8;
             // The shifts of the lattices: a fixed irrational part of a cell, so that no line runs
             // along an edge or a corner of the content or of a square (a null set that rounding
             // would decide). Regular, not random: the same for every cell.
@@ -114,6 +116,7 @@ namespace bolt {
                 // The material's accounts over the arrivals whose lobes all have budgets: the arrival
                 // weight, the lattice's excess and shortfall against the budgets, the quadrature
                 // loss, the largest sum of branches and budgets, and the first fault of the response's tests.
+                Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
                 Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
                      response_top = 0.0;
                 std::string response_fault;
@@ -148,6 +151,8 @@ namespace bolt {
                 bool front_first = true;
             };
 
+
+            using formula_constants::ZERO_FURNACE;
 
             // THE SLOTS of the tables: by node (an in-entry, then a leaving state), the destinations
             // of its column, the arriving states first and then the out-entries, as they are stored;
@@ -225,7 +230,7 @@ namespace bolt {
             std::string table_report(const SlotGraph& g, const std::vector<Real>& exact, const std::vector<Real>& ratio,
                                      const std::vector<long>& segments, const std::vector<Real>& largest,
                                      const std::vector<char>& klass, const std::vector<Real>& transfer,
-                                     const std::vector<Real>& lost, long unmatched) {
+                                     const std::vector<Real>& lost, const std::vector<Real>& sink_share, long unmatched) {
                 const int nodes = static_cast<int>(exact.size());
                 std::vector<Real> furnace(static_cast<std::size_t>(nodes), 0.0);
                 for (int a = 0; a < nodes; ++a) {
@@ -239,6 +244,9 @@ namespace bolt {
                 static const char* const names[3] = {"in-entries", "surface states", "boxes"};
                 for (int c = 0; c < 3; ++c) {
                     std::vector<Real> r, f, gaps;
+                    // The elements that receive nothing (furnace 0): why (all their lines end in the
+                    // geometric sink, all their measure is loss, no line at all, else).
+                    long zero = 0, zero_sink = 0, zero_loss = 0, zero_empty = 0;
                     int worst = -1, worst_f = -1, best_f = -1;
                     Real total = 0.0, refused = 0.0, own_loss = 0.0;
                     long count = 0;
@@ -256,6 +264,13 @@ namespace bolt {
                         }
                         const Real fa = furnace[static_cast<std::size_t>(a)] / exact[static_cast<std::size_t>(a)];
                         f.push_back(fa);
+                        if (fa <= ZERO_FURNACE) {
+                            ++zero;
+                            const bool empty = g.start[static_cast<std::size_t>(a)] == g.start[static_cast<std::size_t>(a) + 1];
+                            zero_empty += empty ? 1 : 0;
+                            zero_sink += sink_share[static_cast<std::size_t>(a)] >= 1.0 - ZERO_FURNACE ? 1 : 0;
+                            zero_loss += lost[static_cast<std::size_t>(a)] >= (1.0 - ZERO_FURNACE) * exact[static_cast<std::size_t>(a)] ? 1 : 0;
+                        }
                         if (worst_f < 0 || fa > furnace[static_cast<std::size_t>(worst_f)] / exact[static_cast<std::size_t>(worst_f)]) {
                             worst_f = a;
                         }
@@ -279,7 +294,8 @@ namespace bolt {
                     if (count == 0) {
                         continue;
                     }
-                    out << "  " << names[c] << " (" << count << "): r/e min " << percentile(&r, 0.0) << " p50 " << percentile(&r, 0.5)
+                    out << "  " << names[c] << " (" << count << ") furnace 0: " << zero << " (all lines to the sink " << zero_sink
+                        << ", all loss " << zero_loss << ", no line " << zero_empty << "): r/e min " << percentile(&r, 0.0) << " p50 " << percentile(&r, 0.5)
                         << " p95 " << percentile(&r, 0.95) << " p99 " << percentile(&r, 0.99) << " max " << percentile(&r, 1.0);
                     if (worst >= 0) {
                         out << " [element " << worst << " measure " << exact[static_cast<std::size_t>(worst)] << " segments "
@@ -731,6 +747,11 @@ namespace bolt {
                         if (l < 0) {
                             c.law_lost += 1;
                             unrepresented = unrepresented + line.weight;
+                            // Why: the line leaves to the other side of the piece than the side met, where
+                            // no patch holds its point (no state of that side), or it falls in no square of
+                            // the patch that holds it.
+                            (q < 0 ? c.unrepresented_no_patch : c.unrepresented_no_square) +=
+                                w * (line.weight.x + line.weight.y + line.weight.z) / 3.0;
                             continue;
                         }
                         represented = represented + line.weight;
@@ -756,6 +777,35 @@ namespace bolt {
                     const Real mean_excess = (r.excess.x + r.excess.y + r.excess.z) / 3.0;
                     const Real mean_shortfall = (r.shortfall.x + r.shortfall.y + r.shortfall.z) / 3.0;
                     const Colour lost = unrepresented + r.loss;
+                    // The invariance test: an arrival whose response is represented whole (no draw dropped,
+                    // no budget without a draw, every line on a state: a lossless full-support response,
+                    // a white lossless material above all) has the same represented total, branches and
+                    // budgets, whatever the lattice's shift; a second shift is drawn for a share of the
+                    // arrivals and the totals compared.
+                    const bool whole = !(r.dropped.x > 0.0 || r.dropped.y > 0.0 || r.dropped.z > 0.0 ||
+                                         lost.x > 0.0 || lost.y > 0.0 || lost.z > 0.0);
+                    if (whole && (c.arrivals % MATERIAL_SHIFT_TEST_EVERY) == 0 && c.response_fault.empty()) {
+                        const Vec2 other{Real(1.0) - NUMBER_SHIFT.x, Real(1.0) - NUMBER_SHIFT.y};
+                        std::uint32_t bits = 0;
+                        const Response second = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K, P.frame.m,
+                                                                 nullptr, &bits, nullptr, lobe, &other);
+                        const Colour total_second = stored_total(second);
+                        const Colour expected_whole = r.branch_sum + r.budget;
+                        const Real tol_shift = TEST_ULPS_PER_TERM * static_cast<Real>(counts.l_u * counts.l_u + 4) *
+                                               std::numeric_limits<Real>::epsilon();
+                        const bool second_whole = !(second.dropped.x > 0.0 || second.dropped.y > 0.0 || second.dropped.z > 0.0 ||
+                                                    second.loss.x > 0.0 || second.loss.y > 0.0 || second.loss.z > 0.0);
+                        // (the second lattice's lines may fall on no state: then the totals differ by what the
+                        // squares do not hold, which is the placement's loss, not the lattice's: compare only
+                        // the stored totals, which do not depend on where the lines go)
+                        if (second_whole && !(std::abs(total_second.x - expected_whole.x) <= tol_shift &&
+                                              std::abs(total_second.y - expected_whole.y) <= tol_shift &&
+                                              std::abs(total_second.z - expected_whole.z) <= tol_shift)) {
+                            c.response_fault = "the response of an arrival at state " + std::to_string(a) +
+                                               " stores a total of " + std::to_string(total_second.x) + " (channel 0) with another lattice shift, " +
+                                               std::to_string(expected_whole.x) + " with the table's: a response with full support must not depend on the shift";
+                        }
+                    }
                     c.material_weight += w;
                     c.material_excess += w * mean_excess;
                     c.material_shortfall += w * mean_shortfall;
@@ -1234,6 +1284,8 @@ namespace bolt {
                 tau.open_weight += c.open_weight;
                 tau.below_weight += c.below_weight;
                 tau.material_weight += c.material_weight;
+                tau.unrepresented_no_patch += c.unrepresented_no_patch;
+                tau.unrepresented_no_square += c.unrepresented_no_square;
                 tau.material_excess += c.material_excess;
                 tau.material_shortfall += c.material_shortfall;
                 tau.material_loss += c.material_loss;
@@ -1765,8 +1817,12 @@ namespace bolt {
                 for (const int back : graph.rev) {
                     unmatched += back < 0 ? 1 : 0;
                 }
+                std::vector<Real> sink_share(static_cast<std::size_t>(nodes), 0.0);
+                for (int s = 0; s < nodes; ++s) {
+                    sink_share[static_cast<std::size_t>(s)] = column_of(s).sink;
+                }
                 tau.report = table_report(graph, exact, row_ratio, element_segments, element_largest, klass, transfer, lost,
-                                          unmatched);
+                                          sink_share, unmatched);
             }
             // The material's matrix: a column of B by arriving state, the law's leaving lines
             // over the weight that arrived there; a uniform side's is the mean albedo of what

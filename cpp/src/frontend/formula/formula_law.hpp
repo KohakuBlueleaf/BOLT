@@ -16,6 +16,10 @@ namespace bolt {
 
     namespace detail {
 
+        // The shift of the law's lattices: a fixed irrational part of a cell, regular. The kind's own
+        // invariance test draws the response again with its complement.
+        constexpr Vec2 NUMBER_SHIFT{0.6180339887498949, 0.4142135623730951};
+
         struct LawLine {
             Vec3 direction{};
             Colour weight{};
@@ -91,7 +95,11 @@ namespace bolt {
         // bits. The draws, and so the response, are those of `respond` after `narrow_lines`.
         Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
                                   int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count,
-                                  const LobeBudgetFn* lobe = nullptr);
+                                  const LobeBudgetFn* lobe = nullptr, const Vec2* shift = nullptr);
+
+        // The sum of the stored weights of a response, a channel each (branches, wide and narrow
+        // density): what the cell represents of an arrival before the directions are placed on states.
+        Colour stored_total(const Response& response);
 
     }  // namespace detail
 

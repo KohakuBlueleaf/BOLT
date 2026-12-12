@@ -130,6 +130,9 @@ namespace bolt {
     // ends that no state holds, the tables' non-zeros, the values stored, the seconds the cells
     // took, and the largest and the summed relative difference of the quadrature's measure
     // nu_hat from the entries' own measure (the quadrature's error).
+    // The ledger's sums and ratios are kept in double whatever the build's Real: they add the numbers of
+    // many cells and are printed, so the fp32 and fp64 builds report the same totals to compare.
+    using LedgerReal = double;
     struct FormulaLedger {
         long cells = 0;
         long patches = 0, fragments = 0;
@@ -144,17 +147,17 @@ namespace bolt {
         // values (rounding).
         long moment_values = 0;
         // The response's mass by part (branches, wide density, narrow density).
-        double mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
+        LedgerReal mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
         // The balance of the tables: the most sweeps a cell took, the largest relative residual of
         // a row against its exact measure before and after, the factors' range and the elements with
         // no line (entries, patch states).
         int balance_sweeps = 0;
-        double balance_weighted = 0.0;
-        double balance_before = 0.0, balance_after = 0.0, balance_min = 1.0, balance_max = 1.0;
+        LedgerReal balance_weighted = 0.0;
+        LedgerReal balance_before = 0.0, balance_after = 0.0, balance_min = 1.0, balance_max = 1.0;
         long balance_unscaled_entries = 0, balance_unscaled_states = 0;
         // The mass the rows of the kept candidates do not match (absolute, summed over the cells) and
         // the cells whose sweeps did not decrease the residual (the candidates of least loss stand).
-        double balance_unmatched = 0.0;
+        LedgerReal balance_unmatched = 0.0;
         long balance_no_solution = 0;
         // The cells by the reason their balance's sweeps ended (formula_tau.hpp, `balance_stop`):
         // within rounding, settled (a sweep moved no factor by more than the solve's own stop: the
@@ -165,23 +168,23 @@ namespace bolt {
         // part of the two directions' estimates, summed in measure over the cells, the measure the
         // elements have, the largest share of one element's measure, and the components of the
         // support graph (those that kept the raw table, those proven to have no exact scaling).
-        double quad_loss = 0.0, quad_measure = 0.0, quad_loss_worst = 0.0;
+        LedgerReal quad_loss = 0.0, quad_measure = 0.0, quad_loss_worst = 0.0;
         long balance_components = 0, balance_components_raw = 0, balance_components_unequal = 0;
         // THE MATERIAL'S THREE ACCOUNTS (formula_law.hpp), summed over the cells: the arrival weight
         // of the arrivals whose lobes all have budgets, the lattice's excess and shortfall against the
         // budgets (a diagnostic, not light), the quadrature loss, the worst column of B_x and B_z, the
         // largest sum of branches and budgets of an arrival and the largest MIXED share of an in-entry
         // (the wide share the cell hands over, for the entry relation's `kept` to be added to).
-        double material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0;
-        double b_x_worst = 0.0, b_z_worst = 0.0, response_top = 0.0, in_mixed_worst = 0.0;
+        LedgerReal material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0;
+        LedgerReal b_x_worst = 0.0, b_z_worst = 0.0, response_top = 0.0, in_mixed_worst = 0.0;
         // The fragments of a surface lying in a face that were dropped for being a sliver of the
         // piece's area (rounding of the clip, no measure to carry: no state is made of them).
         long dropped_slivers = 0;
         // The patch states no in-entry line reached, which made lines of their own.
         long unreached_states = 0;
-        double moment_residual = 0.0;
-        double seconds = 0.0;
-        double measure_gap_max = 0.0, measure_gap_sum = 0.0;
+        LedgerReal moment_residual = 0.0;
+        LedgerReal seconds = 0.0;
+        LedgerReal measure_gap_max = 0.0, measure_gap_sum = 0.0;
     };
     FormulaLedger formula_ledger();
     void formula_ledger_reset();

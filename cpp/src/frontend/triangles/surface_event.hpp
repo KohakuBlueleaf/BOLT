@@ -123,8 +123,11 @@ namespace bolt {
         // `chain`: the consecutive events of a transmitting body's surfaces the line has had
         // up to and including this one (0 for any other surface), kept in the handle's word 0
         // above bit 40, for the work budget of a line trapped in glass.
+        // `exact_arrival`: the surface lets a line pass straight (a partly covered surface), so the
+        // handle keeps the arriving direction exactly and the pass line leaves in it.
         Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along,
-                            bool radiance = false, Real inside_length = 0.0, int chain = 0);
+                            bool radiance = false, Real inside_length = 0.0, int chain = 0,
+                            bool exact_arrival = false);
         // The chain of consecutive body events a surface handle holds.
         int chain_of(const Handle& handle);
         // The piece a handle names.

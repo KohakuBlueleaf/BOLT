@@ -316,7 +316,8 @@ namespace bolt {
             a.kind = Answer::Kind::EVENT;
             a.point = m.point;
             a.handle = pack_surface(pc, m.piece, m.back, m.point, line.direction,
-                                    line.carries == Line::Carries::RADIANCE, m.distance, chain);
+                                    line.carries == Line::Carries::RADIANCE, m.distance, chain,
+                                    line_layout(mat).straight);
             a.lines = event_lines(mat);
             if (mat.emitted.x > 0.0 || mat.emitted.y > 0.0 || mat.emitted.z > 0.0) {
                 a.value = surface_cover(*scene, content.pieces()[static_cast<std::size_t>(m.piece)],

@@ -1,6 +1,7 @@
 #include "formula_law.hpp"
 
 #include <algorithm>
+#include <array>
 
 #include "bolt/core/squares.hpp"
 
@@ -10,8 +11,6 @@ namespace bolt {
 
         namespace {
 
-            // The shifts of the law's numbers: a fixed irrational part of a cell, regular.
-            constexpr Vec2 NUMBER_SHIFT{0.6180339887498949, 0.4142135623730951};
 
             bool positive(Colour c) {
                 return c.x > 0.0 || c.y > 0.0 || c.z > 0.0;
@@ -206,8 +205,9 @@ namespace bolt {
 
         Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
                                   int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count,
-                                  const LobeBudgetFn* lobe) {
+                                  const LobeBudgetFn* lobe, const Vec2* shift_given) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
+            const Vec2 shift = shift_given != nullptr ? *shift_given : NUMBER_SHIFT;
             Response r;
             if (drawn != nullptr) {
                 *drawn += static_cast<long>(split.branches.size()) +
@@ -227,7 +227,7 @@ namespace bolt {
             for (const int i : split.density) {
                 for (int k = 0; k < lattice * lattice; ++k) {
                     draws[static_cast<std::size_t>(k)] =
-                        rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
+                        rays.line(handle, i, lattice_numbers(k, lattice, shift));
                 }
                 const Real projected = lobe_projected_angle(draws, axis);
                 const bool is_narrow = projected > 0.0 && projected < square && i < 32;
@@ -236,7 +236,7 @@ namespace bolt {
                     ++count;
                 }
                 LobeAccount account;
-                const std::vector<Colour> stored = stored_weights(draws, lobe, handle, i, lattice, NUMBER_SHIFT, &account);
+                const std::vector<Colour> stored = stored_weights(draws, lobe, handle, i, lattice, shift, &account);
                 if (account.known) {
                     r.budget = r.budget + account.budget;
                     r.loss = r.loss + account.loss;
@@ -263,15 +263,46 @@ namespace bolt {
 
         LineDraw lattice_line(const RayPart& rays, const LobeBudgetFn* lobe, const Handle& handle, int line,
                               int lattice, Vec2 shift, int k) {
-            std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
-            for (int j = 0; j < lattice * lattice; ++j) {
-                draws[static_cast<std::size_t>(j)] = rays.line(handle, line, lattice_numbers(j, lattice, shift));
+            // The whole lattice of one (event, line) is made once: the draws and the stored weights are
+            // kept for the thread's last event and looked up for each of its draws.
+            struct Cache {
+                bool valid = false;
+                const RayPart* owner = nullptr;
+                std::array<std::uint64_t, 4> words{};
+                int line = -1, lattice = 0;
+                Vec2 shift{};
+                std::vector<LineDraw> draws;
+                std::vector<Colour> stored;
+            };
+            static thread_local Cache cache;
+            if (!(cache.valid && cache.owner == &rays && cache.words == handle.word && cache.line == line && cache.lattice == lattice &&
+                  cache.shift.x == shift.x && cache.shift.y == shift.y)) {
+                cache.draws.assign(static_cast<std::size_t>(lattice) * lattice, LineDraw{});
+                for (int j = 0; j < lattice * lattice; ++j) {
+                    cache.draws[static_cast<std::size_t>(j)] = rays.line(handle, line, lattice_numbers(j, lattice, shift));
+                }
+                LobeAccount account;
+                cache.stored = stored_weights(cache.draws, lobe, handle, line, lattice, shift, &account);
+                cache.owner = &rays;
+                cache.words = handle.word;
+                cache.line = line;
+                cache.lattice = lattice;
+                cache.shift = shift;
+                cache.valid = true;
             }
-            LobeAccount account;
-            const std::vector<Colour> stored = stored_weights(draws, lobe, handle, line, lattice, shift, &account);
-            LineDraw out = draws[static_cast<std::size_t>(k)];
-            out.weight = stored[static_cast<std::size_t>(k)];
+            LineDraw out = cache.draws[static_cast<std::size_t>(k)];
+            out.weight = cache.stored[static_cast<std::size_t>(k)];
             return out;
+        }
+
+        Colour stored_total(const Response& response) {
+            Colour sum{};
+            for (const std::vector<LawLine>* set : {&response.branches, &response.density, &response.narrow}) {
+                for (const LawLine& line : *set) {
+                    sum = sum + line.weight;
+                }
+            }
+            return sum;
         }
 
     }  // namespace detail

@@ -127,6 +127,9 @@ namespace bolt {
             // estimate against the budget (a diagnostic of the quadrature, not light), the
             // quadrature LOSS (a legal budget no representable direction carried), and the largest
             // sum of branches and budgets of an arrival (at most 1 by construction).
+            // Of the material loss the part (in arrival weight) of the lines that leave to a side with no
+            // patch at their point, and of those that fall in no square of their patch.
+            Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
             Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
                  response_top = 0.0;
             // By in-entry, the largest channel of what the cell hands over as MIXED (the wide share

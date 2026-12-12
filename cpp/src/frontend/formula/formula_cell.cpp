@@ -52,9 +52,7 @@ namespace bolt {
         std::mutex ledger_mutex;
         FormulaLedger the_ledger;
 
-        // How far past a segment's end `solid_intervals` looks for the crossing of a solid's surface the
-        // segment ends on (a fraction of the segment's length: no length of the scene).
-        constexpr Real SOLID_END_MARGIN = 1e-6;
+        using formula_constants::SOLID_END_MARGIN;
 
         // What a formula cell holds besides the line-built cell it was made over: the content
         // in the cell's frame, and what its last `express` bound it to (the entries, the
@@ -368,7 +366,7 @@ namespace bolt {
                                  "support components %ld (%ld kept the raw table, %ld proven unequal%s%s); quadrature loss / sum e "
                                  "%.3e (worst element %.3e); material per unit of arrival weight: excess %.3e, shortfall %.3e, loss %.3e "
                                  "(arrival weight %.3e), worst column of B_x %.6f and B_z %.6f, largest branches + budgets %.6f, "
-                                 "largest MIXED share of an in-entry %.6f\n%s",
+                                 "largest MIXED share of an in-entry %.6f; of the material loss: on a side with no patch %.3e, in no square %.3e (arrival weight)\n%s",
                                  name.c_str(), entries->in_count(), set->leaving_count(), tau.balance_sweeps, tau.balance_stop,
                                  double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                                  tau.balance_components_raw, tau.balance_components_unequal, tau.balance_note.empty() ? "" : ": ",
@@ -381,6 +379,7 @@ namespace bolt {
                                  double(tau.material_weight), double(tau.b_x_worst), double(tau.b_z_worst),
                                  double(tau.response_top),
                                  tau.in_mixed.empty() ? 0.0 : double(*std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
+                                 double(tau.unrepresented_no_patch), double(tau.unrepresented_no_square),
                                  tau.report.c_str());
                 }
                 if (counts.order > 0) {
@@ -406,6 +405,7 @@ namespace bolt {
                 set->neighbour_table(&neighbours);
                 fixable = set;
                 locator = std::make_shared<const EntryLocator>(lines.geometry, *entries);
+                // (the clock's own unit: a time is in seconds of double)
                 const double seconds =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
                 std::lock_guard<std::mutex> lock(ledger_mutex);
@@ -426,27 +426,27 @@ namespace bolt {
                 l.ez_values += made->ez;
                 l.stored_values += made->stored;
                 l.balance_sweeps = std::max(l.balance_sweeps, tau.balance_sweeps);
-                l.balance_weighted = std::max<double>(l.balance_weighted, tau.balance_residual_weighted);
-                l.balance_before = std::max<double>(l.balance_before, tau.balance_residual_before);
+                l.balance_weighted = std::max<LedgerReal>(l.balance_weighted, tau.balance_residual_weighted);
+                l.balance_before = std::max<LedgerReal>(l.balance_before, tau.balance_residual_before);
                 l.material_weight += tau.material_weight;
                 l.material_excess += tau.material_excess;
                 l.material_shortfall += tau.material_shortfall;
                 l.material_loss += tau.material_loss;
-                l.b_x_worst = std::max<double>(l.b_x_worst, tau.b_x_worst);
-                l.b_z_worst = std::max<double>(l.b_z_worst, tau.b_z_worst);
-                l.response_top = std::max<double>(l.response_top, tau.response_top);
+                l.b_x_worst = std::max<LedgerReal>(l.b_x_worst, tau.b_x_worst);
+                l.b_z_worst = std::max<LedgerReal>(l.b_z_worst, tau.b_z_worst);
+                l.response_top = std::max<LedgerReal>(l.response_top, tau.response_top);
                 for (const Real v : tau.in_mixed) {
-                    l.in_mixed_worst = std::max<double>(l.in_mixed_worst, v);
+                    l.in_mixed_worst = std::max<LedgerReal>(l.in_mixed_worst, v);
                 }
                 l.quad_loss += tau.quad_loss;
                 l.quad_measure += tau.quad_measure;
-                l.quad_loss_worst = std::max<double>(l.quad_loss_worst, tau.quad_loss_worst);
+                l.quad_loss_worst = std::max<LedgerReal>(l.quad_loss_worst, tau.quad_loss_worst);
                 l.balance_components += tau.balance_components;
                 l.balance_components_raw += tau.balance_components_raw;
                 l.balance_components_unequal += tau.balance_components_unequal;
-                l.balance_after = std::max<double>(l.balance_after, tau.balance_residual);
-                l.balance_min = std::min<double>(l.balance_min, tau.balance_factor_min);
-                l.balance_max = std::max<double>(l.balance_max, tau.balance_factor_max);
+                l.balance_after = std::max<LedgerReal>(l.balance_after, tau.balance_residual);
+                l.balance_min = std::min<LedgerReal>(l.balance_min, tau.balance_factor_min);
+                l.balance_max = std::max<LedgerReal>(l.balance_max, tau.balance_factor_max);
                 l.balance_unscaled_entries += tau.balance_unscaled_entries;
                 l.balance_unscaled_states += tau.balance_unscaled_states;
                 l.balance_unmatched += tau.balance_unmatched_mass;
@@ -462,10 +462,10 @@ namespace bolt {
                 l.mass_narrow += tau.mass_narrow;
                 if (correction) {
                     l.moment_values += correction->stored_moments();
-                    l.moment_residual = std::max<double>(l.moment_residual, correction->energy_residual());
+                    l.moment_residual = std::max<LedgerReal>(l.moment_residual, correction->energy_residual());
                 }
                 l.seconds += seconds;
-                l.measure_gap_max = std::max<double>(l.measure_gap_max, made->measure_gap);
+                l.measure_gap_max = std::max<LedgerReal>(l.measure_gap_max, made->measure_gap);
                 l.measure_gap_sum += made->measure_gap_mean;
             }
         };
@@ -617,7 +617,7 @@ namespace bolt {
                     ++probes;
                     met = base.answer(probe, discard);
                     if (met.kind != Answer::Kind::EVENT || static_cast<int>(met.visibility.key) != index ||
-                        std::abs(met.distance - r) > 1e-3 * r) {
+                        std::abs(met.distance - r) > formula_constants::PROBE_DISTANCE_MATCH * r) {
                         return false;
                     }
                 }

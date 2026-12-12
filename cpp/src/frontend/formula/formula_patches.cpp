@@ -1,5 +1,7 @@
 #include "formula_patches.hpp"
 
+#include "bolt/frontend/formula/formula_constants.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -20,9 +22,7 @@ namespace bolt {
     namespace detail {
 
         namespace {
-            // A direction of the neighbours' spread whose eigenvalue is below this share of the
-            // largest carries no slope (the neighbours lie along one line).
-            constexpr Real SLOPE_EIGENVALUE_FLOOR = 1e-3;
+            using formula_constants::SLOPE_EIGENVALUE_FLOOR;
 
             std::string key_of(int piece, const std::vector<char>& signs) {
                 std::string s(reinterpret_cast<const char*>(&piece), sizeof(int));
@@ -1125,7 +1125,17 @@ namespace bolt {
                                       : K_ * K_ + face_square_of(down, away, K_));
             }
             if (!(dot(away, patch.frame.m) > 0.0)) {
-                return -1;
+                // The squares are the hemisphere of the patch's MEAN frame; a fragment of a curved patch
+                // is tilted from it, and a direction above the fragment's own plane may lie below the
+                // mean plane. The surface does send light there: it is given to the square at the edge
+                // of the hemisphere nearest to it (the direction's part across the mean normal is
+                // dropped, its tangential direction kept). A direction straight along the normal's
+                // reverse has no tangential part and no square.
+                const Vec3 tangential = away - dot(away, patch.frame.m) * patch.frame.m;
+                if (!(dot(tangential, tangential) > 0.0)) {
+                    return -1;
+                }
+                return first[static_cast<std::size_t>(p)] + face_square_of(patch.frame, normalize(tangential), K_);
             }
             return first[static_cast<std::size_t>(p)] + face_square_of(patch.frame, away, K_);
         }
