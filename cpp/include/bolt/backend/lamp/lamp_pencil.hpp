@@ -62,6 +62,9 @@ namespace bolt {
     struct LampPencil {
         int cell = -1;
         PencilDescription pencil;
+        // The place of the pencil in its cell's declared `source.pencils` (the lamp end takes the
+        // declared pencils itself); the largest value for a pencil given from outside.
+        std::size_t source_pencil = static_cast<std::size_t>(-1);
     };
 
     // The description of a source's declared pencil on a lattice of `size`, and the side

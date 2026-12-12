@@ -83,7 +83,10 @@ namespace bolt {
         // too: its lattice of parallel pencils is the lamp end's, none in the field). By default the
         // environments are the cell's FIELD part (the sky, laid by the lamp side as the right-hand
         // side) and the other sources (point, spot, directional) its ray part, the pencils of the
-        // environments being the read's (`SourcePencil::in_field`). Set before unified().
+        // environments being the read's (`SourcePencil::in_field`). `emit`, `toward` and
+        // `bounds.power` hold every source (the tally's truth and the comparison); the ray part alone
+        // is `emit_rays` / `rays_power` / `emit_rest` / `toward_rays`, and the lamp end draws only that.
+        // Set before unified().
         EmptySpace& sources_as_rays(bool rays);
 
         // The unified cell: no region, ability EMPTY, the sources' forms, the sink.

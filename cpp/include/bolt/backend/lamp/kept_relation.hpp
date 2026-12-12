@@ -54,11 +54,12 @@ namespace bolt {
 
     // (exit_relation: by global UNKNOWN, an in-entry's or a private unknown's; kept_relation: by entry.)
     // Where the flux of each in-entry went (by global entry; zero on out-entries), a channel
-    // each, per unit flux entering: emitted = dropped + absorbed + cut + sink + lost +
-    // landed + laid_in, to rounding; kept = the weight that left the cell unmixed (the part
+    // each, per unit flux entering: emitted = dropped + absorbed + cut + unresolved + sink +
+    // lost + landed + laid_in, to rounding (`unresolved`: the weight of a line a cell ended by a
+    // work budget, Answer::unresolved, neither absorbed nor lost); kept = the weight that left the cell unmixed (the part
     // of emitted that is not dropped or absorbed or cut inside it).
     struct KeptLedger {
-        std::vector<Colour> emitted, dropped, absorbed, cut, sink, lost, landed, laid_in, kept;
+        std::vector<Colour> emitted, dropped, absorbed, cut, unresolved, sink, lost, landed, laid_in, kept;
         // Lines drawn, answers asked, of them the events and the passes, the lines drawn at
         // the events, the in-entries whose lines were walked, and the cell-to-cell steps of
         // the lines (the channels).

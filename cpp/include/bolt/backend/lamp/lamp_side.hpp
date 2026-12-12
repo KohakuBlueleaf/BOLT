@@ -6,13 +6,23 @@
 // (answer, line, the lent triangles a map is made of and their coverage, the flat mirror pieces)
 // and the assembly's entries and numbering; no material, no albedo and no kind.
 //
-// Every cell with a source draws lines carrying LIGHT (a lattice over the source's own
-// number pairs, jittered by keyed numbers, the lines of a source in proportion to its
+// THE INVARIANT: every light of a source enters the solve exactly once, as its field form
+// laid on its own exits or as the lines (and pencils) of its ray form, never both. For a cell whose
+// source has two PARTS (the sky beside a sun: SourceCarrier BOTH) what the lamp end draws is ONLY
+// its ray part (`emit_rays`, `emit_rest`, the pencils that are not `in_field`; the plan's share and
+// the lines' total weight are of the ray part alone), in every branch, with the pencils used or
+// not; the sky is laid by lay_sky and drawn by no line. The comparison setting (SOURCES_RAYS) draws
+// every source with a ray form and lays no field form.
+//
+// Every cell whose source is carried by rays draws lines carrying LIGHT (a lattice over the
+// source's own number pairs, jittered by keyed numbers, the lines of a source in proportion to its
 // power). A line is NEVER MIXED until it takes a field-law line (the line i = n of an
 // event); never-mixed light is carried by lines through every pass and every ray line
 // (i < n), ACROSS cells (the hand-over the identity on rays), and enters the field at its
-// first field-law line, in that event's cell c:
-//   an EVENT with a row   the row is added to S (out-entries and private unknowns);
+// first field-law line, in that event's cell c, where an event is FIELD AND RAYS AT ONCE: the row
+// keeps (1 - e) of it and the share e of the field-law line goes on as a never-mixed line (e: by
+// need, the event's share, LampCounts::event_share):
+//   an EVENT with a row   the row (times 1 - e) is added to S (out-entries and private unknowns);
 //   an EVENT with no row  its field-law line is followed inside c by c's own answers and
 //                         laid at the out-entry by which it leaves c (every line of that
 //                         walk is mixed and stays in c);
@@ -85,9 +95,10 @@ namespace bolt {
         int sequence_length = 0;
         // The carrier of the sources that have both forms (a field form and `emit`; see
         // source_carriers): SOURCES_AS_DECLARED (0, the default) the cell's own
-        // (`Declaration::source`; a cell that states none gets the RAYS carrier), SOURCES_FIELD
-        // (1) the FIELD carrier for all of them (their light laid as S from the field form, no
-        // line drawn), SOURCES_RAYS (2) the RAYS carrier for all of them (the comparison).
+        // (`Declaration::source`; a cell that states none gets the FIELD carrier: an area lamp and
+        // the sky are the solve's right-hand side), SOURCES_FIELD (1) the FIELD carrier for all of
+        // them (their light laid as S from the field form, no line drawn), SOURCES_RAYS (2) the RAYS
+        // carrier for all of them (the comparison setting, `sources=rays`).
         int field_sources = SOURCES_AS_DECLARED;
         // The first segment of the lines of a source whose lines are a pencil (given to the
         // lamp side as LampPencil: see lamp_pencil.hpp): from the cell's own lines (OFF), or
@@ -115,7 +126,10 @@ namespace bolt {
     };
 
     // Where the emitted power went, a channel each. emitted = sink + absorbed + cut +
-    // lost + s_field + s_rows + s_exits + laid_in, to rounding.
+    // unresolved + lost + s_field + s_rows + s_exits + laid_in, to rounding (`unresolved`: the
+    // weight of lines a cell ended by a work budget, neither absorbed nor lost; the counted
+    // `event_given` and `event_restored` are the event's share moved between S and a line and
+    // change no total).
     struct LampLedger {
         // The power the sources emitted (the weights of their lines, and the sums of
         // their field forms).
@@ -308,6 +322,10 @@ namespace bolt {
             int cell = -1;
             std::size_t pencil = 0;
             PencilMap map;
+            // The place of the pencil in its cell's declared `source.pencils`, for a pencil the lamp end
+            // took from its cell (the largest value for one given from outside): the read's maps are
+            // matched by it, so the k-th map of a cell is the k-th of its pencils.
+            std::size_t source_pencil = static_cast<std::size_t>(-1);
         };
         std::vector<LightMap> light_maps;
         PencilCounts map_counts;

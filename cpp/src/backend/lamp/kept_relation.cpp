@@ -193,7 +193,7 @@ namespace bolt {
         std::vector<Colour> kept(static_cast<std::size_t>(num.unknown_count)), lost(kept.size());
         KeptLedger local;
         local.emitted.assign(n_entries, Colour{});
-        local.dropped = local.absorbed = local.cut = local.sink = local.lost = local.landed =
+        local.dropped = local.absorbed = local.cut = local.unresolved = local.sink = local.lost = local.landed =
             local.laid_in = local.kept = local.emitted;
         long lines_total = 0, answers_total = 0, events_total = 0, passes_total = 0,
              draws_total = 0;
@@ -254,6 +254,7 @@ namespace bolt {
                     local.dropped[g] = follower.take_dropped();
                     local.absorbed[g] = l.absorbed;
                     local.cut[g] = l.cut;
+                    local.unresolved[g] = l.unresolved;
                     local.sink[g] = l.sink;
                     local.lost[g] = l.lost;
                     local.laid_in[g] = l.laid_in;
@@ -423,7 +424,7 @@ namespace bolt {
         std::vector<std::vector<std::pair<int, Colour>>> rows(n_origins), crossings(n_origins),
             incidents(n_origins);
         std::vector<Colour> kept_of(n_origins), absorbed(n_origins), cut(n_origins),
-            sink(n_origins), lost_walk(n_origins), laid(n_origins), dropped(n_origins);
+            unresolved(n_origins), sink(n_origins), lost_walk(n_origins), laid(n_origins), dropped(n_origins);
         std::vector<std::vector<lamp_detail::ExitRecord>> records(n_origins);
         long lines_total = 0, answers_total = 0;
         std::string error;
@@ -432,6 +433,7 @@ namespace bolt {
             const LampLedger l = follower.take_ledger();
             absorbed[w] = absorbed[w] + l.absorbed;
             cut[w] = cut[w] + l.cut;
+            unresolved[w] = unresolved[w] + l.unresolved;
             sink[w] = sink[w] + l.sink;
             lost_walk[w] = lost_walk[w] + l.lost;
             laid[w] = laid[w] + l.laid_in;
@@ -763,7 +765,7 @@ namespace bolt {
         std::vector<Colour> kept(n_unknowns), lost(n_unknowns);
         KeptLedger local;
         local.emitted.assign(n_unknowns, Colour{});
-        local.dropped = local.absorbed = local.cut = local.sink = local.lost = local.landed =
+        local.dropped = local.absorbed = local.cut = local.unresolved = local.sink = local.lost = local.landed =
             local.laid_in = local.kept = local.emitted;
         EntryRelation made_rel;
         std::vector<int> cross_start(n_unknowns + 1, 0), cross_entry;
@@ -807,6 +809,7 @@ namespace bolt {
                     local.dropped[g] = dropped[w];
                     local.absorbed[g] = absorbed[w];
                     local.cut[g] = cut[w];
+                    local.unresolved[g] = unresolved[w];
                     local.sink[g] = sink[w];
                     local.lost[g] = lost_walk[w];
                     local.laid_in[g] = laid[w];

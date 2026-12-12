@@ -39,6 +39,9 @@ namespace bolt {
             // The source draws only the part of its cell's light that is not a pencil's
             // (`source.emit_rest`).
             bool rest = false;
+            // A cell of two parts whose narrow sources are not drawn as pencils: it draws the lines of
+            // its RAY part alone (`source.emit_rays`), never `emit` (which holds the sky too).
+            bool rays = false;
         };
 
         // The sources that draw lines (a cell with `source.emit` and power, and, when
@@ -290,9 +293,6 @@ namespace bolt {
             // cell `cell`, with its key; the lines of its events too (6.5, 6.6).
             void follow(int cell, const Line& emitted, std::uint64_t key);
 
-            // KEPT mode (the entry relation, 6.6): the follower carries the lines of an in-entry
-            // of a chosen cell. `cut_at_exit`: the line stops at its first exit from that cell
-            // and is binned there (the cell's own KEPT block; for the identity check).
             // The tally's cells chosen (their unmixed light is rays); null: none.
             void set_chosen(const std::vector<char>* chosen) { chosen_ = chosen; }
             // The shares of the events with a row (the pilot's, make_event_shares; null: the
@@ -303,6 +303,9 @@ namespace bolt {
                 event_records_ = records;
                 event_bundle_ = bundle;
             }
+            // KEPT mode (the entry relation, 6.6): the follower carries the lines of an in-entry
+            // of a chosen cell. `cut_at_exit`: the line stops at its first exit from that cell
+            // and is binned there (the cell's own KEPT block; for the identity check).
             void enable_kept(bool cut_at_exit) {
                 kept_ = true;
                 cut_at_exit_ = cut_at_exit;
@@ -347,9 +350,6 @@ namespace bolt {
             ExitRecord built_exit(int cell, const BuiltExit& x, int in_face) const;
             // The in-face of the line a packet is (the face count of its cell: it started inside).
             int in_face_of(const Packet& p) const;
-            // The tally's label (ray_share): the setting, the ray share of each global
-            // out-entry for the cells' own lines (the builder's beams; null: none) and the lamp
-            // end's (null: none).
             // The landing rule (5.2) for the label: the in-entry a line lands on one step after its
             // exit and the fine content (by global in-entry) there (null: none).
             void set_landing(const Lander* landing, const std::vector<Real>* fine) {
@@ -360,6 +360,9 @@ namespace bolt {
             // `face` at `st`; 0 where it lands on none or no cell has any.
             Real landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
                               std::uint64_t key) const;
+            // The tally's label (ray_share): the setting, the ray share of each global
+            // out-entry for the cells' own lines (the builder's beams; null: none) and the lamp
+            // end's (null: none).
             void set_labels(ShareSetting setting, const ShareTable* cell_share,
                             const LampShares* lamp_share) {
                 setting_ = setting;

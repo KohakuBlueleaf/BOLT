@@ -516,6 +516,19 @@ namespace bolt {
             return set;
         }
 
+        // THE ONE TEST of which of a cell's declared pencils the lamp end takes (its lattice, its lines
+        // and its map are the lamp end's): the cell is not covered by a pencil given from outside, has
+        // an `emit` and a ray-carried source, the pencil carries power and the lamp end has power to
+        // draw, and its light is not in the field form (the comparison setting takes every pencil).
+        // The lamp end decides by it and records the decision in the maps it makes
+        // (LampSide::LightMap::source_pencil); the read's maps are made for the pencils it did not take.
+        bool lamp_takes_pencil(const UnifiedCell& cell, SourceCarrier carrier, bool covered, const SourcePencil& sp,
+                               bool comparison, Real all_power) {
+            const Real power = sp.power.x + sp.power.y + sp.power.z;
+            return !covered && !cell.source.pencils.empty() && static_cast<bool>(cell.source.emit) &&
+                   carries_rays(carrier) && power > 0.0 && all_power > 0.0 && (comparison || !sp.in_field);
+        }
+
         // WHAT THE MAPS ARE ABOUT TO HOLD (7.2), said before they are made, in one flushed line: the
         // number of maps, their sides, the bytes they will hold (a lattice point holds its hit and its
         // cell record, an upper bound: the cell records of the bands no triangle reaches are not
@@ -650,6 +663,13 @@ namespace bolt {
                     made.ledger.power_share = r.power;
                     made.ledger.stay_share = r.stay;
                 };
+                // NOTHING TO DRAW: when every source is in the field form no line was drawn (and no
+                // pencil: the lamp end's maps are made for pencils it draws), the rule's count is never
+                // met and doubling would repeat the field laying; the first lamp end is the result.
+                if (side.ledger.lines == 0) {
+                    finish(side, n);
+                    return side;
+                }
                 if (r.nothing || doubling >= static_cast<int>(numerics().lamp_rule_doublings)) {
                     by_raster(side);
                     finish(side, n);
@@ -787,12 +807,7 @@ namespace bolt {
                     // cell of two parts its ray part (the pencils the lamp end takes and the rest).
                     Colour w = cell.source.bounds.power;
                     if (carriers[static_cast<std::size_t>(c)] == SourceCarrier::BOTH) {
-                        w = cell.source.rest_power;
-                        for (const SourcePencil& sp : cell.source.pencils) {
-                            if (!sp.in_field) {
-                                w = w + sp.power;
-                            }
-                        }
+                        w = cell.source.rays_power;
                     }
                     all_power += w.x + w.y + w.z;
                 }
@@ -804,15 +819,18 @@ namespace bolt {
                     continue;
                 }
                 rest_only[static_cast<std::size_t>(c)] = 1;
-                for (const SourcePencil& sp : cell.source.pencils) {
+                for (std::size_t source_index = 0; source_index < cell.source.pencils.size(); ++source_index) {
+                    const SourcePencil& sp = cell.source.pencils[source_index];
                     const Real power = sp.power.x + sp.power.y + sp.power.z;
                     // A pencil whose light is in the field form is the read's alone (its map is made
                     // by the read's stage); in the comparison setting every pencil is the lamp end's.
-                    if (!(power > 0.0) || !(all_power > 0.0) || (!comparison && sp.in_field)) {
+                    if (!lamp_takes_pencil(cell, carriers[static_cast<std::size_t>(c)], false, sp, comparison,
+                                           all_power)) {
                         continue;
                     }
                     LampPencil lp;
                     lp.cell = c;
+                    lp.source_pencil = source_index;
                     // The pencil is in the cell's frame (5.1); the lamp end's maps are the world's.
                     SourcePencil world = sp;
                     world.origin = cell.placement.to_world(sp.origin);
@@ -887,7 +905,7 @@ namespace bolt {
                         map = make_map(carrier, make_pencil(lp.pencil), mode, &out.map_counts, true, nullptr, &work);
                     }
                 }
-                out.light_maps.push_back({lp.cell, q, std::move(map)});
+                out.light_maps.push_back({lp.cell, q, std::move(map), lp.source_pencil});
             }
         }
         // The image pencils of the flat mirrors the pencils' lines meet (above): their own
@@ -1285,12 +1303,15 @@ namespace bolt {
         const PieceScale pieces = piece_scale(scene);
         const int cap = static_cast<int>(numerics().pencil_lattice_side_max);
         PencilWork work;
-        // The lamp end's maps by cell, in the order it made them (the order of the cell's pencils
-        // that it took).
-        std::vector<std::vector<std::size_t>> by_cell(static_cast<std::size_t>(carrier.count()));
+        // The lamp end's maps by (cell, place of the pencil in the cell's declared pencils): the lamp
+        // end recorded which pencils it took (lamp_takes_pencil, its one test), and the read's maps
+        // are made for the others, so the k-th map of a cell is the k-th of its pencils whatever the
+        // test said. A pencil given to the lamp end from outside (no place) is not a pencil of the cell
+        // and has no map in the read's list.
+        std::map<std::pair<int, std::size_t>, std::size_t> by_source;
         for (std::size_t i = 0; i < lamp_maps.size(); ++i) {
-            if (lamp_maps[i].cell >= 0 && lamp_maps[i].cell < carrier.count()) {
-                by_cell[static_cast<std::size_t>(lamp_maps[i].cell)].push_back(i);
+            if (lamp_maps[i].source_pencil != static_cast<std::size_t>(-1)) {
+                by_source[{lamp_maps[i].cell, lamp_maps[i].source_pencil}] = i;
             }
         }
         // The maps made for the read are said before they are made (the same line as the lamp end's).
@@ -1299,10 +1320,9 @@ namespace bolt {
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
                 const SourceCarrier k = carriers[static_cast<std::size_t>(c)];
-                for (const SourcePencil& sp : cell.source.pencils) {
-                    const Real power = sp.power.x + sp.power.y + sp.power.z;
-                    if ((carries_rays(k) && (comparison || !sp.in_field) && power > 0.0) ||
-                        k == SourceCarrier::NONE) {
+                for (std::size_t q = 0; q < cell.source.pencils.size(); ++q) {
+                    const SourcePencil& sp = cell.source.pencils[q];
+                    if (by_source.count({c, q}) != 0 || k == SourceCarrier::NONE) {
                         continue;
                     }
                     descriptions.push_back(describe_pencil(
@@ -1317,20 +1337,14 @@ namespace bolt {
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             const SourceCarrier k = carriers[static_cast<std::size_t>(c)];
-            std::size_t next_lamp = 0;
             for (std::size_t q = 0; q < cell.source.pencils.size(); ++q) {
                 const SourcePencil& sp = cell.source.pencils[q];
-                const Real power = sp.power.x + sp.power.y + sp.power.z;
-                // The lamp end took the pencil (and made its map) when its light is in the ray
-                // carrier: all of them in the comparison setting, else those not in the field form.
-                const bool lamp_took = carries_rays(k) && (comparison || !sp.in_field) && power > 0.0;
-                if (lamp_took) {
-                    if (next_lamp < by_cell[static_cast<std::size_t>(c)].size()) {
-                        LampSide::LightMap m =
-                            std::move(lamp_maps[by_cell[static_cast<std::size_t>(c)][next_lamp++]]);
-                        m.pencil = q;
-                        out.push_back(std::move(m));
-                    }
+                // The lamp end took the pencil and made its map: it is the read's map too.
+                const auto taken = by_source.find({c, q});
+                if (taken != by_source.end()) {
+                    LampSide::LightMap m = std::move(lamp_maps[taken->second]);
+                    m.pencil = q;
+                    out.push_back(std::move(m));
                     continue;
                 }
                 if (k == SourceCarrier::NONE) {

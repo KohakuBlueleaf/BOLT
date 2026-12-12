@@ -20,7 +20,10 @@ namespace bolt {
     // RAYS (the ray form, lines and pencils, whatever the field form), or PARTS (the field form
     // and the ray form are two PARTS of the cell's light, not two forms of one light: the sky
     // beside a sun; the field part is laid at once and the ray part is lines, and no light is in
-    // both: the cell makes the ray form (`emit`, `toward`, `pencils`) of its narrow part alone).
+    // both: the cell's ray part alone is its narrow sources: `toward_rays`, `emit_rays` and
+    // `rays_power`, the pencils that are not `in_field` and `emit_rest` for the narrow sources that
+    // declare none; `emit`, `toward` and `bounds.power` hold the whole source, the field part
+    // included, and the lamp end never draws that).
     enum class SourceAsks { NO_PREFERENCE, FIELD, RAYS, PARTS };
 
     // What a row or an event may cost.

@@ -275,17 +275,11 @@ namespace bolt {
                     (carriers && !carries_rays((*carriers)[static_cast<std::size_t>(c)]))) {
                     continue;
                 }
-                Colour p = cell.source.bounds.power;
-                if (carriers && (*carriers)[static_cast<std::size_t>(c)] == SourceCarrier::BOTH) {
-                    // A cell of two parts: only its ray part is lines and pencils (the field part,
-                    // the sky, is laid as S), the narrow sources' pencils and the rest.
-                    p = cell.source.rest_power;
-                    for (const SourcePencil& sp : cell.source.pencils) {
-                        if (!sp.in_field) {
-                            p = p + sp.power;
-                        }
-                    }
-                }
+                // THE INVARIANT of a cell of two parts: what is drawn for it is ONLY its ray part (the
+                // field part, the sky, is laid as S and never drawn): the plan's share, the lines' total
+                // weight and the lines themselves are of the ray part alone, in every branch.
+                const bool both = carriers && (*carriers)[static_cast<std::size_t>(c)] == SourceCarrier::BOTH;
+                Colour p = both ? cell.source.rays_power : cell.source.bounds.power;
                 const Real w = p.x + p.y + p.z;
                 if (w > 0.0) {
                     total += w;
@@ -293,10 +287,13 @@ namespace bolt {
                         const bool only_rest = rest && (*rest)[static_cast<std::size_t>(c)];
                         const Colour q = cell.source.rest_power;
                         const Real own = only_rest ? q.x + q.y + q.z : w;
-                        if (own > 0.0 && (!only_rest || cell.source.emit_rest)) {
+                        // A cell of two parts with no pencil drawn: the lines of its ray part alone.
+                        const bool rays_only = both && !only_rest;
+                        if (own > 0.0 && (!only_rest || cell.source.emit_rest) &&
+                            (!rays_only || cell.source.emit_rays)) {
                             cells.push_back(c);
                             power.push_back(own);
-                            cell_rest.push_back(only_rest ? 1 : 0);
+                            cell_rest.push_back(only_rest ? 1 : rays_only ? 2 : 0);
                         }
                     }
                 }
@@ -309,7 +306,8 @@ namespace bolt {
                 SourcePlan plan;
                 plan.cell = cells[i];
                 plan.first = first;
-                plan.rest = cell_rest[i] != 0;
+                plan.rest = cell_rest[i] == 1;
+                plan.rays = cell_rest[i] == 2;
                 if (direction_side >= 1) {
                     const Real d2 = static_cast<Real>(direction_side) * direction_side;
                     plan.positions =
@@ -350,8 +348,8 @@ namespace bolt {
                 u = {jitter(PURPOSE_EMITTER_U), jitter(PURPOSE_EMITTER_V)};
                 v = {jitter(PURPOSE_DIRECTION_U), jitter(PURPOSE_DIRECTION_V)};
             }
-            return (plan.rest ? cell.source.emit_rest : cell.source.emit)(static_cast<int>(k),
-                                                                       static_cast<int>(plan.of), u, v);
+            return (plan.rest ? cell.source.emit_rest : plan.rays ? cell.source.emit_rays : cell.source.emit)(
+                static_cast<int>(k), static_cast<int>(plan.of), u, v);
         }
 
         // Where a cell writes the row of an event: the out-entries and private
@@ -793,6 +791,13 @@ namespace bolt {
                     // Another patch of the cell: the table's private -> private part stands for it.
                     ledger_.events += 1;
                     dropped_ = dropped_ + draw.weight;
+                } else if (a.kind == Answer::Kind::ENDED &&
+                           (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0)) {
+                    // Ended by a work budget (a line trapped in glass): booked apart, neither absorbed
+                    // nor lost, as the walk books it; the rest of the weight is absorbed.
+                    ledger_.unresolved = ledger_.unresolved + a.unresolved;
+                    ledger_.unresolved_lines += 1;
+                    ledger_.absorbed = ledger_.absorbed + (draw.weight - a.unresolved);
                 } else {
                     ledger_.absorbed = ledger_.absorbed + draw.weight;
                 }

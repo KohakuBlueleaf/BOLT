@@ -112,6 +112,12 @@ namespace bolt {
         // PARTS: the sky is the field part, the lamps the ray part); empty otherwise (`toward` is
         // then the whole source's).
         std::function<SourceToward(Vec3 x, Vec2 u)> toward_rays;
+        // The lines of the RAY part alone of a cell of two parts, and its power: what the lamp end draws
+        // for such a cell when it does not draw the narrow sources as pencils (`emit` and `bounds.power`
+        // are the whole source, the field part included; the lamp end never draws that). Empty
+        // otherwise.
+        std::function<Line(int k, int of, Vec2 u, Vec2 v)> emit_rays;
+        Colour rays_power{};
         // The sources that are the boundary value of the empty space (an environment: the
         // object beyond the face at infinity), as ONE function: the radiance a line that leaves
         // the scene along the unit direction d finds. Declared by the empty space when all its

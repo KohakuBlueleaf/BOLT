@@ -108,8 +108,8 @@ namespace bolt {
         // The incident light of the lamp's rows by unknown (std::vector<Colour>, parallel to S): what
         // arrived at each unknown before the response, never holding the correction's source.
         constexpr const char* LAMP_INCIDENT = "lamp_incident";
-        // By cell, the carrier of its source's light (RAYS, FIELD or NONE): the read is
-        // given it and never derives it.
+        // By cell, the carrier of its source's light (RAYS, FIELD, BOTH for a cell of two parts, or
+        // NONE): the read is given it and never derives it.
         constexpr const char* SOURCE_CARRIERS = "source_carriers";  // std::vector<SourceCarrier>
         // The light's visibility maps by source cell (7.2), when the lamp end took the first
         // segment of a pencil from a map: for the read's connections.

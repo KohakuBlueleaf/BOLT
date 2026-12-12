@@ -239,7 +239,12 @@ namespace bolt {
         for (const auto& item : items) {
             const std::size_t before = c.source.pencils.size();
             if (!item->pencils(state_->sky_d, &c.source.pencils)) {
-                others.push_back(item);
+                // An environment is the field part (the sky) by default, laid by the lamp side: it is
+                // no part of the lines the lamp end draws for the rest (also with no sky lattice,
+                // sky_d 0: the sky's lines are the comparison setting's alone).
+                if (!(partition && item->environment())) {
+                    others.push_back(item);
+                }
             } else if (partition && item->environment()) {
                 // The environment's lattice of parallel pencils is the read's: its light is the
                 // field part, the lamp end draws no line for it.
@@ -264,15 +269,18 @@ namespace bolt {
             t.density = t.density / m;
             return t;
         };
-        // The connection toward the ray part alone, for a cell of two parts: the sky is in the
-        // field, a connection to it would count it twice.
+        // The ray part alone, for a cell of two parts: the sky is in the field, a connection to it or
+        // a line of it would count it twice. The lines of the narrow sources (`emit_rays`, their
+        // power `rays_power`) are what the lamp end draws when it does not draw them as pencils.
         if (c.declaration.source == SourceAsks::PARTS) {
             std::vector<std::shared_ptr<const Item>> narrow;
             for (const auto& item : items) {
                 if (!item->environment()) {
                     narrow.push_back(item);
+                    c.source.rays_power = c.source.rays_power + item->power();
                 }
             }
+            c.source.emit_rays = emit_of(narrow);
             const Real n = static_cast<Real>(narrow.size());
             c.source.toward_rays = [narrow, n](Vec3 x, Vec2 u) {
                 const std::size_t s = std::min<std::size_t>(

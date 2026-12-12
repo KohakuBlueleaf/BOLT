@@ -66,8 +66,7 @@ namespace bolt {
             }
             if (!side.light_maps.empty()) {
                 const PencilCounts& m = side.map_counts;
-                cost.note += text("; pencil %ld points (%ld fallbacks)", side.ledger.pencil_points,
-                                  side.ledger.pencil_fallbacks) +
+                cost.note += text("; pencil %ld points", side.ledger.pencil_points) +
                              text(", %ld crossings of the first segments laid", side.ledger.crossings) +
                              text(", %ld walked from the origin", side.ledger.pencil_fallbacks) +
                              text("; lattice cells whose lines turn: %ld laid over quads, %ld splits, %ld laid as points",
@@ -158,7 +157,7 @@ namespace bolt {
             // The ledger per unit flux of every in-entry, summed with the in-entries'
             // measures: what a field of one radiance in every in-entry of the chosen
             // cells does (shares of the emitted flux).
-            Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, laid{};
+            Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, unresolved{}, laid{};
             // The in-entries (G) first; the private unknowns' rows (H) come after them, per unit of the
             // unknown (their kept shares are summed apart).
             Colour h_kept{}, g_kept{};
@@ -178,6 +177,9 @@ namespace bolt {
                 absorbed = absorbed + m * ledger.absorbed[e];
                 sink = sink + m * ledger.sink[e];
                 cut = cut + m * ledger.cut[e];
+                if (e < ledger.unresolved.size()) {
+                    unresolved = unresolved + m * ledger.unresolved[e];
+                }
                 laid = laid + m * ledger.laid_in[e];
             }
             const Real total = emitted.x + emitted.y + emitted.z;
@@ -188,10 +190,10 @@ namespace bolt {
             std::snprintf(buffer, sizeof buffer,
                           "of the segments passes %ld; of a uniform field's flux: mixed in the "
                           "cell it enters %.2f%%, absorbed (inside or on the way) %.2f%%, sink "
-                          "%.2f%%, cut %.2f%%, laid on a cell with no ray part %.2f%%, landed "
+                          "%.2f%%, cut %.2f%%, unresolved %.2f%%, laid on a cell with no ray part %.2f%%, landed "
                           "%.2f%% (what left its cell unmixed: %.2f%%)",
                           ledger.passes, share(dropped), share(absorbed), share(sink), share(cut),
-                          share(laid), share(landed), share(kept));
+                          share(unresolved), share(laid), share(landed), share(kept));
             cost.note = buffer;
             {
                 // G (the in-entries) and H (the private unknowns) side by side: the share of an entry's
