@@ -30,11 +30,15 @@ namespace bolt {
             return static_cast<int>(k.scene.materials.size()) - 1;
         }
 
-        // A partly covered sheet: a metallic-roughness material of base colour 0.3 and coverage `cover` (BLEND,
-        // alpha factor `cover`, no texture: the coverage is `cover` at every point and every angle).
+        // A partly covered sheet: a metallic-roughness material of BASE COLOUR 0 and coverage `cover` (BLEND, alpha
+        // factor `cover`, no texture: the coverage is `cover` at every point and every angle). The sheet only
+        // covers: a line through it keeps 1 - cover of its light and the rest is absorbed; it reflects nothing.
+        // (With a base colour above 0 the pixel at P holds, besides the direct light, the light the sheets
+        // reflect: the lamp of the mirror scene lights the sheets' undersides at 0.8 and 1.2 and they light P;
+        // the first version had 0.3 and its expected value was not what the picture holds, see below.)
         int sheet_material(Kit& k, Real cover) {
             Material m;
-            m.rho = {0.3, 0.3, 0.3};
+            m.rho = {0.0, 0.0, 0.0};
             m.gltf = true;
             m.metallic = 0.0;
             m.roughness = 1.0;
@@ -215,6 +219,14 @@ namespace bolt {
         // (cover 0.5). A line from P to the lamp passes both, so the direct coefficient is
         // (1 - 0.25)(1 - 0.5) = 0.375 at every angle, and the direct irradiance at P is 0.375 E0 with
         // E0 = rectangle_irradiance (the lamp unobstructed).
+        // WHAT THE PIXEL AT P HOLDS. The sheets have base colour 0 (they only cover) and nothing else is in the
+        // scene but the floor (albedo 0.5, nothing above the lamp): the light that reaches P is the lamp's through
+        // both sheets, 0.375 E0, and nothing else. The floor's own light goes up and is absorbed by the sheets in
+        // part, the rest leaves; none of it comes back. So the pixel holds EXACTLY the direct light, radiance
+        // rho_f 0.375 E0 / pi, and the line "direct irradiance at P" is the same quantity as the picture's pi L / rho_f.
+        // (The first version had sheets of base colour 0.3: the cell-free path tracer then gave 0.0919 at depth 1,
+        // the closed form's value to 0.1 %, and 0.0956 at all depths: the sheets' and the floor's interreflection
+        // is +4.1 % on that scene, which the expected value, called "direct", did not hold.)
         // The floor albedo of the lamp scenes (two_sheets, two_sheets_mirror, occluders): the measured
         // irradiance of a floor point is pi L / FLOOR_RHO.
         constexpr Real FLOOR_RHO = 0.5;
@@ -238,7 +250,21 @@ namespace bolt {
         // rho_m 0.375^2 L A cos(t_P) cos(t_L) / r^2, A = 0.3^2, r^2 = 4^2 + 1, cos t = 4 / r (the small-lamp
         // value: its relative error is of the order (0.3 / r)^2). The lamp on the floor gives P no light
         // otherwise (both are on the floor: grazing).
+        // WHAT THE PIXEL AT P HOLDS. With sheets of base colour 0.3 the lamp (facing up, 0.8 under the lower sheet)
+        // lit the sheets' undersides and they lit P: the cell-free path tracer gave 0.01467 at all depths against the
+        // mirror path's 0.00252, so the picture held 5.8 times the "direct" line. The sheets now have base colour 0:
+        // nothing but the mirror path reaches P first. What is left is the floor's light going up to the mirror and
+        // back (floor -> mirror -> floor, through the sheets twice more): at most rho_f rho_m c^2 E1max, E1max the
+        // largest irradiance the mirror's image gives the floor (under the image, r^2 = 16, cos = 1: rho_m c^2 L A / 16),
+        // c^2 = 0.375^2. The expected value is therefore a BAND: the mirror path alone, and with that bound added.
         constexpr Real MIRROR_RHO = 0.9, MIRROR_LAMP_HALF = 0.15;
+        // The bound of the second order (floor -> mirror -> floor), as the comment above derives it.
+        Real mirror_second_order_bound() {
+            const Real c2 = sheet_coefficient() * sheet_coefficient();
+            const Real A = 4.0 * MIRROR_LAMP_HALF * MIRROR_LAMP_HALF;
+            const Real e1_max = MIRROR_RHO * c2 * SHEET_LAMP_L * A / 16.0;
+            return FLOOR_RHO * MIRROR_RHO * c2 * e1_max;
+        }
         Real mirror_irradiance() {
             const Real r2 = 4.0 * 4.0 + 1.0, c = 4.0 / std::sqrt(r2);
             const Real A = 4.0 * MIRROR_LAMP_HALF * MIRROR_LAMP_HALF;
@@ -498,9 +524,15 @@ namespace bolt {
             out.push_back({"direct irradiance at P, unobstructed", E0, "rectangle formula"});
             out.push_back({"direct irradiance at P", sheet_coefficient() * E0, "0.375 E0"});
         } else if (name == "toy_two_sheets_mirror") {
-            out.push_back({"direct coefficient of the path", sheet_coefficient() * sheet_coefficient(), "0.375^2"});
-            out.push_back({"direct irradiance at P by the mirror", mirror_irradiance(),
-                           "rho_m 0.375^2 L A cos cos / r^2 (small lamp)"});
+            const Real c2 = sheet_coefficient() * sheet_coefficient();
+            const Real e = mirror_irradiance(), bound = mirror_second_order_bound();
+            out.push_back({"direct coefficient of the path (lower end)", c2, "0.375^2", 1});
+            out.push_back({"direct coefficient of the path (upper end)", c2 * (e + bound) / e,
+                           "0.375^2 and the floor -> mirror -> floor bound", 2});
+            out.push_back({"irradiance at P by the mirror (lower end)", e,
+                           "rho_m 0.375^2 L A cos cos / r^2 (small lamp): the mirror path alone", 1});
+            out.push_back({"irradiance at P by the mirror (upper end)", e + bound,
+                           "the mirror path and the bound rho_f rho_m c^2 E1max of floor -> mirror -> floor", 2});
         } else if (name.rfind("toy_occluders_", 0) == 0) {
             const OccluderSetup s = occluder_setup(name.substr(14));
             for (const Real x : s.points) {
@@ -761,10 +793,14 @@ namespace bolt {
             const PlaneView floor{cam, rgb, 1, 0.0, -3.0, 3.0, -3.0, 3.0};
             std::string reason;
             const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1, &reason) / FLOOR_RHO;
-            out.push_back(e / (mirror_irradiance() / (sheet_coefficient() * sheet_coefficient())));
+            const Real coefficient = e / (mirror_irradiance() / (sheet_coefficient() * sheet_coefficient()));
+            out.push_back(coefficient);  // lower end's line, upper end's line: one measurement between the ends
+            out.push_back(coefficient);
             out.push_back(e);
-            why.push_back(reason);
-            why.push_back(reason);
+            out.push_back(e);
+            for (int k = 0; k < 4; ++k) {
+                why.push_back(reason);
+            }
         } else if (name.rfind("toy_occluders_", 0) == 0) {
             const OccluderSetup s = occluder_setup(name.substr(14));
             const PlaneView floor{cam, rgb, 1, 0.0, -3.0, 3.0, -3.0, 3.0};  // u = z, v = x
