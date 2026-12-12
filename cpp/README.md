@@ -24,24 +24,21 @@ cell; the back end sees only unified cells and never includes the front end (che
 `backend_includes`). The shared base under both is `core`, `geometry`, `io`, `material` and
 `scene`.
 
-`earlier/` is the earlier chain (scene -> ownership -> interface -> cells -> field forms ->
-solve -> read: path tracing | traced | field), kept beside the new one. Nothing in `src/` or
-`include/` outside `earlier/` includes it, and no library of the new chain links it. What still
-uses it, from outside `earlier/`:
+`earlier/read` is the reference path tracer and its stored reference of a scene: the control (path
+tracing over all surfaces), the traced estimator through the cells, the light particles and their
+count by entry, the stored reference and the caustic's truth. It is the truth the new chain is held
+against. Nothing in `src/` or `include/` outside `earlier/` includes it, and no library of the new
+chain links it. What uses it, from outside `earlier/`:
 
 - the programs `reference_variants` and `ray_form_truth` (area `backend/carry`) and `fog_kind`
   (area `frontend/medium`), and the checks `carry`, `unified_kind` and `medium_room`: they take
-  their pictures and tallies from the earlier path tracer (`earlier/read/control.hpp`,
-  `world.hpp`, `estimator.hpp`) and from the stored reference of a scene
-  (`particles.hpp`, `reference_scene.hpp`, `reference_store.hpp`);
-- the check `polyhedra` (area `backend/interface`) links `bolt_earlier_read`;
-- the check `numerics` (`checks/core/`) names files of `earlier/` by path.
+  their pictures and tallies from the path tracer (`earlier/read/control.hpp`, `world.hpp`,
+  `estimator.hpp`) and from the stored reference of a scene (`particles.hpp`,
+  `reference_scene.hpp`, `reference_store.hpp`);
+- the check `numerics` (`checks/core/numerics.cpp`) names files of `earlier/` by path.
 
-The independent reference path tracer is `earlier/read` (`control`, `world`, `estimator`,
-`particles`, `reference_store`, `reference_scene`, `caustic` and what they need; the programs
-`render_reference`, `render_reference_caustic` and `reference_store`). The older chain proper
-(`earlier/field`, `earlier/solve`, `earlier/read/field_read`) is used by nothing but its own
-programs and checks.
+The folder is to be given a module of its own; the older chain beside it (a cell's field form, the
+two linear systems and the field read) has been removed from the tree.
 
 ### Folders
 
@@ -75,9 +72,7 @@ line says what the folder holds, from its headers.
 | `backend/read` | the read of the solved field to pixels: the reader, the camera as a pencil, the gather, the direct light by connection and by the lamps' maps, the reconstruction, the boundary rule between field and rays, the comparison of two pictures |
 | `backend/frame` | the back end's frame and its one entry: unified cells to the solved field, each other operation a stage once before or once after the loop; the registry of named products, the cost by stage, the deferred correction |
 | `backend/pencil` | a pencil of regular lines (the camera's, a light's) and its visibility map, by lines and by raster of the lent triangles, and the look-up in it |
-| `earlier/read` | the earlier chain's camera: the control (path tracing over all surfaces), the traced estimator through the cells, the field read, the light particles and the stored reference of a scene, the caustic's truth |
-| `earlier/field` | the earlier chain's field form of a cell (from its ray form) and the files of the field stage |
-| `earlier/solve` | the earlier chain's two linear systems and the ledger: the lamp end, the solve, its coarse level, what an entry cannot hold, the truth for the field |
+| `earlier/read` | the reference path tracer: the control (path tracing over all surfaces), the traced estimator through the cells, the light particles and their count by entry, the stored reference of a scene, the caustic's truth |
 | `apps/common` | what the programs share: the launcher (`--dtype`) and `read_setup.hpp` (the key table of the read programs) |
 
 A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
@@ -96,8 +91,8 @@ of areas in `CMakeLists.txt`.
 
 Every program is registered by `bolt_app` in its area's build list. A program is built for both
 real types (see Build and run) and writes under `cpp/out/`. The table is ordered by the chain:
-the base, the front end's kinds, the back end's stages, then the earlier chain. The last column
-marks the programs of the earlier chain (`earlier`) and those outside `earlier/` that use it
+the base, the front end's kinds, the back end's stages, then the reference path tracer. The last column
+marks the programs of `earlier/read` (`earlier`) and those outside `earlier/` that use it
 (`uses earlier`). The usage is the line the program prints when it is given the wrong arguments;
 `%s` is the program's name. The programs that take `key=value` pairs and name a "key table"
 share the keys of `apps/common/read_setup.hpp` (below).
@@ -129,15 +124,11 @@ share the keys of `apps/common/read_setup.hpp` (below).
 | `read_combine` | `backend/read` | the batches of a reference read made apart (`read_scene batch=B read=lines`) averaged into one reference with its standard error by pixel | `WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]` | |
 | `read_stats` | `backend/read` | the statistics of one configuration: R runs of `read_scene` with different `batch=` against the reference's batches, read by pixel | `WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]` | |
 | `read_table` | `backend/read` | error against cost beside path tracing: for a list of pictures with their cost files, the error against the reference split by scale | `WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...` | |
-| `field_build` | `earlier/field` | the field form of every cell of a scene | `SCENE n K l_p l_d` | earlier |
-| `solve_field` | `earlier/solve` | the lamp end by lines, then the solve of the earlier chain from a scene's field form, with the ledger | `SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d` | earlier |
-| `field_truth` | `earlier/solve` | the earlier chain's solution held against light particles entry by entry | `SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE [ref=FILE]` | earlier |
-| `render_field` | `earlier/solve` | the earlier chain's field read: the picture from the solved field | `SCENE WIDTH HEIGHT g e n K l_p l_d m q lamp_p lamp_d env_p env_d` | earlier |
 | `render_control` | `earlier/read` | the control: path tracing over one list of all surfaces | `[--numerics=FILE] [--progress=SECONDS] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1]` | earlier |
 | `render_traced` | `earlier/read` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
 | `control_segments` | `earlier/read` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
 | `stage_times` | `earlier/read` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
-| `render_reference` | `earlier/read` | the reference for the field read: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
+| `render_reference` | `earlier/read` | the reference picture: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
 | `render_reference_caustic` | `earlier/read` | the reference with the caustic's truth: the traced estimator without the family seen directly, plus that family by light tracing | `[--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES PARTICLES` | earlier |
 | `rough_entry_truth` | `earlier/read` | a third count of the flux by entry (the adjoint count, by the path tracer's own estimate) and the weights of the rough law's draw | `rough_entry_truth SCENE [key=value ...]` | earlier |
 | `reference_store` | `earlier/read` | makes the reference of a scene once: the cell-free particles' crossings of every region face, written to a store that the other programs read | `[--numerics=FILE] SCENE OUT [particles=N] [batches=B] [first=F]` | earlier |
@@ -157,9 +148,7 @@ program is built with its target, for example `cmake --build cpp/out/build --tar
 The programs are in the build folder, `cpp/out/build/`.
 
 Every program is built for both real types as `NAME.fp64` and `NAME.fp32`, and `NAME` is a
-launcher: `NAME --dtype=fp64|fp32 ...` (default `fp64`) runs the one asked for. The programs
-`solve_field`, `field_truth` and `render_field` (earlier chain) are built for `fp64` only; the
-launcher says so for `--dtype=fp32`. `--numerics=FILE` (the first argument of the program, after
+launcher: `NAME --dtype=fp64|fp32 ...` (default `fp64`) runs the one asked for. `--numerics=FILE` (the first argument of the program, after
 the launcher has taken `--dtype`) sets thresholds; `configs/numerics_fp32.txt` at the repository
 root is an example to start from in single precision.
 

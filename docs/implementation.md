@@ -2825,8 +2825,8 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   same stream (`check_reference_store`). A store is at most about 2 GB (a ruler reads it in
   seconds): the count of particles is the fewest of one million, what fits the bound at the
   crossings a particle a probe measures, and what fits twenty minutes of the cores, in 8
-  batches; the block header says it. The rulers that count cell-free particles (`ray_form_truth`,
-  `field_truth`) read the store and trace nothing; a ruler with no store says in one sentence
+  batches; the block header says it. The ruler that counts cell-free particles (`ray_form_truth`)
+  reads the store and traces nothing; a ruler with no store says in one sentence
   how to make it. The rulers that follow the cells' own ray form (`particle_tally`) do not
   read it: their classes (line-carried, or past a line of a cell's row) are the cells'.
 - **Lines for the table.** `G` is held against dense deterministic lines from each out-entry.

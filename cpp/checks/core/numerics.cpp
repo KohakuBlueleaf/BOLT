@@ -158,7 +158,6 @@ namespace {
         "src/scene",     "include/bolt/scene",     "src/frontend/triangles", "include/bolt/frontend/triangles",
         "src/backend/interface", "include/bolt/backend/interface", "src/backend/empty", "include/bolt/backend/empty",
         "src/backend/read",   "include/bolt/backend/read",
-        "src/earlier/field",     "include/bolt/earlier/field",
     };
     const char* FILES[] = {
         "src/geometry/region.cpp",
@@ -183,7 +182,6 @@ namespace {
         "apps/earlier/read/render_reference.cpp",
         "apps/backend/interface/interface_dump.cpp",
         "apps/backend/empty/empty_table.cpp",
-        "apps/backend/empty/scale_counts.cpp",
         "checks/common/configs.hpp",
         "checks/backend/empty/empty_table.cpp",
         "checks/geometry/geometry_polygons.cpp",
@@ -213,23 +211,9 @@ namespace {
         "apps/earlier/read/render_reference_caustic.cpp",
         "src/earlier/read/caustic.cpp",
         "include/bolt/earlier/read/caustic.hpp",
+        "src/earlier/read/entry_tally.cpp",
+        "include/bolt/earlier/read/entry_tally.hpp",
         "checks/core/numerics.cpp",
-        "src/earlier/read/field_read.cpp",
-        "include/bolt/earlier/read/field_read.hpp",
-        "src/earlier/solve/coarse.cpp",
-        "src/earlier/solve/truth.cpp",
-        "include/bolt/earlier/solve/coarse.hpp",
-        "include/bolt/earlier/solve/truth.hpp",
-        "apps/earlier/field/field_build.cpp",
-        "apps/earlier/solve/solve_field.cpp",
-        "apps/earlier/solve/field_truth.cpp",
-        "apps/earlier/solve/render_field.cpp",
-        "checks/earlier/field/field_form.cpp",
-        "checks/earlier/solve/field_solve.cpp",
-        "checks/earlier/solve/field_read.cpp",
-        "checks/earlier/solve/lamp_end.cpp",
-        "apps/render_unified.cpp",
-        "checks/readout.cpp",
     };
 
     // The text of a source file with its comments, strings and characters blanked.

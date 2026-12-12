@@ -20,10 +20,6 @@ set(BOLT_TYPES fp64 fp32)
 set(BOLT_REAL_fp64 double)
 set(BOLT_REAL_fp32 float)
 
-# The modules and programs whose fp32 variant waits for the solve's sources to be
-# converted to Real (lamp_end, solve, entry_errors still hold a double).
-set(BOLT_FP32_WAITS earlier/solve solve_field field_truth render_field)
-
 set(BOLT_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 include(cmake/bolt.cmake)
 
@@ -48,7 +44,7 @@ foreach(area
         backend/solve backend/lamp backend/read backend/frame   # the back end
         backend/pencil                            # a pencil of lines and its map
         backend                                   # the checks of the whole back end
-        earlier/field earlier/read earlier/solve) # the earlier chain, removed later
+        earlier/read)                             # the reference path tracer and its store
     if(EXISTS ${BOLT_ROOT}/src/${area}/CMakeLists.txt)
         include(src/${area}/CMakeLists.txt)
     endif()

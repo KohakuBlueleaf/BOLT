@@ -44,10 +44,9 @@ What the tree holds, as it stands:
 - The back end (`cpp/src/backend/`) has one folder a stage: interface, empty, assembly, carry,
   channels, solve, lamp, read, with the frame that runs them and the pencil of regular lines.
 - Both real types are built from the same source: every program is built for double precision
-  (`fp64`) and single precision (`fp32`), and the user picks one at start-up (three programs of
-  the earlier chain are built for `fp64` only).
-- The earlier chain (`cpp/src/earlier/`) is still in the tree: its path tracer is the reference
-  that several programs and checks hold the new chain against.
+  (`fp64`) and single precision (`fp32`), and the user picks one at start-up.
+- `cpp/src/earlier/` holds the reference path tracer and its stored reference of a scene: the
+  reference that several programs and checks hold the new chain against.
 
 ## Licence
 
