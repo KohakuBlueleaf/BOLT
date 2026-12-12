@@ -126,11 +126,21 @@ namespace bolt {
         bool private_blocks_by_law = false;
     };
 
+    // What making a part cost, for a cell that expresses its part by its own way (the cost
+    // table's builder row takes it): the lines it carried, the segments of their gaps, its other
+    // operations and the values it stored, each by a name that says its unit.
+    struct MadeCost {
+        long lines = 0, segments = 0;
+        std::vector<std::pair<std::string, long>> operations, stored;
+    };
+
     // The operator on the cell's entries: its private sets and its blocks (the least is
     // one block from the in-entries to the out-entries).
     struct FieldPart {
         std::vector<PrivateSet> sets;
         std::vector<Block> blocks;
+        // What making it cost (empty where the cell does not say).
+        MadeCost made;
         // Declared by a part made by a quadrature (empty: a closed form, or lines whose
         // sampling error `LegalOptions` states).
         std::optional<QuadratureMeasure> quadrature;

@@ -37,8 +37,10 @@ namespace bolt {
         // The answers the builder's lines asked of the ray parts, of them the events, and
         // the lines drawn at the events (misses only).
         long answers = 0, events = 0, line_draws = 0;
-        // Cells whose part `express` made.
+        // Cells whose part `express` made, and what the parts they made say it cost (the
+        // sum of their `made`, a name once).
         long expressed = 0;
+        MadeCost made;
         // The storage mode the cells' IN -> OUT blocks are held in.
         StorageMode mode;
     };

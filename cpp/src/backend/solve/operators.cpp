@@ -2,6 +2,7 @@
 
 #include "bolt/backend/solve/relation.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <map>
 #include <stdexcept>
@@ -142,6 +143,27 @@ namespace bolt {
             }
         }
 
+        // The cost an expressed part says into the sum: the counts added, a name once.
+        void add_made(MadeCost& sum, const MadeCost& one) {
+            sum.lines += one.lines;
+            sum.segments += one.segments;
+            const auto merge = [](std::vector<std::pair<std::string, long>>& to,
+                                  const std::vector<std::pair<std::string, long>>& from) {
+                for (const auto& [name, count] : from) {
+                    const auto at = std::find_if(to.begin(), to.end(), [&](const auto& e) {
+                        return e.first == name;
+                    });
+                    if (at == to.end()) {
+                        to.emplace_back(name, count);
+                    } else {
+                        at->second += count;
+                    }
+                }
+            };
+            merge(sum.operations, one.operations);
+            merge(sum.stored, one.stored);
+        }
+
         // What is done to a cell once its part is made: validated, kept as the cell's `field`,
         // converted to the storage mode (a part the builder's cache shares is converted once; a
         // part `express` made for its cell alone), and its source's field form expressed.
@@ -199,6 +221,7 @@ namespace bolt {
                 ops.parts[u] = std::make_shared<const FieldPart>(
                     cell.callbacks.express(entries));
                 ++ops.expressed;
+                add_made(ops.made, ops.parts[u]->made);
                 finish_cell(cell, u, entries, ops, converted, mode);
             } else if (cell.rays.present()) {
                 const long misses = cache.misses;

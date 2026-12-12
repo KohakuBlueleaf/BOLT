@@ -153,6 +153,16 @@ namespace bolt {
             row.events = ops.events;
             row.draws = ops.line_draws;
             row.stored = {{"cells' blocks", static_cast<OpCount>(stored_count(ops))}};
+            // The cells that expressed their part say what it cost them: their lines and
+            // segments, their other operations and the values they stored, each by its name.
+            row.lines += static_cast<OpCount>(ops.made.lines);
+            row.segments += static_cast<OpCount>(ops.made.segments);
+            for (const auto& [name, count] : ops.made.operations) {
+                row.geometric.push_back({name, static_cast<OpCount>(count)});
+            }
+            for (const auto& [name, count] : ops.made.stored) {
+                row.stored.push_back({name, static_cast<OpCount>(count)});
+            }
             row.seconds = seconds;
             row.note = std::string(ops.mode.format == BlockFormat::SPARSE ? "sparse"
                                    : ops.mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
