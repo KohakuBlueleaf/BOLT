@@ -585,6 +585,106 @@ namespace bolt {
             return -1;
         }
 
+        void PatchSet::neighbour_table(std::vector<Colour>* out) const {
+            out->assign(static_cast<std::size_t>(2 * AXES * leaving_count_), Colour{});
+            for (std::size_t k = 0; k < out->size(); k += 2) {
+                (*out)[k] = {-1.0, -1.0, 0.0};
+            }
+            const auto put = [&](int l, int axis, int side, int unknown, Real spacing) {
+                const std::size_t at = static_cast<std::size_t>(2 * (AXES * l + axis));
+                Colour& u = (*out)[at];
+                Colour& h = (*out)[at + 1];
+                (side < 0 ? u.x : u.y) = static_cast<Real>(unknown);
+                (side < 0 ? h.x : h.y) = spacing;
+            };
+            const Real inv = 1.0 / static_cast<Real>(K_);
+            for (int p = 0; p < count(); ++p) {
+                const Patch& P = patches_[static_cast<std::size_t>(p)];
+                // The spatial axes: a box's are the cell frame's, a patch's are its own tangents.
+                std::vector<Vec3> axis;
+                if (P.box) {
+                    axis = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+                } else {
+                    axis = {P.frame.t1, P.frame.t2};
+                }
+                // By axis and side: the nearest neighbour whose centroid lies on that side along
+                // the axis, the axis being the one its offset is largest along; its spacing.
+                std::vector<std::array<int, 2>> best(axis.size(), {-1, -1});
+                std::vector<std::array<Real, 2>> spacing(axis.size(), {0.0, 0.0});
+                std::vector<std::array<Real, 2>> nearest(axis.size(), {0.0, 0.0});
+                for (const int r : P.neighbours) {
+                    if (r == p) {
+                        continue;
+                    }
+                    const Vec3 d = patches_[static_cast<std::size_t>(r)].centroid - P.centroid;
+                    std::size_t a = 0;
+                    for (std::size_t b = 1; b < axis.size(); ++b) {
+                        if (std::abs(dot(d, axis[b])) > std::abs(dot(d, axis[a]))) {
+                            a = b;
+                        }
+                    }
+                    const Real along = dot(d, axis[a]);
+                    if (along == 0.0) {
+                        continue;
+                    }
+                    const int side = along < 0.0 ? 0 : 1;
+                    const Real dist = length(d);
+                    if (best[a][static_cast<std::size_t>(side)] < 0 ||
+                        dist < nearest[a][static_cast<std::size_t>(side)]) {
+                        best[a][static_cast<std::size_t>(side)] = r;
+                        nearest[a][static_cast<std::size_t>(side)] = dist;
+                        spacing[a][static_cast<std::size_t>(side)] = std::abs(along);
+                    }
+                }
+                const int states = P.uniform ? 1 : (P.box ? 2 * K_ * K_ : K_ * K_);
+                for (int s = 0; s < states; ++s) {
+                    const int l = leaving_first_[static_cast<std::size_t>(p)] + s;
+                    // The direction this unknown is of (a uniform side: the normal).
+                    Vec3 toward = P.box ? Vec3{0.0, 0.0, 1.0} : P.frame.m;
+                    if (!P.uniform) {
+                        const int local = s % (K_ * K_);
+                        const Vec2 centre{Real((static_cast<Real>(local % K_) + 0.5) * inv),
+                                          Real((static_cast<Real>(local / K_) + 0.5) * inv)};
+                        const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+                        const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
+                        toward = square_direction(P.box ? (s < K_ * K_ ? up : down) : P.frame, centre);
+                    }
+                    for (std::size_t a = 0; a < axis.size(); ++a) {
+                        for (int side = 0; side < 2; ++side) {
+                            const int r = best[a][static_cast<std::size_t>(side)];
+                            if (r < 0) {
+                                continue;
+                            }
+                            const int q = patches_[static_cast<std::size_t>(r)].uniform
+                                              ? leaving_first_[static_cast<std::size_t>(r)]
+                                              : leaving_state(r, toward);
+                            if (q >= 0) {
+                                put(l, static_cast<int>(a), side == 0 ? -1 : 1, q,
+                                    spacing[a][static_cast<std::size_t>(side)]);
+                            }
+                        }
+                    }
+                    if (!P.uniform) {
+                        const int local = s % (K_ * K_), iu = local % K_, iv = local / K_;
+                        const int base = s - local;
+                        const int first = leaving_first_[static_cast<std::size_t>(p)] + base;
+                        if (iu > 0) {
+                            put(l, 3, -1, first + local - 1, inv);
+                        }
+                        if (iu + 1 < K_) {
+                            put(l, 3, 1, first + local + 1, inv);
+                        }
+                        if (iv > 0) {
+                            put(l, 4, -1, first + local - K_, inv);
+                        }
+                        if (iv + 1 < K_) {
+                            put(l, 4, 1, first + local + K_, inv);
+                        }
+                    }
+                }
+            }
+        }
+
         void PatchSet::reconstruction(int p, Vec3 point,
                                       std::vector<std::pair<int, Real>>* out) const {
             out->clear();

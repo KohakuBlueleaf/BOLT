@@ -15,8 +15,11 @@ namespace bolt {
 
         }  // namespace
 
-        LawSplit split_law(const RayPart& rays, const Handle& handle, int lines) {
+        LawSplit split_law(const RayPart& rays, const Handle& handle, int lines, long* drawn) {
             LawSplit split;
+            if (drawn != nullptr) {
+                *drawn += 2 * static_cast<long>(lines);
+            }
             for (int i = 0; i < lines; ++i) {
                 const LineDraw a = rays.line(handle, i, {0.3, 0.7});
                 const LineDraw b = rays.line(handle, i, {0.8, 0.2});
@@ -31,9 +34,14 @@ namespace bolt {
             return split;
         }
 
-        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice) {
-            const LawSplit split = split_law(rays, handle, lines);
+        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
+                         long* drawn) {
+            const LawSplit split = split_law(rays, handle, lines, drawn);
             Response r;
+            if (drawn != nullptr) {
+                *drawn += static_cast<long>(split.branches.size()) +
+                          static_cast<long>(split.density.size()) * lattice * lattice;
+            }
             for (const int i : split.branches) {
                 const LineDraw d = rays.line(handle, i, {0.5, 0.5});
                 if (positive(d.weight)) {

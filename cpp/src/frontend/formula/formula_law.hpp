@@ -26,8 +26,10 @@ namespace bolt {
             std::vector<int> branches, density;
         };
 
-        // The split of the event with `lines` ray lines.
-        LawSplit split_law(const RayPart& rays, const Handle& handle, int lines);
+        // The split of the event with `lines` ray lines. `drawn`, when given, takes the number
+        // of the law's lines drawn (calls of the ray part's `line`) added to it.
+        LawSplit split_law(const RayPart& rays, const Handle& handle, int lines,
+                           long* drawn = nullptr);
 
         // The response toward the leaving directions: the branches (each once) and the density
         // part's regular lattice of the law's numbers, lattice x lattice draws, each weighed by
@@ -36,7 +38,8 @@ namespace bolt {
         struct Response {
             std::vector<LawLine> branches, density;
         };
-        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice);
+        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
+                         long* drawn = nullptr);
 
     }  // namespace detail
 

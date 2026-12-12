@@ -68,7 +68,7 @@ namespace bolt {
                              const Medium* medium = nullptr);
 
     // What the formula cells have computed so far in this process (the cost table's builder row
-    // counts the line-built kind only): their regular lines (each carried through the whole cell:
+    // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried through the whole cell:
     // its crossings of the content), the segments (gaps in free space) they made, the lines'
     // ends that no state holds, the tables' non-zeros, the values stored, the seconds the cells
     // took, and the largest and the summed relative difference of the quadrature's measure

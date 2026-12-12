@@ -148,6 +148,16 @@ namespace bolt {
             // the point to the patch's centroid, normalised.
             void reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
 
+            // The named product `neighbours` (docs/implementation.md 5.5): by leaving unknown and
+            // axis, the unknown before and the unknown after along the axis and the spacing of
+            // each, for the read's use of (CURV). AXES slots a unknown: 0, 1 the surface's two
+            // axes (a box: the cell frame's x, y), 2 a box's z (a patch: none), 3, 4 the two
+            // axes of the direction square (a side or box of squares only). The entry of unknown
+            // l and axis a is at 2 (AXES l + a): {before, after, 0}, then {spacing before,
+            // spacing after, 0} at the next place; a missing unknown is -1 with spacing 0.
+            static constexpr int AXES = 5;
+            void neighbour_table(std::vector<Colour>* out) const;
+
         private:
             int state_of(int p, Vec3 away, const std::vector<int>& first) const;
             int K_ = 1;

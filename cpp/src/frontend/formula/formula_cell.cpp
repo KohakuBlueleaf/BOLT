@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <span>
 #include <stdexcept>
@@ -14,7 +16,9 @@
 #include "formula_phase.hpp"
 #include "formula_tau.hpp"
 #include "formula_geometry.hpp"
+#include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/material/medium.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/unified/locate.hpp"
 
@@ -54,6 +58,16 @@ namespace bolt {
                 const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
                                                             *entries, counts);
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
+                // What making it cost, for the cost table's builder row: the tables' lines and
+                // their segments, the crossings of the content, the law's lines and the values of
+                // B formed; the arrival tables are what the cell keeps beside its blocks.
+                MadeCost& cost = made->part.made;
+                cost.lines = tau.lines;
+                cost.segments = tau.segments;
+                cost.operations = {{"formula: lines' crossings of the content", tau.crossings},
+                                   {"formula: law lines drawn", tau.law_draws},
+                                   {"formula: B values formed", made->matrix}};
+                cost.stored = {{"formula: arrival tables S_x, S_z", made->sx + made->sz}};
                 patches = set;
                 locator = std::make_shared<const EntryLocator>(lines.geometry, *entries);
                 const double seconds =
@@ -93,29 +107,75 @@ namespace bolt {
 
     namespace {
 
-        // The kind keeps the number of ray lines an event had in the top bits of the handle's
-        // first word (the triangle kind reads only its low 34 bits), so that `line` can tell the
-        // event's branches from its density part without asking the material.
-        constexpr int LINES_SHIFT = 58, DEPTH_SHIFT = 34;
-        // The optical depth the event's line travelled in the medium, as a 24 bit fixed point of
-        // 2^-18 (the depth 64 at most), kept beside the line count.
-        constexpr Real DEPTH_UNIT = 262144.0;
-        constexpr std::uint64_t DEPTH_MASK = (std::uint64_t(1) << 24) - 1;
+        // A collision in the medium is an event whose handle holds the point (three words) and
+        // the direction of the line that met it (the octahedral map of the sphere, each
+        // coordinate on 31 bits, in the fourth word).
+        constexpr Real OCTA_SCALE = 2147483647.0;
+        constexpr std::uint64_t OCTA_MASK = 0x7fffffffULL;
 
-        std::uint64_t tag_event(std::uint64_t word, int lines, Real depth) {
-            const std::uint64_t q = static_cast<std::uint64_t>(
-                std::min<Real>(std::max<Real>(depth, 0.0) * DEPTH_UNIT, static_cast<Real>(DEPTH_MASK)));
-            return word | (q << DEPTH_SHIFT) | ((static_cast<std::uint64_t>(lines) + 1) << LINES_SHIFT);
+        Real sign_of(Real v) {
+            return v >= 0.0 ? 1.0 : -1.0;
         }
 
-        // The event's ray lines, or -1 for a handle that was not tagged.
-        int tagged_lines(const Handle& h) {
-            return static_cast<int>(h.word[0] >> LINES_SHIFT) - 1;
+        std::uint64_t bits_of(Real r) {
+            std::uint64_t w = 0;
+            std::memcpy(&w, &r, sizeof(Real));
+            return w;
         }
 
-        // The transmittance of the depth the event's line travelled.
-        Real tagged_through(const Handle& h) {
-            return std::exp(-static_cast<Real>((h.word[0] >> DEPTH_SHIFT) & DEPTH_MASK) / DEPTH_UNIT);
+        Real real_of(std::uint64_t w) {
+            Real r = 0.0;
+            std::memcpy(&r, &w, sizeof(Real));
+            return r;
+        }
+
+        Handle collision_handle(Vec3 point, Vec3 along) {
+            Handle h;
+            h.collision = true;
+            const Real l1 = std::abs(along.x) + std::abs(along.y) + std::abs(along.z);
+            Real u = along.x / l1, v = along.y / l1;
+            if (along.z < 0.0) {
+                const Real ou = u;
+                u = (1.0 - std::abs(v)) * sign_of(ou);
+                v = (1.0 - std::abs(ou)) * sign_of(v);
+            }
+            const auto q = [](Real c) {
+                return static_cast<std::uint64_t>(std::llround((c * 0.5 + 0.5) * OCTA_SCALE));
+            };
+            h.word[0] = bits_of(point.x);
+            h.word[1] = bits_of(point.y);
+            h.word[2] = bits_of(point.z);
+            h.word[3] = (q(v) << 31) | q(u);
+            return h;
+        }
+
+        Vec3 collision_point(const Handle& h) {
+            return {real_of(h.word[0]), real_of(h.word[1]), real_of(h.word[2])};
+        }
+
+        Vec3 collision_along(const Handle& h) {
+            const auto d = [](std::uint64_t q) {
+                return (static_cast<Real>(q) / OCTA_SCALE - 0.5) * 2.0;
+            };
+            Real u = d(h.word[3] & OCTA_MASK), v = d((h.word[3] >> 31) & OCTA_MASK);
+            const Real z = 1.0 - std::abs(u) - std::abs(v);
+            if (z < 0.0) {
+                const Real ou = u;
+                u = (1.0 - std::abs(v)) * sign_of(ou);
+                v = (1.0 - std::abs(ou)) * sign_of(v);
+            }
+            return normalize({u, v, z});
+        }
+
+        // The key of a line's free flight: the line's own key with its start and direction (a
+        // probe that gives several lines one key still draws a flight for each).
+        std::uint64_t flight_key(const Line& line, Vec3 origin) {
+            std::uint64_t h = mix64(line.key);
+            for (const Real r : {origin.x, origin.y, origin.z, line.direction.x, line.direction.y,
+                                 line.direction.z}) {
+                h = mix64(h ^ bits_of(r));
+            }
+            return h;
         }
 
         // The length of the segment inside the region (a convex polyhedron of the geometry's faces).
@@ -189,7 +249,7 @@ namespace bolt {
         arrival.when = CallbackWhen::AFTER_SOLVE;
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
                          CallbackTakes::RIGHT_HAND_SIDES};
-        arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given"};
+        arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given", "neighbours"};
         arrival.run = [state](CellVectors& v) {
             if (!state->made || !state->patches) {
                 throw std::logic_error("formula cell: the arrival before its operator");
@@ -222,6 +282,9 @@ namespace bolt {
                                    rho.z > 0.0 ? inv_area * b.z / rho.z : Real(0.0)}
                           : Colour{};
             }
+            std::vector<Colour> neighbours;
+            state->patches->neighbour_table(&neighbours);
+            (*v.products)["neighbours"] = std::move(neighbours);
             (*v.products)["arrival_field"] = std::move(field);
             (*v.products)["arrival_lines"] = std::move(by_lines);
             (*v.products)["arrival_lines_given"] = std::move(given_lines);
@@ -241,7 +304,7 @@ namespace bolt {
         // arriving state) where the side has one state, so the same row read on it is the
         // deposit form; a side of squares has none (`arrival_lines_given`).
         const RayPart base = cell.rays;
-        cell.rays.answer = [state, base](const Line& line, Receiver& row) {
+        const auto inner = [state, base](const Line& line, Receiver& row) {
             Answer a = base.answer(line, row);
             if (!state->patches) {
                 return a;
@@ -253,8 +316,9 @@ namespace bolt {
             // The medium (9.5): along the line from its start to its end (the surface it meets,
             // the face it leaves by) the collided part is written in the field at once, as a row
             // on the boxes it crosses (the expectation of the collision: no draw, no walk), and
-            // the uncollided part goes on with the weight e^(-sigma_t L).
-            Real depth = 0.0, through = 1.0;
+            // the surface's row at its end carries the weight e^(-sigma_t L) (the expectation of
+            // the line's passage); the lines themselves are drawn by `answer` below.
+            Real through = 1.0;
             const Real sigma = patches.sigma();
             if (sigma > 0.0) {
                 const Vec3 start =
@@ -262,8 +326,7 @@ namespace bolt {
                         ? st.lines.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
                         : line.origin;
                 const Real length = std::max<Real>(a.distance, 0.0);
-                depth = sigma * length;
-                through = std::exp(-depth);
+                through = std::exp(-sigma * length);
                 std::vector<detail::PatchSet::BoxPiece> boxes;
                 patches.segment_boxes(start, line.direction, length, &boxes);
                 const Colour albedo = patches.medium_albedo();
@@ -309,17 +372,11 @@ namespace bolt {
                         }
                     }
                 }
-                if (a.kind == Answer::Kind::PASS) {
-                    a.weight = through * a.weight;
-                }
             }
             if (a.kind != Answer::Kind::EVENT) {
                 return a;
             }
             const Colour carried = through * line.weight;
-            if (a.value) {
-                a.value = through * *a.value;
-            }
             const int piece = static_cast<int>(a.visibility.key);
             const Piece& pc = st.pieces[static_cast<std::size_t>(piece)];
             int entry_piece = -1;
@@ -332,7 +389,7 @@ namespace bolt {
             const int side = a.visibility.side;
             const int p = patches.find(piece, side, a.point, entry_piece);
             const int n = a.lines;
-            a.handle.word[0] = tag_event(a.handle.word[0], n, depth);
+            a.handle.lines = n;
             if (p < 0) {
                 return a;
             }
@@ -384,27 +441,70 @@ namespace bolt {
             }
             return a;
         };
+        // The lines of the medium's collisions (9.5, the line form of the collided part): a line
+        // that flies in the medium collides where its free flight, drawn for the line's own key
+        // with the exact density sigma_t e^(-sigma_t t), ends before the line's first meeting;
+        // the collision is then the line's event (a handle that holds the point and the
+        // direction), with the one line the phase function draws (weight: the albedo). A line
+        // that meets its surface or leaves first goes on with the weight it had (the weights
+        // of a line drawn this way are in expectation the collided part and e^(-sigma_t L)
+        // of (VOL); the rows above are those expectations, written in either case).
+        const Real sigma_medium = medium != nullptr ? medium->extinction : 0.0;
+        cell.rays.answer = [state, inner, sigma_medium](const Line& given, Receiver& row) {
+            Line line = given;
+            if (line.start == Line::Start::LEAVE && line.handle.collision) {
+                line.start = Line::Start::INSIDE;
+            }
+            Answer a = inner(line, row);
+            if (!(sigma_medium > 0.0) || !state->patches) {
+                return a;
+            }
+            const Vec3 start =
+                line.start == Line::Start::ENTER
+                    ? state->lines.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
+                    : line.origin;
+            const Real flight = flight_distance(
+                keyed_uniform(flight_key(line, start), 0, 0, PURPOSE_FLIGHT), sigma_medium);
+            if (!(flight < a.distance)) {
+                return a;
+            }
+            Answer c;
+            c.kind = Answer::Kind::EVENT;
+            c.distance = flight;
+            c.point = start + flight * line.direction;
+            c.handle = collision_handle(c.point, line.direction);
+            c.lines = 0;
+            c.visibility = {c.point, {}, {}, 1, 0};
+            return c;
+        };
         // The i-th line: a branch of the response as the kind gives it; the line after them draws
         // the density part, one of its lines by the first number (each of the nd lines with
-        // weight nd times its own).
-        cell.rays.line = [base](const Handle& h, int i, Vec2 u) {
-            const int n = tagged_lines(h);
+        // weight nd times its own). A collision's line is the phase function's draw.
+        const Colour albedo = medium != nullptr ? medium->albedo : Colour{};
+        const Real phase_g = medium != nullptr ? medium->g : 0.0;
+        cell.rays.line = [base, albedo, phase_g](const Handle& h, int i, Vec2 u) {
+            if (h.collision) {
+                const Vec3 along = collision_along(h);
+                LineDraw d;
+                d.origin = collision_point(h);
+                d.direction = phase_direction(along, phase_g, u);
+                d.weight = albedo;
+                d.density = phase(dot(d.direction, along), phase_g);
+                return d;
+            }
+            const int n = h.lines;
             if (n < 0) {
                 return base.line(h, i, u);
             }
-            // The weight of what the event's line carried in the medium before it met the surface.
-            const Real through = tagged_through(h);
             const detail::LawSplit split = detail::split_law(base, h, n);
             if (i < static_cast<int>(split.branches.size())) {
-                LineDraw d = base.line(h, split.branches[static_cast<std::size_t>(i)], u);
-                d.weight = through * d.weight;
-                return d;
+                return base.line(h, split.branches[static_cast<std::size_t>(i)], u);
             }
             const int nd = static_cast<int>(split.density.size());
             const Real x = u.x * nd;
             const int t = std::min(nd - 1, static_cast<int>(x));
             LineDraw d = base.line(h, split.density[static_cast<std::size_t>(t)], {x - t, u.y});
-            d.weight = (through * static_cast<Real>(nd)) * d.weight;
+            d.weight = static_cast<Real>(nd) * d.weight;
             return d;
         };
 
@@ -418,6 +518,33 @@ namespace bolt {
                 const Colour surfaces = plain.transmit(segment);
                 const Real t = std::exp(-sigma * chord_inside(state->lines.geometry, segment));
                 return t * surfaces;
+            };
+            // The response of a collision toward a direction or a point: the phase function times
+            // the albedo (the kernel of the event a collision is).
+            const Colour rho = medium->albedo;
+            const Real g = medium->g;
+            cell.rays.kernel = [state, plain, rho, g](const Handle& h, const Toward& to) {
+                if (!h.collision) {
+                    return plain.kernel(h, to);
+                }
+                const Vec3 along = collision_along(h), point = collision_point(h);
+                const Vec3 w = to.is_point ? normalize(to.where - point) : to.where;
+                const Real p = phase(dot(along, w), g);
+                KernelValue k;
+                k.value = p * rho;
+                k.density = p;
+                k.leaving.origin = point;
+                k.leaving.direction = w;
+                if (to.is_point) {
+                    k.leaving.length = length(to.where - point);
+                }
+                RayExit exit;
+                if (ray_exit(state->lines.geometry, point, w, exit) &&
+                    !(k.leaving.length < exit.distance)) {
+                    k.leaving.face = exit.face;
+                    k.leaving.st = exit.st;
+                }
+                return k;
             };
             cell.abilities.flags &= ~(1u << static_cast<unsigned>(Ability::PASSES_UNCHANGED));
         }

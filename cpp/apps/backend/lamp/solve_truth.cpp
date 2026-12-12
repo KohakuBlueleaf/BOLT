@@ -614,8 +614,8 @@ int main(int argc, char** argv) {
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
     print_cost_table(stdout, frame);
     {
-        // The formula kind's own ledger (the cost table's builder row counts the line-built kind
-        // only).
+        // The formula kind's own ledger (the cost table's builder row has its lines, segments and
+        // the counts the part says; the ledger adds the tables' sizes and the measure's gap).
         const FormulaLedger fl = formula_ledger();
         std::printf("formula cells: %ld cells, %ld private unknowns (patch sides, %ld fragments); regular lines %ld "
                     "(crossings of the content %ld; segments %ld; ends no state holds %ld; draws 0); tables' non-zeros "

@@ -87,7 +87,8 @@ namespace bolt {
                 std::vector<Real> arrived, arrived_x;
                 std::vector<Colour> albedo;
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
-                long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0;
+                long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
+                     law_draws = 0;
             };
 
             struct Discard : Receiver {
@@ -315,7 +316,7 @@ namespace bolt {
                 } else if (!event_at(piece, point, 0.5 * (other + point), travel, entering, &ans)) {
                     return;
                 }
-                const Response r = respond(lines.rays, ans.handle, ans.lines, counts.l_u);
+                const Response r = respond(lines.rays, ans.handle, ans.lines, counts.l_u, &c.law_draws);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
                 for (const std::vector<LawLine>* set : {&r.branches, &r.density}) {
                     const bool density = set == &r.density;
@@ -548,6 +549,7 @@ namespace bolt {
                 tau.unplaced += c.unplaced;
                 tau.arrivals += c.arrivals;
                 tau.law_lost += c.law_lost;
+                tau.law_draws += c.law_draws;
                 all.insert(all.end(), c.triples.begin(), c.triples.end());
                 for (const auto& [source, w] : c.sinks) {
                     sink[static_cast<std::size_t>(source)] += w;

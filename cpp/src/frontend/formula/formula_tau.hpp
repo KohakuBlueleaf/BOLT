@@ -59,7 +59,9 @@ namespace bolt {
             // The ledger: lines made, their crossings of the content, the segments added, the
             // ends no state holds (booked to the sink), the arrivals the law was asked about,
             // and the law's leaving lines whose direction no square of the patch holds.
-            long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0;
+            // `law_draws`: the lines the law was asked to draw (its calls of `line`).
+            long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
+                 law_draws = 0;
         };
 
         // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`
