@@ -53,7 +53,7 @@ def main():
         if not np.isfinite(pic).all():
             print('%-16s NOT FINITE (%.1f %% of the values): no picture written' % (name, 100 * (~np.isfinite(pic)).mean()))
             continue
-        ref, _, _ = P.reference(a.reference, name)
+        ref = P.reference(a.reference, name)[0]
         k = exposure(ref if ref is not None else pic)
         Image.fromarray(tone(pic, k)).save(os.path.join(a.out, name + '.jpg'), quality=a.quality)
         line = '%-16s %dx%d exposure %.4g (%s)' % (name, pic.shape[1], pic.shape[0], k,

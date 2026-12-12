@@ -28,7 +28,10 @@ number of the code is a `Real` of that type (`cpp/include/bolt/core/real.hpp`).
 Every threshold that exists because of rounding or truncation is a named member of the numerics table
 (`cpp/include/bolt/core/numerics.hpp`) with one written default under each type. A program takes
 `--numerics=FILE` as its first argument (after the launcher has taken `--dtype`): a file of lines
-`name = value`. `../configs/numerics_fp32.txt` is an example to start from in single precision. A
+`name = value`. `../configs/numerics_fp32.txt` is an example to start from in single precision, and in practice
+the file to use: with the written defaults `read_scene --dtype=fp32` refused every scene it was tried on (`room`,
+`box`, `small_lamp`, `blog_mirror`, `toy_uniform`: the scene's ownership check refuses at single precision), and with
+`--dtype=fp32 --numerics=../configs/numerics_fp32.txt` `room` and `small_lamp` ran. A
 picture's `.numerics` file records the type and the thresholds in force, in the same format.
 
 ## The programs one runs first

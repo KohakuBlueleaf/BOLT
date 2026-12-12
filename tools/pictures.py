@@ -7,10 +7,15 @@ A RUN FOLDER holds one folder a picture, as tools/render_gallery.sh writes it:
 A tag (read_scene's key `tag=T`) is part of the file name: `<stem>_lookup_map_T.npy`; pass it as `--tag T`.
 
 A REFERENCE FOLDER holds one folder a picture and a size, as the reference store does:
-    REF/<name>_<W>x<H>/<name>_ref.npy          the reference picture (batches combined by read_combine)
-    REF/<name>_<W>x<H>/<name>_ref_error.npy    its standard error per pixel
-    REF/<name>_<W>x<H>/<name>_lines_b*_cost.txt  the cost files of single batches of the reference run
-A picture with no reference there has no reference: its columns are left empty, never filled.
+    REF/<name>_<W>x<H>/<name>_ref2.npy   the reference picture of the cell-free path tracer (batches added by
+                                         read_combine), with <name>_ref2_error.npy, its standard error per pixel
+    REF/<name>_<W>x<H>/<name>_ref.npy    an older reference, with <name>_ref_error.npy
+Where both exist `_ref2` is taken (the newer, the cell-free path tracer's); the tools say which they took. A
+picture with no reference there has no reference: its columns are left empty, never filled.
+
+A SEGMENTS FOLDER holds one text file a picture, <name>.txt, the output of `control_segments SCENE W H 1` (made
+by tools/reference_segments.sh): its line "a pixel N segments (M of them shadow rays)" is the segments a pixel of
+the reference path tracer at one sample.
 
 Every path is an argument; nothing here names a path of its own.
 """
@@ -68,40 +73,36 @@ def cost_of(picture_path):
 
 
 def reference(ref_folder, name):
-    """(picture, error, folder) of the reference of `name`, the largest size there is, or (None, None, None).
-    The two dining cameras share one scene: `dining_overview` and `dining_close` look for `dining`."""
+    """(picture, error, folder, file name) of the reference of `name`, or four None.
+    `_ref2` before `_ref`, and within a kind the largest size. The two dining cameras share one scene:
+    `dining_overview` and `dining_close` look for `dining`."""
     if not ref_folder:
-        return None, None, None
-    for scene in (name, name.split('_')[0]):
-        sizes = []
-        for d in glob.glob(os.path.join(ref_folder, scene + '_*x*')):
-            m = re.fullmatch(re.escape(scene) + r'_(\d+)x(\d+)', os.path.basename(d))
-            if m:
-                sizes.append((int(m.group(1)), d))
-        for _, d in sorted(sizes, reverse=True):
-            p = os.path.join(d, scene + '_ref.npy')
-            if os.path.exists(p):
-                e = os.path.join(d, scene + '_ref_error.npy')
-                return load(p), (load(e) if os.path.exists(e) else None), d
-    return None, None, None
+        return None, None, None, None
+    for suffix in ('_ref2', '_ref'):
+        for scene in (name, name.split('_')[0]):
+            sizes = []
+            for d in glob.glob(os.path.join(ref_folder, scene + '_*x*')):
+                m = re.fullmatch(re.escape(scene) + r'_(\d+)x(\d+)', os.path.basename(d))
+                if m:
+                    sizes.append((int(m.group(1)), d))
+            for _, d in sorted(sizes, reverse=True):
+                p = os.path.join(d, scene + suffix + '.npy')
+                if os.path.exists(p):
+                    e = os.path.join(d, scene + suffix + '_error.npy')
+                    return load(p), (load(e) if os.path.exists(e) else None), d, os.path.basename(p)
+    return None, None, None, None
 
 
-def reference_segments(folder, scene):
-    """The segments a pixel of one batch of the reference run (its cost file's segments_read over its pixels)."""
-    files = sorted(glob.glob(os.path.join(folder, scene + '_lines_b*_cost.txt')))
-    if not files:
+def segments_of(segments_folder, name):
+    """The reference path tracer's segments a pixel at one sample, from the file <name>.txt of control_segments's
+    output, or None."""
+    if not segments_folder:
         return None
-    values = []
-    for f in files:
-        c = {}
-        for line in open(f):
-            k, _, v = line.partition(' ')
-            c[k] = v.strip()
-        pic = f[:-len('_cost.txt')] + '.npy'
-        if os.path.exists(pic):
-            h, w = np.load(pic, mmap_mode='r').shape[:2]
-            values.append(float(c['segments_read']) / (w * h))
-    return float(np.mean(values)) if values else None
+    f = os.path.join(segments_folder, name + '.txt')
+    if not os.path.exists(f):
+        return None
+    m = re.search(r'a pixel ([0-9.]+) segments', open(f).read())
+    return float(m.group(1)) if m else None
 
 
 def resize(a, w, h):

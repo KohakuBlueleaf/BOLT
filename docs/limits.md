@@ -34,6 +34,10 @@ material on a primitive without texture coordinates, a file with no regions file
 ## The implementation
 
 - **CPU only.** The C++ has no GPU code; the renderer for GPUs is a separate repository.
+- **Single precision.** `--dtype=fp32` needs the example numerics file (`../configs/numerics_fp32.txt`); with the
+  written defaults the scenes tried (`room`, `box`, `small_lamp`, `blog_mirror`, `toy_uniform`) were refused by the
+  scene's ownership check. The thresholds of a type are one written default each; the example file is the
+  single-precision set that ran.
 - **Speed.** Every stage has one realisation, the plainest that is exact or converges to the exact value;
   speed is whatever that costs. The first version is judged by its pictures and counts (`results.md`), not by
   time.

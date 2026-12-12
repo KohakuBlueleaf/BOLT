@@ -124,9 +124,9 @@ share the keys of `apps/common/read_keys.hpp` (below).
 | `read_combine` | `backend/read` | the batches of a reference read made apart (`read_scene batch=B read=lines`) averaged into one reference with its standard error by pixel | `WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]` | |
 | `read_stats` | `backend/read` | the statistics of one configuration: R runs of `read_scene` with different `batch=` against the reference's batches, read by pixel | `WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]` | |
 | `read_table` | `backend/read` | error against cost beside path tracing: for a list of pictures with their cost files, the error against the reference split by scale | `WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...` | |
-| `render_control` | `earlier/read` | the control: path tracing over one list of all surfaces | `[--numerics=FILE] [--progress=SECONDS] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1]` | earlier |
+| `render_control` | `earlier/read` | the control: path tracing over one list of all surfaces; SCENE is any name or a glTF path, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera, and `--batch=BASE --first-sample=N` writes a batch (`BASE.npy`, `BASE_sumsq.npy`, `BASE_samples.txt`) that `read_combine` adds up with the others into a reference | `[--numerics=FILE] [--progress=SECONDS] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1]` | earlier |
 | `render_traced` | `earlier/read` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
-| `control_segments` | `earlier/read` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
+| `control_segments` | `earlier/read` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line; takes `cam=` as `render_control` does | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
 | `stage_times` | `earlier/read` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
 | `render_reference` | `earlier/read` | the reference picture: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
 | `render_reference_caustic` | `earlier/read` | the reference with the caustic's truth: the traced estimator without the family seen directly, plus that family by light tracing | `[--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES PARTICLES` | earlier |
@@ -198,72 +198,73 @@ only PNG writer (`src/scene/png_write.cpp`) is used by the scene kit to make tex
 with NumPy.
 
 **The keys of `read_scene` (`read_bench` shares them).** The table is the one in
-`apps/common/read_keys.hpp` (`key_table`), as it stands there: the parser, the refusal of an
-unknown key, the usage and the keys printed on the `SUMMARY` line all read it. The type is `i`
-integer, `r` real, `w` word; the default is the text the parser takes when the key is not given.
+`apps/common/read_keys.hpp` (`key_table`), as it stands there (the table below is written by `tools/key_table.py` from `read_scene`'s own usage text): the parser, the refusal of an
+unknown key, the usage and the keys printed on the `SUMMARY` line all read it. The default is the text the parser takes when the key is not given.
 An unknown key, an integer key that is not an integer, a word that is not one of its choices and a
 key with no effect in the chosen read (`read=lines` or `read=lookup`) are refused.
 
-| key | type | default | meaning |
-| --- | --- | --- | --- |
-| `out` | w | `cpp/out` (the build's `out/` folder) | where the files go |
-| `tag` | w | (empty) | added to the file names |
-| `read` | w | `lookup` | lookup \| lines: the read |
-| `arrival` | w | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
-| `push` | i | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
-| `gather` | w | `raster` | raster \| lines (this default, raster, is the programs' own; ReadOptions' own is lines, the reference): how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference) |
-| `gform` | w | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
-| `gdetect` | w | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
-| `gm` | i | `2` | the form lines: gm x gm regular lines inside a cut node |
-| `dform` | w | `ramp` | point \| ramp \| share \| march \| lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup) |
-| `dm` | i | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
-| `gk` | i | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
-| `gr` | i | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
-| `nodes` | i | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
-| `patch` | i | `16` | the split of a visible patch's per-patch list |
-| `edge` | i | `1` | 0 \| 1: the reader's edge handling of the patches |
-| `recon` | i | `1` | the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison) |
-| `lat` | i | `1` | lines a pixel side: N x N regular lines a pixel (read=lookup) |
-| `reps` | i | `4` | repetitions of the parts made by lines with a random number (read=lookup) |
-| `cammap` | w | `raster` | raster \| lines: the realisation of the camera's map (read=lookup) |
-| `arrangement` | i | `0` | 1: SCENE is a hand-written arrangement (room_product, room_field_only, ...) |
-| `compare` | i | `0` | 1: also the camera's map by lines and the identity against it (read=lookup) |
-| `e` | r | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
-| `g` | i | `4` | the lines read's lattice at an event |
-| `gd` | i | `4` | the lattice of points a source |
-| `samples` | i | `16` | samples a pixel (read=lines) |
-| `kind` | w | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |
-| `share` | w | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |
-| `batch` | i | `0` | the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines) |
-| `ref` | w | (empty) | a reference picture BASE.npy and BASE_error.npy of the same size |
-| `cam` | w | (empty) | ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical) |
-| `skyd` | i | `8` | the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines) |
-| `lp` | i | `1` | the builder's and the formula kind's regular lines a side |
-| `ld` | i | `3` | the builder's and the formula kind's directions a side |
-| `lu` | i | `4` | the formula kind's law's lattice |
-| `ep` | i | `4` | the kind's emitters are P x P cone pencils a piece (0: lines) |
-| `breport` | i | `0` | 1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part) |
-| `bsweeps` | i | `1024` | the most sweeps of the formula kind's balance of its tables |
-| `order` | i | `2` | the kind's first-moment correction order and the frame's number of corrections |
-| `tent` | i | `1` | 1: the direction tent of the formula kind |
-| `handon` | w | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
-| `deposit` | w | `footprint` | footprint \| hit \| weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison) |
-| `sources` | w | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot) |
-| `n` | i | `8` | the cut's lattice of the regions' faces (as render_scene) |
-| `K` | i | `4` | the bins a face side (as render_scene) |
-| `hm` | i | `8` | the hand-over's lattice m |
-| `lamp` | i | `0` | lines of the lamp end (0: its own rule) |
-| `lampd` | i | `16` | the lamp end's direction side |
-| `rounds` | i | `2000` | the solve's most rounds |
-| `events` | i | `0` | the walks' events (0: the cut of the scene's largest albedo) |
-| `steps` | i | `0` | the walks' segments (0: 4 x events) |
-| `stream` | i | `11` | the run's random stream |
-| `eshare` | r | `0` | the lamp end's ray share of an event with a row |
-| `edepth` | i | `1` | the events of one line the lamp end's ray share is taken at |
-| `ejoin` | i | `8` | the emitter points' join, in hundredths (acts only with sources=rays) |
-| `emax` | i | `16` | the most points an emitting piece has a side (acts only with sources=rays) |
-| `diag` | i | `0` | 1: print where the relation G lands on private unknowns |
-| `cost` | i | `0` | 1: print the stage table of the frame as well as the class table |
+<!-- BEGIN keys -->
+| key | default | meaning |
+| --- | --- | --- |
+| `out` | `cpp/out` | where the files go |
+| `tag` | (empty) | added to the file names |
+| `read` | `lookup` | lookup \| lines: the read |
+| `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
+| `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
+| `gather` | `raster` | raster \| lines (this default, raster, is the programs' own; ReadOptions' own is lines, the reference): how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference) |
+| `gform` | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
+| `gdetect` | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
+| `gm` | `2` | the form lines: gm x gm regular lines inside a cut node |
+| `dform` | `ramp` | point \| ramp \| share \| march \| lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup) |
+| `dm` | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
+| `gk` | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
+| `gr` | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
+| `nodes` | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
+| `patch` | `16` | the split of a visible patch's per-patch list |
+| `edge` | `1` | 0 \| 1: the reader's edge handling of the patches |
+| `recon` | `1` | the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison) |
+| `lat` | `1` | lines a pixel side: N x N regular lines a pixel (read=lookup) |
+| `reps` | `4` | repetitions of the parts made by lines with a random number (read=lookup) |
+| `cammap` | `raster` | raster \| lines: the realisation of the camera's map (read=lookup) |
+| `arrangement` | `0` | 1: SCENE is a hand-written arrangement (room_product, room_field_only, ...) |
+| `compare` | `0` | 1: also the camera's map by lines and the identity against it (read=lookup) |
+| `e` | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
+| `g` | `4` | the lines read's lattice at an event |
+| `gd` | `4` | the lattice of points a source |
+| `samples` | `16` | samples a pixel (read=lines) |
+| `kind` | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |
+| `share` | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |
+| `batch` | `0` | the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines) |
+| `ref` | (empty) | a reference picture BASE.npy and BASE_error.npy of the same size |
+| `cam` | (empty) | ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical) |
+| `skyd` | `8` | the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines) |
+| `lp` | `1` | the builder's and the formula kind's regular lines a side |
+| `ld` | `3` | the builder's and the formula kind's directions a side |
+| `lu` | `4` | the formula kind's law's lattice |
+| `ep` | `4` | the kind's emitters are P x P cone pencils a piece (0: lines) |
+| `breport` | `0` | 1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part) |
+| `bsweeps` | `1024` | the most sweeps of the formula kind's balance of its tables |
+| `order` | `2` | the kind's first-moment correction order and the frame's number of corrections |
+| `tent` | `1` | 1: the direction tent of the formula kind |
+| `handon` | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
+| `deposit` | `footprint` | footprint \| hit \| weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison) |
+| `sources` | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot) |
+| `n` | `8` | the cut's lattice of the regions' faces (as render_scene) |
+| `K` | `4` | the bins a face side (as render_scene) |
+| `hm` | `8` | the hand-over's lattice m |
+| `lamp` | `0` | lines of the lamp end (0: its own rule) |
+| `lampd` | `16` | the lamp end's direction side |
+| `rounds` | `2000` | the solve's most rounds |
+| `events` | `0` | the walks' events (0: the cut of the scene's largest albedo) |
+| `steps` | `0` | the walks' segments (0: 4 x events) |
+| `stream` | `11` | the run's random stream |
+| `eshare` | `0` | the lamp end's ray share of an event with a row |
+| `edepth` | `1` | the events of one line the lamp end's ray share is taken at |
+| `ejoin` | `8` | the emitter points' join, in hundredths (acts only with sources=rays) |
+| `emax` | `16` | the most points an emitting piece has a side (acts only with sources=rays) |
+| `diag` | `0` | 1: print where the relation G lands on private unknowns |
+| `cost` | `0` | 1: print the stage table of the frame as well as the class table |
+<!-- END keys -->
 
 ### The scenes
 
