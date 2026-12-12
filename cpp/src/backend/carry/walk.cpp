@@ -200,6 +200,7 @@ namespace bolt {
                                 out.carries = Line::Carries::RADIANCE;
                                 out.weight = p.weight;
                                 out.key = p.key;
+                                out.rows = false;
                                 out.origin = e.placement.to_local(p.point);
                                 out.direction =
                                     e.placement.to_local_direction(p.direction);
@@ -248,6 +249,7 @@ namespace bolt {
                     line.carries = Line::Carries::RADIANCE;
                     line.weight = p.weight;
                     line.key = p.key;
+                    line.rows = false;
                     line.direction = c.placement.to_local_direction(p.direction);
                     switch (p.at) {
                         case Packet::At::ENTER:

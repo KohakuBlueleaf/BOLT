@@ -635,6 +635,7 @@ namespace bolt {
                     line.carries = Line::Carries::LIGHT;
                     line.weight = p.weight;
                     line.key = answer_key;
+                    line.rows = !tally_;
                     line.direction = local_direction;
                     switch (p.at) {
                         case Packet::At::ENTER:

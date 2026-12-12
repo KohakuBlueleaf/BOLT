@@ -505,6 +505,7 @@ namespace bolt {
             LookupRow lookup_row;
             Receiver& receiver = r.lookup ? static_cast<Receiver&>(lookup_row)
                                           : row_mode ? static_cast<Receiver&>(row_sum) : discard;
+            line.rows = r.lookup || row_mode;
             const Answer a = c.rays.answer(line, receiver);
             switch (a.kind) {
                 case Answer::Kind::ENDED:

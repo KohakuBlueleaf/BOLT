@@ -373,6 +373,19 @@ namespace bolt {
                 twice.weight = {2.0, 2.0, 2.0};
                 compare_observed(observe(cell.rays, twice), one, 2.0, tol,
                                  &linear_worst);
+                // The same line asked by a walk by lines alone (Line::rows false): linear too,
+                // and a pass it leaves by creates no light.
+                Line alone = line;
+                alone.rows = false;
+                Line alone_twice = alone;
+                alone_twice.weight = {2.0, 2.0, 2.0};
+                const Observed by_lines = observe(cell.rays, alone);
+                compare_observed(observe(cell.rays, alone_twice), by_lines, 2.0, tol,
+                                 &linear_worst);
+                if (by_lines.answer.kind == Answer::Kind::PASS) {
+                    least_weight = std::min(least_weight, least(by_lines.answer.weight));
+                    created = std::max(created, Real(largest(by_lines.answer.weight) - 1.0));
+                }
                 // Channels apart: each alone, off-channel parts zero, the three add up.
                 Observed sum;
                 for (int c = 0; c < 3; ++c) {

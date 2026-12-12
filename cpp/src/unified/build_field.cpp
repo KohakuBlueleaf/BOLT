@@ -109,7 +109,9 @@ namespace bolt {
             while (!stack.empty()) {
                 const Pending cur = stack.back();
                 stack.pop_back();
-                const Answer a = rays.answer(cur.line, row);
+                Line asked = cur.line;
+                asked.rows = false;
+                const Answer a = rays.answer(asked, row);
                 ++fate.answers;
                 switch (a.kind) {
                 case Answer::Kind::PASS: {
