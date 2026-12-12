@@ -2458,8 +2458,8 @@ around it; an object is in the box round it grown by 2 cm on every side but its 
 (standing) or on every side (floating); a lamp is a rectangle 2 mm under the ceiling in a 2 cm
 box touching it, of radiance emission / pi where the kit gives an exitance. A kit diffuse
 surface is a Lambert surface of rho the base colour; its metal of roughness 0 a mirror of
-rho the colour; its emitter has rho 0. Balls are drawn flat, 96 x 192, as the repository's
-own; a camera's field of view is the kit's vertical one, the horizontal one follows the
+rho the colour; its emitter has rho 0. Balls are tessellated 96 x 192 and carry the sphere's own normal at every corner (a ball
+is a smooth surface: 13.4); a camera's field of view is the kit's vertical one, the horizontal one follows the
 picture's aspect. Scenes: mat_diffuse (the stage with a box, a ball and a drum),
 contact_stage, cell_contact (blocks sharing faces), cell_turned (an oriented box region),
 cell_motion_a and _b, cell_motion_free_a and _b (the two poses of a move, each a static scene),

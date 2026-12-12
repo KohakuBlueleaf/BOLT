@@ -194,8 +194,10 @@ namespace bolt {
                 side((N - 1) * N, 1, X);           // i = n
             }
 
-            // The tessellated ball (96 x 192, as the repository's own balls), a closed
-            // mesh.
+            // The tessellated ball (96 x 192), a closed mesh. A ball is a smooth surface: every
+            // corner carries the sphere's own normal there (the radial direction), so the law's
+            // frame turns continuously over it (docs/implementation.md 13.4) and a mirror ball
+            // shows one image, not one a facet.
             // With `textured`, the coordinates are the longitude (u, from the +x axis
             // towards +z) and the colatitude (v, 0 at the top).
             void ball(Vec3 c, Real r, int material, bool textured = false) {
@@ -225,6 +227,14 @@ namespace bolt {
                              {at(i, j), at(i + 1, j), at(i + 1, j + 1)});
                         push({a, cc, b}, material, mesh,
                              {at(i, j), at(i + 1, j + 1), at(i, j + 1)});
+                    }
+                }
+                for (Triangle& t : scene.triangles) {
+                    if (t.mesh == mesh) {
+                        for (int k = 0; k < 3; ++k) {
+                            t.normal[static_cast<std::size_t>(k)] =
+                                normalize(t.p[static_cast<std::size_t>(k)] - c);
+                        }
                     }
                 }
             }
