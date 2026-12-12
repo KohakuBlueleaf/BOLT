@@ -10,58 +10,400 @@ realisation.
 
 The program has three parts: a **front end**, the **unified cell** and a **back end**.
 
-    front end (one folder a kind of cell)      frontend/handmade, frontend/triangles, frontend/formula
+    front end (one folder a kind of cell)    frontend/handmade, triangles, formula,
+                                             analytic, emitter, empty, medium, table
+                                             (frontend/common: what several kinds share)
           -> unified cell (the boundary type)  unified
-          -> back end (unified cells to pixels) backend/interface -> empty -> assembly
-                                                -> carry -> channels -> solve -> lamp -> read
+          -> back end (unified cells to pixels)
+               backend/interface -> empty -> assembly -> carry -> channels -> solve -> lamp -> read
+               backend/frame    the one entry that runs the stages above in their order
+               backend/pencil   the regular lines of a camera or a light, used by lamp and read
 
-A kind of cell reads its own content (a formula, a mesh, ...) and produces a unified cell;
-the back end sees only unified cells and never includes the front end (checked by
-`backend_includes`). The earlier chain (`earlier/`: scene -> ownership -> interface ->
-cells -> field forms -> solve -> read: path tracing | traced | field) is still here beside
-the new back end and is removed when the new back end's first run-through passes.
+A kind of cell reads its own content (a formula, a mesh, a table, ...) and produces a unified
+cell; the back end sees only unified cells and never includes the front end (checked by
+`backend_includes`). The shared base under both is `core`, `geometry`, `io`, `material` and
+`scene`.
+
+`earlier/` is the earlier chain (scene -> ownership -> interface -> cells -> field forms ->
+solve -> read: path tracing | traced | field), kept beside the new one. Nothing in `src/` or
+`include/` outside `earlier/` includes it, and no library of the new chain links it. What still
+uses it, from outside `earlier/`:
+
+- the programs `reference_variants` and `ray_form_truth` (area `backend/carry`) and `fog_kind`
+  (area `frontend/medium`), and the checks `carry`, `unified_kind` and `medium_room`: they take
+  their pictures and tallies from the earlier path tracer (`earlier/read/control.hpp`,
+  `world.hpp`, `estimator.hpp`) and from the stored reference of a scene
+  (`particles.hpp`, `reference_scene.hpp`, `reference_store.hpp`);
+- the check `polyhedra` (area `backend/interface`) links `bolt_earlier_read`;
+- the check `numerics` (`checks/core/`) names files of `earlier/` by path.
+
+The independent reference path tracer is `earlier/read` (`control`, `world`, `estimator`,
+`particles`, `reference_store`, `reference_scene`, `caustic` and what they need; the programs
+`render_reference`, `render_reference_caustic` and `reference_store`). The older chain proper
+(`earlier/field`, `earlier/solve`, `earlier/read/field_read`) is used by nothing but its own
+programs and checks.
+
+### Folders
+
+Each folder is `include/bolt/<path>/` and `src/<path>/` (the two trees mirror each other); the
+line says what the folder holds, from its headers.
 
 | folder | holds |
 | --- | --- |
-| `core` | vectors, the frame of a plane, the direction squares, the numerics table |
-| `geometry` | polygons in a plane (clip, intersect, area, point in polygon), rays against triangles and regions |
-| `io` | arrays and pictures written to files |
-| `material` | the materials and the medium's law |
-| `scene` | surfaces, materials, the camera, the regions; the scenes themselves |
-| `unified` | the unified cell (the boundary type) and the framework's services on it |
-| `frontend/handmade` | the hand-written unified cells: operators by formulas on a box |
-| `frontend/triangles` | the cell contract and the kind of cell made of triangles |
-| `frontend/formula` | the cell in its mathematical form: the triangle kind's cell, for every surface material, with its field part by (EXT-SYS), (MATFORM) |
+| `core` | vectors, colours, the frame of a face, the direction squares, the keyed random numbers, the monotone slope limiter, the one real type (`Real`) and the numerics table |
+| `geometry` | polygons in a plane (clip, intersect, area, point in polygon), a plane with its own coordinates, convex regions, rays against regions, an index over regions, the slice of closed meshes by a plane |
+| `io` | arrays and pictures written to files and read back (`.npy`, `.ppm`) |
+| `material` | the laws of the materials as pure functions: the glTF model's law (GGX), the smooth dielectric, the clear coat, the normal map, opacity, shading normals, and the homogeneous medium |
+| `scene` | the scene as every stage sees it (surfaces, materials, regions, the camera), the lamps and the sky, the glTF/JSON/PNG/JPEG readers, textures, and the scenes themselves (`scenes`, the scene kit, the toy scenes) |
+| `unified` | the unified cell (the boundary type): abilities, callbacks, declaration, geometry, entries, field part, ray part, ray share, source, storage, legality, and the framework's builder of a field part |
+| `frontend/handmade` | the hand-written unified cells (operators written by formulas on a box) and the arrangements of them, so that the back end can be tested before any kind exists; they are not kinds of the front end |
+| `frontend/triangles` | the cell contract (ray form) and the kind of cell made of triangles: ownership, blocked set, footprint, primitive tests, a scene as unified cells |
+| `frontend/formula` | the cell in its mathematical form: the triangle kind's cell, for every surface material, with its field part by the document's formula (EXT-SYS), (MATFORM) |
+| `frontend/analytic` | the kind of cell whose surfaces are given by a formula and traced exactly, with no triangle: a plane or a sphere inside a convex region |
+| `frontend/emitter` | the kind of cell that is only a source: a convex region with a black body that emits from a part of one face or from its volume |
+| `frontend/empty` | the empty space as a unified cell, with its sources: the scene's lamps without geometry, its sky, the environment map |
+| `frontend/medium` | the kind of cell made of a homogeneous medium filling a convex region |
+| `frontend/table` | the kind of cell that is only a table: an operator given on its own bins, with no ray part |
+| `frontend/common` | what the kinds that stand on a convex region share (analytic, emitter, table): the region as unified geometry and the geometric questions a ray part asks |
 | `backend/interface` | faces, parts, open supports, position pieces, entries, the hand-over across a shared part |
 | `backend/empty` | the empty space's table by geometry |
-| `backend/assembly` | the assembled scene: cells' entries, global numbering, hand-over, table |
-| `backend/carry` | the carrier, the rays-only walk, the table-only ray part |
+| `backend/assembly` | the assembled scene: the cells' entries, the global numbering, the hand-over, the table |
+| `backend/carry` | the carrier (a world line from one unified cell to the next), the rays-only walk, the table-only ray part, transmittance of a segment through the cells |
 | `backend/channels` | the stored cell-to-cell step of a line, by bundle (the next cell of a line) |
-| `backend/solve`, `backend/lamp`, `backend/read` | the solve of the field, the lamp's side, the read-out of the solved field |
+| `backend/solve` | the solve of the field on unified cells: the cells' operators on the entries, the transport between cells, the entry relation, the coarse level, the structurally dark unknowns, what an entry cannot hold |
+| `backend/lamp` | the lamp side: the right-hand side of the field equation from the sources, the lines of a source, the entry relation by lines, the points of an emitting piece, the particle tally (the truth of the lamp side) |
+| `backend/read` | the read of the solved field to pixels: the reader, the camera as a pencil, the gather, the direct light by connection and by the lamps' maps, the reconstruction, the boundary rule between field and rays, the comparison of two pictures |
+| `backend/frame` | the back end's frame and its one entry: unified cells to the solved field, each other operation a stage once before or once after the loop; the registry of named products, the cost by stage, the deferred correction |
 | `backend/pencil` | a pencil of regular lines (the camera's, a light's) and its visibility map, by lines and by raster of the lent triangles, and the look-up in it |
-| `earlier/field`, `earlier/solve`, `earlier/read` | the earlier chain: a cell's field form, the two linear systems and the ledger, the camera (control, traced, field read) |
+| `earlier/read` | the earlier chain's camera: the control (path tracing over all surfaces), the traced estimator through the cells, the field read, the light particles and the stored reference of a scene, the caustic's truth |
+| `earlier/field` | the earlier chain's field form of a cell (from its ray form) and the files of the field stage |
+| `earlier/solve` | the earlier chain's two linear systems and the ledger: the lamp end, the solve, its coarse level, what an entry cannot hold, the truth for the field |
+| `apps/common` | what the programs share: the launcher (`--dtype`) and `read_setup.hpp` (the key table of the read programs) |
 
-A module is `include/bolt/<path>/` and `src/<path>/`; the two trees mirror each other.
-`apps/<path>/` holds the programs of that module, one a stage, `checks/<path>/` its
-checks, one program an identity (`checks/common/` and `apps/common/` hold what several
-share); `cmake/bolt.cmake` the build functions; `scenes/` the scene descriptions.
+A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
+module, one a stage, `checks/<path>/` its checks, one program an identity (`checks/common/` and
+`apps/common/` hold what several share); `cmake/bolt.cmake` the build functions; `configs/` at
+the repository root an example of a numerics file.
 
-Where things go: a new kind of cell is a folder `frontend/<kind>/` (it produces unified
-cells); a new
-stage of the back end is a folder `backend/<stage>/`, which includes `core`, `geometry`,
-`io`, `unified` and other back-end folders only. Each module has its own build list,
-`src/<path>/CMakeLists.txt`, naming the module (`bolt_module`), its checks (`bolt_check`)
-and its programs (`bolt_app`); a new area is added to the list of areas in
-`CMakeLists.txt`.
+Where things go: a new kind of cell is a folder `frontend/<kind>/` (it produces unified cells; the
+build finds it by its folder); a new stage of the back end is a folder `backend/<stage>/`, which
+includes `core`, `geometry`, `io`, `unified` and other back-end folders only. Each module has its
+own build list, `src/<path>/CMakeLists.txt`, naming the module (`bolt_module`), its checks
+(`bolt_check`) and its programs (`bolt_app`); a new area other than a kind is added to the list
+of areas in `CMakeLists.txt`.
+
+## Programs
+
+Every program is registered by `bolt_app` in its area's build list. A program is built for both
+real types (see Build and run) and writes under `cpp/out/`. The table is ordered by the chain:
+the base, the front end's kinds, the back end's stages, then the earlier chain. The last column
+marks the programs of the earlier chain (`earlier`) and those outside `earlier/` that use it
+(`uses earlier`). The usage is the line the program prints when it is given the wrong arguments;
+`%s` is the program's name. The programs that take `key=value` pairs and name a "key table"
+share the keys of `apps/common/read_setup.hpp` (below).
+
+| program | area | what it does | usage | chain |
+| --- | --- | --- | --- | --- |
+| `base_colour_view` | `scene` | the base colour of the surface seen at each pixel: a picture of a scene's textures laid on its surfaces, with no lighting and not through the path tracer | `SCENE WIDTH HEIGHT` | |
+| `render_scene` | `frontend/triangles` | a scene through the new back end: cut into regions, each a cell of the triangle kind, then assemble, operators, lamp side, solve, differences and the read: the picture | `SCENE WIDTH HEIGHT [e [g [samples]]] [key=value ...]` | |
+| `legal_scene` | `frontend/triangles` | every cell of a scene as an operator alone: the unified cells made as `render_scene` makes them, assembled, and `legal()` run on each; no picture, no read, no solve | `SCENE [key=value ...]` | |
+| `furnace_faces` | `frontend/triangles` | the furnace identity of a scene by face, no camera and no read: the particles' flux across every face is the face's measure | `SCENE [key=value ...]` | |
+| `render_analytic` | `frontend/analytic` | the whole chain on a hand-made room whose cells are replaced by the analytic kind, read at three boundaries, each against the rays-only picture of the hand-made room | `ROOM WIDTH HEIGHT [key=value ...]` | |
+| `render_emitter` | `frontend/emitter` | the whole chain on a floor or a room under an emitter box (surface or volume), each read against the rays-only truth | `LAYOUT KIND WIDTH HEIGHT [key=value ...]` | |
+| `render_sources` | `frontend/empty` | the whole chain on an arrangement under the empty space's sources (point, spot, directional, constant, map, sky), each read against the rays-only truth | `LAYOUT SOURCES WIDTH HEIGHT [key=value ...]` | |
+| `fog_kind` | `frontend/medium` | the medium kind of cell in the room under the lamp against its references (the earlier path tracer's picture of the scene `fog`, the hand-written scattering box), through the frame and the read | `WIDTH HEIGHT SAMPLES [key=value ...]` | uses earlier |
+| `render_table` | `frontend/table` | the table kind in a scene: the hand-made room's floor tabulated on its own bins into a table cell, the whole chain on that room and beside it on the hand-made room | `WIDTH HEIGHT [table_only] [key=value ...]` | |
+| `interface_dump` | `backend/interface` | the scene's interface (faces, parts, pieces, entries, the hand-over) written to files | `interface_dump SCENE n K [m] [OUT]` | |
+| `empty_table` | `backend/empty` | the empty space's table by geometry, from the interface's files alone, written to files | `empty_table SCENE n K [OUT [s [c]]]` | |
+| `trace_handmade` | `backend/carry` | the rays-only walk on a hand-written arrangement: every operator followed by lines alone, the truth the other stages are held to | `NAME WIDTH HEIGHT SAMPLES [N K]` | |
+| `arrangement_legal` | `backend/carry` | the legality of every cell of a hand-written arrangement, as the arrangement gives them, on their own entries | `NAME` | |
+| `ray_form_truth` | `backend/carry` | the cells' ray form against cell-free particles, by face, no camera and no read (the cell-free side is read from a stored reference) | `SCENE [key=value ...]` | uses earlier |
+| `reference_variants` | `backend/carry` | the path tracer's own picture of the scenes the hand-written arrangements are held to (a program that knows nothing of unified cells) | `NAME WIDTH HEIGHT SAMPLES` | uses earlier |
+| `solve_truth` | `backend/lamp` | the solve against lamp particles on a scene, with no read-out: one table of rows, each independent of the others | `SCENE [key=value ...]` | |
+| `pencil_camera` | `backend/pencil` | use (a): the map of a scene from its camera by both realisations (by lines, by raster), the comparison and the counts | `SCENE WIDTH HEIGHT [glass=1] [tag=NAME]` | |
+| `pencil_light` | `backend/pencil` | use (b): a point light's, a spot's or a directional light's pencil, and the lit-or-shadowed picture at the camera's first hits by the map's look-up against the general path | `SCENE WIDTH HEIGHT [light=point\|spot\|directional] [size=N] [pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]` | |
+| `pencil_lamp_end` | `backend/pencil` | use (c): the power a light's regular lattice lays on each piece its lines meet first, by the map against the same by lines | `SCENE WIDTH HEIGHT [light=point\|spot\|directional] [size=N] [pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]` | |
+| `render_unified` | `backend/read` | the whole chain on a hand-written arrangement: assemble, operators, lamp side, solve, then the read for every boundary of a list, beside the rays-only truth's picture | `ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] [key=value ...]` | |
+| `read_scene` | `backend/read` | the read of a scene by carriers: the scene cut into cells, the field solved, the camera read by look-up or by lines, with the predicted size of each class of error per pixel | `[--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]` | |
+| `read_bench` | `backend/read` | the bench of the read's forms: one frame built and solved once, the read made on it many times, one setting each | `SCENE WIDTH HEIGHT ref=SETTING list='SETTING;SETTING;...' [box=x0,y0,x1,y1]` and the key table | |
+| `read_combine` | `backend/read` | the batches of a reference read made apart (`read_scene batch=B read=lines`) averaged into one reference with its standard error by pixel | `WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]` | |
+| `read_stats` | `backend/read` | the statistics of one configuration: R runs of `read_scene` with different `batch=` against the reference's batches, read by pixel | `WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]` | |
+| `read_table` | `backend/read` | error against cost beside path tracing: for a list of pictures with their cost files, the error against the reference split by scale | `WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...` | |
+| `field_build` | `earlier/field` | the field form of every cell of a scene | `SCENE n K l_p l_d` | earlier |
+| `solve_field` | `earlier/solve` | the lamp end by lines, then the solve of the earlier chain from a scene's field form, with the ledger | `SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d` | earlier |
+| `field_truth` | `earlier/solve` | the earlier chain's solution held against light particles entry by entry | `SCENE n K l_p l_d m q lamp_p lamp_d env_p env_d SOURCE [ref=FILE]` | earlier |
+| `render_field` | `earlier/solve` | the earlier chain's field read: the picture from the solved field | `SCENE WIDTH HEIGHT g e n K l_p l_d m q lamp_p lamp_d env_p env_d` | earlier |
+| `render_control` | `earlier/read` | the control: path tracing over one list of all surfaces | `[--numerics=FILE] [--progress=SECONDS] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1]` | earlier |
+| `render_traced` | `earlier/read` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
+| `control_segments` | `earlier/read` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
+| `stage_times` | `earlier/read` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
+| `render_reference` | `earlier/read` | the reference for the field read: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES` | earlier |
+| `render_reference_caustic` | `earlier/read` | the reference with the caustic's truth: the traced estimator without the family seen directly, plus that family by light tracing | `[--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES PARTICLES` | earlier |
+| `rough_entry_truth` | `earlier/read` | a third count of the flux by entry (the adjoint count, by the path tracer's own estimate) and the weights of the rough law's draw | `rough_entry_truth SCENE [key=value ...]` | earlier |
+| `reference_store` | `earlier/read` | makes the reference of a scene once: the cell-free particles' crossings of every region face, written to a store that the other programs read | `[--numerics=FILE] SCENE OUT [particles=N] [batches=B] [first=F]` | earlier |
 
 ## Build and run
+
+What is needed: Linux, a C++20 compiler with OpenMP, CMake 3.22 or newer, and nothing else (the
+code uses the standard library and OpenMP only; `cpp/CMakeLists.txt` requires OpenMP and sets
+`-Wall -Wextra -Wpedantic`). From the root of a clone:
 
     cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release
     cmake --build cpp/out/build -j 8
     ctest --test-dir cpp/out/build
 
-Every program is built for both real types; `NAME --dtype=fp64|fp32 ...` (default `fp64`)
-runs the one asked for, and `--numerics=FILE` sets thresholds (`configs/numerics_fp32.txt` is
-an example to start from in single precision).
+The first two lines build every library, program and check; `ctest` runs the checks. A single
+program is built with its target, for example `cmake --build cpp/out/build --target read_scene`.
+The programs are in the build folder, `cpp/out/build/`.
+
+Every program is built for both real types as `NAME.fp64` and `NAME.fp32`, and `NAME` is a
+launcher: `NAME --dtype=fp64|fp32 ...` (default `fp64`) runs the one asked for. The programs
+`solve_field`, `field_truth` and `render_field` (earlier chain) are built for `fp64` only; the
+launcher says so for `--dtype=fp32`. `--numerics=FILE` (the first argument of the program, after
+the launcher has taken `--dtype`) sets thresholds; `configs/numerics_fp32.txt` at the repository
+root is an example to start from in single precision.
 
 Outputs go under `cpp/out/`, which is not tracked.
+
+### From a clean clone to a picture
+
+The program `read_scene` reads a scene by carriers: it cuts the scene into cells with the front
+end, solves the field with the back end, and writes the picture. From the root of a clone:
+
+    cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release
+    cmake --build cpp/out/build --target read_scene -j 8
+    cpp/out/build/read_scene room 160 90
+
+The usage is `read_scene [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]`; with no argument
+it prints the usage and the whole key table below. `SCENE` is a scene name (next section) or the
+path of a glTF file (`.gltf` or `.glb`, with a `.regions` file of the same name beside it);
+`WIDTH` and `HEIGHT` are the picture's size in pixels. The program says when each stage begins
+(`[seconds] begin: ...`), prints the counts of the run, and ends with one `SUMMARY` line that
+carries every key that changed the result. Small scenes to start with: `room`, `small_lamp` and
+`open_sky`.
+
+**The files.** They are written to the folder of the key `out` (default `cpp/out/`), named from
+the scene's file stem, the read, the arrival and the keys `tag` and `batch`. For
+`read_scene room 160 90` (the defaults `read=lookup`, `arrival=map`) the stem of every name is
+`room_lookup_map`, and the files are:
+
+| file | what it holds |
+| --- | --- |
+| `room_lookup_map.npy` | the picture: linear radiance, height x width x 3, rows from the top, NumPy `.npy` (`<f8` for `fp64`, `<f4` for `fp32`) |
+| `room_lookup_map.ppm` | the same picture to look at: binary PPM (P6), 8 bits, clipped to [0, 1] and displayed with gamma 2.2 |
+| `room_lookup_map.numerics` | the real type and the numerical thresholds in force, in the format `--numerics=FILE` reads |
+| `room_lookup_map_error.npy` | per pixel and channel, the standard error of the mean over the repetitions (0 where nothing was made by lines with a random number) |
+| `room_lookup_map_a.npy`, `.ppm`, `.numerics` | `span`: per pixel, a first-order estimate of what the reconstruction changes in the look-ups (not negative) |
+| `room_lookup_map_delta.npy` | the signed first-order estimate of the same |
+| `room_lookup_map_value.npy`, `_carried.npy` | the emission part and the line-carried arrival part of the picture |
+| `room_lookup_map_cell.npy`, `_path.npy` | per pixel, the cell of the first meeting and the paths its lines took (a bit each); with `read=lookup` only |
+| `room_lookup_map_cost.txt` | the counts of the run by class (segments, geometric operations, multiply-adds, stored values, combined) |
+
+With `read=lines` the stem has no arrival (`room_lines`), and `room_lines_sumsq.npy` and
+`room_lines_samples.txt` are written for `read_combine`; with `ref=BASE` the signed difference
+to a reference picture `BASE.npy` is written as `..._diff.npy`.
+
+**Turning the picture into a PNG.** The tree has no program that writes a PNG from a result: its
+only PNG writer (`src/scene/png_write.cpp`) is used by the scene kit to make texture files. The
+`.ppm` is a standard binary PPM that common image tools open and convert; the `.npy` can be read
+with NumPy.
+
+**The keys of `read_scene` (`read_bench` shares them).** The table is the one in
+`apps/common/read_setup.hpp` (`key_table`), as it stands there: the parser, the refusal of an
+unknown key, the usage and the keys printed on the `SUMMARY` line all read it. The type is `i`
+integer, `r` real, `w` word; the default is the text the parser takes when the key is not given.
+An unknown key, an integer key that is not an integer, a word that is not one of its choices and a
+key with no effect in the chosen read (`read=lines` or `read=lookup`) are refused.
+
+| key | type | default | meaning |
+| --- | --- | --- | --- |
+| `out` | w | `cpp/out` (the build's `out/` folder) | where the files go |
+| `tag` | w | (empty) | added to the file names |
+| `read` | w | `lookup` | lookup \| lines: the read |
+| `arrival` | w | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
+| `push` | i | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
+| `gather` | w | `raster` | raster \| lines (this default, raster, is the programs' own; ReadOptions' own is lines, the reference): how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference) |
+| `gform` | w | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
+| `gdetect` | w | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
+| `gm` | i | `2` | the form lines: gm x gm regular lines inside a cut node |
+| `dform` | w | `ramp` | point \| ramp \| share \| march \| lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup) |
+| `dm` | i | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
+| `gk` | i | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
+| `gr` | i | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
+| `nodes` | i | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
+| `patch` | i | `16` | the split of a visible patch's per-patch list |
+| `edge` | i | `1` | 0 \| 1: the reader's edge handling of the patches |
+| `recon` | i | `1` | the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison) |
+| `lat` | i | `1` | lines a pixel side: N x N regular lines a pixel (read=lookup) |
+| `reps` | i | `4` | repetitions of the parts made by lines with a random number (read=lookup) |
+| `cammap` | w | `raster` | raster \| lines: the realisation of the camera's map (read=lookup) |
+| `arrangement` | i | `0` | 1: SCENE is a hand-written arrangement (room_product, room_field_only, ...) |
+| `compare` | i | `0` | 1: also the camera's map by lines and the identity against it (read=lookup) |
+| `e` | r | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
+| `g` | i | `4` | the lines read's lattice at an event |
+| `gd` | i | `4` | the lattice of points a source |
+| `samples` | i | `16` | samples a pixel (read=lines) |
+| `kind` | w | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |
+| `share` | w | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |
+| `batch` | i | `0` | the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines) |
+| `ref` | w | (empty) | a reference picture BASE.npy and BASE_error.npy of the same size |
+| `cam` | w | (empty) | ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical) |
+| `skyd` | i | `8` | the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines) |
+| `lp` | i | `1` | the builder's and the formula kind's regular lines a side |
+| `ld` | i | `3` | the builder's and the formula kind's directions a side |
+| `lu` | i | `4` | the formula kind's law's lattice |
+| `ep` | i | `4` | the kind's emitters are P x P cone pencils a piece (0: lines) |
+| `order` | i | `2` | the kind's first-moment correction order and the frame's number of corrections |
+| `tent` | i | `1` | 1: the direction tent of the formula kind |
+| `handon` | w | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
+| `deposit` | w | `footprint` | footprint \| hit \| weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison) |
+| `sources` | w | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot) |
+| `n` | i | `8` | the cut's lattice of the regions' faces (as render_scene) |
+| `K` | i | `4` | the bins a face side (as render_scene) |
+| `hm` | i | `8` | the hand-over's lattice m |
+| `lamp` | i | `0` | lines of the lamp end (0: its own rule) |
+| `lampd` | i | `16` | the lamp end's direction side |
+| `rounds` | i | `2000` | the solve's most rounds |
+| `events` | i | `0` | the walks' events (0: the cut of the scene's largest albedo) |
+| `steps` | i | `0` | the walks' segments (0: 4 x events) |
+| `stream` | i | `11` | the run's random stream |
+| `eshare` | r | `0` | the lamp end's ray share of an event with a row |
+| `edepth` | i | `1` | the events of one line the lamp end's ray share is taken at |
+| `ejoin` | i | `8` | the emitter points' join, in hundredths (acts only with sources=rays) |
+| `emax` | i | `16` | the most points an emitting piece has a side (acts only with sources=rays) |
+| `diag` | i | `0` | 1: print where the relation G lands on private unknowns |
+| `cost` | i | `0` | 1: print the stage table of the frame as well as the class table |
+
+### The scenes
+
+A scene name is looked up in this order (`apps/common/read_setup.hpp`, `load_scene`): the toy
+scenes, then the scene kit (and a path ending `.gltf` or `.glb`), then `scene_by_name`, which
+tries its own names and ends with the kit again. An unknown name throws. The programs that take a
+hand-written arrangement (`render_unified`, `trace_handmade`, `arrangement_legal`, `read_scene`
+with `arrangement=1`) take the arrangement names listed in
+`include/bolt/frontend/handmade/arrangements.hpp` (`room`, `mirror_wall`, `room_rays_only`,
+`room_field_only`, `room_point`, `room_env`, `room_glass`, `room_glossy`, `room_fog`,
+`room_product`, `room_zero_field`, `room_twice`, `room_moved`, `room_mixed_gives`,
+`room_gallery`, `slab_point`, `slab_env`).
+
+The comment of each scene is the code's own (`include/bolt/scene/scenes.hpp`,
+`src/scene/kit_scenes.cpp`, `src/scene/kit_complex.cpp`, `src/scene/toy_scenes.cpp`); where the
+code has none, the row says so and gives what the builder makes.
+
+**`scenes` (`scene/scenes.hpp`; docs/implementation.md section 10, built in code; every surface lies in a region)**
+
+| name | what it is |
+| --- | --- |
+| `room` | scene 1: a closed room of six slab regions, each wall's inner surface lying in its slab's inner face, and an emitting panel lying in the ceiling slab's inner face |
+| `box` | scene 1 and a box standing on the floor in a tight region (a sealed contact with the floor slab's top face) |
+| `sphere` | scene 1 and a sphere (a closed mesh) resting on the floor in a tight box region |
+| `two_rooms` | two rooms, the wall between them cut into three regions around a door; the panel is in the first room, the camera in the second |
+| `wall_box` | scene 1 and a long wall whose region is cut in two (its surfaces are clipped content of both), and a box whose region is turned by 30 degrees about the vertical |
+| `big_lamp` | a lamp as large as most of the ceiling over a box and a ball: very soft light |
+| `small_lamp` | a very small, very bright lamp over a box and a ball: hard shadows |
+| `two_lamps` | two small lamps on opposite sides of the ceiling and a slim pillar between them |
+| `steps` | three staggered boxes like steps, each on the one below, and a slab lying on the top one and overhanging it |
+| `slit` | a wall across the room in two parts with a floor-to-ceiling slit between them; a long narrow lamp in the room behind it |
+| `three_rooms` | three rooms in a row, two walls with a doorway each (three parts a wall); the lamp in the far room |
+| `two_boxes` | a room with a red and a green side wall, a tall box and a short box, one lamp |
+| `enclosure` | an open-fronted box of five slabs standing on the floor, a ball resting inside it on its bottom; the lamp above the box |
+| `emitting_box` | the room of `box` with no lamp: the box's five visible faces emit, a lamp standing on a surface |
+| `open_sky` | the room of `box` without its ceiling and without a lamp, open to a constant environment |
+| `sphere_tight` | `sphere` with the ball's region a box with its eight corners cut, each as close as leaves the ball inside (14 faces) |
+| `prism` | scene 1's room and an octagonal pillar (a closed mesh) in an octagonal-prism region standing on the floor slab; the pillar's surfaces lie in its region's faces |
+| `ramp` | scene 1's room and a wedge standing on the floor: a diffuse surface lies in its slanted face (a face on no axis), others in its back and its two ends |
+| `mirror_wall` | scene 1's room with a mirror lying in the back wall's face |
+| `mirror_box` | scene 1's room with a mirror box (a closed mesh, its own region) standing on the floor beside a diffuse box |
+| `mirror_tilt` | a room with a small bright lamp and a thin tilted plate in its own prism region, its top a mirror turned to throw the lamp's light onto the floor, and a second mirror lying in the left wall's face |
+| `mirror_tilt_wide` | `mirror_tilt` with a larger lamp of the same power: the caustic's outline soft |
+| `fog` | scene 1's room and a block of fog standing on the floor under the lamp, its own region |
+| `rough_row` | a room with two rows of five balls by roughness: metal in front, plastic behind, under a ceiling panel and a small bright lamp |
+| `glossy_gold` | the fault page's glossy case: a gold ball (metal) under a ceiling lamp, beside a mirror ball and a diffuse ball (the kit's `blog_spheres` without its glass ball) |
+| `rough_furnace` | the furnace room (every surface emits, none reflects) with a rough ball on its floor: a point of the ball shows the law's directional albedo |
+| `glass_ball` | a glass ball under a small ceiling lamp, a red ball and a blue one beside it |
+| `glass_caustic` | `glass_ball` with a lamp wide enough that the estimator resolves the bright spot |
+| `glass_slab` | a slab of tinted glass (Beer-Lambert) standing before a red box and a green ball |
+| `glass_furnace` | the furnace room with a clear glass ball |
+| `glass_slab_furnace` | the furnace room with a slab of attenuating glass |
+| `frosted_row` | three frosted glass balls of increasing roughness before a red box and a green ball, under a ceiling panel |
+| `frosted_slab` | `glass_slab`'s room with a frosted slab, tinted a little |
+| `frosted_furnace` | the furnace room with a frosted ball |
+| `glint_ball` | a rough metal ball lit by a small lamp over a diffuse floor: the glint of a non-smooth reflection |
+| `mirror_patch` | a flat mirror turned to throw the light of a ceiling lamp onto the back wall in a sharp patch; the room is otherwise dark |
+| `colour_balls_wall` | red, green and blue diffuse balls close to a white wall: the outline of a coloured ball against the wall |
+| `shading_normals` | a coarse smooth-shaded Lambert ball, a smooth-shaded cylinder and a smooth-shaded rough ball in a lit room |
+| `shading_normals_flat` | the same meshes with their flat normals |
+| `grid_K` | the room of `box` and its lamp, and K x K boxes standing on its floor in a regular lattice, each in its own tight region; K a power of two up to 16 (`grid_1`, `grid_2`, `grid_4`, `grid_8`, `grid_16`) |
+| `furnace` | scene 1's room with no panel, every surface emitting and reflecting |
+
+**The scene kit (`scene/kit_scenes.hpp`; the scenes of the scene kit as scenes of this repository, in the kit's cutting: a wall, a floor and a ceiling are slabs, each its own box region; an object is in the box round it grown by a margin; a lamp is an emitting rectangle under the ceiling in a thin box touching it)**
+
+| name | what it is |
+| --- | --- |
+| `mat_diffuse` | no comment in the code: the stage (floor, three walls, ceiling, a ceiling panel) with the diffuse trio of a box, a ball and a drum |
+| `contact_stage` | no comment in the code: the stage alone |
+| `cell_contact` | a block on a block, and a third touching the lower one's side: regions that are the boxes themselves and share parts of faces |
+| `cell_turned` | a block turned by 30 degrees about the vertical standing on the floor (its region an oriented box), and a ball |
+| `cell_motion_a`, `cell_motion_b` | a box and a ball, the ball standing on the floor: at the first slot (a) or at the second moved forward (b) |
+| `cell_motion_free_a`, `cell_motion_free_b` | the same with the ball lifted above the floor |
+| `env_constant` | the floor alone and the trio under a constant environment |
+| `cell_medium` | a box of fog standing on the floor, an orange block behind it, a white ball beside |
+| `tex_base` | the stage with the kit's four base-colour textures: a checker floor, a striped box, a noise ball, a wood drum |
+| `mat_plastic` | three plastic balls (a dielectric under a glossy layer) of increasing roughness |
+| `mat_metal` | gold, copper and steel balls of increasing roughness |
+| `mat_rough_row` | a row of nine metal balls of roughness from .1 to .5 under a small bright lamp beside the stage's panel |
+| `cell_instances`, `cell_instances_unique` | eighteen chess-pawn-like pieces (a surface of revolution), rows 0 and 2 light plastic, row 1 dark; the two scenes differ in how the host shares one operator, not in what is seen |
+| `blog_phen_metal` | five gold balls of roughness from .05 to 1 |
+| `blog_phen_mixed` | the mixed material room: a table, a glossy red ball, a glowing cube turned 20 degrees in one cell, and a brushed metal plate leaning on the back wall |
+| `blog_ladder` | five metal balls of decreasing roughness in a room of slate side walls, a teal back wall, an orange front wall |
+| `light_rect` | the dark stage (no ceiling panel) with the diffuse trio, lit by an area lamp: a rectangle facing down, in a thin cell of its own |
+| `mat_glass_solid` | solid glass in front of a striped board: a ball, a block and a ball tinted by an attenuation colour |
+| `contact_plate`, `contact_plate_lifted` | a plate of glass of index 1 (invisible to a percent of the base colour) on the floor, or lifted above it: the stage's picture |
+| `gs_block`, `gs_plate` | a box of glass standing on the stage's floor at the middle slot, or the wide plate |
+| `gs_block_lifted`, `gs_block_lifted2`, `gs_block_lifted3` | the glass block with a gap above the floor, of three sizes |
+| `gs_glass_stack`, `gs_glass_beside`, `gs_glass_by_box` | two contents touching in a plane, each its own box region (no margin): a glass block on a glass slab; two glass blocks side by side; a glass block beside a white box |
+| `gs_mirror_cell` | a glass block on a thin mirror cell: the mirror lies in the cell's top face, the block's bottom is in that plane |
+| `gs_glass_wall` | a thin glass wall (6 cm) standing on the floor along the view |
+| `gs_ball_near` | a glass ball resting on the floor, seen from close by |
+| `blog_spheres` | a room with a mirror ball, a glass ball, a glossy gold ball and a blue diffuse ball |
+| `blog_phen_spheres` | the five-ball toy scene of the phenomena strip in one cell: diffuse blue and yellow, a mirror, a glass ball, a glossy metal ball |
+| `point_room` | the stage lit by lamps with no geometry, none of them a surface: here the dark stage and the trio under a point light |
+| `spot_room` | a spot at the ceiling pointing straight down, full inside an angle, falling to nothing at a larger one |
+| `point_fog` | the point light's stage with a box of fog on the floor under it: the light's lines cross a medium before they meet a surface |
+| `sun_room` | a room whose left wall is cut into slabs around a window, the sun outside travelling in +x, down and a little back |
+| `sky_room` | the floor and the trio under a sky map of 64 x 32 pixels: a blue zenith fading to a pale horizon, a ground below it, and a sun glow |
+| `opacity_leaf` | a leaf card of alphaMode MASK (cutoff .5) standing in front of a ball, its texture an ellipse of leaf green with a vein |
+| `opacity_pane` | a blended pane (alphaMode BLEND) standing in front of the diffuse trio |
+| `coat_ball` | two coated balls: a red Lambert base under a coat of factor 1; a blue base under a coat whose factor is a checker texture |
+| `normal_plate` | two plates of the same normal map, the left with the file's TANGENT, the right without it (its frame derived from the texture coordinates) |
+| `reading_room` | no comment of its own; the code's comments: a shell (floor, ceiling, walls, a window in the west wall, a doorway in the partition), a dining table and chairs, the sun through the window and a sky map |
+| `arcade` | no comment of its own; the code's comments: a ground, a roof, a back wall and a closed end, columns and arches (one operator each, placed many times), a low sun from the open side and a sky map |
+| `workshop` | no comment of its own; the code's comments: a shell, a bench against the back wall with tools, a pegboard cut out by the alpha of its texture, a wall shelf with jars and bottles and a glowing strip, crates, two stools, a pendant shade with a spot and a skylight area lamp |
+| `blog_contract_room` | the cell contract's toy room (1.5 x 1.0 x 1.5 m): an open grey box, a mirror panel, a glass ball, a water basin of five boards, an area lamp, a fog cell that holds a diffuse cube |
+| `touch_glass_g0`, `touch_glass_g3`, `touch_glass_g5` | the exact-contact scenes, kind 0: a closed room with one ceiling lamp panel and a glass block on a diffuse pedestal, touching (g0) or a gap apart (g3, g5, the gap smaller) |
+| `touch_emit_g0`, `touch_emit_g3`, `touch_emit_g5` | the same, kind 1: an emitting slab under a diffuse board |
+| `touch_mask_g0`, `touch_mask_g3`, `touch_mask_g5` | the same, kind 2: a card with an opacity mask (a lattice of round holes) in front of the back wall |
+| `blog_mirror` | no comment in the code: a room with a lamp, a mirror ball and a cube |
+| `blog_bleed` | no comment in the code: a room with coloured walls and a lamp, a white box and a white ball |
+| `blog_nextroom` | no comment in the code: two rooms in a row, the wall across them with a doorway, a lamp in the far room, a crate and two balls |
+| `blog_swap_room` | the operator-swap room (2 x 1.5 x 1.5 m): an open grey box of five boards and a mirror panel in the middle of the room, a lamp |
+| `blog_readout_room` | the read-out comparison's room (4 x 2 x 4 m, walls 5 cm): a box, a floating plate and a 2 cm leg |
+
+**The toy scenes (`scene/toy_scenes.hpp`; hand-made scenes of a few surfaces whose right answer is known in closed form; each carries its expected values, which `read_bench` prints)**
+
+| name | what it is |
+| --- | --- |
+| `toy_uniform` | a closed box whose six walls all emit and reflect: the furnace, one value everywhere |
+| `toy_ramp` | a strip whose base colour is a texture linear in x under a sun straight down: its radiance is a linear ramp |
+| `toy_narrow_beam` | a spot lamp above the middle of a floor with a beam narrower than a patch, laid across the seams of the floor's patches |
+| `toy_identity_10` | ten empty cells in a row that a spot beam crosses along its axis to a wall: an interface of two empty cells is the identity |
+| `toy_corner_layers` | a floor meeting a back wall at a right-angle corner, a third layer behind the wall's back, and a sun along -z: a gather that saw the layer behind would show its colour |
+| `toy_two_sheets` | a floor and a square lamp facing down, and two partly covered sheets between them: every line to the lamp passes both |
+| `toy_two_sheets_mirror` | the same with a mirror over the sheets and the lamp on the floor: the lamp's image seen through both sheets twice |
+| `toy_occluders_none` | a square area lamp facing down over a floor, nothing between |
+| `toy_occluders_slits` | the same with a plate at height 1.0 with two slits |
+| `toy_occluders_overlap` | the same with two plates whose projections overlap |
+| `toy_occluders_small_lamp` | a lamp small against one direction node of the gather, under a plate blocking half of it |
+| `toy_fog_slab` | a path through a fog that only absorbs, from a camera outside it to an emitting wall, with an index-matched clear closed glass slab in the path |
+| `toy_fog_sheet` | the same with a thin sheet of the same glass instead (not closed) |
+| `toy_black_channel` | a wall of base colour (0, 0.6, 0.6) lit by a sun straight on, beside an emitting patch of albedo 0: no channel is read as known where the albedo is zero |
