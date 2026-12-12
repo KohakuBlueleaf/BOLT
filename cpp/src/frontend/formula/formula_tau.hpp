@@ -96,7 +96,7 @@ namespace bolt {
             // ends no state holds (booked to the sink), the arrivals the law was asked about,
             // and the law's leaving lines whose direction no square of the patch holds.
             // `law_draws`: the lines the law was asked to draw (its calls of `line`).
-            long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
+            long lines = 0, probes = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
                  law_draws = 0;
             // The response's mass by part: branches (lines), the wide density (the field's) and the
             // narrow density (lines), summed over the arrivals the law was asked at; their sum is the

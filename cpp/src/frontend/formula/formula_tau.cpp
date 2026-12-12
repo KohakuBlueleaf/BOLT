@@ -119,7 +119,7 @@ namespace bolt {
                 std::string response_fault;
                 std::vector<Colour> albedo;
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
-                long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
+                long lines = 0, probes = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
                      law_draws = 0;
                 // The response's mass by part (the law's weights times the arrivals' weights).
                 Real mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
@@ -648,7 +648,7 @@ namespace bolt {
             // The triangle kind's event at `piece`, met by a line from `from` along `travel`
             // (or the entering line given): false when the first meeting is not that piece at
             // that distance (a hole of a partly covered surface).
-            const auto event_at = [&](int piece, Vec3 point, Vec3 from, Vec3 travel, const Line* entering,
+            const auto event_at = [&](Collector& c, int piece, Vec3 point, Vec3 from, Vec3 travel, const Line* entering,
                                       Answer* out) {
                 Discard discard;
                 Line line;
@@ -661,6 +661,7 @@ namespace bolt {
                 }
                 line.carries = Line::Carries::LIGHT;
                 line.weight = {1.0, 1.0, 1.0};
+                ++c.probes;
                 *out = lines.rays.answer(line, discard);
                 if (out->kind != Answer::Kind::EVENT ||
                     static_cast<int>(out->visibility.key) != piece) {
@@ -692,7 +693,7 @@ namespace bolt {
                 Answer ans;
                 if (known) {
                     ans = *known;
-                } else if (!event_at(piece, point, 0.5 * (other + point), travel, entering, &ans)) {
+                } else if (!event_at(c, piece, point, 0.5 * (other + point), travel, entering, &ans)) {
                     // The law gave no answer for this arrival: it is not one of the arrivals the
                     // matrix is the mean over (its weight would stay in the denominator and the
                     // column would lose that light with no entry in the ledger).
@@ -889,7 +890,7 @@ namespace bolt {
                     const bool non_uniform =
                         patch_near >= 0 && !patches.patch(patch_near).uniform;
                     if (partial[static_cast<std::size_t>(cr.piece)] || non_uniform) {
-                        have_known = event_at(cr.piece, point,
+                        have_known = event_at(c, cr.piece, point,
                                               0.5 * (previous_point + point), d,
                                               at_entry ? entering_line : nullptr, &known);
                         if (!have_known && partial[static_cast<std::size_t>(cr.piece)]) {
@@ -996,6 +997,7 @@ namespace bolt {
                         probe.origin = 0.5 * (previous_point + exit.point);
                         probe.direction = d;
                         probe.weight = {1.0, 1.0, 1.0};
+                        ++c.probes;
                         const Answer through = lines.rays.answer(probe, discard);
                         held = !(through.kind == Answer::Kind::PASS &&
                                  through.face == exit.face);
@@ -1216,6 +1218,7 @@ namespace bolt {
             std::map<std::uint64_t, Colour> law, law_x;
             for (Collector& c : collectors) {
                 tau.lines += c.lines;
+                tau.probes += c.probes;
                 tau.crossings += c.crossings;
                 tau.segments += c.segments;
                 tau.unplaced += c.unplaced;

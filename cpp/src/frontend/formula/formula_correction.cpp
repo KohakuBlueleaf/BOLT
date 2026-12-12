@@ -392,6 +392,7 @@ namespace bolt {
             out->arrival_x.assign(static_cast<std::size_t>(na_), Colour{});
             out->arrival_z.assign(static_cast<std::size_t>(na_), Colour{});
             out->out.assign(static_cast<std::size_t>(nout_), Colour{});
+            out->out_private.assign(static_cast<std::size_t>(nout_), Colour{});
             out->priv.assign(static_cast<std::size_t>(nl_), Colour{});
             const auto factor = [](Real nu, Real hat) { return nu > 0.0 && hat > 0.0 ? nu / hat : Real(0.0); };
             const auto along = [](const Moment& m, const Colour* g, int axes) {
@@ -421,9 +422,10 @@ namespace bolt {
             }
             for (const Entry& e : ez_) {
                 const std::size_t l = static_cast<std::size_t>(e.col);
-                out->out[static_cast<std::size_t>(e.row)] =
-                    out->out[static_cast<std::size_t>(e.row)] +
-                    factor(nu_l_[l], nu_l_hat_[l]) * along(e.m, g_l[l].data(), PatchSet::AXES);
+                const auto correction = factor(nu_l_[l], nu_l_hat_[l]) * along(e.m, g_l[l].data(), PatchSet::AXES);
+                const auto row = static_cast<std::size_t>(e.row);
+                out->out[row] = out->out[row] + correction;
+                out->out_private[row] = out->out_private[row] + correction;
             }
             // B applied to the arrivals' correction: the leaving light it makes.
             for (int a = 0; a < na_; ++a) {

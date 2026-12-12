@@ -390,9 +390,11 @@ namespace bolt {
                 // their segments, the crossings of the content, the law's lines and the values of
                 // B formed; the arrival tables are what the cell keeps beside its blocks.
                 MadeCost& cost = made->part.made;
-                cost.lines = tau.lines;
+                cost.lines = tau.lines + tau.probes + set->shape_probes();
                 cost.segments = tau.segments;
-                cost.operations = {{"formula: lines' crossings of the content", tau.crossings},
+                cost.operations = {{"formula: geometry probes included in lines", tau.probes},
+                                   {"formula: medium shape probes included in lines", set->shape_probes()},
+                                   {"formula: lines' crossings of the content", tau.crossings},
                                    {"formula: law lines drawn", tau.law_draws},
                                    {"formula: B values formed", made->matrix}};
                 cost.stored = {{"formula: arrival tables S_x, S_z", made->sx + made->sz}};
@@ -587,7 +589,7 @@ namespace bolt {
         // line does not name the side: the base cell skips the piece's plane). False when none meets
         // the piece (a hole of a partly covered surface at all of them).
         bool surface_handle(const RayPart& base, const CellGeometry& geometry, const Piece& piece,
-                            int index, Vec3 point, Vec3 side, Real reach, Handle* handle) {
+                            int index, Vec3 point, Vec3 side, Real reach, Handle* handle, int& probes) {
             struct Discard : Receiver {
                 void add(const Unknown&, Colour) override {}
             } discard;
@@ -603,6 +605,7 @@ namespace bolt {
                     probe.face = piece.face;
                     probe.st = f.coords(at);
                     probe.direction = -1.0 * f.normal();
+                    ++probes;
                     met = base.answer(probe, discard);
                     if (met.kind != Answer::Kind::EVENT || static_cast<int>(met.visibility.key) != index) {
                         return false;
@@ -611,6 +614,7 @@ namespace bolt {
                     probe.start = Line::Start::INSIDE;
                     probe.origin = at + r * normal;
                     probe.direction = -1.0 * normal;
+                    ++probes;
                     met = base.answer(probe, discard);
                     if (met.kind != Answer::Kind::EVENT || static_cast<int>(met.visibility.key) != index ||
                         std::abs(met.distance - r) > 1e-3 * r) {
@@ -722,7 +726,7 @@ namespace bolt {
                          CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED,
                          CallbackTakes::INCIDENT, CallbackTakes::RELATION_INCIDENT};
         arrival.products = {"arrival_field", "neighbours", "leaving_landed", "correction_private",
-                            "correction_out", "slopes"};
+                            "correction_out", "correction_out_private", "correction_out_other", "slopes"};
         arrival.run = [state](CellVectors& v) {
             if (!state->made || !state->patches) {
                 throw std::logic_error("formula cell: the arrival before its operator");
@@ -794,7 +798,10 @@ namespace bolt {
             (*v.products)["leaving_landed"] = std::move(leaving_landed);
             (*v.products)["neighbours"] = state->neighbours;
             (*v.products)["correction_private"] = std::move(corrected.priv);
+            // Formula exits consist solely of KEPT E_x and private E_z.
+            (*v.products)["correction_out_other"] = std::vector<Colour>(corrected.out.size());
             (*v.products)["correction_out"] = std::move(corrected.out);
+            (*v.products)["correction_out_private"] = std::move(corrected.out_private);
             std::vector<Colour> slopes(static_cast<std::size_t>(2 * t.arriving));
             if (state->correction) {
                 state->patches->arrival_slopes(field, &slopes);
@@ -1214,7 +1221,7 @@ namespace bolt {
                 Handle handle;
                 if (!surface_handle(base, state->lines.geometry,
                                     state->pieces[static_cast<std::size_t>(place.piece)], place.piece,
-                                    place.origin, place.normal, place.reach, &handle)) {
+                                    place.origin, place.normal, place.reach, &handle, out.geometry_probes)) {
                     // No probe meets the piece (a hole of a partly covered surface at the place, an
                     // occluder in front of it): the line has no event to leave.
                     return out;

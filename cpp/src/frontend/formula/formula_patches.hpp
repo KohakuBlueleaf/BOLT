@@ -157,6 +157,8 @@ namespace bolt {
             PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
                      const CellGeometry& geometry, const CellEntries& entries,
                      const Medium* medium = nullptr, bool by_weights = false);
+            // Only the caller that actually builds a shared shape pays for its probes.
+            long shape_probes() const { return shape_probes_; }
 
 
             // The medium: its extinction (0 for none) and the box that holds a point: every point
@@ -326,6 +328,7 @@ namespace bolt {
             std::vector<int> leaving_first_, arriving_first_;
             // The geometry's part, shared; this set's own patches (the shape's, with the cell's
             // attributes and its supports as fix_support left them); and the dark patches.
+            long shape_probes_ = 0;
             std::shared_ptr<const PatchShape> shape_;
             std::vector<Patch> patches_;
             std::vector<char> dark_;

@@ -60,7 +60,7 @@ namespace bolt {
                 // numbering), the arrivals' (before B) by the in-entries' part and the patches'. (The
                 // slopes of the arrival the read looks up are PatchSet::arrival_slopes', a product of
                 // the cell's callback; these limited slopes are used inside `run` and kept nowhere.)
-                std::vector<Colour> priv, out, arrival_x, arrival_z;
+                std::vector<Colour> priv, out, out_private, arrival_x, arrival_z;
             };
 
             // The correction of the solved fluxes: `in_flux` by in-entry, `z` by leaving state.

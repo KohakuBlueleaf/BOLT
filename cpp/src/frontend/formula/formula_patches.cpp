@@ -194,7 +194,7 @@ namespace bolt {
                                                           const std::vector<Piece>& pieces,
                                                           const CellGeometry& geometry,
                                                           const CellEntries& entries,
-                                                          bool with_boxes) {
+                                                          bool with_boxes, long& probes) {
                 auto shape = std::make_shared<PatchShape>();
                 PatchShape& S = *shape;
                 const int K = geometry.K;
@@ -754,6 +754,7 @@ namespace bolt {
                             for (const Real sign : {Real(1.0), Real(-1.0)}) {
                                 const Vec3 d = sign * a;
                                 Real t = std::numeric_limits<Real>::infinity();
+                                ++probes;
                                 const int j = tree.nearest(x, d, -1, &t);
                                 if (j >= 0) {
                                     if (dot(d, pieces[static_cast<std::size_t>(j)].frame.m) < 0.0) {
@@ -952,7 +953,10 @@ namespace bolt {
                         std::lock_guard<std::mutex> lock(mutex_);
                         auto& bucket = by_words_[key.words];
                         for (auto& [other, e] : bucket) {
-                            if (other == key) {
+                            // A roundoff-sized coordinate difference can change a
+                            // tie in the neighbour stencil. Do not let the first
+                            // concurrent builder pick that stencil for another cell.
+                            if (other.values == key.values) {
                                 entry = e;
                                 break;
                             }
@@ -1000,7 +1004,7 @@ namespace bolt {
             // The geometry is shared by the cells that have the same (the geometry's part of the
             // patches is made once); what a material decides is this cell's own.
             shape_ = shape_cache().get(shape_key(scene, pieces, geometry, entries, with_boxes), [&] {
-                return build_shape(scene, pieces, geometry, entries, with_boxes);
+                return build_shape(scene, pieces, geometry, entries, with_boxes, shape_probes_);
             });
             patches_ = shape_->patches;
             if (medium != nullptr) {
