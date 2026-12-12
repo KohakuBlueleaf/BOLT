@@ -287,12 +287,12 @@ namespace bolt {
                 denominator[g] = kept[g] + rest[g];
                 all_lines[g] = reach[g] > 0.0 && !(denominator[g] > epsilon);
             }
-            const auto factor = [&](std::size_t col, int row) {
+            const auto factor = [&](std::size_t col, int row) -> Real {
                 if (!(reach[col] > 0.0)) {
                     return Real(1.0);
                 }
                 return all_lines[col] ? Real(0.0)
-                                      : (1.0 - ops.fine[static_cast<std::size_t>(row)]) / denominator[col];
+                                      : Real((1.0 - ops.fine[static_cast<std::size_t>(row)]) / denominator[col]);
             };
             const auto scale = [&](Triplets& t, std::vector<std::array<Real, 4>>* moments) {
                 for (std::size_t k = 0; k < t.vals.size(); ++k) {

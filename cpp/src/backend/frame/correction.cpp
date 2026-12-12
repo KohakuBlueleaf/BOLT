@@ -23,8 +23,11 @@ namespace bolt {
         const std::vector<char> dark = solution.dark;
         OpCount multiply_adds = 0, rounds = 0;
         long values = 0;
-        // What the corrections lay in all, summed over the targets (a channel mean): the correction
-        // moves light between targets and makes none, so this is zero by construction (printed).
+        // What the corrections lay in all, summed over the targets (a channel mean; printed). The
+        // correction moves light between targets, so the sum is zero WHERE the table's first moments of
+        // all the targets of a column add to zero; the moments of the sink, of the lost share and of
+        // the lines the landing rule continues are laid nowhere, so where a column has those the sum is
+        // minus their part: light the correction made or took, booked as FieldLedger::correction.
         Real laid_sum = 0.0, laid_abs = 0.0;
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
@@ -117,8 +120,8 @@ namespace bolt {
                       static_cast<long>(rounds), solution.rounds);
         cost->note = note;
         {
-            char sums[160];
-            std::snprintf(sums, sizeof sums, "; the corrections laid %.3e in all (sum over the targets; %.3e in absolute value): zero by construction",
+            char sums[320];
+            std::snprintf(sums, sizeof sums, "; the corrections laid %.3e in all (sum over the targets; %.3e in absolute value): zero but for the moments of the sink, the lost share and the continued lines, which are laid nowhere",
                           static_cast<double>(laid_sum), static_cast<double>(laid_abs));
             cost->note += sums;
         }

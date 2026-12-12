@@ -500,7 +500,7 @@ namespace bolt {
                                               classes +
                                           outcome] += 1.0;
                                     // What the exits hand on of a pattern: weight x the hand-on
-                                    // factor (ray_share.hpp: the bound 1 by default).
+                                    // factor (ray_share.hpp: 0 by default, the receivers' direct spread alone).
                                     fate.sub_cell.resize(fate.exits.size(), 0);
                                     for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
                                         const BuiltExit& ex = fate.exits[x];
@@ -833,6 +833,7 @@ namespace bolt {
         w.exact(counts.l_d);
         w.exact(counts.max_events);
         w.exact(counts.stream);
+        w.exact(static_cast<int>(counts.share));
         w.exact(static_cast<int>(counts.hand_on));
         w.exact(cell.geometry.K);
         w.exact(static_cast<int>(cell.geometry.faces.size()));

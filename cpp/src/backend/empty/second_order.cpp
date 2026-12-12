@@ -72,7 +72,11 @@ namespace bolt {
         std::vector<std::array<std::array<Real, 4>, 3>> slope(static_cast<std::size_t>(ne));
         const auto radiance = [&](int p, int k, int ch) {
             const int o = itf.entry(p, SIDE_OUT, k);
-            return out_flux[static_cast<std::size_t>(o)][static_cast<std::size_t>(ch)] / itf.measure(o);
+            // An entry of no measure holds no light (as the differences treat it): radiance 0, never a
+            // division by zero that would enter every neighbour's range and slope.
+            const Real measure = itf.measure(o);
+            return measure > 0.0 ? Real(out_flux[static_cast<std::size_t>(o)][static_cast<std::size_t>(ch)] / measure)
+                                 : Real(0.0);
         };
         for (int p = 0; p < P; ++p) {
             const PositionPiece& piece = itf.pieces[static_cast<std::size_t>(p)];
