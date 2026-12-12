@@ -9,6 +9,7 @@
 // the last interval and over the whole run, and the expected end (the whole run's rate
 // held), so that a long run's end can be told. SCENE is any name (the scenes', the kit's, the toys') or
 // a glTF path; `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera as read_scene's key does.
+// --events=N cuts the walk after N surface vertices (1: the emission seen and the direct light at the first one; 2: one bounce more; 0, the default: the scene's own cut).
 // A BATCH of a reference: --batch=BASE (the picture's files BASE.npy (the mean), BASE_sumsq.npy (a
 // channel's sum of squares of the samples) and BASE_samples.txt, the batch format read_combine adds up)
 // and --first-sample=N (the number of the first sample: batches with other first samples are
@@ -88,12 +89,14 @@ static int run(int argc, char** argv) {
     Real every = 30.0;
     int kept = 1;
     std::string batch_base;
-    int first_sample = 0;
+    int first_sample = 0, cut_events = 0;
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "--progress=", 11) == 0) {
             every = std::atof(argv[i] + 11);
         } else if (std::strncmp(argv[i], "--batch=", 8) == 0) {
             batch_base = argv[i] + 8;
+        } else if (std::strncmp(argv[i], "--events=", 9) == 0) {
+            cut_events = std::atoi(argv[i] + 9);
         } else if (std::strncmp(argv[i], "--first-sample=", 15) == 0) {
             first_sample = std::atoi(argv[i] + 15);
         } else {
@@ -141,7 +144,7 @@ static int run(int argc, char** argv) {
     std::fflush(stdout);
     std::thread reporter(report_progress, std::cref(done), std::cref(finished), pixels,
                          samples, every);
-    const Rendering r = render(tracer, scene.camera, samples, Direct::NEXT_EVENT, 0,
+    const Rendering r = render(tracer, scene.camera, samples, Direct::NEXT_EVENT, cut_events,
                                Count::ALL, &done, first_sample);
     finished.store(true);
     reporter.join();
