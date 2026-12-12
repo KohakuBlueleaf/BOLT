@@ -28,17 +28,26 @@ namespace bolt {
     // directions with density a(p) has the amplitude at spatial frequency xi multiplied by the
     // integral of a(p) exp(-i d xi . p) dp, whose modulus is at most 1), so the DERIVED statement is
     // the bound: a flight never raises the pattern; the factor on the spread (a square: the gain
-    // squared) is at most 1.
-    //   BOUND:        the factor is 1, the derived upper bound (the default). It can only ask for more
-    //                 rays than needed (a cost), never lose light to mixing.
-    //   NONE:         the factor is 0: only the receivers' direct spread counts (the baseline).
+    // squared) is at most 1. But the spreads of several generations cannot simply be added (a sum of
+    // s^2 is no variance), and edges below 1 do not make the iteration a contraction; so the bound is
+    // a comparison value, not the default.
+    //   NONE:         the factor is 0: only the receivers' DIRECT spread counts (the default: a baseline
+    //                 that claims nothing it cannot derive). It is known to ask for too few lines
+    //                 behind a cell that passes a pattern on (a bare surface lying in its face): the
+    //                 receiver's own spread is 0 there and what it hands on is not counted.
+    //   BOUND:        the factor is 1, the derived upper bound of the gain. It can only ask for more
+    //                 rays than needed (a cost), never lose light to mixing, but the fixed point of the
+    //                 spreads (eff = direct + sum w x recv(eff)) is a series of a matrix whose column
+    //                 sums are the operator's weights, 1 in a closed lossless scene: there it does NOT
+    //                 settle (shares_and_spreads throws after 100000 sweeps), and in a lossy scene it
+    //                 settles to a sum of generations that is no variance.
     //   POINT_READER: 1 - (t^2 / (t^2 + 1/2))^(3/2), squared, t = d / sqrt(area): the relative range
     //                 of the solid-angle density d / (d^2 + r^2)^(3/2) between the corner and the
     //                 centre of a square seen from a POINT at height d above its centre. That is a
     //                 point reader's geometry, NOT a law of how a pattern survives a flight (d over
     //                 the square root of an area does not determine the gain); kept only so that one
     //                 run can show the difference to the others.
-    enum class HandOn { BOUND, NONE, POINT_READER };
+    enum class HandOn { NONE, BOUND, POINT_READER };
 
     // The factor the weight of a hand-on term is multiplied by, for a flight of length d between
     // a piece of area A: `t2` = d^2 / A (the squared distance over the area of the piece it lands

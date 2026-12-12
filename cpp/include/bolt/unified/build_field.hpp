@@ -39,10 +39,12 @@ namespace bolt {
         // together, an out-entry, and the receiver's unevenness is what the neighbour (or
         // the empty space) gives: a cell built alone has none (see built_shares).
         ShareSetting share = ShareSetting::NEEDED;
-        // What the exits' hand-on weight is multiplied by (hand_on_factor, ray_share.hpp): BOUND
-        // (the default), NONE, or POINT_READER (a point reader's geometry, no propagation law).
-        // Program key `handon=bound|none|point`.
-        HandOn hand_on = HandOn::BOUND;
+        // What the exits' hand-on weight is multiplied by (hand_on_factor, ray_share.hpp): NONE
+        // (the default: the receivers' direct spread alone, a baseline that asks for too few lines
+        // behind a cell that passes a pattern on), BOUND (the derived upper bound of the gain; the
+        // spreads' fixed point does not settle in a closed lossless scene) or POINT_READER (a point
+        // reader's geometry, no propagation law). Program key `handon=none|bound|point`.
+        HandOn hand_on = HandOn::NONE;
     };
 
     // One exit of a line of the build from the cell, handed on to the stages that carry the
@@ -96,8 +98,8 @@ namespace bolt {
         // What the cell hands on of the pattern of the light that lands in an in-entry, as lists by
         // in-entry (hand_start has in_count + 1 places): for each out-entry its field-law exits
         // leave by, the sum over those exits of their weight times the square of how much of a
-        // pattern inside a piece survives their reach: hand_on_factor(counts.hand_on, t^2) (1, the
-        // derived bound, by default; t the distance from the line's entry point to its exit point
+        // pattern inside a piece survives their reach: hand_on_factor(counts.hand_on, t^2) (0 by
+        // default, 1 for the bound; t the distance from the line's entry point to its exit point
         // over the square root of the area of the out-entry's piece). The operator's column weight
         // times the mean of that factor.
         std::vector<int> hand_start, hand_out;

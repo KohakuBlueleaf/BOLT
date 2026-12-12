@@ -36,8 +36,9 @@ namespace bolt {
         // By global entry: the unevenness s2 of what receives the light, inside the entry, with
         // what the receiver hands on of the pattern (5.2): on an in-entry, s2_eff = its own s2
         // (`spread_direct`) plus, over the out-entries its light leaves by after a field-law
-        // event, weight x the hand-on factor (hand_on_factor, ray_share.hpp: 1, the derived bound, by
-        // default; counts.hand_on) x the spread of what receives that out-entry's light, a fixed
+        // event, weight x the hand-on factor (hand_on_factor, ray_share.hpp: 0 by default, the
+        // receivers' direct spread alone; 1 the derived bound, whose series does not settle in a closed
+        // lossless scene; counts.hand_on) x the spread of what receives that out-entry's light, a fixed
         // point iterated until its largest change is below the smallest noise of the direct
         // estimates (`spread_sweeps` sweeps); on an out-entry, the neighbour's in-entries' s2_eff
         // by the hand-over, weighted by what lands there, or the empty space's table's own

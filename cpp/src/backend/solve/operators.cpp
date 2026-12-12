@@ -426,7 +426,7 @@ namespace bolt {
             }
             // What the empty space's table hands on of the pattern: for an exposed out-entry E its
             // landing on in-entry e, G[e <- E] x hand_on_factor(t^2), t the column's mean landing
-            // distance over the square root of the area of e's piece (the bound 1 by default: a
+            // distance over the square root of the area of e's piece (0 by default; 1 is the bound: a
             // free flight never raises a pattern; ray_share.hpp).
             std::vector<Real> gfac(scene.table.G.vals.size(), 0.0);
             if (hand_on != HandOn::NONE) {

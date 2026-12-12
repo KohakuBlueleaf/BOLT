@@ -1006,16 +1006,21 @@ them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
   BOUND: a free flight never raises a pattern's amplitude (a parallel bundle keeps its pattern whole at any
   distance; a bundle spread over directions with density `a(p)` has the amplitude at spatial frequency `xi`
   multiplied by the integral of `a(p) exp(-i d xi . p) dp`, whose modulus is at most 1), so `h <= 1`.
-  `BOUND` (the default) is `h = 1`: it can only ask for more rays than needed (a cost), never lose light to
-  mixing. `NONE` is `h = 0`: only the receivers' direct spread counts (the baseline). `POINT_READER` is the
+  `NONE` (the DEFAULT) is `h = 0`: only the receivers' direct spread counts, a baseline that claims nothing it
+  cannot derive. It is known to ask for TOO FEW lines behind a cell that passes a pattern on (a bare surface lying
+  in its face has `s2 = 0` and what it hands on is not counted). `BOUND` is `h = 1`, the derived upper bound of the
+  gain: it can only ask for more rays than needed (a cost), but the spreads of several generations cannot simply be
+  added (a sum of `s^2` is no variance, and edges below 1 do not make the iteration a contraction), and with `h = 1`
+  the weights are the operator's column weights, 1 in a closed lossless scene, where the fixed point does NOT settle.
+  Both are comparison values. `POINT_READER` is the
   earlier `h = b_pos(t)^2`, `b_pos(t) = 1 - (t^2 / (t^2 + 1/2))^(3/2)` (7), `t` the distance over the square
   root of the area of the piece (the relative range of the solid-angle density between the corner and the
   centre of a square seen from a POINT at height `d` above its centre): a point reader's geometry and NO
   propagation law, kept only so that one run can show the difference. The weights are averaged over the
   builder's own lines (`BuiltFieldPart::hand_*`: no new line); the receiver of an out-entry is the neighbour's in-entry
-  by the hand-over, weighted by what lands there. A fixed point with weights below 1, swept as the
-  solve is until its largest change is below the smallest noise of the direct estimates
-  (`Operators::spread_sweeps`); `s2_eff` replaces `s2` in the rule;
+  by the hand-over, weighted by what lands there. With `h` not 0 a fixed point, swept as the solve is until its
+  largest change is below the smallest noise of the direct estimates (`Operators::spread_sweeps`), settling only
+  where the weights contract; `s2_eff` replaces `s2` in the rule;
 - for the empty space, the table's own construction (4): the dispersion, across the position
   lattice of the piece, of where its directions land: the effect size of the table of the piece's
   four quarters by the face the light lands on (or the sink), from the fragments the table is made
@@ -1023,8 +1028,8 @@ them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
   ON HAND ON (the same formula as the hand-over's): `recv(E) = spread(E) + sum over the in-entries e
   the table lands E's light on of G[e <- E] h s2_eff(e)`, `h` the hand-on factor above (`t` the column's mean
   landing distance, `EmptyTable::distance`, one number a column, stored when the table is made, over the
-  square root of the area of the landed piece, read by `POINT_READER` only); the term IS added, in the same
-  fixed point. Where the neighbour is a cell
+  square root of the area of the landed piece, read by `POINT_READER` only); the term IS added with that factor
+  (0 by default), in the same fixed point. Where the neighbour is a cell
   that states none (`express`), `s2` is 0 and the field takes the exit.
 
 Limits of NEEDED, as measured on the kit's scenes (mean r 0.001 to 0.007, rays on 0.1 to 3.6 % of the
@@ -1849,7 +1854,7 @@ row (6.7); with `share=rays` every part is `R`.
   the mechanism is judged by.
 - **The ray share in the lamp end and the relation** (5.2; the settings ALL_FIELD, ALL_RAYS, NEEDED,
   the receiver's spread `Operators::spread` is what the rule is given besides the beam; it holds the receivers'
-  hand-on term, which IS added, with the factor of 5.2 (the bound 1 by default, `handon=`)): a line that
+  hand-on term, which IS added, with the factor of 5.2 (0 by default, the bound 1 and the point reader on request, `handon=`)): a line that
   leaves a cell after a
   field-law event is stopped there and recorded; a stage shares all its records by `ray_share` (the
   beam: one source's lines of the stage for the lamp end, one origin cell's lines of the stage for the relation), lays
