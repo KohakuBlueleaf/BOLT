@@ -18,10 +18,11 @@
 #include "bolt/core/numerics.hpp"
 #include "common/pencil_scenes.hpp"
 #include "pencil_common.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [tag=...]", 3, {"glass", "tag"}}, &taken)) {
@@ -96,4 +97,8 @@ int main(int argc, char** argv) {
     write_panels(out_base("pencil_camera_" + stem + "_dist"), width, height,
                  {distance_panel(lines, 0, far), distance_panel(raster, 0, far)});
     return c.unexplained == 0 ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

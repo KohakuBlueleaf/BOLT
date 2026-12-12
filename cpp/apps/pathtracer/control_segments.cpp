@@ -12,6 +12,7 @@
 #include "bolt/scene/named_scenes.hpp"
 #include "../common/camera_key.hpp"
 #include "../common/arguments.hpp"
+#include "../common/entry.hpp"
 
 using namespace bolt;
 
@@ -74,5 +75,5 @@ static int run(int argc, char** argv) {
 // A scene the path tracer refuses (what it does not read, a rule of the scene's data) ends the
 // program with the sentence and the status 2.
 int main(int argc, char** argv) {
-    return guarded_main(run, argc, argv);
+    return bolt::setup::run_program(run, argc, argv);
 }

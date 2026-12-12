@@ -16,10 +16,11 @@
 #include "common/chain_run.hpp"
 #include "frontend/empty/empty_scenes.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (!bolt::setup::take_arguments(argc, argv, {"LAYOUT SOURCES WIDTH HEIGHT [key=value ...]", 4, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
         return 2;
@@ -48,4 +49,8 @@ int main(int argc, char** argv) {
     const FrameResult frame = chain_run::solve_chain(b, o);
     chain_run::read_chain(frame, camera, truth, layout + "_" + sources, o);
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

@@ -44,6 +44,7 @@
 #include "bolt/io/npy.hpp"
 #include "../../common/accum.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
@@ -275,7 +276,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]", 3, {"band", "cols", "count", "edge_px", "finer", "finer_count", "first", "lowpass", "other", "other_count", "prefix", "ref", "tag"}}, &taken)) {
@@ -599,4 +600,8 @@ int main(int argc, char** argv) {
                     moves_rms < 0.0 ? "none " : "", moves_rms < 0.0 ? 0.0 : moves_rms);
     }
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

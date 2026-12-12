@@ -40,6 +40,7 @@
 #include "bolt/scene/scenes.hpp"
 #include "common/triangle_scenes.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
@@ -62,7 +63,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"batches", "clear", "events", "fog", "g", "hm", "K", "n", "particles", "s", "steps", "top"}}, &taken)) {
@@ -383,4 +384,8 @@ int main(int argc, char** argv) {
                     r.error / faces[r.face].measure, r.z);
     }
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

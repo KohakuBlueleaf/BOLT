@@ -25,6 +25,7 @@
 #include "bolt/backend/pencil/lookup.hpp"
 #include "bolt/core/numerics.hpp"
 #include "pencil_lights.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
@@ -51,7 +52,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]", 3, {"glass", "size", "tag", "light", "pos", "dir", "outer"}}, &taken)) {
@@ -202,4 +203,8 @@ int main(int argc, char** argv) {
     write_panels(out_base("pencil_light_" + stem + "_ids"), size, size, ids,
                  static_cast<int>(views));
     return bad == 0 ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

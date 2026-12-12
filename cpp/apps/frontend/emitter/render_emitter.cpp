@@ -19,10 +19,11 @@
 #include "common/chain_run.hpp"
 #include "frontend/emitter/emitter_scenes.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (!bolt::setup::take_arguments(argc, argv, {"LAYOUT KIND WIDTH HEIGHT [key=value ...]", 4, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
         return 2;
@@ -50,4 +51,8 @@ int main(int argc, char** argv) {
     chain_run::read_chain(frame, camera, truth,
                           name + (o.field_sources ? "_field" : "_rays"), o);
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

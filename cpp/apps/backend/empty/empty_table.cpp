@@ -16,10 +16,11 @@
 #include "bolt/backend/empty/files.hpp"
 #include "bolt/backend/interface/files.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE n K [OUT [s [c]]]", 6, {}}, nullptr)) {
         return 2;
@@ -117,4 +118,8 @@ int main(int argc, char** argv) {
                     largest[2], largest[3]);
     }
     return worst_leaf <= numerics().check_table_sum ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

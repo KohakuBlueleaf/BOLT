@@ -47,11 +47,12 @@
 
 #include "../../common/read_frame.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 using namespace bolt::setup;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [key=value ...]", 3, bolt::setup::key_names()}, &taken)) {
@@ -505,4 +506,8 @@ int main(int argc, char** argv) {
         print_cost_table(stdout, *frame);
     }
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

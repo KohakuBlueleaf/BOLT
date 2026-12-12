@@ -55,6 +55,12 @@ namespace bolt::setup {
         std::map<std::string, std::string> options;
     };
 
+    // The exit codes, said in every usage text (docs/getting_started.md; entry.hpp gives 3 and 4).
+    inline const char* exit_codes_text() {
+        return "exit codes: 0 ran; 2 an argument the program does not take; 3 refused (the scene or file is not legal or "
+               "missing: `refused: ...`); 4 failed (`failed: ...`, out of memory included)";
+    }
+
     namespace arguments_detail {
 
         // The program's name: the base name of its path without the type's suffix; `fp32` if it is the single
@@ -189,8 +195,8 @@ namespace bolt::setup {
             }
         }
         if (!refusal.empty()) {
-            std::fprintf(stderr, "%s: %s\nusage: %s [--dtype=fp64|fp32]%s %s\n", stem.c_str(), refusal.c_str(),
-                         stem.c_str(), spec.numerics ? " [--numerics=FILE]" : "", spec.usage.c_str());
+            std::fprintf(stderr, "%s: %s\nusage: %s [--dtype=fp64|fp32]%s %s\n%s\n", stem.c_str(), refusal.c_str(),
+                         stem.c_str(), spec.numerics ? " [--numerics=FILE]" : "", spec.usage.c_str(), exit_codes_text());
             return false;
         }
         if (out != nullptr) {

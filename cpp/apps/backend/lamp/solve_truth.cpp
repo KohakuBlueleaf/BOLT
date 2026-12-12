@@ -122,6 +122,7 @@
 #include "bolt/scene/scenes.hpp"
 #include "solve_truth_scenes.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
@@ -2412,12 +2413,5 @@ static int run(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
-    // No exception leaves main: an unknown scene or any other refusal is one line on the error stream.
-    try {
-        return run(argc, argv);
-    } catch (const std::exception& e) {
-        std::fflush(stdout);
-        std::fprintf(stderr, "solve_truth: %s\n", e.what());
-        return 3;
-    }
+    return bolt::setup::run_program(run, argc, argv);
 }

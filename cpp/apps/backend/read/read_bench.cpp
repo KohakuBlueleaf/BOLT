@@ -37,6 +37,7 @@
 #include "../../common/accum.hpp"
 #include "../../common/read_frame.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 using namespace bolt::setup;
@@ -229,7 +230,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     say_begin("read_bench: the keys and the settings");
     const char* arguments = "SCENE WIDTH HEIGHT ref=SETTING list='SETTING;SETTING;...' [box=x0,y0,x1,y1]";
@@ -403,4 +404,8 @@ int main(int argc, char** argv) {
         file << line << "\n";
     }
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

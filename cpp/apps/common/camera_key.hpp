@@ -1,6 +1,6 @@
 // The camera key of the programs that read a scene by name (`cam=ex,ey,ez,tx,ty,tz,fov[,v]`: the eye, the
 // target and the field of view in degrees, horizontal or with a last `v` vertical, of a camera of our own,
-// the world's y up, for a file with none) and the guard that lets no exception leave main.
+// the world's y up, for a file with none).
 #pragma once
 
 #include <cmath>
@@ -67,17 +67,6 @@ namespace bolt {
         }
         argc = kept;
         return text;
-    }
-
-    // run(argc, argv) with every exception turned into one line on the error stream and the status 2.
-    inline int guarded_main(int (*run)(int, char**), int argc, char** argv) {
-        try {
-            return run(argc, argv);
-        } catch (const std::exception& e) {
-            std::fflush(stdout);
-            std::fprintf(stderr, "%s\n", e.what());
-            return 2;
-        }
     }
 
 }  // namespace bolt

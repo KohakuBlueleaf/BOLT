@@ -13,10 +13,11 @@
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "../common/arguments.hpp"
+#include "../common/entry.hpp"
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT", 3, {}, {}, false}, nullptr)) {
         return 2;
     }
@@ -78,4 +79,8 @@ int main(int argc, char** argv) {
     std::printf("base_colour_view %s %dx%d -> %s.ppm\n", scene.name.c_str(), width, height,
                 base.c_str());
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

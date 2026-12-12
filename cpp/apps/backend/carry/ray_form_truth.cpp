@@ -64,6 +64,7 @@
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/geometry/polygon.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
@@ -334,7 +335,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"calls", "events", "hm", "K", "ld", "lp", "n", "per_call", "probe", "ref", "s", "show", "steps", "stream"}}, &taken)) {
@@ -796,4 +797,8 @@ int main(int argc, char** argv) {
     }
     (void)face_table;
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

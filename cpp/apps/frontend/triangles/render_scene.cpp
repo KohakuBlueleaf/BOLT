@@ -43,6 +43,7 @@
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
@@ -65,7 +66,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [e [g [samples]]] [key=value ...]", 6, {"coarse", "events", "force", "gd", "hm", "K", "lamp", "lampd", "ld", "lp", "n", "rounds", "s", "steps", "stream"}}, &taken)) {
@@ -262,4 +263,8 @@ int main(int argc, char** argv) {
     std::printf("picture: mean pixel %.6f -> %s.npy\n",
                 mean / static_cast<Real>(picture.mean.size()), base.c_str());
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

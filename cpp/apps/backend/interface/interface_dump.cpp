@@ -10,10 +10,11 @@
 #include "bolt/backend/interface/files.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (!bolt::setup::take_arguments(argc, argv, {"SCENE n K [m] [OUT]", 5, {}}, nullptr)) {
         return 2;
@@ -49,4 +50,8 @@ int main(int argc, char** argv) {
                 std::chrono::duration<Real>(t1 - t0).count(),
                 std::chrono::duration<Real>(t2 - t1).count(), dir.c_str());
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

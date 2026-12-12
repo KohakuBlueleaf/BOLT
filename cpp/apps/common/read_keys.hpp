@@ -163,7 +163,7 @@ namespace bolt::setup {
     }
 
     inline void print_usage(std::FILE* out, const char* program, const char* arguments, const std::vector<KeyInfo>& table) {
-        std::fprintf(out, "usage: %s [--dtype=fp64|fp32] [--numerics=FILE] %s [key=value ...]\nkeys (default as parsed):\n", program, arguments);
+        std::fprintf(out, "usage: %s [--dtype=fp64|fp32] [--numerics=FILE] %s [key=value ...]\n%s\nkeys (default as parsed):\n", program, arguments, exit_codes_text());
         for (const KeyInfo& k : table) {
             std::fprintf(out, "  %s=%s  %s\n", k.name.c_str(), k.value.c_str(), k.doc.c_str());
         }

@@ -47,6 +47,7 @@
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
@@ -64,7 +65,7 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
     if (!bolt::setup::take_arguments(argc, argv, {"ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] [key=value ...]", 6, {"bev", "bkey", "chan", "eshare", "events", "fieldsrc", "gd", "hm", "K", "lamp", "ld", "lkey", "lp", "lside", "n", "rounds", "s", "skip", "steps", "tag", "truth", "truthfile"}}, &taken)) {
@@ -327,4 +328,8 @@ int main(int argc, char** argv) {
                     c.blocks, 100.0 * c.beyond3 / c.blocks, c.worst, base.c_str());
     }
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }

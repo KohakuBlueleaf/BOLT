@@ -13,10 +13,11 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/unified/legal.hpp"
 #include "../../common/arguments.hpp"
+#include "../../common/entry.hpp"
 
 using namespace bolt;
 
-int main(int argc, char** argv) {
+static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (!bolt::setup::take_arguments(argc, argv, {"NAME", 1, {}}, nullptr)) {
         return 2;
@@ -62,4 +63,8 @@ int main(int argc, char** argv) {
     std::printf("%s: %zu cells, %d not legal\n", argv[1], arrangement.cells.size(),
                 failing);
     return failing;
+}
+
+int main(int argc, char** argv) {
+    return bolt::setup::run_program(program_main, argc, argv);
 }
