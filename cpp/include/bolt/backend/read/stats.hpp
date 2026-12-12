@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "bolt/core/colour.hpp"
 #include "bolt/core/real.hpp"
 
 namespace bolt {
@@ -38,6 +39,19 @@ namespace bolt {
         std::vector<Real> tail_light;
         // Paths cut by weight and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
+        // The read by look-up (7.1): events of camera lines whose answer had a row and were read
+        // by it (and the entries of those rows), events with no row that took the read by lines,
+        // by the carrier of the line-carried arrival (the lamp end's maps looked up, the
+        // deposit, connections); camera lines that had no first meeting from the camera's map
+        // and were walked from the camera; lines the sharp chains went on as; the maps' answers
+        // (asked, seen, hidden, not sure and resolved by a line of the general path).
+        long lookup_events = 0, fallback_events = 0, row_entries = 0;
+        long arrival_map = 0, arrival_deposit = 0, arrival_connect = 0;
+        long walked_from_camera = 0, chain_lines = 0;
+        long map_asked = 0, map_seen = 0, map_hidden = 0, map_unsure = 0;
+        // By cell: the events read by look-up, the events read by lines, the camera lines that
+        // ended on the faces of a cell with no ray part (or that gives the field only).
+        std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
 
         template <class T>
         static void add_to(std::vector<T>& a, const std::vector<T>& b) {
@@ -67,7 +81,35 @@ namespace bolt {
             bare_steps += o.bare_steps;
             cut_by_weight += o.cut_by_weight;
             cut_by_count += o.cut_by_count;
+            lookup_events += o.lookup_events;
+            fallback_events += o.fallback_events;
+            row_entries += o.row_entries;
+            arrival_map += o.arrival_map;
+            arrival_deposit += o.arrival_deposit;
+            arrival_connect += o.arrival_connect;
+            walked_from_camera += o.walked_from_camera;
+            chain_lines += o.chain_lines;
+            map_asked += o.map_asked;
+            map_seen += o.map_seen;
+            map_hidden += o.map_hidden;
+            map_unsure += o.map_unsure;
+            add_to(lookup_by_cell, o.lookup_by_cell);
+            add_to(fallback_by_cell, o.fallback_by_cell);
+            add_to(face_by_cell, o.face_by_cell);
         }
+    };
+
+    // What one line of the read by look-up predicts of its own error (docs/implementation.md
+    // 7.1), summed over its tree with the shares of its pixel: the first-order size of the
+    // representation term of the look-ups (a channel each: `delta` signed, the reconstructed
+    // read less the read of one value an entry; `span` not negative, the weights times the
+    // largest difference between the neighbouring values a row combines) and whether any part
+    // of the line was made by lines with a random number (a connection's lattice, a lattice
+    // of reader lines, a draw of the chain), which is what the pixel's standard error
+    // estimates.
+    struct LookupTally {
+        Colour delta{}, span{};
+        bool random = false;
     };
 
 }  // namespace bolt

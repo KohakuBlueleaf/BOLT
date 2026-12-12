@@ -6,9 +6,17 @@
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
+#include "bolt/backend/pencil/visibility_map.hpp"
 #include "bolt/backend/solve/solution.hpp"
 
 namespace bolt {
+
+    // A light's visibility map the lamp end made for the pencil of a source cell (the registry's
+    // `product::LIGHT_MAPS`): the source cell and the map, which must outlive the read.
+    struct ReadLightMap {
+        int cell = -1;
+        const PencilMap* map = nullptr;
+    };
 
     struct ReadInputs {
         // The assembly of the cells the carrier holds, in the same order (the global
@@ -28,6 +36,9 @@ namespace bolt {
         // is in the RAYS carrier. For a FIELD-carried source no connection is made, and a
         // line that has read the field counts none of its emission.
         std::vector<char> source_in_field;
+        // The lamp end's light maps, in the order it made them (the k-th map of a cell is its
+        // k-th declared pencil's); empty: none, every source is connected to.
+        std::vector<ReadLightMap> light_maps;
     };
 
 }  // namespace bolt

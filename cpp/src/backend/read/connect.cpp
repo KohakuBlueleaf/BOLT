@@ -28,7 +28,7 @@ namespace bolt {
 
     Colour Connector::connection(int e, const Answer& a, Vec3 xw, Colour weight,
                                  std::uint64_t key, std::size_t k, Vec2 u,
-                                 ReadStats* stats) const {
+                                 ReadStats* stats, bool skip_unreachable) const {
         const UnifiedCell& E = carrier_.cell(e);
         if (!E.rays.kernel) {
             return {};
@@ -36,7 +36,7 @@ namespace bolt {
         const int s = sources_[k];
         const UnifiedCell& S = carrier_.cell(s);
         const SourceToward t = S.source.toward(S.placement.to_local(xw), u);
-        if (!(t.density > 0.0)) {
+        if (!(t.density > 0.0) || (skip_unreachable && !t.reachable)) {
             return {};
         }
         const Vec3 pw = S.placement.to_world(t.point);

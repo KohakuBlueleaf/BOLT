@@ -44,6 +44,19 @@ namespace bolt {
             void add(const Unknown&, Colour) override {}
         };
 
+        Colour channel_abs(Colour c) {
+            return {std::fabs(c.x), std::fabs(c.y), std::fabs(c.z)};
+        }
+
+        Colour channel_max(Colour a, Colour b) {
+            return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+        }
+
+        void bump(std::vector<long>& by_cell, int cell, std::size_t cells) {
+            by_cell.resize(cells, 0);
+            by_cell[static_cast<std::size_t>(cell)] += 1;
+        }
+
     }  // namespace
 
     // A line of the read, in the world: where it is, how it goes on, what it carries.
@@ -80,6 +93,9 @@ namespace bolt {
         // in-entry it read (for the statistics of what the ray-only line found).
         bool ray_only = false;
         int tail_entry = -1;
+        // The camera's pencil said that nothing is met (EMPTY): the line leaves every region
+        // and is the empty space's, with no walk.
+        bool leaves = false;
     };
 
     // The state of the sample in hand.
@@ -88,6 +104,24 @@ namespace bolt {
         ReadStats* stats = nullptr;
         ReadStats scratch;
         std::vector<Packet> stack;
+        // The read by look-up: a camera event whose answer has a row is read by it; the
+        // tally of what the look-ups predict of their own error.
+        bool lookup = false;
+        LookupTally* tally = nullptr;
+    };
+
+    // The receiver of the read by look-up: the row of an event as it was written (the unknown
+    // and the weight), read after the answer.
+    class Reader::LookupRow : public Receiver {
+    public:
+        struct Item {
+            Unknown unknown;
+            Colour weight;
+        };
+        void add(const Unknown& unknown, Colour weight) override {
+            items.push_back({unknown, weight});
+        }
+        std::vector<Item> items;
     };
 
     // The receiver that sums a row times the solution: weight x the solution of the
@@ -143,7 +177,8 @@ namespace bolt {
 
     Reader::Reader(const Carrier& carrier, const ReadInputs& inputs,
                    const ReadOptions& options)
-        : carrier_(carrier), in_(inputs), options_(options), connector_(carrier, inputs.source_in_field) {
+        : carrier_(carrier), in_(inputs), options_(options), connector_(carrier, inputs.source_in_field),
+          lights_(carrier, inputs.light_maps, inputs.source_in_field) {
         if (!in_.scene || !in_.solution) {
             throw std::invalid_argument("read: the scene and the solution are given");
         }
@@ -163,6 +198,10 @@ namespace bolt {
                 cell.geometry.has_region()
                     ? std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[i])
                     : nullptr);
+            recon_.push_back(cell.geometry.has_region()
+                                 ? std::make_unique<Reconstruction>(cell.geometry,
+                                                                    scene.cell_entries[i])
+                                 : nullptr);
             product_names_.push_back(cell.callbacks.product_names());
             if (cell.abilities.has(Ability::EMPTY)) {
                 empty_ = c;
@@ -202,6 +241,127 @@ namespace bolt {
         return !(p.connected && static_cast<bool>(carrier_.cell(cell).source.toward));
     }
 
+
+    bool Reader::ends_on_faces(int cell) const {
+        const UnifiedCell& c = carrier_.cell(cell);
+        return !c.rays.present() || c.declaration.gives == Gives::FIELD_ONLY;
+    }
+
+    // The row of an event, read by look-up (7.1). A named product or a private unknown: weight
+    // times the value the cell wrote (the cell reconstructs across its own unknowns itself); the
+    // row's unknowns of `arrival_field` are read on `arrival_lines` beside it where the cell
+    // gives that product. An in-entry: the flux of xu, through the reconstruction of the entries
+    // around the line that stands for it (or as one value an entry where `reconstruct` is off).
+    // The predicted size is the first order of the representation term: delta the weights times
+    // the reconstructed read less the read of one value an entry, span the weights times the
+    // largest difference of the neighbouring values the row combines (for the unknowns of a
+    // product or a private set: the half range of the values the row combines).
+    Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a) const {
+        RowRead out;
+        const FieldSolution& sol = *in_.solution;
+        const EntryNumbering& num = in_.scene->numbering;
+        const std::size_t c = static_cast<std::size_t>(cell);
+        const CellEntries& en = in_.scene->cell_entries[c];
+        const Real inf = std::numeric_limits<Real>::infinity();
+        Colour lo{inf, inf, inf}, hi{-inf, -inf, -inf}, weights{};
+        bool own_unknowns = false;
+        std::vector<Reconstruction::Term> terms;
+        for (const LookupRow::Item& it : row.items) {
+            const Unknown& u = it.unknown;
+            Colour value;
+            switch (u.set.kind) {
+                case SetKind::PRODUCT: {
+                    const std::string& name =
+                        product_names_[c][static_cast<std::size_t>(u.set.index)];
+                    value = sol.products[c].at(name)[static_cast<std::size_t>(u.index)];
+                    if (name == ARRIVAL_FIELD) {
+                        const auto twin = sol.products[c].find(ARRIVAL_LINES);
+                        if (twin != sol.products[c].end()) {
+                            out.lines = out.lines +
+                                        it.weight * twin->second[static_cast<std::size_t>(u.index)];
+                            out.twin = true;
+                        }
+                    }
+                    break;
+                }
+                case SetKind::PRIVATE:
+                    value = sol.u[static_cast<std::size_t>(
+                        num.private_first[c][static_cast<std::size_t>(u.set.index)] + u.index)];
+                    break;
+                case SetKind::OUT:
+                    out.field = out.field +
+                                it.weight * sol.u[static_cast<std::size_t>(
+                                                num.out_global[c][static_cast<std::size_t>(u.index)])];
+                    continue;
+                case SetKind::IN: {
+                    const std::size_t j = static_cast<std::size_t>(u.index);
+                    const Colour one = sol.xu[static_cast<std::size_t>(num.in_global[c][j])];
+                    const Real nu = en.in_measure[j];
+                    Vec2 st, sq;
+                    recon_[c]->reading_line(u.index, a.point, &st, &sq);
+                    recon_[c]->weights(true, en.in_ref[j].piece, st, sq, &terms);
+                    if (terms.empty()) {
+                        out.field = out.field + it.weight * one;
+                        continue;
+                    }
+                    const Colour own = (1.0 / nu) * one;
+                    Colour rec{}, dev{};
+                    for (const Reconstruction::Term& t : terms) {
+                        const Colour v = radiance(sol.xu, cell, true, t.local);
+                        rec = rec + t.weight * v;
+                        dev = channel_max(dev, channel_abs(v - own));
+                    }
+                    const Colour read = nu * rec;
+                    out.field = out.field + it.weight * (options_.reconstruct ? read : one);
+                    out.delta = out.delta + it.weight * (read - one);
+                    out.span = out.span + channel_abs(it.weight) * (nu * dev);
+                    continue;
+                }
+            }
+            own_unknowns = true;
+            out.field = out.field + it.weight * value;
+            weights = weights + channel_abs(it.weight);
+            lo = {std::min(lo.x, value.x), std::min(lo.y, value.y), std::min(lo.z, value.z)};
+            hi = channel_max(hi, value);
+        }
+        if (own_unknowns) {
+            out.span = out.span + weights * (0.5 * (hi - lo));
+        }
+        return out;
+    }
+
+    // A camera line that meets the faces of a cell with no ray part (or that gives the field
+    // only): the radiance of the out-entry that holds the point and the direction back toward
+    // the camera, through the reconstruction; `scale` is the line's share and weight.
+    Colour Reader::face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
+                             LookupTally* tally) const {
+        const std::size_t c = static_cast<std::size_t>(cell);
+        const int local = locators_[c]->find(face, st, w_out);
+        if (local < 0) {
+            return {};
+        }
+        const FieldSolution& sol = *in_.solution;
+        const CellEntries& en = in_.scene->cell_entries[c];
+        const Colour one = radiance(sol.u, cell, false, local);
+        std::vector<Reconstruction::Term> terms;
+        recon_[c]->weights(false, en.out_ref[static_cast<std::size_t>(local)].piece, st,
+                           recon_[c]->square_point(face, w_out), &terms);
+        if (terms.empty()) {
+            return scale * one;
+        }
+        Colour rec{}, dev{};
+        for (const Reconstruction::Term& t : terms) {
+            const Colour v = radiance(sol.u, cell, false, t.local);
+            rec = rec + t.weight * v;
+            dev = channel_max(dev, channel_abs(v - one));
+        }
+        if (tally != nullptr) {
+            tally->delta = tally->delta + scale * (rec - one);
+            tally->span = tally->span + scale * dev;
+        }
+        return scale * (options_.reconstruct ? rec : one);
+    }
+
     Colour Reader::run(Packet p, Run& r, bool bare) const {
         Colour L{};
         Discard discard;
@@ -223,7 +383,7 @@ namespace bolt {
         for (;;) {
             if (p.at == Packet::At::EMPTY) {
                 CarrierHit h;
-                if (!carrier_.first_region(p.point, p.direction, p.cell, p.key, &h)) {
+                if (p.leaves || !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h)) {
                     // A line that has left every region is the empty space's: its ray
                     // part is asked (start INSIDE); with no empty space the line ends.
                     if (empty_ >= 0) {
@@ -295,7 +455,8 @@ namespace bolt {
             // (the stand-in ray part the framework binds to it is for e = 0, the rays-only
             // equivalent): at any finite e a line that meets it is read like a cell with no
             // ray part, the e rule not asked.
-            const bool bins_only = e > 0.0 && c.declaration.gives == Gives::FIELD_ONLY;
+            const bool bins_only =
+                (e > 0.0 || r.lookup) && c.declaration.gives == Gives::FIELD_ONLY;
             if (!c.rays.present() || bins_only) {
                 if (p.ray_only) {
                     // A ray-only line ends at a cell with no ray part, or that gives the
@@ -311,18 +472,25 @@ namespace bolt {
                     const int local = locators_[static_cast<std::size_t>(cell)]->find(
                         p.face, p.st, -1.0 * line.direction);
                     if (local >= 0) {
-                        L = L + p.share * (p.weight * radiance(in_.solution->u, cell, false, local));
+                        if (r.lookup) {
+                            L = L + face_read(cell, p.face, p.st, -1.0 * line.direction,
+                                              p.share * p.weight, r.tally);
+                            bump(st.face_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
+                        } else {
+                            L = L + p.share * (p.weight * radiance(in_.solution->u, cell, false, local));
+                        }
                         st.table_reads += 1;
                     }
                 }
                 return L;
             }
             const bool row_mode =
-                static_cast<std::size_t>(cell) < options_.mode.size() &&
+                !r.lookup && static_cast<std::size_t>(cell) < options_.mode.size() &&
                 options_.mode[static_cast<std::size_t>(cell)] == ReadMode::ROW;
             RowSum row_sum(*this, cell);
-            Receiver& receiver =
-                row_mode ? static_cast<Receiver&>(row_sum) : discard;
+            LookupRow lookup_row;
+            Receiver& receiver = r.lookup ? static_cast<Receiver&>(lookup_row)
+                                          : row_mode ? static_cast<Receiver&>(row_sum) : discard;
             const Answer a = c.rays.answer(line, receiver);
             switch (a.kind) {
                 case Answer::Kind::ENDED:
@@ -441,25 +609,75 @@ namespace bolt {
             if (a.value && counted(p, cell)) {
                 L = L + p.share * *a.value;
             }
+            // A camera event whose answer has a row, in the read by look-up: the row stands for
+            // the event's field part (no lattice of lines is drawn), the line-carried arrival at
+            // it is taken by the realisation asked.
+            const bool lookup_event = r.lookup && camera_event && !lookup_row.items.empty();
+            RowRead rr;
+            if (lookup_event) {
+                rr = read_row(lookup_row, cell, a);
+            } else if (r.lookup && camera_event) {
+                st.fallback_events += 1;
+                bump(st.fallback_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
+                if (r.tally != nullptr) {
+                    r.tally->random = true;
+                }
+            }
             // The direct light by connection: a lattice of points a source at a camera
-            // event, one point at an event of a reader's line.
-            Colour Dp{};
-            if (camera_event) {
+            // event (per unit weight; `skip_mapped`: the sources the light maps take are left
+            // out), one point at an event of a reader's line.
+            const auto connect_lattice = [&](bool skip_mapped) {
                 const int gd = options_.g_direct;
+                Colour sum_all{};
                 for (std::size_t k = 0; k < n_sources; ++k) {
                     const Real ou = uniform(p, PURPOSE_POINTS + 2 * k),
                                ov = uniform(p, PURPOSE_POINTS + 2 * k + 1);
+                    const bool skip = skip_mapped && lights_.mapped(connector_.sources()[k]);
                     Colour sum{};
                     for (int b = 0; b < gd; ++b) {
                         for (int aa = 0; aa < gd; ++aa) {
                             const Vec2 u{shifted(aa, gd, ou), shifted(b, gd, ov)};
                             sum = sum + connector_.connection(
                                             cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key,
-                                            k, u, &st);
+                                            k, u, &st, skip);
                         }
                     }
-                    Dp = Dp + (1.0 / (static_cast<Real>(gd) * gd)) * sum;
+                    sum_all = sum_all + (1.0 / (static_cast<Real>(gd) * gd)) * sum;
                 }
+                return sum_all;
+            };
+            Colour Dp{};
+            if (lookup_event) {
+                bool all_mapped = true;
+                for (const int s : connector_.sources()) {
+                    all_mapped = all_mapped && lights_.mapped(s);
+                }
+                const ArrivalMode mode = options_.arrival;
+                Colour carried{};
+                if (mode == ArrivalMode::DEPOSIT && rr.twin) {
+                    carried = rr.lines;
+                    st.arrival_deposit += 1;
+                } else if (mode == ArrivalMode::MAP && all_mapped) {
+                    carried = lights_.direct(cell, a, xw, p.weight, p.key, &st);
+                    st.arrival_map += 1;
+                } else if (mode == ArrivalMode::MAP && rr.twin) {
+                    carried = rr.lines;
+                    st.arrival_deposit += 1;
+                } else {
+                    if (mode == ArrivalMode::MAP) {
+                        carried = lights_.direct(cell, a, xw, p.weight, p.key, &st);
+                        st.arrival_map += 1;
+                    }
+                    carried = carried +
+                              p.weight * connect_lattice(mode == ArrivalMode::MAP);
+                    st.arrival_connect += 1;
+                    if (r.tally != nullptr && n_sources > 0) {
+                        r.tally->random = true;
+                    }
+                }
+                L = L + p.share * carried;
+            } else if (camera_event) {
+                Dp = connect_lattice(false);
                 L = L + p.share * (p.weight * Dp);
             } else {
                 for (std::size_t k = 0; k < n_sources; ++k) {
@@ -475,6 +693,10 @@ namespace bolt {
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
                     const LineDraw d = c.rays.line(a.handle, i, u);
+                    st.chain_lines += 1;
+                    if (r.tally != nullptr) {
+                        r.tally->random = true;
+                    }
                     Packet child = p;
                     child.at = Packet::At::LEAVE;
                     child.point = c.placement.to_world(d.origin);
@@ -490,6 +712,19 @@ namespace bolt {
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
                     r.stack.push_back(child);
                 }
+            }
+            // The event's field part by look-up: its row times the solution; the line-carried
+            // arrival was taken above, the ray lines go on above.
+            if (lookup_event) {
+                L = L + p.share * rr.field;
+                if (r.tally != nullptr) {
+                    r.tally->delta = r.tally->delta + p.share * rr.delta;
+                    r.tally->span = r.tally->span + p.share * rr.span;
+                }
+                st.lookup_events += 1;
+                st.row_entries += static_cast<long>(lookup_row.items.size());
+                bump(st.lookup_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
+                return L;
             }
             // The event's field part: its row times the solution, where the cell takes
             // that mode and its row is one it may take.
@@ -594,6 +829,50 @@ namespace bolt {
         if (inside >= 0) {
             p.at = Packet::At::INSIDE;
             p.cell = inside;
+        }
+        r.stack.push_back(p);
+        Colour L{};
+        while (!r.stack.empty()) {
+            Packet next = r.stack.back();
+            r.stack.pop_back();
+            L = L + run(next, r, false);
+        }
+        return L;
+    }
+
+    Colour Reader::sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep,
+                                  ReadStats* stats, LookupTally* tally) const {
+        Run r;
+        r.stats = stats;
+        r.lookup = true;
+        r.tally = tally;
+        r.stream = mix64(line ^ mix64(options_.stream));
+        r.sample = static_cast<std::uint64_t>(rep);
+        Packet p;
+        p.point = meeting.origin;
+        p.direction = meeting.direction;
+        p.key = mix64(r.stream ^ mix64(r.sample + 1));
+        if (meeting.cell < 0) {
+            // Nothing is met: the line is the empty space's.
+            p.at = Packet::At::EMPTY;
+            p.leaves = true;
+        } else if (meeting.entered) {
+            p.at = Packet::At::ENTER;
+            p.cell = meeting.cell;
+            p.face = meeting.face;
+            p.st = meeting.st;
+            p.point = meeting.point;
+            p.since = meeting.distance;
+        } else if (meeting.inside == meeting.cell) {
+            p.at = Packet::At::INSIDE;
+            p.cell = meeting.cell;
+        } else {
+            // The pencil gave no entry: the line is walked from the camera.
+            stats->walked_from_camera += 1;
+            if (meeting.inside >= 0) {
+                p.at = Packet::At::INSIDE;
+                p.cell = meeting.inside;
+            }
         }
         r.stack.push_back(p);
         Colour L{};

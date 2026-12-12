@@ -28,7 +28,7 @@ namespace bolt {
         stage.needs = {product::CHANNELS};
         stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_SEQUENCES,
                        product::SOURCE_CARRIERS, product::LAMP_CROSSINGS};
-        const bool maps = counts.pencil_first != PencilFirst::OFF && !pencils.empty();
+        const bool maps = counts.pencil_first != PencilFirst::OFF;
         if (maps) {
             stage.makes.push_back(product::LIGHT_MAPS);
         }

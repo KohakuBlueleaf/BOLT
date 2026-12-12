@@ -25,10 +25,13 @@ namespace bolt {
         // The light from the point of source cell `sources()[k]` that its `toward` gives
         // for u, at the event `a` of cell `e` (world point xw), for a line of weight
         // `weight`: weight x kernel x transmittance x radiance over the density (0 when
-        // the connection is not made). `key` keys the choice at an edge.
+        // the connection is not made). `key` keys the choice at an edge. With
+        // `skip_unreachable` a point of the source that no line can reach (a point light, a
+        // spot, a directional light: the sources whose lines are a pencil) is not connected
+        // to: its light is the light map's (lights.hpp).
         Colour connection(int e, const Answer& a, Vec3 xw, Colour weight,
                           std::uint64_t key, std::size_t k, Vec2 u,
-                          ReadStats* stats) const;
+                          ReadStats* stats, bool skip_unreachable = false) const;
 
     private:
         const Carrier& carrier_;

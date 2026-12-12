@@ -16,6 +16,8 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/read/connect.hpp"
 #include "bolt/backend/read/inputs.hpp"
+#include "bolt/backend/read/lights.hpp"
+#include "bolt/backend/read/reconstruct.hpp"
 #include "bolt/backend/read/stats.hpp"
 #include "bolt/unified/locate.hpp"
 
@@ -25,6 +27,18 @@ namespace bolt {
     // it) or by its row times the solution (a cell whose row points only at private
     // unknowns or products, or any row where `bare_rows` is set).
     enum class ReadMode { LINES, ROW };
+
+    // How the line-carried arrival at a row is taken (formulation 9.3, the three realisations of
+    // one integral): MAP the lamp end's visibility map looked up at the row's point (a source
+    // that declares a pencil); DEPOSIT the row read on the line-carried deposit the lamp end made
+    // (a cell's product `arrival_lines`); CONNECT connections from the camera's side.
+    enum class ArrivalMode { MAP, DEPOSIT, CONNECT };
+
+    // The names of the two products of a cell that carry the arrival at its patches (the
+    // contract of a kind that computes its operator by the formula): the field-carried and the
+    // line-carried irradiance, the same unknowns.
+    constexpr const char* ARRIVAL_FIELD = "arrival_field";
+    constexpr const char* ARRIVAL_LINES = "arrival_lines";
 
     // The counts and the choices of a read: no default but e.
     struct ReadOptions {
@@ -49,6 +63,29 @@ namespace bolt {
         // on as a ray-only line where `ReadInputs::never_mixed_landed` says no never-mixed
         // light lands on the entry it read (it equals the general path within noise).
         bool skip_ray_only = false;
+        // The read by look-up (`sample_meeting`): the realisation of the line-carried arrival,
+        // and whether an in-entry is read through the reconstruction (reconstruct.hpp) or as one
+        // value an entry (the comparison).
+        ArrivalMode arrival = ArrivalMode::MAP;
+        bool reconstruct = true;
+    };
+
+    // What the camera's pencil gave for one line (docs/implementation.md 7.2): its first
+    // meeting, so that the read starts there and walks no cell before it.
+    struct FirstMeeting {
+        Vec3 origin{}, direction{};
+        // The cell of the first meeting, or -1: the line leaves every region.
+        int cell = -1;
+        // The line enters `cell` by `face` at face coordinates `st` and the world point
+        // `point` (the read asks the cell from there); false: the line starts inside `cell`,
+        // or the pencil had no entry and the line is walked from the camera.
+        bool entered = false;
+        int face = -1;
+        Vec2 st;
+        Vec3 point{};
+        Real distance = 0.0;
+        // The camera's cell (the line starts inside it), or -1.
+        int inside = -1;
     };
 
     class Reader {
@@ -63,10 +100,32 @@ namespace bolt {
         Colour sample(const CarryCamera& camera, int i, int j, int s,
                       ReadStats* stats) const;
 
+        // One line of the read by look-up (7.1): the camera's line of key `line` (replicate
+        // `rep`: the keys of the parts made by lines) from its first meeting; what its row
+        // events predict of their own error is added to *tally. Counts go to *stats.
+        Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep,
+                              ReadStats* stats, LookupTally* tally) const;
+
+        // Whether a camera line that meets the cell ends on its faces: a cell with no ray part,
+        // or that gives the field only (its bins are its resolution).
+        bool ends_on_faces(int cell) const;
+
     private:
         struct Packet;
         struct Run;
         class RowSum;
+        class LookupRow;
+        // What a row read gave: the field-carried arrival (and, where the row's unknowns are
+        // those of `arrival_field`, the line-carried one beside it), and its predicted size.
+        struct RowRead {
+            Colour field{}, lines{}, delta{}, span{};
+            bool twin = false;
+        };
+        RowRead read_row(const LookupRow& row, int cell, const Answer& a) const;
+        // A camera line that ends on the faces of a cell: its out-field, through the
+        // reconstruction.
+        Colour face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
+                         LookupTally* tally) const;
 
         Colour run(Packet p, Run& r, bool bare) const;
         // Radiance of the field at an entry: flux over the cell's measure.
@@ -80,6 +139,8 @@ namespace bolt {
         ReadOptions options_;
         Connector connector_;
         std::vector<std::unique_ptr<EntryLocator>> locators_;
+        std::vector<std::unique_ptr<Reconstruction>> recon_;
+        LightMaps lights_;
         std::vector<std::vector<std::string>> product_names_;
         // The empty space's cell, or -1.
         int empty_ = -1;
