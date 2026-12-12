@@ -369,7 +369,14 @@ namespace bolt {
                 k.solid(lo, hi, grey);
                 k.region("plate_" + std::to_string(n++), lo, hi);
             }
-            k.camera({0.9, 0.5, 1.0}, {0.1, 0.0, 0.0}, 40.0, w, h);  // below every plate, near the points
+            // Below every plate and near the points. The small lamp's three points are 0.005 apart and the window is
+            // +-0.002 wide in x: a pixel must be a few millimetres, so that camera looks steeply down from 0.5 away
+            // (the other variants' points are 0.1 or more apart and keep the oblique one).
+            if (variant == "small_lamp") {
+                k.camera({0.05, 0.5, 0.25}, {0.0, 0.0, 0.0}, 20.0, w, h);
+            } else {
+                k.camera({0.9, 0.5, 1.0}, {0.1, 0.0, 0.0}, 40.0, w, h);
+            }
             return k.scene;
         }
 
@@ -734,7 +741,7 @@ namespace bolt {
             const PlaneView floor{cam, rgb, 1, 0.0, -2.0, 2.0, -CORNER_W, CORNER_W};  // u = z, v = x
             for (const Real s : {0.05, 0.5, 2.0}) {
                 for (int c = 0; c < 3; ++c) {
-                    const Real v = measure(floor, -2.0 + s, 0.0, std::max<Real>(0.1 * s, 0.01), 0.3, c);
+                    const Real v = measure(floor, -2.0 + s, 0.0, std::max<Real>(0.1 * s, 0.025), 0.3, c);
                     out.push_back(v);  // the upper end's line: one measurement between the two ends
                     why.push_back(why.back());
                 }
