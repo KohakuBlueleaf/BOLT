@@ -144,6 +144,8 @@ namespace bolt {
         void build_gather(const CarryCamera& camera);
         bool gather_active() const { return field_ != nullptr && field_->usable(); }
         const ReadStats& gather_stats() const { return build_stats_; }
+        std::size_t gather_nodes() const { return field_ ? field_->nodes().size() : 0; }
+        int gather_cells() const { return field_ ? field_->cells_a_side() : 0; }
 
     private:
         struct Packet;

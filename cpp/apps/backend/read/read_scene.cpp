@@ -9,6 +9,15 @@
 //   tag=NAME         added to the file names
 //   read=lookup|lines  the read (default lookup)
 //   arrival=map|deposit|connect  the line-carried arrival at a row (default map)
+//   push=K           the read's expansion count (default 1 with read=lookup: the pixel's weight goes through K
+//                    integrating events before a solved value is read; 0 the row of the camera's own event)
+//   gather=raster|lines  how the expanded read takes a camera event's field part (default raster: the frame's
+//                    fixed lattice of directions, one layered parallel raster a direction, the light of each
+//                    fragment made once; lines: a lattice of lines carried to their next event, the reference)
+//   gk=N             the lattice of directions: N x N nodes on each face of the direction cube (default 4: 96 nodes)
+//   gr=N             the raster's cells a side (default 0: the footprint of the median pixel, 64 to 256)
+//   nodes=M          the points the gather is evaluated at: 0 every pixel's own point (default); M a lattice of
+//                    M x M points on a visible patch interpolated to the pixels
 //   recon=1|0|2      the reconstruction: 1 (default) with the limited linear extrapolation at a part's edge, 0 one value an
 //                    entry, 2 the reconstruction with the edge held (for comparison)
 //   lat=N            lines a pixel side (N x N regular lines a pixel; default 1)
@@ -122,6 +131,15 @@ int main(int argc, char** argv) {
     const std::string arrival = word("arrival", "map");
     const std::string cammap = word("cammap", "raster");
     const std::string share_name = word("share", "needed");
+    const std::string gather_name = word("gather", "raster");
+    if (gather_name != "raster" && gather_name != "lines") {
+        std::fprintf(stderr, "gather is raster or lines\n");
+        return 2;
+    }
+    if (key("nodes", 0) != 0) {
+        std::fprintf(stderr, "nodes=M (the gather's points on a visible patch) is not written: nodes=0\n");
+        return 2;
+    }
     if ((read != "lookup" && read != "lines") ||
         (arrival != "map" && arrival != "deposit" && arrival != "connect") ||
         (cammap != "raster" && cammap != "lines") ||
@@ -340,7 +358,11 @@ int main(int argc, char** argv) {
     options.e = e;
     options.g = g;
     options.g_direct = gd;
-    options.push = static_cast<int>(key("push", 0));
+    options.push = static_cast<int>(key("push", lookup ? 1 : 0));
+    options.gather = gather_name == "raster" ? GatherMode::RASTER : GatherMode::LINES;
+    options.gather_k = static_cast<int>(key("gk", 4));
+    options.gather_cells = static_cast<int>(key("gr", 0));
+    options.nodes = 0;
     options.max_events = events;
     options.max_steps = steps;
     options.stream = stream;
@@ -350,7 +372,7 @@ int main(int argc, char** argv) {
     options.reconstruct = recon;
     options.edge = recon_value == 2 ? Reconstruction::EdgeMode::HELD : Reconstruction::EdgeMode::EXTRAPOLATED;
     options.skip_ray_only = false;
-    const Reader reader(carrier, inputs, options);
+    Reader reader(carrier, inputs, options);
     const std::size_t cell_count = static_cast<std::size_t>(carrier.count());
     const auto cell_name = [&](std::size_t c) {
         if (!scene) {
@@ -412,6 +434,7 @@ int main(int argc, char** argv) {
     std::vector<int> first_cell;
     long long camera_raster_points = 0;
     t0 = Clock::now();
+    reader.build_gather(camera);
     ReadStats stats;
     long lines = 0, repeated = 0;
     if (lookup) {
@@ -555,6 +578,7 @@ int main(int argc, char** argv) {
     // `combined` adds the classes as counts (segments + geometric operations + multiply-adds).
     ReadCost read_cost;
     read_cost.stats = stats;
+    read_cost.stats.add(reader.gather_stats());
     read_cost.primary_lines = lines;
     read_cost.pixels = static_cast<long>(width) * height;
     read_cost.seconds = read_seconds;
@@ -582,8 +606,31 @@ int main(int argc, char** argv) {
         cost_file << "segments_frame " << seg_frame << "\nsegments_read " << seg_read << "\ngeometric " << geo
                   << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined
                   << "\ndraws " << draws + read_row_cost.draws << "\nraster_points " << raster_points
+                  << "\ngather_raster_cells " << reader.gather_stats().gather_raster_cells
+                  << "\ngather_fragments " << reader.gather_stats().gather_fragments
+                  << "\ngather_answers " << reader.gather_stats().gather_answers
+                  << "\ngather_marked " << reader.gather_stats().gather_marked
+                  << "\ngather_events " << stats.gather_events << "\ngather_lookups " << stats.gather_lookups
+                  << "\ngather_fallback_lines " << stats.gather_fallback_lines
+                  << "\ngather_unknown " << stats.gather_unknown
                   << "\nmap_lookups " << stats.map_asked << "\npixels " << pixels << "\nframe_seconds " << frame_seconds
                   << "\nread_seconds " << read_seconds << "\n";
+    }
+    // The gather's cost by class, SPACE against PIXEL (docs/implementation.md 7.1): the rasters made once for the
+    // frame (cells, fragments, fragment answers: rows read once a fragment) and what a pixel costs (look-ups: one a
+    // node in its hemisphere, and the lines taken from the event where a node lands on a fragment that is not a
+    // terminal or on nothing); the segments of the wide part are zero by construction.
+    if (reader.gather_active()) {
+        const ReadStats& gs = reader.gather_stats();
+        std::printf("gather: SPACE: lattice of %zu directions, rasters %lld cells (%d a side), %lld fragments, "
+                    "%lld fragment answers (%lld marked, not terminals); PIXEL: %.1f events gathered, %.1f look-ups, "
+                    "%.2f fall-back lines a pixel; %lld events whose cell could not say its density\n",
+                    reader.gather_nodes(), static_cast<long long>(gs.gather_raster_cells), reader.gather_cells(),
+                    static_cast<long long>(gs.gather_fragments), static_cast<long long>(gs.gather_answers),
+                    static_cast<long long>(gs.gather_marked), static_cast<double>(stats.gather_events) / pixels,
+                    static_cast<double>(stats.gather_lookups) / pixels,
+                    static_cast<double>(stats.gather_fallback_lines) / pixels,
+                    static_cast<long long>(stats.gather_unknown));
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
     std::printf("picture: mean pixel %.6f -> %s.npy; (a) the reconstruction's difference: mean span %.3e (signed "

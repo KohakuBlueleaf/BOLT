@@ -22,6 +22,7 @@ namespace bolt {
         constexpr std::uint64_t KEY_STEP = 0x51ed2701f3a5c2b7ULL;
         constexpr std::uint64_t KEY_LINE = 0x2545f4914f6cdd1dULL;
         constexpr std::uint64_t KEY_LATTICE = 0x9e6c63d0876a9a99ULL;
+        constexpr std::uint64_t KEY_FRAGMENT = 0x7a3c1d5e9b2f4a61ULL;
 
         Real largest(Colour c) {
             return std::max({c.x, c.y, c.z});
@@ -141,6 +142,9 @@ namespace bolt {
         // The camera's pencil said that nothing is met (EMPTY): the line leaves every region
         // and is the empty space's, with no walk.
         bool leaves = false;
+        // The line is the one that makes a fragment's light (Reader::fragment_light): its first
+        // event is the fragment's.
+        bool fragment_root = false;
     };
 
     // The state of the sample in hand.
@@ -153,6 +157,12 @@ namespace bolt {
         // tally of what the look-ups predict of their own error.
         bool lookup = false;
         LookupTally* tally = nullptr;
+        // The run makes a fragment's light (pass `pass` of the passes over the fragments): the
+        // fragment's event is read as the end of a pushed line (never expanded further by lines),
+        // and `marked` is set when that event is not an integrating one.
+        bool fragment = false;
+        bool marked = false;
+        int pass = 1;
     };
 
     // The receiver of the read by look-up: the row of an event as it was written (the unknown
@@ -741,6 +751,13 @@ namespace bolt {
             }
             // An event.
             p.events += 1;
+            // A fragment whose event lets a line go on (a mirror's or glass's branch, a narrow lobe's
+            // line) is not an integrating event: it is marked, a terminal for no gather.
+            if (r.fragment && p.fragment_root &&
+                !lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice, true, 0.0).empty()) {
+                r.marked = true;
+                return Colour{};
+            }
             const bool camera_event = !p.reader;
             (camera_event ? st.camera_events : st.reader_events) += 1;
             const Vec3 xw = c.placement.to_world(a.point);
@@ -754,7 +771,8 @@ namespace bolt {
             // the event's field part (no lattice of lines is drawn), the line-carried arrival at
             // it is taken by the realisation asked.
             const bool lookup_event = r.lookup && !lookup_row.items.empty() &&
-                                      (pushing ? p.pushes >= options_.push : camera_event);
+                                      (r.fragment ? p.fragment_root || p.pushes >= options_.push
+                                                  : pushing ? p.pushes >= options_.push : camera_event);
             RowRead rr;
             if (lookup_event) {
                 rr = read_row(lookup_row, cell, a, *in_.solution);
@@ -921,7 +939,19 @@ namespace bolt {
             // The event's field part by look-up: its row times the solution; the line-carried
             // arrival was taken above, the ray lines go on above.
             if (lookup_event) {
-                L = L + p.share * rr.field;
+                // A fragment of pass 2 and later: its light is the gather over the pass before
+                // (the event's own row is that gather's integral), not the row times the solution.
+                bool field_taken = false;
+                if (r.fragment && p.fragment_root && r.pass >= 2 && field_ != nullptr) {
+                    Colour sum{};
+                    if (gather(p, r, cell, a, xw, took_maps, &sum)) {
+                        L = L + p.share * sum;
+                        field_taken = true;
+                    }
+                }
+                if (!field_taken) {
+                    L = L + p.share * rr.field;
+                }
                 if (r.tally != nullptr) {
                     r.tally->delta = r.tally->delta + p.share * rr.delta;
                     r.tally->span = r.tally->span + p.share * rr.span;
@@ -960,6 +990,18 @@ namespace bolt {
                 p.pushes += 1;
                 p.mapped_taken = took_maps;
                 continue;
+            }
+            // The gather (7.1): the event's field part by the frame's fixed lattice of directions, the
+            // light of each node read on the fragment beyond the point (no line is walked but where a node
+            // lands on a marked fragment or on nothing), instead of the lattice of lines.
+            if (!r.fragment && r.lookup && pushing && !bare && options_.gather == GatherMode::RASTER &&
+                field_ != nullptr && field_->usable()) {
+                Colour sum{};
+                if (gather(p, r, cell, a, xw, took_maps, &sum)) {
+                    L = L + p.share * sum;
+                    return L;
+                }
+                st.gather_unknown += 1;
             }
             // A camera event: the lattice of g x g draws of the field-law line, shifted
             // by a keyed offset, each carried on as a line that may read.
@@ -1018,6 +1060,210 @@ namespace bolt {
                 r.stack.push_back(q);
             }
             return L;
+        }
+    }
+
+    // The gather at an integrating event (docs/implementation.md 7.1, C). The cell's weight at the point
+    // toward node d is its field-law line's density there times the solid angle of the node, scaled so that
+    // the weights of the whole lattice sum to the law's field mass exactly (the lattice is a quadrature: its
+    // sum is made exact); the mass is the mean weight of the field-law line over a regular 4 x 4 lattice of
+    // its numbers. The light of the node is the light of the next fragment beyond the point along it, taken
+    // between the raster's cells with the depth test (GatherField::beyond).
+    bool Reader::gather(const Packet& p, Run& r, int cell, const Answer& a, Vec3 xw, bool took_maps,
+                        Colour* sum) const {
+        const UnifiedCell& c = carrier_.cell(cell);
+        if (!c.rays.density || !c.rays.line || field_ == nullptr) {
+            return false;
+        }
+        const GatherField& f = *field_;
+        const std::vector<DirectionNode>& nodes = f.nodes();
+        const int n = a.lines;
+        constexpr int M = 4;
+        Colour mass{};
+        for (int b = 0; b < M; ++b) {
+            for (int aa = 0; aa < M; ++aa) {
+                const Vec2 u{static_cast<Real>((aa + 0.5) / M), static_cast<Real>((b + 0.5) / M)};
+                mass = mass + c.rays.line(a.handle, n, u).weight;
+            }
+        }
+        mass = (1.0 / static_cast<Real>(M * M)) * mass;
+        std::vector<Colour> measure(nodes.size());
+        Colour total{};
+        for (std::size_t k = 0; k < nodes.size(); ++k) {
+            const LawDensity d =
+                c.rays.density(a.handle, c.placement.to_local_direction(nodes[k].direction));
+            if (!d.known) {
+                return false;
+            }
+            measure[k] = nodes[k].solid_angle * d.value;
+            total = total + measure[k];
+        }
+        *sum = Colour{};
+        r.stats->gather_events += 1;
+        if (!(largest(mass) > 0.0)) {
+            return true;
+        }
+        if (!(largest(total) > 0.0)) {
+            return false;
+        }
+        for (std::size_t k = 0; k < nodes.size(); ++k) {
+            const Colour w = ratio(mass * measure[k], total);
+            if (!(largest(w) > 0.0)) {
+                continue;
+            }
+            r.stats->gather_lookups += 1;
+            GatherBeyond beyond;
+            bool landed = false;
+            if (f.beyond(static_cast<int>(k), xw, &beyond)) {
+                const std::vector<GatherFragment>& frags = f.fragments(static_cast<int>(k));
+                int ref = 0;
+                for (int t = 1; t < beyond.count; ++t) {
+                    if (beyond.weight[t] > beyond.weight[ref]) {
+                        ref = t;
+                    }
+                }
+                if (!frags[static_cast<std::size_t>(beyond.index[ref])].marked) {
+                    Colour light{};
+                    Real used = 0.0;
+                    for (int t = 0; t < beyond.count; ++t) {
+                        const GatherFragment& g = frags[static_cast<std::size_t>(beyond.index[t])];
+                        if (g.marked) {
+                            continue;
+                        }
+                        light = light + beyond.weight[t] * g.light;
+                        used += beyond.weight[t];
+                    }
+                    if (used > 0.0) {
+                        *sum = *sum + (p.weight * w) * ((1.0 / used) * light);
+                        landed = true;
+                    }
+                }
+            }
+            if (!landed) {
+                // The line of this node lands on a fragment that is not a terminal, or on nothing: it is
+                // followed by lines from the event (the reference realisation, one line of the lattice).
+                Packet child = p;
+                child.at = Packet::At::LEAVE;
+                child.point = xw;
+                child.direction = nodes[k].direction;
+                child.handle = a.handle;
+                child.weight = p.weight * w;
+                child.connected = static_cast<bool>(c.rays.kernel);
+                child.reader = true;
+                child.fragment_root = false;
+                child.pushes = p.pushes + 1;
+                child.mapped_taken = took_maps;
+                child.origin_weight = p.weight;
+                child.since = 0.0;
+                child.key = mix64(p.key ^ (KEY_LATTICE * (1 + static_cast<std::uint64_t>(k))));
+                r.stack.push_back(child);
+                r.stats->gather_fallback_lines += 1;
+            }
+        }
+        return true;
+    }
+
+    Colour Reader::fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats,
+                                  bool* marked) const {
+        const GatherFragment& fragment = field_->fragments(node)[static_cast<std::size_t>(index)];
+        const Vec3 d = field_->nodes()[static_cast<std::size_t>(node)].direction;
+        Run r;
+        r.stats = stats;
+        r.lookup = true;
+        r.fragment = true;
+        r.pass = pass;
+        r.stream = mix64(options_.stream ^ KEY_FRAGMENT);
+        r.sample = 0;
+        Packet p;
+        // The line arrives at the fragment's point along the node's direction: it starts a short way
+        // before it, inside the cell that lent the triangle, and the cell answers it there.
+        p.at = Packet::At::INSIDE;
+        p.cell = fragment.cell;
+        p.point = point - (static_cast<Real>(1e-4) * field_->radius()) * d;
+        p.direction = d;
+        p.reader = true;
+        p.fragment_root = true;
+        p.pushes = 1;
+        p.mapped_taken = options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
+        p.key = mix64(r.stream ^ mix64(static_cast<std::uint64_t>(node) * 0x9e3779b97f4a7c15ULL +
+                                       static_cast<std::uint64_t>(index)));
+        r.stack.push_back(p);
+        Colour L{};
+        while (!r.stack.empty()) {
+            Packet next = r.stack.back();
+            r.stack.pop_back();
+            L = L + run(next, r, false);
+        }
+        *marked = r.marked;
+        return r.marked ? Colour{} : L;
+    }
+
+    // The gather's lattice of directions, the layered rasters and the light of every fragment, made once
+    // after the solve (docs/implementation.md 7.1): `push` passes over the fragments, pass 1 the light of
+    // the solution, pass k + 1 the gather of the fragments over pass k. The raster's cell: the footprint of
+    // the median pixel (the camera's angular pixel at the distance of the scene's centre), the scene's
+    // sphere over it, between 64 and 256 cells a side (no length is a parameter: the rule is the frame's).
+    void Reader::build_gather(const CarryCamera& camera) {
+        field_.reset();
+        build_stats_ = ReadStats{};
+        if (options_.gather != GatherMode::RASTER || options_.push < 1) {
+            return;
+        }
+        int cells = options_.gather_cells;
+        if (cells < 1) {
+            Vec3 centre;
+            Real radius = 0.0;
+            GatherField::scene_bounds(carrier_, &centre, &radius);
+            const int ci = camera.width / 2, cj = camera.height / 2;
+            const Real angle =
+                length(camera.direction(std::min(ci + 1, camera.width - 1), cj) - camera.direction(ci, cj));
+            const Real distance = std::max(length(centre - camera.position), static_cast<Real>(0.25) * radius);
+            const Real footprint = angle * distance;
+            cells = footprint > 0.0 ? static_cast<int>(std::ceil(2.0 * radius / footprint)) : 256;
+            cells = std::clamp(cells, 64, 256);
+        }
+        field_ = std::make_unique<GatherField>(carrier_, direction_lattice(options_.gather_k), cells,
+                                               options_.gather_max_fragments);
+        if (!field_->usable()) {
+            field_.reset();
+            return;
+        }
+        build_stats_.gather_raster_cells = field_->raster_cells();
+        build_stats_.gather_fragments = field_->fragment_count();
+        const int node_count = static_cast<int>(field_->nodes().size());
+        const int side = field_->cells_a_side();
+        for (int pass = 1; pass <= options_.push; ++pass) {
+#pragma omp parallel
+            {
+                ReadStats local;
+#pragma omp for schedule(dynamic, 1)
+                for (int k = 0; k < node_count; ++k) {
+                    std::vector<GatherFragment>& frags = field_->fragments(k);
+                    const PencilView& v = field_->view(k);
+                    const Vec3 d = field_->nodes()[static_cast<std::size_t>(k)].direction;
+                    for (long cell = 0; cell < static_cast<long>(side) * side; ++cell) {
+                        const int i = static_cast<int>(cell % side), j = static_cast<int>(cell / side);
+                        const Vec3 start = v.start(v.coord_a(i), v.coord_b(j));
+                        for (long f = field_->first_of(k, cell); f < field_->first_of(k, cell + 1); ++f) {
+                            GatherFragment& g = frags[static_cast<std::size_t>(f)];
+                            if (g.absorbs || (pass > 1 && g.marked)) {
+                                g.next = Colour{};
+                                continue;
+                            }
+                            bool marked = false;
+                            g.next = fragment_light(k, f, start + g.depth * d, pass, &local, &marked);
+                            local.gather_answers += 1;
+                            if (pass == 1) {
+                                g.marked = marked;
+                                local.gather_marked += marked ? 1 : 0;
+                            }
+                        }
+                    }
+                }
+#pragma omp critical
+                build_stats_.add(local);
+            }
+            field_->commit_pass();
         }
     }
 
