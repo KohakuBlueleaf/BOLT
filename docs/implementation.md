@@ -2231,6 +2231,58 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    the connections of a source with no map, and, for an event with no row, the fallback's lattice; the output
    counts each, per pixel, beside the row entries a pixel.
 
+6. **The direct term of an area lamp (`dform=`, `dm=`).** An area lamp's pencils are its BINS (the centres of the `p^2`
+   congruent triangles of a piece's edge subdivision, one pencil and one map a bin, 7.2); the lamp's light at a pushed
+   event `x` is the sum `E(x) = sum_k L_k G(x, y_k) a_k v_k(x)` over the bins, the kernel, the strength and `1 / r^2` at
+   the bin's centre `y_k`, and `v_k(x)` the share of the bin that `x` sees. A point sees part of the lamp: bins wholly
+   seen (`v = 1`), wholly hidden (`v = 0`) and the bins that an occluder's edge cuts as seen from `x` (`0 < v < 1`).
+   The five forms differ only in `v_k`; `dform=` names one (`point`, `ramp`, `share`, `march`, `lines`; the default is
+   `ramp`, today's), each is tested apart, and in each `v_k` is in `[0, 1]`, a bin that no neighbouring bin's map
+   disagrees with is its centre's 1 or 0 with no work beyond the look-up, the per-patch list and the maps' products are
+   as before, and the statistics line prints per pixel the bins summed, the bins cut, the bins undecided and the lines
+   sent. Only the pencils of an emitter group are bins: a sky's node, a point and a spot are read as before.
+   - `point`: `v_k` is the centre's map, 0 or 1 (a point the map is not sure of is resolved by one line, 7.2). The sum
+     is `K` hard shadows, order one in the bins' pitch: the penumbra is a staircase of `K` steps of the lamp's share
+     `a_k / A`, the bins' outline.
+   - `ramp`: the edge ramp of 7.2 (the share by the nearest change of the map, the span from the point's own depth).
+   - `share`: the bin's exposed share by the edge's position. In the map of bin `k` the nearest boundary between the
+     lattice cells that are lit for `x` and those that are shadow for it is the shadow's edge, found as 7.2 says and
+     fitted by a straight line through the boundary pieces within two and a half cells of the nearest (the staircase
+     of the cells averages out); the signed angle `theta` from the direction of `x` to it (positive on the lit side,
+     along the unit vector `n` perpendicular to the direction, toward the lit cells) and the blocker's distance `d_b`,
+     that of the shadow cell next to the edge, belong to the EDGE: nothing of the point's own depth or the receiver's
+     enters them, so both sides of an edge find the same one (the ramp's one-sided penumbra and its span from each
+     point's own depth are gone). Moving the lamp point by `delta` along `n` turns the direction to `x` by `delta / d_x`
+     and the direction to the blocker's edge by `delta / d_b` (`d_x` the distance from `y_k` to `x`), so the angle
+     becomes `theta + kappa delta`, `kappa = 1 / d_b - 1 / d_x`: the shadow edge on the receiver moves by
+     `delta (d_x - d_b) / d_b` and the bin sees `x` where `(y - y_k) . n > -theta / kappa`. `v_k` is the share of the
+     bin's triangle on that side, exact (a half plane cutting a triangle); for a bin whose width across the edge is
+     uniform it is `clamp(1/2 + theta d_b d_x / ((d_x - d_b) a), 0, 1)` with `a` the width, the form of (PEN). It is
+     ANTISYMMETRIC about the edge as a sum (the same edge and blocker from both sides), and the sum over the bins of
+     `a_k v_k` is the lamp's exposed area for ONE STRAIGHT EDGE (a straight blocker edge, a planar lamp) exactly; the
+     errors are the edge's curvature and the change of `d_b` across the bin (second order in `a / d_b`) and the
+     position of the edge read from a lattice (a fraction of a cell, of mean zero over the keyed shifts). The first-order
+     law needs the blocker farther than `edge_first_order` spacings; where a blocker is nearer, where a second change of
+     state lies within the band (the cells along the edge's normal through the point change state twice: a slit, a thin
+     blocker) or where the band leaves the view that holds the point, the bin is UNDECIDED and goes to `lines`.
+   - `march`: the border of the lamp's exposed part, as seen from `x`, between the bins' centres, with no blocker's
+     depth. Where a neighbouring bin's centre map disagrees about `x` (one sees it, one does not), take each centre's
+     signed angle to its map's edge (the `share` form's `theta`, positive where that map sees `x`, negative where not)
+     and, in the bin's own plane, the linear field through its centre and its neighbours' centres (the least-squares
+     slope of the differences, the least-norm slope where the neighbours do not span the plane: a bin at the lamp's
+     border); the bin's `v_k` is the area of its triangle where that field is positive over its area. Where a centre's
+     angle is the same linear function of the lamp point, as it is for one straight edge (it is `theta + kappa delta`
+     above), the border is the true one: EXACT for one straight edge across a bin and its neighbours, whatever the
+     blocker's depth. The model is one linear field a bin (not continuous across bins); its error is the edge's
+     curvature over the bins and the quantisation of the angles (as `share`); a bin with a neighbour that disagrees
+     and no edge in the neighbour's band is undecided and goes to `lines`.
+   - `lines`: a bin whose centre map disagrees with a neighbouring bin's about `x` sends `m x m` regular lines (`dm`,
+     default 2) from `x` to the centres of the `m^2` congruent triangles of the bin's own subdivision, each resolved by
+     the general path (a connection's transmittance of the segment, as a look-up's unsure point is resolved), `v` the
+     share that arrive; the other bins are their centre's. Any occluder, any number of edges, a curved edge: the error
+     of a cut bin is the share of its sub-triangles that the edge crosses, first order in `1 / m`, of no sign in the
+     mean of many points, and the cost is `m^2` lines a cut bin.
+
 **The read by lines on unified cells (the fallback, `read=lines`; its mathematics as before).**
 Section 7 gives the mathematics of this read; this is its form on unified cells (5.1). The
 read (`backend/read/`) sees a cell only as a unified cell: it never reads a triangle, a material or

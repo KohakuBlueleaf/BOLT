@@ -6,10 +6,12 @@
 // transmittance.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -19,6 +21,47 @@
 #include "bolt/backend/read/stats.hpp"
 
 namespace bolt {
+
+    // THE DIRECT TERM OF AN AREA LAMP (docs/implementation.md 7.1, "the direct term of an area lamp").
+    // The lamp's light at a pushed event x is a sum over the lamp's own bins (one pencil and one
+    // visibility map a bin, at the bin's centre y_k, the bin of the area a_k):
+    //     E(x) = sum_k L_k G(x, y_k) a_k v_k(x),
+    // v_k the share of bin k that x sees. The forms differ only in v_k; each is one value of the key
+    // `dform=` and each is tested apart. Only the pencils of an emitter group (`Source::emitter_groups`)
+    // are bins; every other pencil (a sky's node, a point or a spot) is read as before.
+    //   POINT  v_k = the centre's map (0 or 1; a point the map is not sure of by one line).
+    //   RAMP   today's edge ramp (the default): the share by the nearest change of the map.
+    //   SHARE  the bin's exposed share by the edge's position: the half plane that x's shadow edge
+    //          cuts out of the bin's triangle, from the signed distance to the edge and the
+    //          blocker's depth AT THE EDGE. Exact for one straight edge across the bin.
+    //   MARCH  the border of the lamp's exposed part between the bins' centres, with no blocker's
+    //          depth: the centres' signed distances (positive where the map sees x), the field they
+    //          make linear in the neighbouring bins' centres, the area where it is positive. Exact
+    //          for one straight edge across a bin and its neighbours.
+    //   LINES  a bin whose centre map disagrees with a neighbouring bin's sends m x m regular lines
+    //          from x to the bin's points, each resolved by the general path; v the share that arrive.
+    // In every form v is in [0, 1]; a bin that no neighbour's map disagrees with is its centre's 1 or 0
+    // with no extra work. Where the edge is not decidable (two edges within the band, a blocker nearer
+    // than the first-order law holds, the band across a view's border) SHARE and MARCH take LINES.
+    enum class DirectForm { POINT, RAMP, SHARE, MARCH, LINES };
+
+    const char* direct_form_name(DirectForm form);
+    // The form of a word (`point`, `ramp`, `share`, `march`, `lines`); false for another word.
+    bool direct_form_from_name(const std::string& name, DirectForm* form);
+
+    struct DirectOptions {
+        DirectForm form = DirectForm::RAMP;
+        // The key `dm`: the lines a side of a bin's m x m regular lines (LINES, and the other forms'
+        // undecided bins).
+        int lines = 2;
+    };
+
+    // What the forms counted, in all events: bins summed (every bin of an area lamp whose term was
+    // read), bins cut (0 < v < 1 by the form's own geometry), bins undecided (taken by lines) and the
+    // lines sent. The program divides by its pixels for the line it prints.
+    struct DirectCounts {
+        long summed = 0, cut = 0, undecided = 0, lines = 0;
+    };
 
     class LightMaps {
     public:
@@ -30,8 +73,14 @@ namespace bolt {
         // gives, once, the distance of each lattice cell to the nearest change of what the lines
         // through it first meet).
         // `patch_split`: the per-patch list (ReadInputs::patch_split; 0: none).
+        // `direct`: the form of an area lamp's direct term (DirectForm; the default is today's ramp).
         LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge = true,
-                  int patch_split = 0);
+                  int patch_split = 0, DirectOptions direct = DirectOptions{});
+
+        // The counts of the direct term's forms so far (all threads).
+        DirectCounts direct_counts() const {
+            return {tally_summed_.load(), tally_cut_.load(), tally_undecided_.load(), tally_lines_.load()};
+        }
 
         bool mapped(int cell) const {
             return static_cast<std::size_t>(cell) < mapped_.size() && mapped_[static_cast<std::size_t>(cell)];
@@ -109,6 +158,56 @@ namespace bolt {
         std::unique_ptr<PatchShard[]> shards_;
         PatchState patch_state(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
                                ReadStats* stats) const;
+
+        // THE BINS OF AN AREA LAMP. By cell and pencil: the emitter group the pencil is a bin of (-1:
+        // not a bin), the bin's edge neighbours (the pencils whose triangles share an edge with it, -1
+        // where there is none) and, when the group's lattice is the declared one (p x p congruent
+        // triangles, the generator's order), the bin's triangle in the world. A group of one bin has
+        // no triangle and no neighbour.
+        struct Bin {
+            int group = -1;
+            std::array<int, 3> neighbour{-1, -1, -1};
+            bool shaped = false;
+            std::array<Vec3, 3> vertex{};
+        };
+        std::vector<std::vector<Bin>> bins_;
+        // The bins of one cell's pencils (made once, by the generator's order of the points).
+        static void make_bins(const UnifiedCell& cell, std::vector<Bin>& out);
+        DirectOptions direct_;
+        mutable std::atomic<long> tally_summed_{0}, tally_cut_{0}, tally_undecided_{0}, tally_lines_{0};
+
+        // What one event's bins of one lamp cell have read so far: the centre's transmittance by pencil.
+        struct BinWork {
+            std::vector<Colour> t;
+            std::vector<char> have;
+        };
+        // What one event's bins counted (added to the totals once).
+        struct BinTally {
+            long summed = 0, cut = 0, undecided = 0, lines = 0;
+        };
+        // The edge of the map of pencil k of cell s as the point xw sees it: the nearest boundary
+        // between the cells that are lit for the point and those that are shadow for it, fitted by a
+        // straight line through the boundary's neighbourhood. `theta` is the signed angle from the
+        // point's direction to the edge, positive on the lit side, along the unit vector `lit_ward`
+        // (perpendicular to the direction, toward the lit cells); `blocker` is the distance of the
+        // shadowed cell next to the edge (d_b); `kappa` is 1 / d_b - 1 / d_x. UNDECIDED: two edges
+        // within the band, a blocker nearer than the first-order law holds, or the band across a
+        // view's border. NONE: no change that matters within the band.
+        struct EdgeProbe {
+            enum class Kind { NONE, EDGE, UNDECIDED } kind = Kind::NONE;
+            Real theta = 0.0, blocker = 0.0, kappa = 0.0;
+            Vec3 lit_ward{};
+        };
+        EdgeProbe probe_edge(int s, std::size_t k, Vec3 xw, Vec3 normal) const;
+        // The centre's transmittance of bin q of cell s at xw: the per-patch list's verdict where it
+        // has one, else the map's look-up (no ramp); kept in `work`.
+        Colour centre_transmittance(int s, std::size_t q, int e, const Answer& a, Vec3 xw, std::uint64_t key,
+                                    ReadStats* stats, BinWork& work) const;
+        // The share of bin k of cell s that the point sees, by the form (SHARE, MARCH, LINES).
+        Colour bin_transmittance(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
+                                 ReadStats* stats, BinWork& work, BinTally& tally) const;
+        // The m x m regular lines from xw to the bin's points, resolved by the general path.
+        Colour bin_lines(int s, std::size_t k, int e, Vec3 xw, std::uint64_t key, BinTally& tally) const;
     };
 
 }  // namespace bolt

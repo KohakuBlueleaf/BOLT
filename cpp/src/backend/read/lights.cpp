@@ -11,14 +11,19 @@
 namespace bolt {
 
     LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge,
-                         int patch_split)
+                         int patch_split, DirectOptions direct)
         : carrier_(carrier),
           maps_(static_cast<std::size_t>(carrier.count())),
           edges_(static_cast<std::size_t>(carrier.count())),
           mapped_(static_cast<std::size_t>(carrier.count()), 0),
           edge_ramp_(edge),
           patch_split_(std::max(0, patch_split)),
-          pencil_base_(static_cast<std::size_t>(carrier.count()), 0) {
+          pencil_base_(static_cast<std::size_t>(carrier.count()), 0),
+          bins_(static_cast<std::size_t>(carrier.count())),
+          direct_(direct) {
+        direct_.lines = std::max(1, direct_.lines);
+        // SHARE and MARCH read the edge of the pencil's map: its field is made for them too.
+        const bool probes = direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH;
         for (const ReadLightMap& m : maps) {
             if (m.cell >= 0 && m.cell < carrier.count() && m.map != nullptr) {
                 maps_[static_cast<std::size_t>(m.cell)].push_back(m.map);
@@ -46,7 +51,7 @@ namespace bolt {
                 // meeting (the change of lit and shadow for a receiver in it), by two passes of the
                 // 8-point sequential distance transform, made once a map.
                 edges_[i].resize(maps_[i].size());
-                for (std::size_t k = 0; (edge || patch_split_ > 0) && k < maps_[i].size(); ++k) {
+                for (std::size_t k = 0; (edge || patch_split_ > 0 || probes) && k < maps_[i].size(); ++k) {
                     const PencilMap& map = *maps_[i][k];
                     const SourcePencil& sp = cell.source.pencils[k];
                     const bool parallel = sp.shape == SourcePencil::Shape::PARALLEL;
@@ -133,6 +138,7 @@ namespace bolt {
                         }
                     }
                 }
+                make_bins(cell, bins_[i]);
             }
         }
         if (patch_split_ > 0) {
@@ -148,6 +154,171 @@ namespace bolt {
                 pencil_total_ += carrier.cell(c).source.pencils.size();
             }
             shards_ = std::make_unique<PatchShard[]>(PATCH_SHARDS);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // The direct term of an area lamp as a sum over the lamp's bins (header: DirectForm).
+    // ------------------------------------------------------------------------------------------------
+
+    namespace {
+
+        // A point's lattice cell counts a cell's plane as usable for the receiver when the line across
+        // it is not nearly parallel to it (the cosine); named here until it is a member of numerics().
+        constexpr Real EDGE_NORMAL_USABLE = 1e-3;
+        // The boundary between lit and shadow cells is fitted by a straight line through the boundary
+        // pieces within this many cells of its nearest piece, and the fit is used when the pieces
+        // spread by at least this variance (cells squared) along it; else the nearest piece's axis.
+        constexpr Real EDGE_FIT_RADIUS = 2.5;
+        constexpr Real EDGE_FIT_SPREAD = 0.5;
+        // The fitted line's normal must lie at least this near (cosine) the axis of the nearest pair.
+        constexpr Real EDGE_FIT_AGREE = 0.3;
+        // The normal equations of the neighbours' fit are taken as singular below this share of the
+        // trace squared (the fit then keeps the least-norm slope).
+        constexpr Real MARCH_SINGULAR = 1e-9;
+
+        // The share of a triangle's area where the linear function with the values f0, f1, f2 at its
+        // corners is positive (exact).
+        Real positive_fraction(Real f0, Real f1, Real f2) {
+            Real v[3] = {f0, f1, f2};
+            std::sort(v, v + 3, [](Real p, Real q) { return p > q; });
+            const Real a = v[0], b = v[1], c = v[2];
+            if (!(a > 0.0)) {
+                return 0.0;
+            }
+            if (c >= 0.0) {
+                return 1.0;
+            }
+            if (b <= 0.0) {
+                return a * a / ((a - b) * (a - c));
+            }
+            return 1.0 - c * c / ((a - c) * (b - c));
+        }
+
+        // A transmittance that is 0 or 1 in all three channels (an opaque answer).
+        bool is_hard(const Colour& t) {
+            return t.x == t.y && t.y == t.z && (t.x == 0.0 || t.x == 1.0);
+        }
+
+        void add_lookup(ReadStats* stats, const PencilLookupCounts& counts) {
+            stats->map_asked += counts.asked;
+            stats->map_seen += counts.seen;
+            stats->map_hidden += counts.hidden;
+            stats->map_unsure += counts.unsure;
+            stats->map_reasons.resize(UNSURE_KINDS, 0);
+            for (int q = 0; q < UNSURE_KINDS; ++q) {
+                stats->map_reasons[static_cast<std::size_t>(q)] += counts.by_reason[q];
+            }
+        }
+
+    }  // namespace
+
+    const char* direct_form_name(DirectForm form) {
+        switch (form) {
+            case DirectForm::POINT: return "point";
+            case DirectForm::RAMP: return "ramp";
+            case DirectForm::SHARE: return "share";
+            case DirectForm::MARCH: return "march";
+            case DirectForm::LINES: return "lines";
+        }
+        return "ramp";
+    }
+
+    bool direct_form_from_name(const std::string& name, DirectForm* form) {
+        for (const DirectForm f : {DirectForm::POINT, DirectForm::RAMP, DirectForm::SHARE, DirectForm::MARCH,
+                                   DirectForm::LINES}) {
+            if (name == direct_form_name(f)) {
+                *form = f;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The bins of a cell's pencils. An emitter group's pencils are the centres of the p^2 congruent
+    // triangles of its piece's edge subdivision, in the generator's order: for i, for j with i + j < p,
+    // the triangle "up" (i, j) (corners (i, j), (i + 1, j), (i, j + 1) in the lattice of the piece's
+    // edge vectors divided by p) and, when i + j + 1 < p, the triangle "down" (i, j) (corners
+    // (i + 1, j), (i, j + 1), (i + 1, j + 1)). Two triangles share an edge when they are up (i, j) and
+    // down (i, j), down (i, j - 1) or down (i - 1, j). The lattice's vectors are read from the centres
+    // of up (0, 0), up (1, 0), up (0, 1) (the centre of up (i, j) is the corner (i, j) plus a third of
+    // each vector). A group whose count is not p^2 has bins with no triangle and no neighbour.
+    void LightMaps::make_bins(const UnifiedCell& cell, std::vector<Bin>& out) {
+        const std::vector<SourcePencil>& pencils = cell.source.pencils;
+        out.assign(pencils.size(), Bin{});
+        for (std::size_t gi = 0; gi < cell.source.emitter_groups.size(); ++gi) {
+            const EmitterGroup& g = cell.source.emitter_groups[gi];
+            if (g.count == 0 || g.first + g.count > pencils.size()) {
+                continue;
+            }
+            for (std::size_t q = 0; q < g.count; ++q) {
+                out[g.first + q].group = static_cast<int>(gi);
+            }
+            const int n = static_cast<int>(g.count);
+            const int p = static_cast<int>(std::lround(std::sqrt(static_cast<Real>(n))));
+            if (p < 1 || p * p != n) {
+                continue;
+            }
+            std::vector<int> up(static_cast<std::size_t>(p) * p, -1), down(static_cast<std::size_t>(p) * p, -1);
+            int next = 0;
+            for (int i = 0; i < p; ++i) {
+                for (int j = 0; i + j < p; ++j) {
+                    up[static_cast<std::size_t>(i) * p + j] = next++;
+                    if (i + j + 1 < p) {
+                        down[static_cast<std::size_t>(i) * p + j] = next++;
+                    }
+                }
+            }
+            if (next != n || p < 2) {
+                continue;
+            }
+            const auto world = [&](int local) {
+                return cell.placement.to_world(pencils[g.first + static_cast<std::size_t>(local)].origin);
+            };
+            const Vec3 o00 = world(up[0]);
+            const Vec3 u = world(up[static_cast<std::size_t>(p)]) - o00;
+            const Vec3 w = world(up[1]) - o00;
+            const Vec3 p0 = o00 - (1.0 / 3.0) * (u + w);
+            const auto corner = [&](int i, int j) {
+                return p0 + static_cast<Real>(i) * u + static_cast<Real>(j) * w;
+            };
+            const auto link = [&](int a, int b) {
+                Bin& A = out[g.first + static_cast<std::size_t>(a)];
+                Bin& B = out[g.first + static_cast<std::size_t>(b)];
+                for (int& slot : A.neighbour) {
+                    if (slot < 0) {
+                        slot = static_cast<int>(g.first) + b;
+                        break;
+                    }
+                }
+                for (int& slot : B.neighbour) {
+                    if (slot < 0) {
+                        slot = static_cast<int>(g.first) + a;
+                        break;
+                    }
+                }
+            };
+            for (int i = 0; i < p; ++i) {
+                for (int j = 0; i + j < p; ++j) {
+                    const int a = up[static_cast<std::size_t>(i) * p + j];
+                    Bin& A = out[g.first + static_cast<std::size_t>(a)];
+                    A.shaped = true;
+                    A.vertex = {corner(i, j), corner(i + 1, j), corner(i, j + 1)};
+                    if (i + j + 1 < p) {
+                        const int d = down[static_cast<std::size_t>(i) * p + j];
+                        Bin& D = out[g.first + static_cast<std::size_t>(d)];
+                        D.shaped = true;
+                        D.vertex = {corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)};
+                        link(a, d);
+                    }
+                    if (j >= 1) {
+                        link(a, down[static_cast<std::size_t>(i) * p + (j - 1)]);
+                    }
+                    if (i >= 1) {
+                        link(a, down[static_cast<std::size_t>(i - 1) * p + j]);
+                    }
+                }
+            }
         }
     }
 
@@ -383,7 +554,9 @@ namespace bolt {
                                         counts, &a.visibility.key);
         Colour transmittance = v.transmittance;
         const auto& field = edges_[static_cast<std::size_t>(s)];
-        if (edge_ramp_ && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
+        const auto& bins = bins_[static_cast<std::size_t>(s)];
+        const bool ramped = direct_.form == DirectForm::RAMP || k >= bins.size() || bins[k].group < 0;
+        if (edge_ramp_ && ramped && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
             transmittance.y == transmittance.z && (transmittance.x == 0.0 || transmittance.x == 1.0)) {
             const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x,
                                     E.placement.to_world_direction(a.visibility.geometric_normal));
@@ -589,6 +762,452 @@ namespace bolt {
         return state;
     }
 
+    // The edge of the map of pencil k of cell s as the point xw sees it (see EdgeProbe). The cells of
+    // the view that holds the point are lit for it when what their line first meets is not nearer than
+    // the point's plane (the receiver's, through the point with its normal; the point's own distance
+    // where the plane is not usable), shadow when nearer. The edge is the boundary between a lit and
+    // a shadow cell, half way between their centres: the nearest piece of it is found by rings from the
+    // point's cell, the boundary's pieces near it are fitted by a straight line (the staircase of the
+    // cells averages out), and the signed distance from the point to that line, in cells, is turned to
+    // an angle at the point (the cell's angular size along the line's normal). The shadow cell next to
+    // the nearest piece gives the blocker's distance d_b, AT THE EDGE; nothing of the point's own depth
+    // or the receiver's enters the edge or the blocker, so both sides of an edge find the same one.
+    LightMaps::EdgeProbe LightMaps::probe_edge(int s, std::size_t k, Vec3 xw, Vec3 normal) const {
+        EdgeProbe out;
+        const UnifiedCell& S = carrier_.cell(s);
+        const SourcePencil& sp = S.source.pencils[k];
+        const auto& fields = edges_[static_cast<std::size_t>(s)];
+        if (k >= fields.size() || fields[k].empty() || !(sp.spacing > 0.0)) {
+            return out;
+        }
+        const PencilMap& map = *maps_[static_cast<std::size_t>(s)][k];
+        const Bin& bin = bins_[static_cast<std::size_t>(s)][k];
+        const Real first = numerics().edge_first_order;
+        const Real nearest_blocker = first * sp.spacing;
+        if (!(nearest_blocker > 0.0)) {
+            return out;
+        }
+        // The view that holds the point and its lattice coordinates.
+        const std::size_t nv = map.pencil.views.size();
+        std::size_t vw = nv;
+        Real a = 0.0, b = 0.0;
+        for (std::size_t q = 0; q < nv && vw == nv; ++q) {
+            const PencilView& v = map.pencil.views[q];
+            if (v.kind != PencilKind::PERSPECTIVE) {
+                continue;
+            }
+            const Vec3 d = xw - v.origin;
+            const Real f = dot(d, v.forward);
+            if (!(f > 0.0)) {
+                continue;
+            }
+            const Real qa = dot(d, v.ax) / (f * dot(v.ax, v.ax)), qb = dot(d, v.ay) / (f * dot(v.ay, v.ay));
+            if (!v.in_face(qa, qb)) {
+                continue;
+            }
+            const int i = static_cast<int>(std::floor(v.index_i(qa) + 0.5));
+            const int j = static_cast<int>(std::floor(v.index_j(qb) + 0.5));
+            if (i >= 0 && i < v.width && j >= 0 && j < v.height) {
+                vw = q;
+                a = qa;
+                b = qb;
+            }
+        }
+        if (vw == nv) {
+            return out;
+        }
+        const PencilView& pv = map.pencil.views[vw];
+        const EdgeField& f = fields[k][vw];
+        const int w = pv.width, h = pv.height;
+        const Real fi = pv.index_i(a), fj = pv.index_j(b);
+        const int ci = std::clamp(static_cast<int>(std::floor(fi + 0.5)), 0, w - 1);
+        const int cj = std::clamp(static_cast<int>(std::floor(fj + 0.5)), 0, h - 1);
+        if (f.partner.empty() || f.partner[static_cast<std::size_t>(cj) * w + ci] < 0) {
+            return out;
+        }
+        // The angular size of a step of the lattice in the direction (di, dj) of the index plane at the
+        // point, and the unit vector of that angular displacement.
+        const Vec3 direction = pv.forward + a * pv.ax + b * pv.ay;
+        const Real direction_length = length(direction);
+        const Vec3 unit = (1.0 / direction_length) * direction;
+        const auto angular = [&](Real di, Real dj, Vec3* axis) -> Real {
+            const Vec3 moved = (pv.step_a() * di) * pv.ax + (pv.step_b() * dj) * pv.ay;
+            const Vec3 turned = moved - dot(moved, unit) * unit;
+            const Real len = length(turned);
+            if (axis != nullptr && len > 0.0) {
+                *axis = (1.0 / len) * turned;
+            }
+            return len / direction_length;
+        };
+        const Real lambda_min = std::min(angular(1.0, 0.0, nullptr), angular(0.0, 1.0, nullptr));
+        if (!(lambda_min > 0.0)) {
+            return out;
+        }
+        // The half extent of the bin across (the farthest corner from its centre).
+        const Vec3 centre = S.placement.to_world(sp.origin);
+        Real extent = 0.5 * sp.spacing;
+        if (bin.shaped) {
+            extent = 0.0;
+            for (const Vec3& vtx : bin.vertex) {
+                extent = std::max(extent, length(vtx - centre));
+            }
+        }
+        // The widest band any blocker the first-order law admits can have, in cells: a window of the
+        // search. A change of any kind farther than it is no edge of this bin's.
+        const int limit = std::min(static_cast<int>(std::ceil(extent / nearest_blocker / lambda_min)) + 2,
+                                   std::max(w, h));
+        const Real nearest = std::sqrt(static_cast<Real>(f.dx[static_cast<std::size_t>(cj) * w + ci]) *
+                                           f.dx[static_cast<std::size_t>(cj) * w + ci] +
+                                       static_cast<Real>(f.dy[static_cast<std::size_t>(cj) * w + ci]) *
+                                           f.dy[static_cast<std::size_t>(cj) * w + ci]);
+        if (nearest - 1.5 >= static_cast<Real>(limit)) {
+            return out;
+        }
+        // Lit or shadow for the point.
+        const Vec3 rel = xw - pv.origin;
+        const Real depth_x = length(rel);
+        const Real tol = numerics().edge_depth_tolerance * std::max<Real>(1.0, std::abs(depth_x));
+        const Real rel_normal = dot(rel, normal);
+        const auto plane_depth = [&](int x, int y) -> Real {
+            const Real across_normal = dot(pv.direction(x, y), normal);
+            return std::abs(across_normal) > EDGE_NORMAL_USABLE ? rel_normal / across_normal : depth_x;
+        };
+        const auto lit_for = [&](int x, int y) { return map.at(vw, x, y).distance >= plane_depth(x, y) - tol; };
+        // The nearest boundary piece: the pair of its lit and its shadow cell, and its nearest point.
+        Real best = std::numeric_limits<Real>::infinity(), px = 0.0, py = 0.0;
+        int lit_x = 0, lit_y = 0, dark_x = 0, dark_y = 0;
+        for (int r = 0; r <= limit; ++r) {
+            if (static_cast<Real>(r) - 1.5 > best) {
+                break;
+            }
+            for (int oy = -r; oy <= r; ++oy) {
+                const int y = cj + oy;
+                if (y < 0 || y >= h) {
+                    continue;
+                }
+                const bool edge_row = oy == -r || oy == r;
+                for (int ox = -r; ox <= r; ox += (edge_row || r == 0) ? 1 : 2 * r) {
+                    const int x = ci + ox;
+                    if (x < 0 || x >= w) {
+                        continue;
+                    }
+                    const bool here = lit_for(x, y);
+                    for (int side = 0; side < 2; ++side) {
+                        const int nx = x + (side == 0 ? 1 : 0), ny = y + (side == 1 ? 1 : 0);
+                        if (nx >= w || ny >= h || lit_for(nx, ny) == here) {
+                            continue;
+                        }
+                        // The nearest point of the boundary's piece (a unit segment half way between
+                        // the two cells' centres) to the point (fi, fj).
+                        const Real qx = side == 0 ? x + 0.5 : std::clamp<Real>(fi, x - 0.5, x + 0.5);
+                        const Real qy = side == 0 ? std::clamp<Real>(fj, y - 0.5, y + 0.5) : y + 0.5;
+                        const Real dist = std::hypot(fi - qx, fj - qy);
+                        if (dist < best) {
+                            best = dist;
+                            px = qx;
+                            py = qy;
+                            lit_x = here ? x : nx;
+                            lit_y = here ? y : ny;
+                            dark_x = here ? nx : x;
+                            dark_y = here ? ny : y;
+                        }
+                    }
+                }
+            }
+        }
+        if (!std::isfinite(best)) {
+            return out;
+        }
+        // The straight line through the boundary pieces near the nearest one (total least squares of
+        // their middles), its normal turned toward the lit cell; else the nearest piece's own axis.
+        const Real axis_i = static_cast<Real>(lit_x - dark_x), axis_j = static_cast<Real>(lit_y - dark_y);
+        Real ni = axis_i, nj = axis_j;
+        Real across = (fi - 0.5 * (lit_x + dark_x)) * axis_i + (fj - 0.5 * (lit_y + dark_y)) * axis_j;
+        {
+            const int x_lo = std::max(0, static_cast<int>(std::floor(px - EDGE_FIT_RADIUS)) - 1);
+            const int x_hi = std::min(w - 1, static_cast<int>(std::ceil(px + EDGE_FIT_RADIUS)) + 1);
+            const int y_lo = std::max(0, static_cast<int>(std::floor(py - EDGE_FIT_RADIUS)) - 1);
+            const int y_hi = std::min(h - 1, static_cast<int>(std::ceil(py + EDGE_FIT_RADIUS)) + 1);
+            const auto each_piece = [&](const auto& visit) {
+                for (int y = y_lo; y <= y_hi; ++y) {
+                    for (int x = x_lo; x <= x_hi; ++x) {
+                        const bool here = lit_for(x, y);
+                        if (x + 1 < w && lit_for(x + 1, y) != here &&
+                            std::hypot(x + 0.5 - px, static_cast<Real>(y) - py) <= EDGE_FIT_RADIUS) {
+                            visit(x + 0.5, static_cast<Real>(y));
+                        }
+                        if (y + 1 < h && lit_for(x, y + 1) != here &&
+                            std::hypot(static_cast<Real>(x) - px, y + 0.5 - py) <= EDGE_FIT_RADIUS) {
+                            visit(static_cast<Real>(x), y + 0.5);
+                        }
+                    }
+                }
+            };
+            long count = 0;
+            Real sum_i = 0.0, sum_j = 0.0;
+            each_piece([&](Real mi, Real mj) {
+                ++count;
+                sum_i += mi;
+                sum_j += mj;
+            });
+            if (count >= 3) {
+                const Real mean_i = sum_i / static_cast<Real>(count), mean_j = sum_j / static_cast<Real>(count);
+                Real sii = 0.0, sij = 0.0, sjj = 0.0;
+                each_piece([&](Real mi, Real mj) {
+                    sii += (mi - mean_i) * (mi - mean_i);
+                    sij += (mi - mean_i) * (mj - mean_j);
+                    sjj += (mj - mean_j) * (mj - mean_j);
+                });
+                sii /= static_cast<Real>(count);
+                sij /= static_cast<Real>(count);
+                sjj /= static_cast<Real>(count);
+                const Real spread = 0.5 * (sii + sjj) + std::hypot(0.5 * (sii - sjj), sij);
+                const Real turn = 0.5 * std::atan2(2.0 * sij, sii - sjj);
+                Real fit_i = -std::sin(turn), fit_j = std::cos(turn);
+                const Real axis_length = std::hypot(axis_i, axis_j);
+                if (dot(Vec2{fit_i, fit_j}, Vec2{axis_i, axis_j}) < 0.0) {
+                    fit_i = -fit_i;
+                    fit_j = -fit_j;
+                }
+                if (spread >= EDGE_FIT_SPREAD &&
+                    dot(Vec2{fit_i, fit_j}, Vec2{axis_i, axis_j}) >= EDGE_FIT_AGREE * axis_length) {
+                    ni = fit_i;
+                    nj = fit_j;
+                    across = (fi - mean_i) * fit_i + (fj - mean_j) * fit_j;
+                }
+            }
+        }
+        // (the axis of a pair of neighbouring cells and the fitted normal are unit vectors)
+        // The angle: the signed distance in cells times the angular size of a cell along the normal.
+        Vec3 lit_ward{};
+        const Real lambda = angular(ni, nj, &lit_ward);
+        const Real blocker = map.at(vw, dark_x, dark_y).distance;
+        out.kind = EdgeProbe::Kind::UNDECIDED;
+        if (!(lambda > 0.0) || !std::isfinite(blocker) || blocker < nearest_blocker || !(depth_x - blocker > tol)) {
+            return out;
+        }
+        out.theta = across * lambda;
+        out.lit_ward = lit_ward;
+        out.blocker = blocker;
+        out.kappa = 1.0 / blocker - 1.0 / depth_x;
+        // THE BAND: the lamp point moved across the bin moves the edge by up to kappa x extent in angle.
+        // Where the point is inside it, the cells along the normal through the point must change state
+        // once (one edge); a second change within the band is a second edge (a slit, a thin blocker),
+        // and a band that leaves the view is one the view cannot say.
+        const Real band = out.kappa * extent / lambda;
+        if (std::abs(across) < band + 1.0) {
+            const int reach = std::min(static_cast<int>(std::ceil(band)) + 1, 2 * limit + 2);
+            int changes = 0;
+            bool before = false;
+            for (int q = -reach; q <= reach; ++q) {
+                const int x = static_cast<int>(std::floor(fi + q * ni + 0.5));
+                const int y = static_cast<int>(std::floor(fj + q * nj + 0.5));
+                if (x < 0 || x >= w || y < 0 || y >= h) {
+                    return out;
+                }
+                const bool state = lit_for(x, y);
+                if (q > -reach && state != before) {
+                    ++changes;
+                }
+                before = state;
+            }
+            if (changes > 1) {
+                return out;
+            }
+        }
+        out.kind = EdgeProbe::Kind::EDGE;
+        return out;
+    }
+
+    Colour LightMaps::centre_transmittance(int s, std::size_t q, int e, const Answer& a, Vec3 xw,
+                                           std::uint64_t key, ReadStats* stats, BinWork& work) const {
+        if (work.have[q]) {
+            return work.t[q];
+        }
+        Colour t{};
+        const PatchState state = patch_split_ > 0 ? patch_state(s, q, e, a, xw, key, stats) : PatchState::UNKNOWN;
+        if (state == PatchState::LIT) {
+            t = {1.0, 1.0, 1.0};
+        } else if (state != PatchState::SHADOW) {
+            PencilLookupCounts counts;
+            t = visibility(s, q, e, a, xw, key, &counts);
+            add_lookup(stats, counts);
+        }
+        work.t[q] = t;
+        work.have[q] = 1;
+        return t;
+    }
+
+    // The m x m regular lines from the event's point to the bin's points (the centres of the m^2
+    // congruent triangles of the bin's own edge subdivision, each the same area), each the general
+    // path's transmittance of its segment as a connection takes it; the mean of them.
+    Colour LightMaps::bin_lines(int s, std::size_t k, int e, Vec3 xw, std::uint64_t key, BinTally& tally) const {
+        const Bin& bin = bins_[static_cast<std::size_t>(s)][k];
+        if (!bin.shaped) {
+            return {1.0, 1.0, 1.0};
+        }
+        const PencilMap& map = *maps_[static_cast<std::size_t>(s)][k];
+        const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+        const int m = direct_.lines;
+        const Vec3 e1 = bin.vertex[1] - bin.vertex[0], e2 = bin.vertex[2] - bin.vertex[0];
+        Colour sum{};
+        long count = 0;
+        const auto send = [&](Real u, Real v) {
+            const Vec3 target = bin.vertex[0] + (u / static_cast<Real>(m)) * e1 + (v / static_cast<Real>(m)) * e2;
+            sum = sum + general_transmittance(carrier_, e, xw, target, target_cell, key);
+            ++count;
+        };
+        for (int i = 0; i < m; ++i) {
+            for (int j = 0; i + j < m; ++j) {
+                send(i + 1.0 / 3.0, j + 1.0 / 3.0);
+                if (i + j + 1 < m) {
+                    send(i + 2.0 / 3.0, j + 2.0 / 3.0);
+                }
+            }
+        }
+        tally.lines += count;
+        return (1.0 / static_cast<Real>(count)) * sum;
+    }
+
+    Colour LightMaps::bin_transmittance(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
+                                        ReadStats* stats, BinWork& work, BinTally& tally) const {
+        const UnifiedCell& S = carrier_.cell(s);
+        const Bin& bin = bins_[static_cast<std::size_t>(s)][k];
+        const Colour t0 = centre_transmittance(s, k, e, a, xw, key, stats, work);
+        if (!is_hard(t0)) {
+            return t0;
+        }
+        const bool seen0 = t0.x > 0.5;
+        const Vec3 centre = S.placement.to_world(S.source.pencils[k].origin);
+        const Vec3 normal = carrier_.cell(e).placement.to_world_direction(a.visibility.geometric_normal);
+        // Whether a neighbouring bin's map disagrees with this one's about the point.
+        const auto disagrees = [&]() {
+            for (const int q : bin.neighbour) {
+                if (q < 0) {
+                    continue;
+                }
+                const Colour tq = centre_transmittance(s, static_cast<std::size_t>(q), e, a, xw, key, stats, work);
+                if (is_hard(tq) && (tq.x > 0.5) != seen0) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // The bin is not decidable by the form: its lines (a bin with no triangle keeps its centre).
+        const auto by_lines = [&]() -> Colour {
+            if (!bin.shaped) {
+                return t0;
+            }
+            ++tally.undecided;
+            return bin_lines(s, k, e, xw, key, tally);
+        };
+        const auto share = [&](Real v) -> Colour {
+            v = std::clamp<Real>(v, 0.0, 1.0);
+            if (v > 0.0 && v < 1.0) {
+                ++tally.cut;
+            }
+            return {v, v, v};
+        };
+        switch (direct_.form) {
+            case DirectForm::SHARE: {
+                const EdgeProbe pr = probe_edge(s, k, xw, normal);
+                if (pr.kind == EdgeProbe::Kind::NONE) {
+                    return t0;
+                }
+                if (pr.kind == EdgeProbe::Kind::UNDECIDED) {
+                    return by_lines();
+                }
+                // The shadow edge on the bin's plane is the line (y - y_k) . n = -theta / kappa: the
+                // lamp point moved by delta along the lit-ward vector n changes the angle of the point
+                // from the edge by kappa delta (the point's direction turns by delta / d_x, the
+                // blocker's by delta / d_b). The bin sees the point where that angle is positive.
+                if (bin.shaped) {
+                    const Real offset = pr.theta / pr.kappa;
+                    return share(positive_fraction(dot(bin.vertex[0] - centre, pr.lit_ward) + offset,
+                                                   dot(bin.vertex[1] - centre, pr.lit_ward) + offset,
+                                                   dot(bin.vertex[2] - centre, pr.lit_ward) + offset));
+                }
+                // A bin of which only the spacing is known: a band of that width across the edge.
+                return share(0.5 + pr.theta / (pr.kappa * S.source.pencils[k].spacing));
+            }
+            case DirectForm::MARCH: {
+                if (!bin.shaped || !disagrees()) {
+                    return t0;
+                }
+                const EdgeProbe pk = probe_edge(s, k, xw, normal);
+                if (pk.kind != EdgeProbe::Kind::EDGE) {
+                    return by_lines();
+                }
+                // Each centre's signed distance: positive where its map sees the point.
+                const auto signed_angle = [](const EdgeProbe& p, bool seen) {
+                    return seen ? std::abs(p.theta) : -std::abs(p.theta);
+                };
+                const Real here = signed_angle(pk, seen0);
+                // The frame of the lamp's plane at the bin.
+                const Vec3 b1 = normalize(bin.vertex[1] - bin.vertex[0]);
+                const Vec3 rest = bin.vertex[2] - bin.vertex[0];
+                const Vec3 b2 = normalize(rest - dot(rest, b1) * b1);
+                // The linear field of the centres: the slope through the bin's centre and its
+                // neighbours' (least squares, least norm where the neighbours do not span the plane).
+                Real mxx = 0.0, mxy = 0.0, myy = 0.0, rx = 0.0, ry = 0.0;
+                for (const int q : bin.neighbour) {
+                    if (q < 0) {
+                        continue;
+                    }
+                    const std::size_t qi = static_cast<std::size_t>(q);
+                    const Colour tq = centre_transmittance(s, qi, e, a, xw, key, stats, work);
+                    if (!is_hard(tq)) {
+                        continue;
+                    }
+                    const bool seen_q = tq.x > 0.5;
+                    const EdgeProbe pq = probe_edge(s, qi, xw, normal);
+                    if (pq.kind != EdgeProbe::Kind::EDGE) {
+                        if (seen_q != seen0) {
+                            return by_lines();
+                        }
+                        continue;
+                    }
+                    const Vec3 r = S.placement.to_world(S.source.pencils[qi].origin) - centre;
+                    const Real dx = dot(r, b1), dy = dot(r, b2), dv = signed_angle(pq, seen_q) - here;
+                    mxx += dx * dx;
+                    mxy += dx * dy;
+                    myy += dy * dy;
+                    rx += dx * dv;
+                    ry += dy * dv;
+                }
+                const Real trace = mxx + myy;
+                if (!(trace > 0.0)) {
+                    return by_lines();
+                }
+                const Real det = mxx * myy - mxy * mxy;
+                Real gx = rx / trace, gy = ry / trace;
+                if (det > MARCH_SINGULAR * trace * trace) {
+                    gx = (myy * rx - mxy * ry) / det;
+                    gy = (mxx * ry - mxy * rx) / det;
+                }
+                const auto field = [&](const Vec3& corner) {
+                    const Vec3 d = corner - centre;
+                    return here + gx * dot(d, b1) + gy * dot(d, b2);
+                };
+                return share(positive_fraction(field(bin.vertex[0]), field(bin.vertex[1]), field(bin.vertex[2])));
+            }
+            case DirectForm::LINES: {
+                if (!bin.shaped || !disagrees()) {
+                    return t0;
+                }
+                const Colour mean = bin_lines(s, k, e, xw, key, tally);
+                if (mean.x > 0.0 && mean.x < 1.0) {
+                    ++tally.cut;
+                }
+                return mean;
+            }
+            case DirectForm::POINT:
+            case DirectForm::RAMP:
+                break;
+        }
+        return t0;
+    }
+
     Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key,
                              ReadStats* stats) const {
         const UnifiedCell& E = carrier_.cell(e);
@@ -596,8 +1215,16 @@ namespace bolt {
         if (!E.rays.kernel) {
             return total;
         }
+        const bool formed = direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH ||
+                            direct_.form == DirectForm::LINES;
+        BinTally tally;
         for (const int s : cells_) {
             const UnifiedCell& S = carrier_.cell(s);
+            BinWork work;
+            if (formed) {
+                work.t.assign(S.source.pencils.size(), Colour{});
+                work.have.assign(S.source.pencils.size(), 0);
+            }
             for (std::size_t k = 0; k < S.source.pencils.size(); ++k) {
                 const SourcePencil& sp = S.source.pencils[k];
                 const Vec3 xl = S.placement.to_local(xw);
@@ -634,6 +1261,11 @@ namespace bolt {
                 if (kv.value.x <= 0.0 && kv.value.y <= 0.0 && kv.value.z <= 0.0) {
                     continue;
                 }
+                // A bin of an area lamp: its term is read (the form's share is taken below).
+                const bool is_bin = bins_[static_cast<std::size_t>(s)][k].group >= 0;
+                if (is_bin) {
+                    ++tally.summed;
+                }
                 Colour transmittance;
                 const PatchState state =
                     patch_split_ > 0 ? patch_state(s, k, e, a, xw, key, stats) : PatchState::UNKNOWN;
@@ -647,15 +1279,12 @@ namespace bolt {
                     if (patch_split_ > 0) {
                         ++stats->patch_mixed;
                     }
-                    PencilLookupCounts counts;
-                    transmittance = visibility(s, k, e, a, xw, key, &counts);
-                    stats->map_asked += counts.asked;
-                    stats->map_seen += counts.seen;
-                    stats->map_hidden += counts.hidden;
-                    stats->map_unsure += counts.unsure;
-                    stats->map_reasons.resize(UNSURE_KINDS, 0);
-                    for (int q = 0; q < UNSURE_KINDS; ++q) {
-                        stats->map_reasons[static_cast<std::size_t>(q)] += counts.by_reason[q];
+                    if (formed && is_bin) {
+                        transmittance = bin_transmittance(s, k, e, a, xw, key, stats, work, tally);
+                    } else {
+                        PencilLookupCounts counts;
+                        transmittance = visibility(s, k, e, a, xw, key, &counts);
+                        add_lookup(stats, counts);
                     }
                 }
                 if (transmittance.x <= 0.0 && transmittance.y <= 0.0 && transmittance.z <= 0.0) {
@@ -663,6 +1292,12 @@ namespace bolt {
                 }
                 total = total + weight * kv.value * transmittance * radiance;
             }
+        }
+        if (tally.summed > 0) {
+            tally_summed_ += tally.summed;
+            tally_cut_ += tally.cut;
+            tally_undecided_ += tally.undecided;
+            tally_lines_ += tally.lines;
         }
         return total;
     }
