@@ -18,15 +18,19 @@ namespace bolt {
     // gives it back to the same cell.
     struct Handle {
         std::array<std::uint64_t, 4> word{};
-        // Two typed fields beside the words, for a cell whose record holds more than the
-        // words say (the back end copies them with the words and reads neither): `lines`, the
+        // Three typed fields beside the words, for a cell whose record holds more than the
+        // words say (the back end copies them with the words and reads none): `lines`, the
         // number of lines of the cell's own law at the event when the answer gives fewer
         // (an event whose density part the cell writes as a row keeps the law's number, so
         // that `line` tells its branches from the density part), -1 where the cell sets none;
         // `collision`, that the record is a collision in a medium, not a surface event (the
-        // words then hold its point and the direction of the line that met it).
+        // words then hold its point and the direction of the line that met it); `carried`, the
+        // weight the line carried into the event per unit weight it had when it was answered
+        // (what the cell's content did to it on the way, a medium's passage), which the lines
+        // `line` gives from the event carry, 1 where the cell sets none.
         int lines = -1;
         bool collision = false;
+        Real carried = 1.0;
     };
 
     // A line that the cell is asked about.
@@ -59,6 +63,12 @@ namespace bolt {
         int channel = ALL_CHANNELS;
         // The key of the numbers the cell may draw for this line (determinism, 0.6).
         std::uint64_t key = 0;
+        // The walk uses the row this answer writes (true), or it is a walk by lines alone that
+        // discards the row and follows `line(handle, n, u)` for the part the row stands for
+        // (false). A cell whose row stands for something a line does at random (a medium's
+        // collisions) answers with no draw when the row is used (its expectation is the row) and
+        // gives by lines what the row would have said when it is not.
+        bool rows = true;
     };
 
     // Where a cell writes the row of an event: its weights on its own unknowns, any
