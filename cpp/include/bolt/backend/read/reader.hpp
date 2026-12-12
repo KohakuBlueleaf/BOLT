@@ -15,6 +15,7 @@
 #include "bolt/backend/carry/camera.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/read/connect.hpp"
+#include "bolt/backend/read/gather.hpp"
 #include "bolt/backend/read/inputs.hpp"
 #include "bolt/backend/read/lights.hpp"
 #include "bolt/backend/read/reconstruct.hpp"
@@ -33,6 +34,12 @@ namespace bolt {
     // that declares a pencil); DEPOSIT the row read on the line-carried deposit the lamp end made
     // (a cell's product `arrival_lines`); CONNECT connections from the camera's side.
     enum class ArrivalMode { MAP, DEPOSIT, CONNECT };
+
+    // How a camera event's field part is gathered in the expanded read (ReadOptions::push >= 1):
+    // by the cell's own lines (the reference realisation: a lattice of draws, each carried to its
+    // next event) or by the frame's fixed lattice of directions and one layered parallel raster
+    // a direction (gather.hpp).
+    enum class GatherMode { LINES, RASTER };
 
     // The names of the two products of a cell that carry the arrival at its patches (the
     // contract of a kind that computes its operator by the formula): the field-carried and the
@@ -58,6 +65,16 @@ namespace bolt {
         // camera's own event (the raster alone); 1: the g x g lines of the camera's event read the
         // rows of the events they meet; 2 and more: each goes on by one draw an event.
         int push = 0;
+        // The realisation of the expansion (push >= 1), and for GatherMode::RASTER: the lattice of
+        // directions is `gather_k` x `gather_k` nodes on each face of the direction cube (6 k^2
+        // nodes); the raster's cells a side `gather_cells` (0: the rule of Reader::build_gather, the
+        // raster cell the footprint of the median pixel, capped at 256); the fragments kept at most
+        // `gather_max_fragments` (more: the gather is not used, the lines are); `nodes` the points
+        // the gather is evaluated at, 0: every pixel's own point, m: a lattice of m x m points on a
+        // visible patch, interpolated to the pixels (the value of an event is made once and shared).
+        GatherMode gather = GatherMode::LINES;
+        int gather_k = 4, gather_cells = 0, nodes = 0;
+        long gather_max_fragments = 40000000;
         // The run's key of the random numbers.
         std::uint64_t stream = 0;
         // By cell: its mode (empty: LINES everywhere).
@@ -120,6 +137,14 @@ namespace bolt {
         // or that gives the field only (its bins are its resolution).
         bool ends_on_faces(int cell) const;
 
+        // Makes the gather's rasters and the fragments' light for the camera's frame (the lattice of
+        // directions, one layered raster a direction, B a fragment, `push` passes over the fragments).
+        // Called once after the solve and before the render; a reader that has not built it reads by
+        // lines. What it did is in gather_stats().
+        void build_gather(const CarryCamera& camera);
+        bool gather_active() const { return field_ != nullptr && field_->usable(); }
+        const ReadStats& gather_stats() const { return build_stats_; }
+
     private:
         struct Packet;
         struct Run;
@@ -147,6 +172,16 @@ namespace bolt {
                           Colour scale, LookupTally* delta_span) const;
 
         Colour run(Packet p, Run& r, bool bare) const;
+        // The gather at an integrating event of a line (point `xw`, answer `a` of cell `cell`): the sum over
+        // the lattice's nodes of the cell's weight times the light of the next fragment beyond the point
+        // (lines that land on a marked fragment or on nothing are pushed on r.stack). False: the cell
+        // cannot say its density, the event takes its lines. The sum is per unit share.
+        bool gather(const Packet& p, Run& r, int cell, const Answer& a, Vec3 xw, bool took_maps,
+                    Colour* sum) const;
+        // The light that leaves fragment `index` of node `node` toward the line: the read's answer at the
+        // event the fragment is (pass 1: emission, landed light, the row times the solution; pass k > 1:
+        // emission, landed light, the gather over the pass before). `marked`: the event is not terminal.
+        Colour fragment_light(int node, long index, Vec3 point, int pass, ReadStats* stats, bool* marked) const;
         // Radiance of the field at an entry: flux over the cell's measure.
         Colour radiance(const std::vector<Colour>& field, int cell, bool in,
                         int local) const;
@@ -170,6 +205,10 @@ namespace bolt {
         // field-carried source's laid light included (it is in the in-field already): it is read only
         // where no source is field-carried (9.3: every arrival is in exactly one carrier).
         bool deposit_clean_ = true;
+        // The gather's lattice of directions and rasters (built by build_gather), and what building
+        // them counted.
+        std::unique_ptr<GatherField> field_;
+        ReadStats build_stats_;
     };
 
     struct ReadPicture {

@@ -55,6 +55,13 @@ namespace bolt {
         long patch_lit = 0, patch_shadow = 0, patch_mixed = 0, patch_probes = 0;
         // The not sure look-ups by reason (the order of Unsure in pencil/lookup.hpp).
         std::vector<long> map_reasons;
+        // The gather (7.1): raster cells made (nodes x cells), fragments kept, fragment answers
+        // (the rows read once a fragment: B), fragments that are not terminals (marked), events
+        // gathered at, look-ups a node made at those events, lines the gather took by lines (a
+        // line that lands on a marked fragment, or on nothing), and events whose cell could not
+        // say its density (taken by lines).
+        long gather_raster_cells = 0, gather_fragments = 0, gather_answers = 0, gather_marked = 0,
+             gather_events = 0, gather_lookups = 0, gather_fallback_lines = 0, gather_unknown = 0;
         // By cell: the events read by look-up, the events read by lines, the camera lines that
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
@@ -104,6 +111,14 @@ namespace bolt {
             map_hidden += o.map_hidden;
             map_unsure += o.map_unsure;
             add_to(map_reasons, o.map_reasons);
+            gather_raster_cells += o.gather_raster_cells;
+            gather_fragments += o.gather_fragments;
+            gather_answers += o.gather_answers;
+            gather_marked += o.gather_marked;
+            gather_events += o.gather_events;
+            gather_lookups += o.gather_lookups;
+            gather_fallback_lines += o.gather_fallback_lines;
+            gather_unknown += o.gather_unknown;
             add_to(lookup_by_cell, o.lookup_by_cell);
             add_to(fallback_by_cell, o.fallback_by_cell);
             add_to(face_by_cell, o.face_by_cell);
