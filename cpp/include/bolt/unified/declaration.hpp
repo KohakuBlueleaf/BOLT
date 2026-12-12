@@ -13,6 +13,12 @@ namespace bolt {
     // Which parts the cell gives: both, the field only or the rays only.
     enum class Gives { BOTH, FIELD_ONLY, RAYS_ONLY };
 
+    // The carrier of its source the cell asks for (formulation 9.1: the split of the source into
+    // `s_R` and `s_F` is the cell's): NO_PREFERENCE (the frame's rule: lines wherever the source
+    // has a ray form), FIELD (the source's field form is the cell's own `e`: laid at once, no
+    // line drawn; asked only by a cell whose field form holds its whole source) or RAYS.
+    enum class SourceAsks { NO_PREFERENCE, FIELD, RAYS };
+
     // What a row or an event may cost.
     struct Costs {
         // The most entries of a row (the most nonzero values of a column or row of the
@@ -32,6 +38,8 @@ namespace bolt {
         // kind); 0: the cell is its own (the field part's cache does not share it).
         std::uint64_t content = 0;
         Gives gives = Gives::BOTH;
+        // The carrier of its source the cell asks for.
+        SourceAsks source = SourceAsks::NO_PREFERENCE;
         // For one part alone: the premise (the part left out is zero or small), in
         // words.
         std::string premise;
