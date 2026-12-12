@@ -27,7 +27,7 @@ namespace bolt {
     namespace detail {
 
         // What the callback after the solve needs of the tables: S_x and S_z (without B) over
-        // the arriving states, the patches' measures (Patch::measure: the unknown's basis), the albedo B holds (the declared measure's) and the side's own mean albedo (what a deposit is divided by).
+        // the arriving states, the patches' measures (Patch::measure: the unknown's basis), and the albedo B holds (the declared measure's). The arrival is not recovered from a deposit by a division: the lamp side and the relation record the light that arrives where they lay it (Receiver::add_incident).
         struct ArrivalTables {
             int arriving = 0, leaving = 0, in_count = 0;
             std::vector<int> sx_row, sx_col, sz_row, sz_col;
@@ -37,9 +37,6 @@ namespace bolt {
             std::vector<Real> area;
             std::vector<char> uniform;
             std::vector<Colour> albedo;
-            // By arriving state: the side's own mean albedo (the pointwise albedo of the rows, in the
-            // measure of the patch's unknown), which turns the lamp's deposit on a uniform side into the light that arrived.
-            std::vector<Colour> rho;
             std::vector<int> leaving_of;
 
             // The flux the field carries to each arriving state: from the solved in-fluxes by

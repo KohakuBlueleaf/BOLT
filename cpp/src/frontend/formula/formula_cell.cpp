@@ -205,7 +205,11 @@ namespace bolt {
                     const bool isotropic = patches.patch(piece.box).uniform;
                     if (light) {
                         if (isotropic) {
-                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(piece.box)}, weight);
+                            // The box's one state: the row is after the response (the albedo), the light
+                            // that arrives in it is the collided share of the line's light.
+                            const Unknown box_unknown{{SetKind::PRIVATE, 0}, patches.leaving_first(piece.box)};
+                            row.add(box_unknown, weight);
+                            row.add_incident(box_unknown, collided * line_weight);
                         } else {
                             const std::vector<Real> share =
                                 st.sphere->leaving_shares(direction, patches.medium_g());
@@ -544,7 +548,8 @@ namespace bolt {
         Callback arrival;
         arrival.when = CallbackWhen::AFTER_SOLVE;
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
-                         CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED};
+                         CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED,
+                         CallbackTakes::LAID_INCIDENT, CallbackTakes::RELATION_INCIDENT};
         arrival.products = {"arrival_field", "neighbours", "leaving_landed", "correction_private",
                             "correction_out", "slopes"};
         arrival.run = [state](CellVectors& v) {
@@ -569,43 +574,34 @@ namespace bolt {
                 }
             }
             // The arrival the read looks up at a patch is the WHOLE arrival, each light once: the field's
-            // (S_x in + S_z z, with the correction) and EVERY row laid on the patch's unknown, over the
-            // albedo (a row is written AFTER the response, its weight holds rho): the whole right-hand
-            // side S of the solve there (the lamp end's rows at the lines' first events and at the later
-            // events of continued lines; the lamp is the solve's initial value) and what the entry
-            // relation landed (the light that arrives by lines, in no right-hand side). The solved field
-            // holds all the light, so the read takes nothing beside this at an event it reads from the
-            // field: no map, no connection, no deposit product. A side's OWN EMISSION is light that
-            // LEAVES it, never arrival: with the lamp as the initial value an emitting uniform side has
-            // its emission in the right-hand side of its own unknown, and the cell's own emission vector
-            // (`made->source`, L_e pi area) is taken off before the division, so that what is left is
-            // what light laid by lines, each once, and no emission. A channel with albedo 0 has 0
-            // arrival.
-            const std::vector<SourceVector>& own_emission = state->made->source;
+            // (S_x in + S_z z, with the correction, once) and the light that ARRIVED by lines, which is
+            // RECORDED where it is laid, not recovered from a deposit by a division: `laid_incident`,
+            // what the lamp side's receiver accumulated from `Receiver::add_incident` (the lamp end's
+            // lines at their first events and at the later events of continued lines; the lamp is the
+            // solve's initial value), and `relation_incident`, its twin for the relation's landing
+            // (the light that arrives by lines, in no right-hand side); both by the cell's private
+            // unknowns, both before the response, neither holding the correction's source (the field's
+            // arrival has it) nor any emission (an emission leaves a side, it is never incident). Over
+            // the patch's measure. The solved field holds all the light, so the read takes nothing
+            // beside this at an event it reads from the field. A channel with albedo 0 has a known
+            // arrival like any other: nothing is divided.
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
             const std::span<const Colour>& landed = v.relation_landed.at(0);
+            const std::span<const Colour>& incident = v.laid_incident.at(0);
+            const std::span<const Colour>& landed_incident = v.relation_incident.at(0);
             for (int a = 0; a < t.arriving; ++a) {
-                // (a patch with no area has no irradiance: 0, not infinity)
+                // (a patch with no measure has no irradiance: 0, not infinity)
                 const Real inv_area = t.area[static_cast<std::size_t>(a)] > 0.0
                                           ? Real(1.0 / t.area[static_cast<std::size_t>(a)])
                                           : Real(0.0);
                 Colour& f = field[static_cast<std::size_t>(a)];
                 f = inv_area * f;
-                // A uniform side's arrival is one state and its response B is the albedo: the rows over
-                // it are the arrival. A side of squares has no arrival recoverable from a flux on its
-                // leaving directions: its rows are LEAVING light, the product `leaving_landed` below.
+                // A uniform side's arrival is one state: the incident light recorded on its unknown. A
+                // side of squares has its laid light as LEAVING light (after the law), the product
+                // `leaving_landed` below.
                 if (t.uniform[static_cast<std::size_t>(a)] != 0) {
                     const std::size_t l = static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)]);
-                    Colour laid = rhs[l] + landed[l];
-                    for (const SourceVector& sv : own_emission) {
-                        if (sv.set.kind == SetKind::PRIVATE && sv.set.index == 0 && l < sv.values.size()) {
-                            laid = laid - sv.values[l];
-                        }
-                    }
-                    const Colour rho = t.rho[static_cast<std::size_t>(a)];
-                    f = f + Colour{rho.x > 0.0 ? inv_area * laid.x / rho.x : Real(0.0),
-                                   rho.y > 0.0 ? inv_area * laid.y / rho.y : Real(0.0),
-                                   rho.z > 0.0 ? inv_area * laid.z / rho.z : Real(0.0)};
+                    f = f + inv_area * (incident[l] + landed_incident[l]);
                 }
             }
             // The flux laid on the leaving states of a side of squares (the whole right-hand side and
@@ -750,20 +746,14 @@ namespace bolt {
                     // lattice does not beat into a grid, with the measure still the area; a line with
                     // no beam is HIT. The read's reconstruction is NOT the transpose of this: it is a
                     // post-process of the patch means.
-                    if (st.counts.deposit != FormulaCounts::Deposit::WEIGHTS) {
-                        std::vector<std::pair<int, Real>> shares;
-                        if (st.counts.deposit == FormulaCounts::Deposit::FOOTPRINT) {
-                            st.footprint_shares(line, a, p, &shares);
-                        }
-                        if (shares.empty()) {
-                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
-                        } else {
-                            for (const auto& [r, share] : shares) {
-                                row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(r)},
-                                        share * (rho * carried));
-                            }
-                        }
-                    } else {
+                    // WHERE the line's light is put: the patches and the share of it each takes (the shares sum
+                    // to one). The row (after the response) and the INCIDENT light (the light that arrives,
+                    // before the response) are written from this one list, so that they follow the same
+                    // distribution over the patches whatever the setting.
+                    std::vector<std::pair<int, Real>> where;
+                    if (st.counts.deposit == FormulaCounts::Deposit::FOOTPRINT) {
+                        st.footprint_shares(line, a, p, &where);
+                    } else if (st.counts.deposit == FormulaCounts::Deposit::WEIGHTS) {
                         // WEIGHTS, a comparison value that mixes in a SECOND basis: the reconstruction's
                         // weights over the patch and its neighbours on the same connected surface
                         // (non-negative, summing to one over the support: the energy is the same), within
@@ -781,13 +771,19 @@ namespace bolt {
                         if (held > 0.0) {
                             for (const auto& [r, w] : support) {
                                 if (patches.patch(r).uniform) {
-                                    row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(r)},
-                                            (w / held) * (rho * carried));
+                                    where.push_back({r, w / held});
                                 }
                             }
-                        } else {
-                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
                         }
+                    }
+                    if (where.empty()) {
+                        // HIT, a line with no beam, or no patch to share with: the whole to the patch hit.
+                        where.push_back({p, Real(1.0)});
+                    }
+                    for (const auto& [r, share] : where) {
+                        const Unknown laid{{SetKind::PRIVATE, 0}, patches.leaving_first(r)};
+                        row.add(laid, share * (rho * carried));
+                        row.add_incident(laid, share * carried);
                     }
                 } else {
                     // The LINEAR reconstruction (5.5): the weights phi_r on `arrival_field` and

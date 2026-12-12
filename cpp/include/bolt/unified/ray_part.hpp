@@ -108,6 +108,14 @@ namespace bolt {
     public:
         virtual ~Receiver() = default;
         virtual void add(const Unknown& unknown, Colour weight) = 0;
+        // For a line carrying LIGHT, beside a row's weight (which is AFTER the response): the light
+        // that ARRIVES at the unknown the row is written on, BEFORE the response (the row's weight
+        // without the albedo or the kernel's reflectance), on the same unknown with the same share of
+        // the line's light as the row has. A cell that has a read of the arrival at its unknowns calls
+        // it beside `add`; a receiver that does not record the arrival ignores it (the default body
+        // is empty). A row on a state whose arrival is by direction (a side of squares, written after
+        // the law) has no incident light.
+        virtual void add_incident(const Unknown&, Colour) {}
     };
 
     // What a line met that no stage computes light with (the point, the normals, the
