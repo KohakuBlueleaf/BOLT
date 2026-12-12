@@ -66,6 +66,7 @@ namespace bolt {
                 const PencilCounts& m = side.map_counts;
                 cost.note += text("; pencil %ld points", side.ledger.pencil_points,
                                   side.ledger.pencil_fallbacks) +
+                             text(", %ld crossings of the first segments laid", side.ledger.crossings) +
                              text(", %ld walked from the origin", side.ledger.pencil_fallbacks) +
                              text("; lattice cells whose lines turn: %ld laid over quads, %ld splits, %ld laid as points",
                                   side.ledger.quads, side.ledger.quad_splits, side.ledger.quad_points);
@@ -122,10 +123,13 @@ namespace bolt {
             Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, laid{};
             // The in-entries (G) first; the private unknowns' rows (H) come after them, per unit of the
             // unknown (their kept shares are summed apart).
-            Colour h_kept{};
+            Colour h_kept{}, g_kept{};
             const std::size_t entry_count = static_cast<std::size_t>(ctx.scene.numbering.entry_count);
             for (std::size_t g = entry_count; g < ledger.kept.size(); ++g) {
                 h_kept = h_kept + ledger.kept[g];
+            }
+            for (std::size_t e = 0; e < ledger.kept.size() && e < entry_count; ++e) {
+                g_kept = g_kept + ledger.kept[e];
             }
             for (std::size_t e = 0; e < ledger.emitted.size() && e < entry_count; ++e) {
                 const Real m = ctx.scene.measure(static_cast<int>(e));
@@ -151,12 +155,21 @@ namespace bolt {
                           ledger.passes, share(dropped), share(absorbed), share(sink), share(cut),
                           share(laid), share(landed), share(kept));
             cost.note = buffer;
+            {
+                // G (the in-entries) and H (the private unknowns) side by side: the share of an entry's
+                // (or unknown's) flux that goes on as lines, summed over each, per unit of each, mean of
+                // the channels.
+                char g_note[160];
+                std::snprintf(g_note, sizeof g_note,
+                              "; kept, summed per unit of each unknown, G (in-entries) %.4g",
+                              static_cast<double>((g_kept.x + g_kept.y + g_kept.z) / 3.0));
+                cost.note += g_note;
+            }
             if (ctx.scene.numbering.unknown_count > ctx.scene.numbering.entry_count) {
                 // H: the share of the private unknowns' exits that goes on as lines (a unit of each).
                 char h_note[160];
                 std::snprintf(h_note, sizeof h_note,
-                              "; H (the private unknowns' exits as lines): kept, summed over the unknowns, %.4g "
-                              "(per unit of each)",
+                              ", H (the private unknowns' exits as lines) %.4g",
                               static_cast<double>((h_kept.x + h_kept.y + h_kept.z) / 3.0));
                 cost.note += h_note;
             }

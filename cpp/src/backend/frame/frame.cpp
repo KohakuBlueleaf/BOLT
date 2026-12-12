@@ -16,6 +16,22 @@ namespace bolt {
 
     namespace {
 
+        // The four blocks of the definition at a solution: the flux through each and its share of
+        // the four's sum.
+        std::string blocks_text(const char* title, const FieldSolution& s) {
+            const double v[4] = {static_cast<double>(s.block_ff), static_cast<double>(s.block_fr),
+                                 static_cast<double>(s.block_rf), static_cast<double>(s.block_rr)};
+            const double sum = v[0] + v[1] + v[2] + v[3];
+            const auto share = [&](double x) { return sum != 0.0 ? 100.0 * x / sum : 0.0; };
+            char text[420];
+            std::snprintf(text, sizeof text,
+                          "%s: field in -> field out %.5g (%.2f%%), field in -> rays out %.5g (%.2f%%), "
+                          "rays in -> field %.5g (%.2f%%), rays in -> rays out %.5g (%.2f%%) of the four's sum %.5g",
+                          title, v[0], share(v[0]), v[1], share(v[1]), v[2], share(v[2]), v[3], share(v[3]), sum);
+            return text;
+        }
+
+
         using Clock = std::chrono::steady_clock;
 
         Real seconds_since(Clock::time_point t0) {
@@ -312,15 +328,9 @@ namespace bolt {
                         " for the cells' blocks and the transport, corrections " + std::to_string(solution.corrections) +
                         ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
             {
-                // The four blocks of the definition, the flux through each at the solution: a block
-                // that is zero is seen at once.
-                char blocks[220];
-                std::snprintf(blocks, sizeof blocks,
-                              ", blocks (flux): field in -> field out %.5g, field in -> rays out %.5g, "
-                              "rays in -> field %.5g, rays in -> rays out %.5g",
-                              static_cast<double>(solution.block_ff), static_cast<double>(solution.block_fr),
-                              static_cast<double>(solution.block_rf), static_cast<double>(solution.block_rr));
-                loop.note += blocks;
+                // The four blocks of the definition, the flux through each at the solution and its share of
+                // the four's sum: a block that is zero is seen at once.
+                loop.note += ", " + blocks_text("blocks (flux)", solution);
             }
             loop.note += std::string(", structurally dark ") + std::to_string(solution.dark_entries) + " entries and " +
                         std::to_string(solution.dark_private) + " private unknowns";
@@ -346,13 +356,8 @@ namespace bolt {
                 solution.block_rr += lamp_crossings;
                 {
                     // The four blocks at the solution the frame keeps (the corrected one).
-                    char blocks[220];
-                    std::snprintf(blocks, sizeof blocks,
-                                  "blocks (flux) at the corrected solution: field in -> field out %.5g, field in -> "
-                                  "rays out %.5g, rays in -> field %.5g, rays in -> rays out %.5g",
-                                  static_cast<double>(solution.block_ff), static_cast<double>(solution.block_fr),
-                                  static_cast<double>(solution.block_rf), static_cast<double>(solution.block_rr));
-                    correction.note += (correction.note.empty() ? "" : "; ") + std::string(blocks);
+                    correction.note += (correction.note.empty() ? "" : "; ") +
+                                       blocks_text("blocks (flux) at the corrected solution", solution);
                 }
                 settle_cost(correction);
             }
