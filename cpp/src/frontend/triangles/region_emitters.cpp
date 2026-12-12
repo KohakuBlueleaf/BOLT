@@ -39,9 +39,26 @@ namespace bolt {
                 e.pc = pieces[i];
                 e.radiance = m.emitted;
                 e.area = pieces[i].area;
+                e.p = pieces[i].p;
+                e.normal = pieces[i].frame.m;
                 list_.push_back(e);
                 running += PI * e.area * channel_sum(e.radiance);
                 cumulative_.push_back(running);
+                // A two-sided triangle emits from both sides (a surface in a face looks out
+                // of its region on one side only: the back belongs to the cell across).
+                const bool both = pieces[i].triangle >= 0 &&
+                                  scene.triangles[static_cast<std::size_t>(pieces[i].triangle)]
+                                      .two_sided &&
+                                  pieces[i].face < 0;
+                if (both) {
+                    Emitter b = e;
+                    b.back = true;
+                    b.p = {e.pc.p[0], e.pc.p[2], e.pc.p[1]};
+                    b.normal = -1.0 * e.pc.frame.m;
+                    list_.push_back(b);
+                    running += PI * b.area * channel_sum(b.radiance);
+                    cumulative_.push_back(running);
+                }
             }
             total_ = running;
             for (Real& c : cumulative_) {
@@ -63,8 +80,8 @@ namespace bolt {
         void EmitterSet::describe(Abilities* abilities) const {
             for (const Emitter& e : list_) {
                 AnalyticEmitter a;
-                a.vertices.assign(e.pc.p.begin(), e.pc.p.end());
-                a.normal = e.pc.frame.m;
+                a.vertices.assign(e.p.begin(), e.p.end());
+                a.normal = e.normal;
                 a.radiance = e.radiance;
                 abilities->emitters.push_back(std::move(a));
             }
@@ -76,7 +93,7 @@ namespace bolt {
             Vec3 lo{inf, inf, inf}, hi{-inf, -inf, -inf};
             Colour power{};
             for (const Emitter& e : list_) {
-                for (const Vec3& p : e.pc.p) {
+                for (const Vec3& p : e.p) {
                     lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
                     hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                 }
@@ -100,7 +117,7 @@ namespace bolt {
                 Line l;
                 l.carries = Line::Carries::LIGHT;
                 l.origin = point;
-                l.direction = lambert_direction(e.pc.frame, false, v);
+                l.direction = lambert_direction(e.pc.frame, e.back, v);
                 l.weight = (PI * e.area / (static_cast<Real>(of) * share)) * e.radiance;
                 if (e.cover) {
                     l.weight = e.cover(point) * l.weight;
@@ -111,8 +128,9 @@ namespace bolt {
                     l.st = (1.0 - su) * e.pc.st[0] + b1 * e.pc.st[1] + b2 * e.pc.st[2];
                 } else {
                     l.start = Line::Start::LEAVE;
-                    l.handle =
-                        pack_surface(e.pc, e.piece, false, point, -1.0 * e.pc.frame.m);
+                    // The line that would arrive at the side it emits from: along the inward
+                    // normal of that side.
+                    l.handle = pack_surface(e.pc, e.piece, e.back, point, -1.0 * e.normal);
                 }
                 return l;
             };
@@ -128,11 +146,11 @@ namespace bolt {
                 t.measure = DensityMeasure::SOLID_ANGLE;
                 Vec3 point{};
                 Real omega = 0.0;
-                if (!triangle_point_seen(e.pc.p, x, {within, u.y}, &point, &omega)) {
+                if (!triangle_point_seen(e.p, x, {within, u.y}, &point, &omega)) {
                     return t;
                 }
                 t.point = point;
-                t.normal = e.pc.frame.m;
+                t.normal = e.normal;
                 t.radiance = e.cover ? e.cover(point) * e.radiance : e.radiance;
                 t.density = share / omega;
                 return t;

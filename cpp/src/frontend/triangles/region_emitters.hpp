@@ -3,7 +3,8 @@
 // docs/implementation.md 5.1 asks of a source.
 //   emit(k, of, u, v)  a line carrying light: an emitter chosen by its power, a point on
 //                      it uniform in area, a direction with density cos / pi about the
-//                      front normal; weight power / (of p), p the emitter's share of the
+//                      normal of the side it emits from (a two-sided emitter is two, one
+//                      a side, each with the radiance and the power of its own); weight power / (of p), p the emitter's share of the
 //                      power. A piece that lies in a face starts on it (Line::face), any
 //                      other leaves its own surface (start LEAVE, the handle of the
 //                      emitter's event: no ray is moved off it).
@@ -16,6 +17,7 @@
 // connection.
 #pragma once
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -38,6 +40,13 @@ namespace bolt {
             Piece pc;
             Colour radiance{};
             Real area = 0.0;
+            // The side it emits from: the front (false) or, for a two-sided surface (a
+            // surface of a two-sided triangle that lies in no face), the back, which is an
+            // emitter of its own with the corners 1 and 2 swapped and the normal turned.
+            // `p` the corners counter-clockwise about `normal`.
+            bool back = false;
+            std::array<Vec3, 3> p;
+            Vec3 normal{};
         };
 
         class EmitterSet {
