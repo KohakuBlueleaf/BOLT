@@ -4,7 +4,10 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <iomanip>
 #include <memory>
+#include <numeric>
+#include <sstream>
 #include <omp.h>
 #include <unordered_map>
 
@@ -150,6 +153,157 @@ namespace bolt {
                 int piece = -1;
                 bool front_first = true;
             };
+
+
+            // THE SLOTS of the tables: by node (an in-entry, then a leaving state), the destinations
+            // of its column, the arriving states first and then the out-entries, as they are stored;
+            // `to` the node each belongs to and `rev` the slot of the same pair seen from the other end
+            // (-1 where the other end has no such pair).
+            struct SlotGraph {
+                std::vector<int> start, to, rev;
+            };
+
+            template <class NodeOf>
+            SlotGraph slot_graph(const Tau& tau, int nin, int nodes, int nA, const NodeOf& node_of) {
+                SlotGraph g;
+                const auto column = [&](int s) -> const Column& {
+                    return s < nin ? tau.in_columns[static_cast<std::size_t>(s)]
+                                   : tau.leave_columns[static_cast<std::size_t>(s - nin)];
+                };
+                g.start.assign(static_cast<std::size_t>(nodes) + 1, 0);
+                for (int s = 0; s < nodes; ++s) {
+                    const Column& col = column(s);
+                    g.start[static_cast<std::size_t>(s) + 1] =
+                        g.start[static_cast<std::size_t>(s)] + static_cast<int>(col.arrive.size() + col.out.size());
+                }
+                g.to.assign(static_cast<std::size_t>(g.start.back()), 0);
+                for (int s = 0; s < nodes; ++s) {
+                    const Column& col = column(s);
+                    int slot = g.start[static_cast<std::size_t>(s)];
+                    for (const int d : col.arrive) {
+                        g.to[static_cast<std::size_t>(slot++)] = node_of(d);
+                    }
+                    for (const int o : col.out) {
+                        g.to[static_cast<std::size_t>(slot++)] = node_of(o + nA);
+                    }
+                }
+                std::vector<int> by_to(g.to.size());
+                for (int s = 0; s < nodes; ++s) {
+                    const auto first = by_to.begin() + g.start[static_cast<std::size_t>(s)];
+                    const auto last = by_to.begin() + g.start[static_cast<std::size_t>(s) + 1];
+                    std::iota(first, last, g.start[static_cast<std::size_t>(s)]);
+                    std::sort(first, last, [&](int a, int b) { return g.to[static_cast<std::size_t>(a)] < g.to[static_cast<std::size_t>(b)]; });
+                }
+                g.rev.assign(g.to.size(), -1);
+                for (int s = 0; s < nodes; ++s) {
+                    for (int slot = g.start[static_cast<std::size_t>(s)]; slot < g.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                        const int t = g.to[static_cast<std::size_t>(slot)];
+                        const auto first = by_to.begin() + g.start[static_cast<std::size_t>(t)];
+                        const auto last = by_to.begin() + g.start[static_cast<std::size_t>(t) + 1];
+                        const auto at = std::lower_bound(first, last, s, [&](int x, int value) {
+                            return g.to[static_cast<std::size_t>(x)] < value;
+                        });
+                        if (at != last && g.to[static_cast<std::size_t>(*at)] == s) {
+                            g.rev[static_cast<std::size_t>(slot)] = *at;
+                        }
+                    }
+                }
+                return g;
+            }
+
+            // The percentile of a sample (the sample is sorted by the call).
+            Real percentile(std::vector<Real>* v, Real p) {
+                if (v->empty()) {
+                    return 0.0;
+                }
+                std::sort(v->begin(), v->end());
+                return (*v)[std::min(v->size() - 1, static_cast<std::size_t>(p * static_cast<Real>(v->size())))];
+            }
+
+            // THE MEASUREMENT of the tables as they are handed out, by class of element (0 in-entries,
+            // 1 surface states, 2 boxes), no element left out (an element with a target and an empty row
+            // counts with a ratio of 0): `ratio` the row sum of the candidate over the element's exact
+            // measure (what the sweeps began with is the raw table's; the declared components' are the
+            // lines' own), the segments and the largest single weight over the measure, the geometric
+            // furnace F_b = (1 / e_b) sum_a e_a P(b <- a) of the handed table P (`transfer` by slot),
+            // the two directions' gap |D_ab - D_ba| / (D_ab + D_ba) of D_ab = e_a P(b <- a) over the
+            // pairs, and the refused part sum |D_ab - D_ba| over the sum of e.
+            std::string table_report(const SlotGraph& g, const std::vector<Real>& exact, const std::vector<Real>& ratio,
+                                     const std::vector<long>& segments, const std::vector<Real>& largest,
+                                     const std::vector<char>& klass, const std::vector<Real>& transfer,
+                                     const std::vector<Real>& lost, long unmatched) {
+                const int nodes = static_cast<int>(exact.size());
+                std::vector<Real> furnace(static_cast<std::size_t>(nodes), 0.0);
+                for (int a = 0; a < nodes; ++a) {
+                    for (int slot = g.start[static_cast<std::size_t>(a)]; slot < g.start[static_cast<std::size_t>(a) + 1]; ++slot) {
+                        furnace[static_cast<std::size_t>(g.to[static_cast<std::size_t>(slot)])] +=
+                            exact[static_cast<std::size_t>(a)] * transfer[static_cast<std::size_t>(slot)];
+                    }
+                }
+                std::ostringstream out;
+                out << std::scientific << std::setprecision(3);
+                static const char* const names[3] = {"in-entries", "surface states", "boxes"};
+                for (int c = 0; c < 3; ++c) {
+                    std::vector<Real> r, f, gaps;
+                    int worst = -1, worst_f = -1, best_f = -1;
+                    Real total = 0.0, refused = 0.0, own_loss = 0.0;
+                    long count = 0;
+                    for (int a = 0; a < nodes; ++a) {
+                        if (klass[static_cast<std::size_t>(a)] != c || !(exact[static_cast<std::size_t>(a)] > 0.0)) {
+                            continue;
+                        }
+                        ++count;
+                        total += exact[static_cast<std::size_t>(a)];
+                        own_loss += lost[static_cast<std::size_t>(a)];
+                        const Real ra = ratio[static_cast<std::size_t>(a)];
+                        r.push_back(ra);
+                        if (worst < 0 || ra > ratio[static_cast<std::size_t>(worst)]) {
+                            worst = a;
+                        }
+                        const Real fa = furnace[static_cast<std::size_t>(a)] / exact[static_cast<std::size_t>(a)];
+                        f.push_back(fa);
+                        if (worst_f < 0 || fa > furnace[static_cast<std::size_t>(worst_f)] / exact[static_cast<std::size_t>(worst_f)]) {
+                            worst_f = a;
+                        }
+                        if (best_f < 0 || fa < furnace[static_cast<std::size_t>(best_f)] / exact[static_cast<std::size_t>(best_f)]) {
+                            best_f = a;
+                        }
+                        for (int slot = g.start[static_cast<std::size_t>(a)]; slot < g.start[static_cast<std::size_t>(a) + 1]; ++slot) {
+                            const int b = g.to[static_cast<std::size_t>(slot)];
+                            const int back = g.rev[static_cast<std::size_t>(slot)];
+                            if (b <= a) {
+                                continue;  // each pair once
+                            }
+                            const Real dab = exact[static_cast<std::size_t>(a)] * transfer[static_cast<std::size_t>(slot)];
+                            const Real dba = back >= 0 ? exact[static_cast<std::size_t>(b)] * transfer[static_cast<std::size_t>(back)] : Real(0.0);
+                            if (dab + dba > 0.0) {
+                                gaps.push_back(std::abs(dab - dba) / (dab + dba));
+                                refused += std::abs(dab - dba);
+                            }
+                        }
+                    }
+                    if (count == 0) {
+                        continue;
+                    }
+                    out << "  " << names[c] << " (" << count << "): r/e min " << percentile(&r, 0.0) << " p50 " << percentile(&r, 0.5)
+                        << " p95 " << percentile(&r, 0.95) << " p99 " << percentile(&r, 0.99) << " max " << percentile(&r, 1.0);
+                    if (worst >= 0) {
+                        out << " [element " << worst << " measure " << exact[static_cast<std::size_t>(worst)] << " segments "
+                            << segments[static_cast<std::size_t>(worst)] << " largest line / e "
+                            << largest[static_cast<std::size_t>(worst)] / exact[static_cast<std::size_t>(worst)] << "]";
+                    }
+                    out << "; furnace F min " << percentile(&f, 0.0) << " p50 " << percentile(&f, 0.5) << " p95 " << percentile(&f, 0.95)
+                        << " p99 " << percentile(&f, 0.99) << " max " << percentile(&f, 1.0);
+                    if (worst_f >= 0) {
+                        out << " [max at element " << worst_f << " measure " << exact[static_cast<std::size_t>(worst_f)] << "]";
+                    }
+                    out << "; pair gap max " << percentile(&gaps, 1.0) << " p50 " << percentile(&gaps, 0.5) << " p95 " << percentile(&gaps, 0.95)
+                        << " (" << gaps.size() << " pairs); refused / sum e " << (total > 0.0 ? refused / total : Real(0.0))
+                        << "; loss / sum e " << (total > 0.0 ? own_loss / total : Real(0.0)) << "\n";
+                }
+                out << "  pairs with no reverse slot: " << unmatched << "\n";
+                return out.str();
+            }
 
         }  // namespace
 
@@ -984,6 +1138,21 @@ namespace bolt {
                 return source < nin ? tau.in_columns[static_cast<std::size_t>(source)]
                                     : tau.leave_columns[static_cast<std::size_t>(source - nin)];
             };
+            // THE ELEMENTS: the exact measure of each (an in-entry's, a state's in the tables' basis),
+            // the node a destination belongs to (the element that is the reverse of the arriving
+            // state, the in-entry that is the reverse of an out-entry), and, for the measurement of
+            // the tables, the segments each element's lines made and the largest weight of one.
+            const int nodes = nin + nL;
+            std::vector<Real> exact(static_cast<std::size_t>(nodes), 0.0);
+            for (int i = 0; i < nin; ++i) {
+                exact[static_cast<std::size_t>(i)] = entries.in_measure[static_cast<std::size_t>(i)];
+            }
+            for (int l = 0; l < nL; ++l) {
+                exact[static_cast<std::size_t>(nin + l)] = patches.state_measure(l);
+            }
+            const auto node_of = [&](int d) { return d < nA ? nin + patches.leaving_of(d) : reverse_in(d - nA); };
+            std::vector<long> element_segments(static_cast<std::size_t>(nodes), 0);
+            std::vector<Real> element_largest(static_cast<std::size_t>(nodes), 0.0);
             for (std::size_t k = 0; k < all.size();) {
                 std::size_t m = k;
                 Real w = 0.0;
@@ -991,6 +1160,9 @@ namespace bolt {
                 while (m < all.size() && all[m].source == all[k].source &&
                        all[m].destination == all[k].destination) {
                     w += all[m].weight;
+                    element_segments[static_cast<std::size_t>(all[m].source)] += 1;
+                    element_largest[static_cast<std::size_t>(all[m].source)] =
+                        std::max(element_largest[static_cast<std::size_t>(all[m].source)], all[m].weight);
                     for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
                         mom[q] += all[m].mom[q];
                     }
@@ -1034,15 +1206,6 @@ namespace bolt {
             // tables (every factor 1): no factor is clamped to make a sum come out. An element with a
             // target and no line at all has no row and takes no part (it is counted and declared).
             {
-                const int nodes = nin + nL;
-                std::vector<Real> exact(static_cast<std::size_t>(nodes), 0.0);
-                for (int i = 0; i < nin; ++i) {
-                    exact[static_cast<std::size_t>(i)] = entries.in_measure[static_cast<std::size_t>(i)];
-                }
-                for (int l = 0; l < nL; ++l) {
-                    exact[static_cast<std::size_t>(nin + l)] = patches.state_measure(l);
-                }
-                const auto node_of = [&](int d) { return d < nA ? nin + patches.leaving_of(d) : reverse_in(d - nA); };
                 std::vector<Real> scale(static_cast<std::size_t>(nodes), 1.0), row(static_cast<std::size_t>(nodes), 0.0);
                 // The elements the balance acts on: a target and a row (a line at all).
                 std::vector<char> active(static_cast<std::size_t>(nodes), 0);
@@ -1350,11 +1513,14 @@ namespace bolt {
                     }
                 }
             }
+            std::vector<Real> row_ratio(static_cast<std::size_t>(nodes), 0.0);
             for (int s = 0; s < nin + nL; ++s) {
                 Column& col = column_of(s);
                 col.sink = sink[static_cast<std::size_t>(s)];
                 col.sink_mom = sink_mom[static_cast<std::size_t>(s)];
                 col.nu += col.sink;
+                row_ratio[static_cast<std::size_t>(s)] =
+                    exact[static_cast<std::size_t>(s)] > 0.0 ? col.nu / exact[static_cast<std::size_t>(s)] : Real(0.0);
                 if (col.nu > 0.0) {
                     // The moments about the mean place of the element's lines: the raw sums less
                     // the weight times the mean, so that over every destination and the sink they
@@ -1401,6 +1567,29 @@ namespace bolt {
                 }
             }
 
+            if (counts.report) {
+                const SlotGraph graph = slot_graph(tau, nin, nodes, nA, node_of);
+                std::vector<Real> transfer(graph.to.size(), 0.0), lost(static_cast<std::size_t>(nodes), 0.0);
+                std::vector<char> klass(static_cast<std::size_t>(nodes), 0);
+                long unmatched = 0;
+                for (int s = 0; s < nodes; ++s) {
+                    const Column& col = column_of(s);
+                    int slot = graph.start[static_cast<std::size_t>(s)];
+                    for (const Real v : col.arrive_tau) {
+                        transfer[static_cast<std::size_t>(slot++)] = v;
+                    }
+                    for (const Real v : col.out_tau) {
+                        transfer[static_cast<std::size_t>(slot++)] = v;
+                    }
+                    klass[static_cast<std::size_t>(s)] =
+                        s < nin ? 0 : patches.patch(patches.patch_of_leaving(s - nin)).box ? 2 : 1;
+                }
+                for (const int back : graph.rev) {
+                    unmatched += back < 0 ? 1 : 0;
+                }
+                tau.report = table_report(graph, exact, row_ratio, element_segments, element_largest, klass, transfer, lost,
+                                          unmatched);
+            }
             // The material's matrix: a column of B by arriving state, the law's leaving lines
             // over the weight that arrived there; a uniform side's is the mean albedo of what
             // arrived (the patch's area mean where nothing did).

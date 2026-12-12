@@ -112,6 +112,8 @@ namespace bolt {
             int balance_sweeps = 0, balance_stop = 0;
             // Why the cell has no solution (balance_stop 3), said once for the cell.
             std::string balance_note;
+            // The measurement of the tables as they are handed out (FormulaCounts::report).
+            std::string report;
             // The components of the support graph the balance declared (no solution) and the elements
             // in them: they keep the tables as the lines made them.
             long balance_components_declared = 0, balance_elements_declared = 0;

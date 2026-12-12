@@ -90,6 +90,10 @@ namespace bolt {
         //              comparison value.
         enum class Deposit { HIT, FOOTPRINT, WEIGHTS };
         Deposit deposit = Deposit::FOOTPRINT;
+        // The cell prints the measurement of its tables as it hands them out (the program's key
+        // `breport`): by class of element the row sum over the measure, the geometric furnace, the
+        // two directions' gap and the refused part.
+        bool report = false;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a

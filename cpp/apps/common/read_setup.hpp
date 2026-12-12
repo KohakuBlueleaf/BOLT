@@ -183,6 +183,7 @@ namespace bolt::setup {
             {"ld", 'i', text_of(build.l_d), "the builder's and the formula kind's directions a side"},
             {"lu", 'i', text_of(kind.lattice.l_u), "the formula kind's law's lattice"},
             {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
+            {"breport", 'i', "0", "1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part)"},
             {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
             {"handon", 'w', "none",
@@ -311,7 +312,7 @@ namespace bolt::setup {
     // frame. Every other key of the table is a read's, and can differ between two reads of one frame (a key a
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
-        static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "sources", "handon", "deposit",
+        static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "sources", "handon", "deposit", "breport",
                                             "order", "tent", "n", "K", "hm", "lamp", "lampd", "rounds",
                                             "events", "steps", "stream", "eshare", "edepth", "ejoin", "emax", "arrangement",
                                             "share", "batch", "diag", "cost", "compare"};
@@ -384,7 +385,7 @@ namespace bolt::setup {
             {"gk", 1, 1000000}, {"gr", 0, 1000000}, {"push", 0, 1000}, {"nodes", 0, 1000000}, {"patch", 1, 1000000},
             {"edge", 0, 1}, {"recon", 0, 2}, {"lat", 1, 1000}, {"reps", 1, 1000000}, {"arrangement", 0, 1},
             {"compare", 0, 1}, {"g", 1, 1000}, {"gd", 1, 1000}, {"samples", 1, 1000000000}, {"skyd", 0, 1000000},
-            {"lp", 1, 1000}, {"ld", 1, 1000}, {"lu", 1, 1000}, {"ep", 0, 1000}, {"order", 0, 100}, {"tent", 0, 1},
+            {"lp", 1, 1000}, {"ld", 1, 1000}, {"lu", 1, 1000}, {"ep", 0, 1000}, {"breport", 0, 1}, {"order", 0, 100}, {"tent", 0, 1},
             {"n", 1, 1000}, {"K", 1, 1000}, {"hm", 1, 1000}, {"lamp", 0, 1000000000000}, {"lampd", 1, 1000000},
             {"rounds", 1, 1000000}, {"events", 0, 1000000}, {"steps", 0, 100000000}, {"edepth", 0, 1000},
             {"ejoin", 0, 10000}, {"emax", 1, 1000}, {"diag", 0, 1}, {"cost", 0, 1}};
@@ -543,6 +544,7 @@ namespace bolt::setup {
             kind.lattice.l_d = ld;
             kind.lattice.l_u = static_cast<int>(key("lu"));
             kind.lattice.emitter_points = static_cast<int>(key("ep"));
+            kind.lattice.report = key("breport") != 0;
             kind.sources_as_rays = rays;
             // The deposit of the formula kind's lines (FormulaCounts::deposit): the setting by its names.
             using DepositSetting = decltype(kind.lattice.deposit);

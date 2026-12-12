@@ -366,6 +366,10 @@ namespace bolt {
                                      double(tau.balance_declared_residual));
                     }
                 }
+                if (counts.report) {
+                    std::fprintf(stderr, "formula tables of cell '%s' (%d in-entries, %d states):\n%s", name.c_str(),
+                                 entries->in_count(), set->leaving_count(), tau.report.c_str());
+                }
                 if (counts.order > 0) {
                     correction = std::make_shared<const detail::Correction>(tau, *set, *entries, lines.geometry);
                 }
