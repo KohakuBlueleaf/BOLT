@@ -316,29 +316,21 @@ namespace bolt {
             l.weight = (1.0 / of) * power;
             return l;
         };
-        // The connection: a point uniform by area on the faces that face x (the face by
-        // u.x against their cumulative area, rescaled, then the fan's point), the
-        // radiance the body sends from there toward x, j times the chord that line
-        // crosses inside the body.
-        c.source.toward = [geometry, face_area, j](Vec3 x, Vec2 u) {
+        // The connection: a point uniform by area on ALL the faces (the face by u.x against
+        // their cumulative area, rescaled, then the fan's point), density 1 over the surface:
+        // the density the cell's own EMIT answer reports for the point a line meets, so that
+        // the two ways of reaching a point (the connection from x, the line that meets the
+        // body) have one density. A point on a face that does not face x is behind the body
+        // as x sees it: radiance 0 (a point of the set with no light). Where it faces x, the
+        // radiance the body sends from there toward x is j times the chord that line crosses
+        // inside the body.
+        c.source.toward = [geometry, face_area, j, surface](Vec3 x, Vec2 u) {
             SourceToward t;
             t.reachable = true;
             t.measure = DensityMeasure::AREA;
-            std::vector<std::size_t> front;
-            Real total = 0.0;
-            for (std::size_t f = 0; f < geometry->faces.size(); ++f) {
-                const FaceGeometry& g = geometry->faces[f];
-                if (dot(x - g.origin, g.normal()) > 0.0) {
-                    front.push_back(f);
-                    total += face_area[f];
-                }
-            }
-            if (front.empty()) {
-                return t;
-            }
-            Real target = u.x * total, before = 0.0;
-            std::size_t pick = front.back();
-            for (const std::size_t f : front) {
+            Real target = u.x * surface, before = 0.0;
+            std::size_t pick = face_area.size() - 1;
+            for (std::size_t f = 0; f < face_area.size(); ++f) {
                 if (target < before + face_area[f]) {
                     pick = f;
                     break;
@@ -349,13 +341,16 @@ namespace bolt {
                                             1.0);
             const FaceGeometry& g = geometry->faces[pick];
             const Vec3 y = g.point(sample_polygon(g.polygon, {r, u.y}));
+            t.point = y;
+            t.normal = g.normal();
+            t.density = 1.0 / surface;
+            if (!(dot(x - g.origin, g.normal()) > 0.0)) {
+                return t;
+            }
             RayExit chord;
             if (!ray_exit(*geometry, y, normalize(y - x), chord)) {
                 return t;
             }
-            t.point = y;
-            t.normal = g.normal();
-            t.density = 1.0 / total;
             t.radiance = std::max<Real>(0.0, chord.distance) * j;
             return t;
         };
