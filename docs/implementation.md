@@ -817,6 +817,7 @@ but by that, which is what the evidence measures (the apply's error falls with t
 - `line(handle, i, u)`: the `i`-th line of the ray part with its weight and density; `i = n`
   is the field part drawn as one line by the cell's own law (what a rays-only walk and a
   truth follow).
+- **THE PASS CONTRACT.** A cell that lets a line go on straight (a `pass`; an event's ray line that goes straight: a partly covering surface's pass, a medium's unscattered flight, an empty cell, the identity part of a table or a hand-made cell, a transmission between equal indices) returns, as the direction of the line that goes on, the `Line::direction` of the answer it is giving, the three components as given, bit for bit, in the frame it was asked in: never normalised again, never quantised and rebuilt from a handle or a frame, never carried through a transform and back. The back end decides that a line is still the same line, and still connected, by comparing the three components one by one with `==` (+0 and -0 equal); any representable difference is a turn; the lines of one answer are compared with the line of that answer; a new line drawn by the cell's law (the field-law line) is never a pass. A cell whose straight line is an event's ray line keeps the arriving direction whole in its handle (as the Reals it was given) to return it.
 - `kernel(handle, toward)`: the value of the cell's response toward a direction or a point,
   the density, and the segment that leaves the cell: what a connection needs. It holds
   ONLY the part of the response that has no ray line (the line of the cell's row, i = n): what the
@@ -3646,7 +3647,7 @@ anti-aliasing (coverage by area at the scale of a texel).
 
 **Its kind of event** (docs 5.4): the surface's own event with every weight (its ray lines, its
 line of the cell's row, its kernel, its emission) times `a`, plus ONE ray line that goes on straight,
-weight `1 - a`, and no kernel for it (the pass line leaves in the line's OWN direction: the event's handle keeps the arriving direction exactly, two Reals, for a surface that passes straight, not on the 2^-31 fixed point of the other handles, so that the walk, which keeps the line `connected` only when the pass leaves within rounding of the direction it arrived in, knows the pass for unturned: with the fixed point the direction differed by 1e-9 and the line of the first partly covered surface it crossed counted the emission its connection had already taken, a factor two of the light through two sheets); where `a = 0` the cell goes on as if the surface were not
+weight `1 - a`, and no kernel for it (the pass line leaves in the line's own direction, bit for bit: the event's handle keeps the arriving direction whole, its three components as given, for a surface that passes straight, not on the 2^-31 fixed point of the other handles; a direction rebuilt within rounding was a turn to the walk, which then counted the emission its connection had already taken: a factor two of the light through two sheets); where `a = 0` the cell goes on as if the surface were not
 there (no event). A shadow segment that crosses the surface is multiplied by `1 - a` (and by 0
 where the surface is opaque). The field part is the framework's: the straight light is KEPT.
 The coverage `a` is a function of the point met (the texture at the point), never drawn: no

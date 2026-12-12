@@ -231,12 +231,30 @@ namespace bolt {
         namespace {
             // The chain lives in bits 40 to 62 of word 0 (the top bit tells a medium's handle).
             constexpr int CHAIN_SHIFT = 40;
-            // Bit 34 of word 0: the arrival is held exactly (pack_surface).
+            // Bit 34 of word 0: the handle holds the arriving direction WHOLE (pack_surface).
             constexpr std::uint64_t EXACT_ARRIVAL = std::uint64_t(1) << 34;
             constexpr std::uint64_t CHAIN_MASK = (std::uint64_t(1) << 23) - 1;
+            // The layout of such a handle: word 0 holds the piece in its low 24 bits, the side in bit 32,
+            // the flag in bit 34 and the two barycentric coordinates on 18 bits each (the low 8 bits of
+            // the first in bits 24 to 31, its high 10 in bits 35 to 44, the second in bits 45 to 62; bit
+            // 63, the medium's flag, stays 0); words 1 to 3 hold the three components of the arriving
+            // direction as the Reals they were given. The coordinates lie in [-1/16, 17/16].
+            constexpr std::uint64_t EXACT_PIECE_MASK = (std::uint64_t(1) << 24) - 1;
+            constexpr std::uint64_t BARY_STEPS = (std::uint64_t(1) << 18) - 1;
+            constexpr Real BARY_LOW = -0.0625, BARY_SPAN = 1.125;
+            std::uint64_t quantise_bary18(Real b) {
+                const Real clamped = std::clamp<Real>(b, BARY_LOW, BARY_LOW + BARY_SPAN);
+                return static_cast<std::uint64_t>(std::llround((clamped - BARY_LOW) / BARY_SPAN * static_cast<Real>(BARY_STEPS)));
+            }
+            Real dequantise_bary18(std::uint64_t q) {
+                return BARY_LOW + static_cast<Real>(q) / static_cast<Real>(BARY_STEPS) * BARY_SPAN;
+            }
         }  // namespace
 
         int chain_of(const Handle& handle) {
+            if ((handle.word[0] & EXACT_ARRIVAL) != 0) {
+                return 0;  // a surface that passes straight is no body: the chain bits are the coordinates'
+            }
             return static_cast<int>((handle.word[0] >> CHAIN_SHIFT) & CHAIN_MASK);
         }
 
@@ -249,16 +267,20 @@ namespace bolt {
                         ((static_cast<std::uint64_t>(std::max(chain, 0)) & CHAIN_MASK)
                          << CHAIN_SHIFT);
             // A surface that lets a line pass straight (a partly covered surface) hands the line on
-            // in its own direction, which the walk compares with the arriving one to know that it
-            // is unturned: the arrival is then kept EXACTLY (two Reals, words 2 and 3, the
-            // barycentric coordinates on 32 bits each in word 1), not on the fixed point of 2^-31
-            // that makes a direction of the handle differ from the line's by 1e-9.
-            if (exact_arrival && chain <= 0) {
-                h.word[0] |= EXACT_ARRIVAL;
-                h.word[1] = (quantise_barycentric(b.x) << 32) | quantise_barycentric(b.y);
-                const Real a = dot(along, pc.frame.t1), c = dot(along, pc.frame.t2);
-                std::memcpy(&h.word[2], &a, sizeof(Real));
-                std::memcpy(&h.word[3], &c, sizeof(Real));
+            // in the direction it was GIVEN: the three components, bit for bit (the pass contract:
+            // the walk takes a continuation for a pass only if its three components equal the
+            // arriving line's). The handle then keeps the arriving direction WHOLE, as the three
+            // Reals it was given (words 1 to 3), never quantised and rebuilt from a frame; the
+            // piece and the point (barycentric coordinates on 18 bits each: 4e-6 of the triangle,
+            // in its plane) share word 0.
+            if (exact_arrival && chain <= 0 && static_cast<std::uint64_t>(piece) <= EXACT_PIECE_MASK) {
+                const std::uint64_t qx = quantise_bary18(b.x), qy = quantise_bary18(b.y);
+                h.word[0] = (static_cast<std::uint64_t>(piece) & EXACT_PIECE_MASK) |
+                            ((qx & 0xffu) << 24) | (back ? (std::uint64_t(1) << 32) : 0) | EXACT_ARRIVAL |
+                            ((qx >> 8) << 35) | (qy << 45);
+                std::memcpy(&h.word[1], &along.x, sizeof(Real));
+                std::memcpy(&h.word[2], &along.y, sizeof(Real));
+                std::memcpy(&h.word[3], &along.z, sizeof(Real));
                 return h;
             }
             const std::uint64_t arrival =
@@ -277,6 +299,9 @@ namespace bolt {
         }
 
         int piece_of(const Handle& handle) {
+            if ((handle.word[0] & EXACT_ARRIVAL) != 0) {
+                return static_cast<int>(handle.word[0] & EXACT_PIECE_MASK);
+            }
             return static_cast<int>(static_cast<std::uint32_t>(handle.word[0]));
         }
 
@@ -289,12 +314,14 @@ namespace bolt {
             Vec2 b;
             std::uint64_t arrival = handle.word[3];
             const bool exact = (handle.word[0] & EXACT_ARRIVAL) != 0;
-            Real exact_a = 0.0, exact_c = 0.0;
+            Vec3 given{};
             if (exact) {
-                b = {dequantise_barycentric(handle.word[1] >> 32),
-                     dequantise_barycentric(handle.word[1] & 0xffffffffu)};
-                std::memcpy(&exact_a, &handle.word[2], sizeof(Real));
-                std::memcpy(&exact_c, &handle.word[3], sizeof(Real));
+                const std::uint64_t w0 = handle.word[0];
+                b = {dequantise_bary18(((w0 >> 24) & 0xffu) | (((w0 >> 35) & 0x3ffu) << 8)),
+                     dequantise_bary18((w0 >> 45) & BARY_STEPS)};
+                std::memcpy(&given.x, &handle.word[1], sizeof(Real));
+                std::memcpy(&given.y, &handle.word[2], sizeof(Real));
+                std::memcpy(&given.z, &handle.word[3], sizeof(Real));
             } else if (!pc.two_sided) {
                 std::memcpy(&b.x, &handle.word[1], sizeof(Real));
                 std::memcpy(&b.y, &handle.word[2], sizeof(Real));
@@ -306,11 +333,14 @@ namespace bolt {
                 std::memcpy(&s.inside_length, &handle.word[3], sizeof(Real));
             }
             s.point = pc.p[0] + b.x * (pc.p[1] - pc.p[0]) + b.y * (pc.p[2] - pc.p[0]);
-            const Real a = exact ? exact_a : dequantise(arrival >> 32),
-                       c = exact ? exact_c : dequantise(arrival & 0xffffffffu);
-            const Real z = std::sqrt(std::max<Real>(0.0, 1.0 - a * a - c * c));
             s.front = pc.frame;
-            s.along = a * pc.frame.t1 + c * pc.frame.t2 + (s.back ? z : -z) * pc.frame.m;
+            if (exact) {
+                s.along = given;  // the direction the line arrived in, as it was given
+            } else {
+                const Real a = dequantise(arrival >> 32), c = dequantise(arrival & 0xffffffffu);
+                const Real z = std::sqrt(std::max<Real>(0.0, 1.0 - a * a - c * c));
+                s.along = a * pc.frame.t1 + c * pc.frame.t2 + (s.back ? z : -z) * pc.frame.m;
+            }
             s.side = side_frame(pc.frame, s.back);
             s.material = scene.materials[static_cast<std::size_t>(pc.material)];
             s.material.rho = base_of(scene, content, pc, s.point);
