@@ -130,6 +130,13 @@ namespace bolt {
         // The chain already follows a line of a lobe's lattice: at its later events one line of a
         // lattice goes on, not all (Handle::lattice).
         bool lattice_spent = false;
+        // How many times this chain's weight has been pushed through an integrating event (a
+        // draw of an event's field law): the expansion of the read (ReadOptions::push). An event
+        // that only turns a line (a branch, a narrow lobe's line) does not count.
+        int pushes = 0;
+        // The event this line left took its direct light by the maps: the emission of a source
+        // that has a map, met by this line, is that same light and is not counted again.
+        bool mapped_taken = false;
         int tail_entry = -1;
         // The camera's pencil said that nothing is met (EMPTY): the line leaves every region
         // and is the empty space's, with no walk.
@@ -430,11 +437,23 @@ namespace bolt {
     Colour Reader::run(Packet p, Run& r, bool bare) const {
         Colour L{};
         Discard discard;
-        const Real e = bare ? std::numeric_limits<Real>::infinity() : options_.e;
+        // The read by look-up expanded `push` times (7.1): the pixel's weight goes through `push`
+        // integrating events exactly, by lines, before the solved values are read by their rows;
+        // no face is read by the rule on the way (e = 0).
+        const bool pushing = r.lookup && options_.push > 0;
+        const Real e = bare ? std::numeric_limits<Real>::infinity() : pushing ? 0.0 : options_.e;
         ReadStats& st = bare ? r.scratch : *r.stats;
         const std::size_t n_sources = connector_.sources().size();
         const auto uniform = [&](const Packet& q, std::uint64_t purpose) {
             return keyed_uniform(r.stream, r.sample, q.key, purpose);
+        };
+        // Whether the emission met in `cell` is light the line's last event already took by a map.
+        const auto taken_by_map = [&](const Packet& q, int cell_index) {
+            if (!q.mapped_taken) {
+                return false;
+            }
+            const std::vector<int>& mc = lights_.mapped_cells();
+            return std::find(mc.begin(), mc.end(), cell_index) != mc.end();
         };
         // What a ray-only line found, by the entry it read (a statistic for the short cut).
         const auto note = [&](const Packet& q, Colour found) {
@@ -562,7 +581,7 @@ namespace bolt {
                 case Answer::Kind::ENDED:
                     return L;
                 case Answer::Kind::EMIT:
-                    if (counted(p, cell)) {
+                    if (counted(p, cell) && !taken_by_map(p, cell)) {
                         L = L + p.share * a.radiance;
                         note(p, a.radiance);
                     }
@@ -697,7 +716,7 @@ namespace bolt {
             const bool camera_event = !p.reader;
             (camera_event ? st.camera_events : st.reader_events) += 1;
             const Vec3 xw = c.placement.to_world(a.point);
-            if (a.value && counted(p, cell)) {
+            if (a.value && counted(p, cell) && !taken_by_map(p, cell)) {
                 L = L + p.share * *a.value;
                 if (camera_event && r.tally != nullptr && !bare) {
                     r.tally->value = r.tally->value + p.share * *a.value;
@@ -706,7 +725,8 @@ namespace bolt {
             // A camera event whose answer has a row, in the read by look-up: the row stands for
             // the event's field part (no lattice of lines is drawn), the line-carried arrival at
             // it is taken by the realisation asked.
-            const bool lookup_event = r.lookup && camera_event && !lookup_row.items.empty();
+            const bool lookup_event = r.lookup && !lookup_row.items.empty() &&
+                                      (pushing ? p.pushes >= options_.push : camera_event);
             RowRead rr;
             if (lookup_event) {
                 rr = read_row(lookup_row, cell, a, *in_.solution);
@@ -744,6 +764,7 @@ namespace bolt {
                 return sum_all;
             };
             Colour Dp{};
+            bool took_maps = false;
             if (lookup_event) {
                 bool all_mapped = true;
                 for (const int s : connector_.sources()) {
@@ -800,6 +821,7 @@ namespace bolt {
                 // sources that have a map by the map too: the same light as their connection.)
                 const bool maps =
                     r.lookup && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
+                took_maps = maps;
                 Dp = connect_lattice(maps);
                 if (maps) {
                     Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st);
@@ -810,7 +832,18 @@ namespace bolt {
                     r.tally->carried = r.tally->carried + p.share * (p.weight * Dp);
                 }
             } else {
+                // An event of a reader's line: one connection a source; in the expanded look-up
+                // the sources that have a map are taken by the map, as at the camera's event.
+                const bool maps =
+                    pushing && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
+                took_maps = maps;
+                if (maps) {
+                    L = L + p.share * lights_.direct(cell, a, xw, p.weight, p.key, &st);
+                }
                 for (std::size_t k = 0; k < n_sources; ++k) {
+                    if (maps && lights_.mapped(connector_.sources()[k])) {
+                        continue;
+                    }
                     const std::uint64_t purpose = PURPOSE_CONNECTION + 2 * k;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
                     L = L + p.share * connector_.connection(cell, a, xw, p.weight, p.key,
@@ -838,6 +871,7 @@ namespace bolt {
                     child.handle = a.handle;
                     child.weight = g.factor * (p.weight * d.weight);
                     child.lattice_spent = p.lattice_spent || g.of_lattice;
+                    child.mapped_taken = false;
                     // A sharp line of a camera event is a camera line (it gets a lattice
                     // at its next event); one of an event of a reader's line stays in
                     // that reader's tree (one draw an event), or the lattices would
@@ -887,6 +921,8 @@ namespace bolt {
                 p.connected = static_cast<bool>(c.rays.kernel);
                 p.since = 0.0;
                 p.key = mix64(p.key ^ (KEY_LINE * (n + 1)));
+                p.pushes += 1;
+                p.mapped_taken = took_maps;
                 continue;
             }
             // A camera event: the lattice of g x g draws of the field-law line, shifted
@@ -907,6 +943,8 @@ namespace bolt {
                     child.weight = p.weight * d.weight;
                     child.connected = static_cast<bool>(c.rays.kernel);
                     child.reader = true;
+                    child.pushes = p.pushes + 1;
+                    child.mapped_taken = took_maps;
                     child.origin_weight = p.weight;
                     child.since = 0.0;
                     child.share = p.share / (static_cast<Real>(g) * g);

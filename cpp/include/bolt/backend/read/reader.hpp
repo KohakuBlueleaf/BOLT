@@ -53,6 +53,11 @@ namespace bolt {
         int g = 0, g_direct = 0;
         // A path is cut after this many events and this many answers.
         int max_events = 0, max_steps = 0;
+        // The expansion of the read by look-up (7.1): how many integrating events the pixel's
+        // weight is pushed through, by lines, before the solved values are read. 0: the row of the
+        // camera's own event (the raster alone); 1: the g x g lines of the camera's event read the
+        // rows of the events they meet; 2 and more: each goes on by one draw an event.
+        int push = 0;
         // The run's key of the random numbers.
         std::uint64_t stream = 0;
         // By cell: its mode (empty: LINES everywhere).

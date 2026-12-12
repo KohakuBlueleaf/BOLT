@@ -304,6 +304,7 @@ int main(int argc, char** argv) {
     options.e = e;
     options.g = g;
     options.g_direct = gd;
+    options.push = static_cast<int>(key("push", 0));
     options.max_events = events;
     options.max_steps = steps;
     options.stream = stream;
