@@ -62,7 +62,11 @@ namespace bolt {
             }
             // A cell that is not the empty space must lend its triangles and pass unchanged what
             // it does not meet (no medium): the raster holds all of its content.
-            if (!lends_triangles(cell) || !cell.abilities.has(Ability::PASSES_UNCHANGED)) {
+            // (A cell that holds a medium does not pass unchanged what it does not meet, but its triangles are
+            // lent and its boxes are the gather's nodes: the read takes the medium's transmittance on the node
+            // lines.)
+            const bool medium = cell.rays.medium_boxes && !cell.rays.medium_boxes().centre.empty();
+            if (!lends_triangles(cell) || !(cell.abilities.has(Ability::PASSES_UNCHANGED) || medium)) {
                 usable_ = false;
                 continue;
             }

@@ -246,7 +246,17 @@ namespace bolt {
         // followed by lines); 2: nothing lies beyond (the line leaves the scene: `escape_`, no line).
         int fragment_beyond(int k, Vec3 x, Colour* light) const;
         // The same on the field `f` (the coarse lattice or the finer one of the form LEVELS).
-        int fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light) const;
+        // `reference`, when given, takes the index of the fragment the light is of (state 0).
+        int fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference = nullptr) const;
+        // The transmittance of the straight segment from the world point x along the node's direction to the world
+        // point y of a fragment of cell `target_cell`, through every cell it crosses (a medium's among them).
+        Colour node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell, std::uint64_t key) const;
+        // The medium's boxes as gather nodes: the cells that hold a medium (found when the gather is built), and
+        // the stored value of each box of an isotropic one, made once after the passes: the mean incident radiance
+        // at its centre, (1 / 4 pi) the sum over the direction nodes of the node's solid angle times the
+        // transmittance times the light of the next fragment, plus the sources' emission term at the box by the maps
+        // and connections, over the albedo (the row has it).
+        void build_boxes();
         // The radiance of the environment toward each direction of `f` where no event's source term takes it.
         std::vector<Colour> escape_of(const GatherField& f) const;
         // The passes over the fragments of `f` (one pass at a time: build_gather runs the coarse and the finer
@@ -279,6 +289,11 @@ namespace bolt {
         std::unique_ptr<GatherField> fine_;
         std::vector<Colour> escape_fine_;
         std::vector<std::vector<int>> neighbours_;
+        // The media's boxes: by cell with a medium its boxes; whether any cell holds one (the transmittance of the
+        // node lines is then taken); the stored value of a box by (cell << 32 | the index of its arriving state).
+        std::vector<std::pair<int, MediumBoxes>> media_;
+        bool has_medium_ = false;
+        std::unordered_map<std::uint64_t, Colour> box_value_;
         // The six views of the direction cube of the lattice (the node k = face * gk^2 + j * gk + i is the
         // cell (i, j) of view `face`): the lines inside a cut node are placed by them.
         Pencil cube_;

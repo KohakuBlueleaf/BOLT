@@ -9,7 +9,9 @@
 #include <utility>
 
 #include "bolt/backend/carry/goes_on.hpp"
+#include "bolt/backend/carry/transmittance.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/read/rule.hpp"
 
@@ -331,6 +333,16 @@ namespace bolt {
                     value = found->second[static_cast<std::size_t>(u.index)];
                     if (name == ARRIVAL_FIELD) {
                         out.arrival_weight = out.arrival_weight + it.weight;
+                        // A medium's box at push >= 1: the weight is pushed through the collision, so the box's
+                        // arrival is its stored gather, not the solution's value (no k = 0 read inside the picture).
+                        if (!box_value_.empty()) {
+                            const auto stored = box_value_.find((static_cast<std::uint64_t>(cell) << 32) |
+                                                                static_cast<std::uint64_t>(u.index));
+                            if (stored != box_value_.end()) {
+                                value = stored->second;
+                                stats->box_reads += 1;
+                            }
+                        }
                     }
                     break;
                 }
@@ -1085,7 +1097,14 @@ namespace bolt {
                 continue;
             }
             r.stats->gather_lookups += 1;
-            state[k] = fragment_beyond(static_cast<int>(k), xw, &light[k]);
+            long reference = -1;
+            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference);
+            if (state[k] == 0 && has_medium_) {
+                // The line crosses a medium: what the medium takes of it (its in-scatter is the boxes').
+                const GatherFragment& hit = field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(reference)];
+                light[k] = node_transmittance(cell, xw, nodes[k].direction, field_->point(static_cast<int>(k), reference),
+                                              hit.cell, mix64(p.key ^ (k + 1))) * light[k];
+            }
             if (state[k] == 2) {
                 light[k] = escape_[k];
             }
@@ -1231,7 +1250,7 @@ namespace bolt {
     // takes it (the reference cell's layer, the neighbours' within the depth test). 0: the light is given; 1:
     // the node's line must be followed by lines (the reference fragment is marked: not an integrating event);
     // 2: nothing lies beyond (the line leaves the scene).
-    int Reader::fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light) const {
+    int Reader::fragment_beyond_in(const GatherField& f, int k, Vec3 x, Colour* light, long* reference) const {
         GatherBeyond beyond;
         if (!f.beyond(k, x, &beyond)) {
             return 2;
@@ -1260,7 +1279,22 @@ namespace bolt {
             return 1;
         }
         *light = (1.0 / used) * sum;
+        if (reference != nullptr) {
+            *reference = beyond.index[ref];
+        }
         return 0;
+    }
+
+    Colour Reader::node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell,
+                                      std::uint64_t key) const {
+        const UnifiedCell& c = carrier_.cell(cell);
+        const Vec3 o = c.placement.to_local(x), d = c.placement.to_local_direction(direction);
+        RayExit exit;
+        if (!ray_exit(c.geometry, o, d, exit)) {
+            return Colour{1.0, 1.0, 1.0};
+        }
+        const LineSegment segment{o, d, length(y - x), exit.face, exit.st};
+        return segment_transmittance(carrier_, cell, segment, y, target_cell, key);
     }
 
     int Reader::fragment_beyond(int k, Vec3 x, Colour* light) const {
@@ -1659,6 +1693,81 @@ namespace bolt {
         return (r.marked || r.missed) ? Colour{} : L;
     }
 
+    void Reader::build_boxes() {
+        box_value_.clear();
+        if (field_ == nullptr || media_.empty()) {
+            return;
+        }
+        const std::vector<DirectionNode>& nodes = field_->nodes();
+        const Real four_pi = static_cast<Real>(4.0 * PI);
+        for (const std::pair<int, MediumBoxes>& medium : media_) {
+            const int c = medium.first;
+            const MediumBoxes& boxes = medium.second;
+            if (!boxes.isotropic) {
+                // A phase function that depends on the direction needs the stored value a reading direction
+                // (N_d x N_d): not written; such a box keeps the solution's value (a k = 0 read).
+                continue;
+            }
+            const UnifiedCell& cell = carrier_.cell(c);
+            std::vector<Colour> values(boxes.centre.size());
+#pragma omp parallel
+            {
+                ReadStats local;
+#pragma omp for schedule(dynamic, 1)
+                for (int b = 0; b < static_cast<int>(boxes.centre.size()); ++b) {
+                    const Vec3 xw = cell.placement.to_world(boxes.centre[static_cast<std::size_t>(b)]);
+                    Colour from_field{};
+                    for (std::size_t k = 0; k < nodes.size(); ++k) {
+                        Colour light{};
+                        long reference = -1;
+                        const int state = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light, &reference);
+                        Colour value{};
+                        if (state == 0) {
+                            const GatherFragment& hit =
+                                field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(reference)];
+                            value = node_transmittance(c, xw, nodes[k].direction,
+                                                       field_->point(static_cast<int>(k), reference), hit.cell,
+                                                       mix64(0x6a09e667f3bcc908ULL ^ (static_cast<std::uint64_t>(b) << 8) ^ k)) *
+                                    light;
+                        } else if (state == 2) {
+                            value = escape_[k];
+                        } else {
+                            local.box_marked += 1;
+                        }
+                        from_field = from_field + (nodes[k].solid_angle / four_pi) * value;
+                    }
+                    // The sources' emission term at the box: by their maps or connections, as at any pushed
+                    // event, through the kernel of a collision (the phase function times the albedo), over the
+                    // albedo (the row has it).
+                    Answer a;
+                    a.kind = Answer::Kind::EVENT;
+                    a.point = boxes.centre[static_cast<std::size_t>(b)];
+                    a.handle = cell.rays.collision_handle(a.point, Vec3{0.0, 0.0, 1.0});
+                    a.lines = 0;
+                    const std::uint64_t key = mix64(0x3c6ef372fe94f82bULL ^ static_cast<std::uint64_t>(b));
+                    Colour term{};
+                    if (options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty()) {
+                        term = term + lights_.direct(c, a, xw, Colour{1.0, 1.0, 1.0}, key, &local);
+                    }
+                    for (std::size_t k = 0; k < connector_.sources().size(); ++k) {
+                        if (options_.arrival == ArrivalMode::MAP && lights_.mapped(connector_.sources()[k])) {
+                            continue;
+                        }
+                        term = term + connector_.connection(c, a, xw, Colour{1.0, 1.0, 1.0}, key, k,
+                                                            Vec2{static_cast<Real>(0.5), static_cast<Real>(0.5)}, &local, false);
+                    }
+                    values[static_cast<std::size_t>(b)] = from_field + ratio(term, boxes.albedo);
+                    local.box_made += 1;
+                }
+#pragma omp critical
+                build_stats_.add(local);
+            }
+            for (std::size_t b = 0; b < values.size(); ++b) {
+                box_value_[(static_cast<std::uint64_t>(c) << 32) | static_cast<std::uint64_t>(boxes.first[b])] = values[b];
+            }
+        }
+    }
+
     // The light of a node whose line leaves the scene: the environment's radiance toward the node where no source
     // term takes that source (a source with no `toward`), else nothing.
     std::vector<Colour> Reader::escape_of(const GatherField& f) const {
@@ -1779,6 +1888,20 @@ namespace bolt {
                 }
             }
         }
+        // The cells that hold a medium: their boxes are gather nodes (build_boxes), and the node lines take the
+        // medium's transmittance.
+        media_.clear();
+        box_value_.clear();
+        has_medium_ = false;
+        for (int c = 0; c < carrier_.count(); ++c) {
+            if (carrier_.cell(c).rays.medium_boxes) {
+                MediumBoxes boxes = carrier_.cell(c).rays.medium_boxes();
+                if (!boxes.centre.empty()) {
+                    has_medium_ = true;
+                    media_.emplace_back(c, std::move(boxes));
+                }
+            }
+        }
         build_stats_.gather_raster_cells = field_->raster_cells() + (fine_ ? fine_->raster_cells() : 0);
         build_stats_.gather_fragments = field_->fragment_count() + (fine_ ? fine_->fragment_count() : 0);
         for (int pass = 1; pass <= options_.push; ++pass) {
@@ -1792,6 +1915,7 @@ namespace bolt {
                 fine_->commit_pass();
             }
         }
+        build_boxes();
         build_patches();
     }
 

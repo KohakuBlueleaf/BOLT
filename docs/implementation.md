@@ -2191,8 +2191,19 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    read"): the rows of PASS, EMIT and ENDED answers are read like an event's (row times the solution, `segment_rows`), along the
    camera's segment, along every reader line and along a pushed line; at an event the weight is pushed through, the first
    `Answer::segment_row_items` items of its row are the segment's and are read, the rest is the event's own and is not. The push
-   through the collisions of the medium on the camera's own segment is not realised: the in-scatter is read from the field (the
-   `k = 0` form) at the boxes the segment crosses.
+   through the collisions of the medium: a medium's collision is an integrating event over the whole sphere (the phase function its
+   kernel), and the direction lattice covers the sphere, so THE MEDIUM'S BOXES ARE GATHER NODES (`Reader::build_boxes`; the cell gives
+   them by `RayPart::medium_boxes`: centre, the index of the arriving state, the albedo, whether the phase function is isotropic; and
+   `collision_handle`). For an isotropic phase function a box has one value, the mean incident radiance at its centre: `(1 / 4 pi)`
+   the sum over the direction nodes of the node's solid angle times the transmittance of the node's segment (every cell it crosses,
+   the medium's included: `segment_transmittance`) times the light of the next fragment, plus the sources' emission term at the box by
+   their maps and connections through the collision's kernel, over the albedo (the row has it); stored once after the passes (SPACE
+   `box_made`). A segment of the read that crosses the box reads the stored value with the row's weight
+   `(e^{-sigma t1} - e^{-sigma t2}) varpi` instead of the solution's (PIXEL `box_reads`), at `push >= 1`: no `k = 0` read is left inside
+   the picture for such a medium. The node lines of an event take the medium's transmittance. The gather is usable with a cell that
+   holds a medium (its triangles are lent). NOT realised: a phase function that depends on the direction (it needs a stored value a
+   reading direction: such a box keeps the solution's value), the medium's own in-scatter between a node's origin and the fragment it
+   sees (the next order of the passes), and the forms of `gform` other than `point` in the transmittance of their finer or sub-lines.
 4. **The reconstruction (9.3), with linear precision.** The value of a field at a reading line is
    `u(x) = sum_q phi_q(x) (u_q + g_q . (x - c_q))`, `phi_q = psi_q / sum psi`, over the entry's piece and the pieces of the same
    part near it (its neighbours and theirs, `CellEntries::neighbours`, and across a part's border

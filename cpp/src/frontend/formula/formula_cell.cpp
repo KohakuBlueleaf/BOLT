@@ -922,6 +922,28 @@ namespace bolt {
                 return out;
             };
         }
+        // A medium's boxes as gather nodes (the read stores a gather at each box centre: 9.5, 9.3.1) and the handle of a
+        // collision there; the answer is empty for a cell with no medium (the patches are made when the cell is expressed).
+        cell.rays.collision_handle = [](Vec3 point, Vec3 along) { return collision_handle(point, along); };
+        cell.rays.medium_boxes = [state]() {
+            MediumBoxes boxes;
+            if (!state->patches || !(state->patches->sigma() > 0.0)) {
+                return boxes;
+            }
+            const detail::PatchSet& set = *state->patches;
+            boxes.isotropic = true;
+            boxes.albedo = set.medium_albedo();
+            for (int b = 0; b < set.count(); ++b) {
+                const auto& patch = set.patch(b);
+                if (!patch.box) {
+                    continue;
+                }
+                boxes.isotropic = boxes.isotropic && patch.uniform;
+                boxes.centre.push_back(patch.centroid);
+                boxes.first.push_back(set.arriving_first(b));
+            }
+            return boxes;
+        };
         cell.declaration.gives = Gives::BOTH;
         // The emitters of the region are the `e` of the kind's equation (EXT-SYS) where every
         // surface that emits is a uniform side (the field form holds the whole source). They are

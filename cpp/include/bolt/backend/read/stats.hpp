@@ -83,6 +83,10 @@ namespace bolt {
         // nodes the form could not decide (given to lines), the lines sent inside cut nodes, and the look-ups
         // of the finer lattice's rasters.
         long gather_cut = 0, gather_undecided = 0, gather_sub_lines = 0, gather_fine_lookups = 0;
+        // The medium's boxes as gather nodes (9.5, 9.3.1): boxes whose stored value was made (SPACE), the row items
+        // of a segment that read a stored box value instead of the solution (PIXEL), and the node lines of a box
+        // that landed on a marked fragment (taken as nothing).
+        long box_made = 0, box_reads = 0, box_marked = 0;
         // By cell: the events read by look-up, the events read by lines, the camera lines that
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
@@ -145,6 +149,9 @@ namespace bolt {
             gather_lookups += o.gather_lookups;
             gather_fallback_lines += o.gather_fallback_lines;
             gather_unknown += o.gather_unknown;
+            box_made += o.box_made;
+            box_reads += o.box_reads;
+            box_marked += o.box_marked;
             gather_cut += o.gather_cut;
             gather_undecided += o.gather_undecided;
             gather_sub_lines += o.gather_sub_lines;

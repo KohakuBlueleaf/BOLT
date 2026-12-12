@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <vector>
 
 #include "bolt/unified/field_part.hpp"
 
@@ -227,6 +228,17 @@ namespace bolt {
         Handle handle;
     };
 
+    // The boxes of a medium as gather nodes (formulation 9.5, 9.3.1): by box its centre (the cell's frame) and the
+    // index of its arriving state in the cell's product `arrival_field` (the unknown the rows of the box's in-scatter
+    // name); `isotropic` the phase function is isotropic, one state a box, holding the MEAN incident radiance (the
+    // read stores it by a gather at the centre); `albedo` the medium's. Empty: the cell holds no medium.
+    struct MediumBoxes {
+        std::vector<Vec3> centre;
+        std::vector<int> first;
+        bool isotropic = false;
+        Colour albedo{};
+    };
+
     struct RayPart {
         // The line's first event (or its leaving the cell, or its end), the row of an
         // event written to the receiver.
@@ -256,6 +268,11 @@ namespace bolt {
         // number of lines the answer gave) toward a unit direction (the cell's frame): the
         // question the gather of the read puts at an integrating event. Empty: the cell cannot say.
         std::function<LawDensity(const Handle&, Vec3)> density;
+
+        // A medium's boxes (see MediumBoxes), and the handle of a collision at a point (the cell's frame) of a line
+        // along a direction: what a gather at a box asks of the cell (the kernel toward a source). Empty: no medium.
+        std::function<MediumBoxes()> medium_boxes;
+        std::function<Handle(Vec3, Vec3)> collision_handle;
 
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.
         bool present() const { return static_cast<bool>(answer); }
