@@ -42,6 +42,13 @@ with one sentence and the usage, and the sentence for `--numerics=` or `--dtype=
 command line (`cpp/apps/common/arguments.hpp`, one reader for every program; the launcher does the same for
 `--dtype=`).
 
+A program ends with one of four exit codes, and the usage text of a program says them: 0, it ran; 2, an argument it
+does not take was refused (above); 3, `PROGRAM: refused: <sentence>`, the input was refused (a scene that is not a
+legal framing, a file that is missing, a name that is unknown), with the stage the program was in when it said so;
+4, `PROGRAM: failed: <sentence>`, anything else that went wrong, and `out of memory under the memory limit` when
+the memory ran out (a run under `ulimit -v` ends so). A program never ends in an abort: the entry
+(`cpp/apps/common/entry.hpp`) wraps the body of every program and nothing else catches an exception.
+
 ## The programs one runs first
 
 - `read_scene SCENE WIDTH HEIGHT [key=value ...]`: reads a scene into a picture (the front end cuts it
