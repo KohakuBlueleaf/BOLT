@@ -339,12 +339,13 @@ namespace bolt {
                         continue;
                     }
                     const Colour own = (1.0 / nu) * one;
-                    Colour rec{}, dev{};
+                    Colour dev{};
                     for (const Reconstruction::Term& t : terms) {
-                        const Colour v = radiance(sol.xu, cell, true, t.local);
-                        rec = rec + t.weight * v;
-                        dev = channel_max(dev, channel_abs(v - own));
+                        dev = channel_max(dev, channel_abs(radiance(sol.xu, cell, true, t.local) - own));
                     }
+                    const Colour rec = recon_[c]->value(
+                        true, en.in_ref[j].piece, st, sq, options_.edge,
+                        [&](int local) { return radiance(sol.xu, cell, true, local); });
                     const Colour read = nu * rec;
                     out.field = out.field + it.weight * (options_.reconstruct ? read : one);
                     out.delta = out.delta + it.weight * (read - one);
@@ -405,12 +406,13 @@ namespace bolt {
         if (terms.empty()) {
             return scale * one;
         }
-        Colour rec{}, dev{};
+        Colour dev{};
         for (const Reconstruction::Term& t : terms) {
-            const Colour v = radiance(sol.u, cell, false, t.local);
-            rec = rec + t.weight * v;
-            dev = channel_max(dev, channel_abs(v - one));
+            dev = channel_max(dev, channel_abs(radiance(sol.u, cell, false, t.local) - one));
         }
+        const Colour rec = recon_[c]->value(
+            false, en.out_ref[static_cast<std::size_t>(local)].piece, st, recon_[c]->square_point(face, w_out),
+            options_.edge, [&](int l) { return radiance(sol.u, cell, false, l); });
         if (tally != nullptr) {
             tally->delta = tally->delta + scale * (rec - one);
             tally->span = tally->span + scale * dev;

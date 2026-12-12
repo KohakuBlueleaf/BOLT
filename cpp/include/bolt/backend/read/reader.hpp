@@ -69,6 +69,9 @@ namespace bolt {
         // value an entry (the comparison).
         ArrivalMode arrival = ArrivalMode::MAP;
         bool reconstruct = true;
+        // The reconstruction at a part's edge: the held value (the comparison) or the limited linear
+        // extrapolation (reconstruct.hpp).
+        Reconstruction::EdgeMode edge = Reconstruction::EdgeMode::EXTRAPOLATED;
     };
 
     // What the camera's pencil gave for one line (docs/implementation.md 7.2): its first

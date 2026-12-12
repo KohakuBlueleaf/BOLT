@@ -2022,7 +2022,15 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    `psi_q = max(0, 1 - d_q / h_q)` (`d_q` the distance of the point to the piece `q`, `h_q` half the side of the square of its
    area; the weights are `psi_q` over their sum: 1 inside a piece beyond its neighbours' reach, 1/2 and 1/2 on the border of two
    equal pieces, continuous across borders); in direction the bilinear tent of the cell's `K x K` squares in the square
-   coordinates of the direction (the edge squares hold the edge). The weights are not negative, sum to one, keep a
+   coordinates of the direction. INSIDE a part this is continuous and second order. At a part's EDGE (a piece with no neighbour
+   on the side the point lies toward: a room's corner, an object's edge; and the hemisphere's edge in direction) the nearest
+   value held would be first order, exactly where the light varies fastest (a red and blue pair along every corner in the
+   difference): the default continues linearly from the two values nearest the edge along that axis, `u = u_0 + g (x - x_0)`,
+   `g = (u_0 - u_1) / h`, limited to `[0, u_0 + |u_0 - u_1|]` (non-negative, no new extreme beyond one more step of the
+   difference), second order there; never across parts (a real discontinuity). `recon=` is 1 (this, the default), 0 (one value an
+   entry) or 2 (the edge held, for comparison). The function serves the in-entry rows, the out-field of a cell a line ends on and
+   the direction squares; it does NOT serve the formula kind's rows (their reconstruction over patches is the kind's own and is
+   held at a connected surface's edge) nor a medium's boxes (the kind's). The weights are not negative, sum to one, keep a
    constant a constant and read no value above the largest. The reading line of an in-entry `j` of a row is the line from the
    event's point along the centre of its direction square to the face of its piece, moved to the nearest point of the piece
    when it meets the face's plane elsewhere. A line that ends on a face reads at its own point and direction. The

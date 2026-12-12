@@ -14,8 +14,11 @@
 // above the largest of the entries is read.
 #pragma once
 
+#include <functional>
+#include <utility>
 #include <vector>
 
+#include "bolt/core/colour.hpp"
 #include "bolt/unified/entries.hpp"
 #include "bolt/unified/geometry.hpp"
 
@@ -41,6 +44,19 @@ namespace bolt {
         // piece and its neighbours' neighbours.
         void weights(bool in, int piece, Vec2 st, Vec2 sq, std::vector<Term>* out) const;
 
+        // How the reconstruction ends at a part's edge: HELD takes the nearest value (the convex
+        // combination of `weights`: first order there), EXTRAPOLATED continues linearly from the two
+        // values nearest the edge along that axis, u = u_0 + g (x - x_0), g = (u_0 - u_1) / h,
+        // limited to [0, u_0 + |u_0 - u_1|] (second order there, never across parts: where a piece has
+        // no neighbour on a side the part ends). The same along the direction squares at the
+        // hemisphere's edge. Inside a part the two are the same.
+        enum class EdgeMode { HELD, EXTRAPOLATED };
+
+        // The value at the reading line (face coordinates `st`, square point `sq`, around `piece`),
+        // `at(local)` the radiance of an entry of the side asked (a channel each).
+        Colour value(bool in, int piece, Vec2 st, Vec2 sq, EdgeMode edge,
+                     const std::function<Colour(int)>& at) const;
+
         // The line of the cell's point `from` (the reader) that stands for an in-entry: from
         // `from` along the centre of the entry's direction square, to the face of its piece; its
         // point is the nearest point of the piece to where that line meets the face's plane, its
@@ -50,6 +66,16 @@ namespace bolt {
         void reading_line(int in_entry, Vec3 from, Vec2* st, Vec2* sq) const;
 
     private:
+        std::vector<std::pair<int, Real>> position_weights(int piece, Vec2 st) const;
+        // By piece: its centre (in lengths) and, along each of the face's two axes, the neighbour
+        // on the lower and on the upper side (the longest shared edge; -1: none: the part ends) and
+        // the distance of its centre.
+        struct AxisInfo {
+            int lo[2] = {-1, -1}, hi[2] = {-1, -1};
+            Real d_lo[2] = {0, 0}, d_hi[2] = {0, 0};
+            Vec2 centre{};
+        };
+        std::vector<AxisInfo> axes_;
         const CellGeometry& geometry_;
         const CellEntries& entries_;
     };

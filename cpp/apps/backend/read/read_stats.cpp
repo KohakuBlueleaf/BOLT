@@ -16,6 +16,12 @@
 // centre = f x (m - m2), m2 the mean of R2 runs of P2 (the same scene and size at bins twice as fine);
 // f = 2 is the first-order factor (the bias halves with the bins), 4/3 the second-order one (it falls by
 // four): the statistics are printed for both. m2's own variance is added to the pixel's variance by f^2 v2 / R2.
+// Instruments of the acceptance (always printed, one line `SCALES ...`): (a) the error m - r split by scale: its
+// low-pass part (a Gaussian of `lowpass` pixels, default 4; the part no filter repairs) and the rest, the rms of
+// each over the mean of the reference, and their maps OUT_lowpass.npy, OUT_rest.npy; (b) with `other=P3
+// other_count=R3` (the same scene at a slightly different discretisation, n + 1 or one pencil more, read with no
+// reference): the low-pass rms of the difference of the two means over the mean, and its map OUT_moves.npy:
+// structure of ours moves, the scene's does not.
 // Usage: read_stats WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]
 // (the run i is P_b<i>: P_b<i>.npy, _centre.npy, _noest.npy). Writes OUT_BASE_{z,z0,bias,diff,var}.npy
 // (height x width), OUT_BASE_stats.txt (the table) and prints it and ONE line `STATS ...`.
@@ -126,6 +132,55 @@ namespace {
         f.slope = vx > 0.0 ? cxy / vx : 0.0;
         f.correlation = vx > 0.0 && vy > 0.0 ? cxy / std::sqrt(vx * vy) : 0.0;
         return f;
+    }
+
+    // A Gaussian low-pass of a picture (one value a pixel), `sigma` pixels, the weights renormalised at the border.
+    std::vector<double> low_pass(const std::vector<double>& v, int width, int height, double sigma) {
+        const int radius = std::max(1, static_cast<int>(std::ceil(3.0 * sigma)));
+        std::vector<double> kernel(static_cast<std::size_t>(2 * radius + 1));
+        for (int k = -radius; k <= radius; ++k) {
+            kernel[static_cast<std::size_t>(k + radius)] = std::exp(-0.5 * k * k / (sigma * sigma));
+        }
+        std::vector<double> tmp(v.size()), out(v.size());
+        for (int j = 0; j < height; ++j) {
+            for (int i = 0; i < width; ++i) {
+                double sum = 0.0, norm = 0.0;
+                for (int k = -radius; k <= radius; ++k) {
+                    const int x = i + k;
+                    if (x < 0 || x >= width) {
+                        continue;
+                    }
+                    const double w = kernel[static_cast<std::size_t>(k + radius)];
+                    sum += w * v[static_cast<std::size_t>(j * width + x)];
+                    norm += w;
+                }
+                tmp[static_cast<std::size_t>(j * width + i)] = sum / norm;
+            }
+        }
+        for (int j = 0; j < height; ++j) {
+            for (int i = 0; i < width; ++i) {
+                double sum = 0.0, norm = 0.0;
+                for (int k = -radius; k <= radius; ++k) {
+                    const int y = j + k;
+                    if (y < 0 || y >= height) {
+                        continue;
+                    }
+                    const double w = kernel[static_cast<std::size_t>(k + radius)];
+                    sum += w * tmp[static_cast<std::size_t>(y * width + i)];
+                    norm += w;
+                }
+                out[static_cast<std::size_t>(j * width + i)] = sum / norm;
+            }
+        }
+        return out;
+    }
+
+    double rms(const std::vector<double>& v) {
+        double s = 0.0;
+        for (const double x : v) {
+            s += x * x;
+        }
+        return std::sqrt(s / static_cast<double>(v.size()));
     }
 
 }  // namespace
@@ -319,6 +374,53 @@ int main(int argc, char** argv) {
         analyse("_f43", tag + " refinement f=4/3", 4.0 / 3.0);
     } else {
         analyse("", tag, -1.0);
+    }
+    {
+        // (a) the error by scale and (b) what moves with the discretisation.
+        const double sigma = keys.count("lowpass") ? std::atof(keys["lowpass"].c_str()) : 4.0;
+        std::vector<double> err(pixels), rf(pixels), mean_of(pixels);
+        double mean_r = 0.0;
+        for (std::size_t p = 0; p < pixels; ++p) {
+            mean_of[p] = m[p] / R;
+            rf[p] = pixel_mean(ref, p);
+            err[p] = mean_of[p] - rf[p];
+            mean_r += rf[p];
+        }
+        mean_r /= static_cast<double>(pixels);
+        const std::vector<double> low = low_pass(err, width, height, sigma);
+        std::vector<double> rest(pixels);
+        for (std::size_t p = 0; p < pixels; ++p) {
+            rest[p] = err[p] - low[p];
+        }
+        const std::vector<std::size_t> shape2{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
+        const auto save2 = [&](const char* name, const std::vector<double>& v) {
+            std::vector<Real> r(v.begin(), v.end());
+            write_npy(out + "_" + name + ".npy", r, shape2);
+        };
+        save2("lowpass", low);
+        save2("rest", rest);
+        double moves_rms = -1.0;
+        if (keys.count("other") && keys.count("other_count")) {
+            const int R3 = std::atoi(keys["other_count"].c_str());
+            std::vector<double> mo(pixels, 0.0);
+            for (int i = 0; i < R3; ++i) {
+                const std::vector<Real> pic = read_npy_f8(keys["other"] + "_b" + std::to_string(i) + ".npy");
+                for (std::size_t p = 0; p < pixels; ++p) {
+                    mo[p] += pixel_mean(pic, p) / R3;
+                }
+            }
+            std::vector<double> d(pixels);
+            for (std::size_t p = 0; p < pixels; ++p) {
+                d[p] = mean_of[p] - mo[p];
+            }
+            const std::vector<double> dl = low_pass(d, width, height, sigma);
+            save2("moves", dl);
+            moves_rms = rms(dl) / mean_r;
+        }
+        std::printf("SCALES %s lowpass_sigma=%g err_lowpass_rms=%.4e err_rest_rms=%.4e err_total_rms=%.4e (over the mean "
+                    "of the reference %.5f) moves_lowpass_rms=%s%.4e\n",
+                    tag.c_str(), sigma, rms(low) / mean_r, rms(rest) / mean_r, rms(err) / mean_r, mean_r,
+                    moves_rms < 0.0 ? "none " : "", moves_rms < 0.0 ? 0.0 : moves_rms);
     }
     return 0;
 }

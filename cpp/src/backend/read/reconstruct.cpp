@@ -58,20 +58,56 @@ namespace bolt {
     }  // namespace
 
     Reconstruction::Reconstruction(const CellGeometry& geometry, const CellEntries& entries)
-        : geometry_(geometry), entries_(entries) {}
+        : geometry_(geometry), entries_(entries) {
+        axes_.resize(entries.pieces.size());
+        for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+            const EntryPiece& piece = entries.pieces[p];
+            const Vec2 scale = scale_of(geometry.faces[static_cast<std::size_t>(piece.face)]);
+            Real total = 0.0;
+            Vec2 c{};
+            for (const Polygon& poly : piece.polygons) {
+                if (poly.size() < 3) {
+                    continue;
+                }
+                Vec2 m{};
+                for (const Vec2& v : poly) {
+                    m = m + (1.0 / static_cast<Real>(poly.size())) * metric(v, scale);
+                }
+                const Real a = area(poly);
+                c = c + a * m;
+                total += a;
+            }
+            axes_[p].centre = total > 0.0 ? (1.0 / total) * c : Vec2{};
+        }
+        for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+            AxisInfo& info = axes_[p];
+            Real lo_edge[2] = {0, 0}, hi_edge[2] = {0, 0};
+            for (const EntryNeighbour& n : entries.neighbours[p]) {
+                const Vec2 d = axes_[static_cast<std::size_t>(n.piece)].centre - info.centre;
+                const int axis = std::fabs(d.x) >= std::fabs(d.y) ? 0 : 1;
+                const Real along = axis == 0 ? d.x : d.y;
+                if (along < 0 && n.length > lo_edge[axis]) {
+                    lo_edge[axis] = n.length;
+                    info.lo[axis] = n.piece;
+                    info.d_lo[axis] = -along;
+                } else if (along > 0 && n.length > hi_edge[axis]) {
+                    hi_edge[axis] = n.length;
+                    info.hi[axis] = n.piece;
+                    info.d_hi[axis] = along;
+                }
+            }
+        }
+    }
 
     Vec2 Reconstruction::square_point(int face, Vec3 w) const {
         const Frame f = geometry_.faces[static_cast<std::size_t>(face)].frame();
         return disc_to_square({dot(w, f.t1), dot(w, f.t2)});
     }
 
-    void Reconstruction::weights(bool in, int piece, Vec2 st, Vec2 sq,
-                                 std::vector<Term>* out) const {
-        out->clear();
+    std::vector<std::pair<int, Real>> Reconstruction::position_weights(int piece, Vec2 st) const {
         const EntryPiece& own = entries_.pieces[static_cast<std::size_t>(piece)];
         const FaceGeometry& face = geometry_.faces[static_cast<std::size_t>(own.face)];
         const Vec2 scale = scale_of(face);
-        const int K = geometry_.K;
         // The pieces near: the piece, its neighbours and theirs.
         std::vector<int> ring{piece};
         for (int pass = 0; pass < 2; ++pass) {
@@ -86,7 +122,6 @@ namespace bolt {
             ring.erase(std::unique(ring.begin(), ring.end()), ring.end());
         }
         std::vector<std::pair<int, Real>> position;
-        Real total = 0.0;
         for (const int q : ring) {
             const EntryPiece& pq = entries_.pieces[static_cast<std::size_t>(q)];
             Vec2 where;
@@ -95,8 +130,19 @@ namespace bolt {
             const Real psi = q == piece ? Real(1.0) : std::max<Real>(0.0, 1.0 - d / h);
             if (psi > 0.0) {
                 position.push_back({q, psi});
-                total += psi;
             }
+        }
+        return position;
+    }
+
+    void Reconstruction::weights(bool in, int piece, Vec2 st, Vec2 sq,
+                                 std::vector<Term>* out) const {
+        out->clear();
+        const int K = geometry_.K;
+        const std::vector<std::pair<int, Real>> position = position_weights(piece, st);
+        Real total = 0.0;
+        for (const auto& pw : position) {
+            total += pw.second;
         }
         // The tent of the squares: the neighbouring centres, the edge squares holding the edge.
         const auto tent = [K](Real t, int* i0, Real* f) {
@@ -196,6 +242,110 @@ namespace bolt {
         } else {
             *sq = centre;
         }
+    }
+
+}  // namespace bolt
+
+namespace bolt {
+
+    namespace {
+
+        // u_0 continued by g x distance from the two values nearest the edge, per channel limited to
+        // [0, u_0 + |u_0 - u_1|].
+        Colour extrapolated(Colour u0, Colour u1, Real spacing, Real distance) {
+            const auto one = [&](Real a, Real b) {
+                const Real e = a + (a - b) / spacing * distance;
+                return std::clamp<Real>(e, 0.0, a + std::fabs(a - b));
+            };
+            return {one(u0.x, u1.x), one(u0.y, u1.y), one(u0.z, u1.z)};
+        }
+
+    }  // namespace
+
+    Colour Reconstruction::value(bool in, int piece, Vec2 st, Vec2 sq, EdgeMode edge,
+                                 const std::function<Colour(int)>& at) const {
+        const int K = geometry_.K;
+        const std::vector<std::pair<int, Real>> position = position_weights(piece, st);
+        Real total = 0.0;
+        for (const auto& pw : position) {
+            total += pw.second;
+        }
+        const auto group = [&](int q) {
+            return in ? entries_.in_group[static_cast<std::size_t>(q)]
+                      : entries_.out_group[static_cast<std::size_t>(q)];
+        };
+        const EntryPiece& own = entries_.pieces[static_cast<std::size_t>(piece)];
+        const Vec2 scale = scale_of(geometry_.faces[static_cast<std::size_t>(own.face)]);
+        const AxisInfo& info = axes_[static_cast<std::size_t>(piece)];
+        const Vec2 delta = metric(st, scale) - info.centre;
+        // The value of square k at the point's position: the convex combination of the pieces, and at a
+        // part's edge (no neighbour on the side the point lies toward) the continuation along that axis.
+        const auto at_square = [&](int k) {
+            Colour v{};
+            for (const auto& [q, psi] : position) {
+                const EntryGroup g = group(q);
+                if (g.count == K * K) {
+                    v = v + (psi / total) * at(g.first + k);
+                }
+            }
+            if (edge == EdgeMode::EXTRAPOLATED) {
+                const EntryGroup own_group = group(piece);
+                if (own_group.count == K * K) {
+                    const Colour u0 = at(own_group.first + k);
+                    for (int axis = 0; axis < 2; ++axis) {
+                        const Real d = axis == 0 ? delta.x : delta.y;
+                        int opposite = -1;
+                        Real spacing = 0.0;
+                        if (d < 0.0 && info.lo[axis] < 0 && info.hi[axis] >= 0) {
+                            opposite = info.hi[axis];
+                            spacing = info.d_hi[axis];
+                        } else if (d > 0.0 && info.hi[axis] < 0 && info.lo[axis] >= 0) {
+                            opposite = info.lo[axis];
+                            spacing = info.d_lo[axis];
+                        }
+                        const EntryGroup og = opposite >= 0 ? group(opposite) : EntryGroup{};
+                        if (opposite >= 0 && og.count == K * K && spacing > 0.0) {
+                            v = v + (extrapolated(u0, at(og.first + k), spacing, std::fabs(d)) - u0);
+                        }
+                    }
+                }
+            }
+            return v;
+        };
+        // The squares: the tent over the nearest centres; beyond the outermost centre along an axis
+        // (the hemisphere's edge) the continuation from the two nearest squares of that row.
+        const Real xu = sq.x * K - 0.5, xv = sq.y * K - 0.5;
+        const auto along_u = [&](int jv) {
+            const int lo = static_cast<int>(std::floor(xu));
+            const Real f = xu - lo;
+            if (xu < 0.0 || xu > K - 1) {
+                const bool low = xu < 0.0;
+                const int e = low ? 0 : K - 1, nx = low ? 1 : K - 2;
+                const Colour edge_value = at_square(e + K * jv);
+                if (edge == EdgeMode::EXTRAPOLATED && K >= 2) {
+                    return extrapolated(edge_value, at_square(nx + K * jv), 1.0, low ? -xu : xu - (K - 1));
+                }
+                return edge_value;
+            }
+            const int a = std::clamp(lo, 0, K - 1), b = std::clamp(lo + 1, 0, K - 1);
+            return (1.0 - f) * at_square(a + K * jv) + f * at_square(b + K * jv);
+        };
+        const auto along_v = [&]() {
+            const int lo = static_cast<int>(std::floor(xv));
+            const Real f = xv - lo;
+            const auto row = [&](int j) { return along_u(std::clamp(j, 0, K - 1)); };
+            if (xv < 0.0 || xv > K - 1) {
+                const bool low = xv < 0.0;
+                const int e = low ? 0 : K - 1, nx = low ? 1 : K - 2;
+                const Colour edge_value = row(e);
+                if (edge == EdgeMode::EXTRAPOLATED && K >= 2) {
+                    return extrapolated(edge_value, row(nx), 1.0, low ? -xv : xv - (K - 1));
+                }
+                return edge_value;
+            }
+            return (1.0 - f) * row(lo) + f * row(lo + 1);
+        };
+        return along_v();
     }
 
 }  // namespace bolt

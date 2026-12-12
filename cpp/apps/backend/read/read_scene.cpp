@@ -9,7 +9,8 @@
 //   tag=NAME         added to the file names
 //   read=lookup|lines  the read (default lookup)
 //   arrival=map|deposit|connect  the line-carried arrival at a row (default map)
-//   recon=1|0        the reconstruction (default 1; 0: one value an entry)
+//   recon=1|0|2      the reconstruction: 1 (default) with the limited linear extrapolation at a part's edge, 0 one value an
+//                    entry, 2 the reconstruction with the edge held (for comparison)
 //   lat=N            lines a pixel side (N x N regular lines a pixel; default 1)
 //   reps=N           repetitions of the parts made by lines with a random number (default 4)
 //   cammap=raster|lines  the realisation of the camera's map (default raster)
@@ -133,7 +134,10 @@ int main(int argc, char** argv) {
         return 2;
     }
     const bool lookup = read == "lookup";
-    const bool recon = key("recon", 1) != 0;
+    // recon=0: one value an entry; 1 (default): the reconstruction with the limited linear extrapolation at a
+    // part's edge; 2: the reconstruction with the edge held (the comparison).
+    const int recon_value = static_cast<int>(key("recon", 1));
+    const bool recon = recon_value != 0;
     const int lat = static_cast<int>(key("lat", 1)), reps = static_cast<int>(key("reps", 4));
     const Real e = keys.count("e") ? static_cast<Real>(std::atof(keys["e"].c_str())) : Real(0.02);
     const int g = static_cast<int>(key("g", 4)), gd = static_cast<int>(key("gd", 4));
@@ -156,7 +160,7 @@ int main(int argc, char** argv) {
     const std::string tag = keys.count("tag") ? "_" + keys["tag"] : "";
     const std::string stem = std::filesystem::path(name).stem().string() + (key("arrangement", 0) ? "_arr" : "");
     const std::string base =
-        out_dir + "/" + stem + "_" + read + (lookup ? "_" + arrival + (recon ? "" : "_norecon") : "") + tag +
+        out_dir + "/" + stem + "_" + read + (lookup ? "_" + arrival + (recon_value == 1 ? "" : recon_value == 0 ? "_norecon" : "_held") : "") + tag +
         (keys.count("batch") ? "_b" + std::to_string(batch) : "");
 
     // The cells: a scene of the kit or of scenes.hpp cut by the front end, or (arrangement=1)
@@ -332,6 +336,7 @@ int main(int argc, char** argv) {
                       : arrival == "deposit" ? ArrivalMode::DEPOSIT
                                              : ArrivalMode::CONNECT;
     options.reconstruct = recon;
+    options.edge = recon_value == 2 ? Reconstruction::EdgeMode::HELD : Reconstruction::EdgeMode::EXTRAPOLATED;
     options.skip_ray_only = false;
     const Reader reader(carrier, inputs, options);
     const std::size_t cell_count = static_cast<std::size_t>(carrier.count());
