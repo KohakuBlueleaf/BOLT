@@ -26,7 +26,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/earlier/read/particles.hpp"
-#include "bolt/earlier/solve/truth.hpp"
+#include "bolt/earlier/read/entry_tally.hpp"
 #include "bolt/frontend/triangles/scene_cells.hpp"
 #include "bolt/scene/scenes.hpp"
 
