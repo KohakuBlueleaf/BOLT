@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "bolt/backend/carry/goes_on.hpp"
 #include "bolt/backend/carry/transmittance.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
@@ -30,6 +31,7 @@ namespace bolt {
         // What a number of the walk decides (with the event's key).
         constexpr std::uint64_t PURPOSE_LINE = 100;        // + 2 i, + 2 i + 1
         constexpr std::uint64_t PURPOSE_CONNECTION = 1000; // + 2 s, + 2 s + 1
+        constexpr std::uint64_t PURPOSE_LATTICE_PICK = 3100;  // which line of a lobe's lattice goes on
         // What the step and the lines of an event add to a line's key.
         constexpr std::uint64_t KEY_STEP = 0x51ed2701f3a5c2b7ULL;
         constexpr std::uint64_t KEY_LINE = 0x2545f4914f6cdd1dULL;
@@ -315,7 +317,13 @@ namespace bolt {
                     L = L + connect(p.cell, a, xw, p, ledger);
                     Colour carried{};
                     if (c.rays.line) {
-                        for (int i = 0; i <= a.lines; ++i) {
+                        // The lines that go on, by the rule of the read (goes_on.hpp): every branch, ONE line of a
+                        // lobe's lattice (with the lattice's count as its factor), and the field-law line.
+                        std::vector<GoesOn> on = lines_that_go_on(a.lines, a.handle.lattice, true,
+                                                                  uniform(p, PURPOSE_LATTICE_PICK));
+                        on.push_back({a.lines, 1.0, false});
+                        for (const GoesOn& g : on) {
+                            const int i = g.index;
                             const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                             const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
                             const LineDraw d = c.rays.line(a.handle, i, u);
@@ -327,11 +335,15 @@ namespace bolt {
                             child.direction =
                                 c.placement.to_world_direction(d.direction);
                             child.handle = a.handle;
-                            child.weight = p.weight * d.weight;
-                            // The smooth line (i = n) is what the connection stood for
-                            // (a cell that gives no kernel made none).
-                            child.connected =
-                                i == a.lines && static_cast<bool>(c.rays.kernel);
+                            child.weight = g.factor * (p.weight * d.weight);
+                            // The smooth line (i = n) is what the connection stood for (a cell that gives
+                            // no kernel made none). A line that passes the surface straight (a partly
+                            // covered surface's pass line, weight 1 - a) is the line that arrived, still
+                            // unturned: it keeps the flag it had (implementation 13.5).
+                            const bool straight =
+                                length(child.direction - p.direction) <= numerics().carry_pass_straight;
+                            child.connected = (i == a.lines && static_cast<bool>(c.rays.kernel)) ||
+                                              (straight && p.connected);
                             child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
                             carried = carried + child.weight;
                             stack->push_back(child);

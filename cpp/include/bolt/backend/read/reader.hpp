@@ -52,7 +52,8 @@ namespace bolt {
     constexpr const char* ARRIVAL_LINES = "arrival_lines";
     constexpr const char* ARRIVAL_LINES_GIVEN = "arrival_lines_given";
 
-    // The counts and the choices of a read: no default but e.
+    // The counts and the choices of a read. The defaults are stated HERE, once (the program's key table
+    // takes them from a default-constructed ReadOptions); max_events and max_steps are the scene's (0: not set).
     struct ReadOptions {
         // The boundary between field and rays (section 7): 0 never reads (path tracing
         // through the cells), infinity reads at the first face (the bare field). The
@@ -61,14 +62,14 @@ namespace bolt {
         Real e = 0.02;
         // The lattice of lines at a camera event is g x g; the lattice of points a
         // source at a camera event is g_direct x g_direct.
-        int g = 0, g_direct = 0;
+        int g = 4, g_direct = 4;
         // A path is cut after this many events and this many answers.
         int max_events = 0, max_steps = 0;
         // The expansion of the read by look-up (7.1): how many integrating events the pixel's
         // weight is pushed through, by lines, before the solved values are read. 0: the row of the
         // camera's own event (the raster alone); 1: the g x g lines of the camera's event read the
         // rows of the events they meet; 2 and more: each goes on by one draw an event.
-        int push = 0;
+        int push = 1;
         // The realisation of the expansion (push >= 1), and for GatherMode::RASTER: the lattice of
         // directions is `gather_k` x `gather_k` nodes on each face of the direction cube (6 k^2
         // nodes); the raster's cells a side `gather_cells` (0: the rule of Reader::build_gather, the

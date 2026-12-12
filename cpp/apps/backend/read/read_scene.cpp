@@ -258,9 +258,9 @@ int main(int argc, char** argv) {
                 stats.arrival_map, stats.map_asked, stats.map_seen, stats.map_hidden, stats.map_unsure,
                 stats.arrival_connect, stats.connections, stats.blocked);
     std::printf("  not read, counted: rows of segments read %ld, row items with no product %ld, faces no out-entry "
-                "holds %ld, fragments with no event at their surface %ld\n",
+                "holds %ld, fragments with no event at their surface %ld; lines ended on a cell with no ray part %ld\n",
                 stats.segment_rows, stats.row_item_missing, stats.face_unheld,
-                reader.gather_stats().gather_missed);
+                reader.gather_stats().gather_missed, stats.field_only_ends);
     if (stats.patch_lit + stats.patch_shadow + stats.patch_mixed > 0) {
         std::printf("  per-patch list: (event, pencil) pairs answered by it: wholly lit %ld, wholly in shadow %ld; "
                     "looked up (a change across the patch or no list) %ld; the lists' own probes %ld look-ups\n",

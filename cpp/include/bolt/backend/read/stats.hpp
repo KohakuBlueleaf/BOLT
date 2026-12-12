@@ -55,6 +55,9 @@ namespace bolt {
         // hold, camera or reader lines that reached a cell with no ray part at a point no out-entry holds,
         // and fragments whose run did not return an event at their own surface (never followed on).
         long segment_rows = 0, row_item_missing = 0, face_unheld = 0, gather_missed = 0;
+        // Lines that ended on a cell with no ray part (or that gives the field only) with the read of its exit:
+        // such a cell cannot be pushed through, its region is its visibility (implementation 7.1).
+        long field_only_ends = 0;
         long walked_from_camera = 0, chain_lines = 0;
         long map_asked = 0, map_seen = 0, map_hidden = 0, map_unsure = 0;
         // The per-patch list (7.2): the (event, pencil) pairs answered by the list of the receiver's
@@ -116,6 +119,7 @@ namespace bolt {
             segment_rows += o.segment_rows;
             row_item_missing += o.row_item_missing;
             face_unheld += o.face_unheld;
+            field_only_ends += o.field_only_ends;
             gather_missed += o.gather_missed;
             arrival_connect += o.arrival_connect;
             walked_from_camera += o.walked_from_camera;

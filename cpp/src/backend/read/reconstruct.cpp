@@ -177,7 +177,9 @@ namespace bolt {
             const EntryPiece& pq = entries_.pieces[static_cast<std::size_t>(q)];
             Vec2 where;
             const Real d = nearest_in(pq.polygons, st, scale, &where);
-            const Real h = 0.5 * std::sqrt(pq.area);
+            // Across an edge between unequal pieces both use the mean of the two sizes (the weight one gives
+            // the other is the weight the other gives it).
+            const Real h = 0.25 * (std::sqrt(own.area) + std::sqrt(pq.area));
             const Real psi = q == piece ? Real(1.0) : std::max<Real>(0.0, 1.0 - d / h);
             if (psi > 0.0) {
                 position.push_back({q, psi});

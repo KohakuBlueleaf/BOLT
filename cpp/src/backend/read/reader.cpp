@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "bolt/backend/carry/goes_on.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/backend/read/rule.hpp"
@@ -60,41 +61,6 @@ namespace bolt {
         void bump(std::vector<long>& by_cell, int cell, std::size_t cells) {
             by_cell.resize(cells, 0);
             by_cell[static_cast<std::size_t>(cell)] += 1;
-        }
-
-    }  // namespace
-
-    // A line of the read, in the world: where it is, how it goes on, what it carries.
-    namespace {
-
-        // The lines of an event that go on (Handle::lattice): every branch; the lines of the lobes'
-        // lattices all of them the first time a chain meets one, and afterwards (or for a walk by
-        // lines alone) ONE of them, drawn by the number `u`, with the lattice's count as its factor.
-        struct GoesOn {
-            int index = 0;
-            Real factor = 1.0;
-            bool of_lattice = false;
-        };
-
-        std::vector<GoesOn> lines_that_go_on(int lines, int lattice, bool one_of_lattice, Real u) {
-            std::vector<GoesOn> out;
-            const int in_lattice = std::clamp(lattice, 0, lines);
-            const int branches = lines - in_lattice;
-            for (int i = 0; i < branches; ++i) {
-                out.push_back({i, 1.0, false});
-            }
-            if (in_lattice == 0) {
-                return out;
-            }
-            if (!one_of_lattice) {
-                for (int i = branches; i < lines; ++i) {
-                    out.push_back({i, 1.0, true});
-                }
-                return out;
-            }
-            const int pick = std::min(in_lattice - 1, static_cast<int>(u * static_cast<Real>(in_lattice)));
-            out.push_back({branches + pick, static_cast<Real>(in_lattice), true});
-            return out;
         }
 
     }  // namespace
@@ -570,6 +536,7 @@ namespace bolt {
                     // is in the field it has read.
                     return L;
                 }
+                st.field_only_ends += 1;
                 // A cell with no ray part has no edges: a line that entered it reads its
                 // out-field, the radiance leaving by the out-entry that holds the point
                 // and the direction back along the line, and ends. Its picture is the
@@ -917,12 +884,16 @@ namespace bolt {
                     child.handle = a.handle;
                     child.weight = g.factor * (p.weight * d.weight);
                     child.lattice_spent = p.lattice_spent || g.of_lattice;
-                    child.mapped_taken = false;
                     // A sharp line of a camera event is a camera line (it gets a lattice
                     // at its next event); one of an event of a reader's line stays in
                     // that reader's tree (one draw an event), or the lattices would
-                    // multiply at every such event.
-                    child.connected = false;
+                    // multiply at every such event. A line that passes the surface straight (a partly
+                    // covered surface's pass line, weight 1 - a) is the line that arrived, still unturned:
+                    // it keeps what the event it left took (a connection, a map) and does not count the
+                    // emission of a source it meets (implementation 13.5); any other line was turned.
+                    const bool straight = length(child.direction - p.direction) <= numerics().carry_pass_straight;
+                    child.connected = straight && p.connected;
+                    child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
                     r.stack.push_back(child);
