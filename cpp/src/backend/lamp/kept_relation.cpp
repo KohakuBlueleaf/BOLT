@@ -446,22 +446,22 @@ namespace bolt {
                         const Origin& o = origins[w];
                         const BuiltFieldPart* built = ops.built[static_cast<std::size_t>(o.cell)].get();
                         if (built) {
+                            const CellEntries& oe = scene.cell_entries[static_cast<std::size_t>(o.cell)];
+                            const int in_face =
+                                oe.pieces[static_cast<std::size_t>(oe.in_ref[static_cast<std::size_t>(o.local)].piece)].face;
                             for (int k = built->exit_start[static_cast<std::size_t>(o.local)];
                                  k < built->exit_start[static_cast<std::size_t>(o.local) + 1]; ++k) {
                                 const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
-                                const Real share =
-                                    x.field_law
-                                        ? ops.share[static_cast<std::size_t>(
-                                              num.out_global[static_cast<std::size_t>(o.cell)]
-                                                            [static_cast<std::size_t>(x.out)])]
-                                        : ray_share(counts.share, false, nullptr, 0.0);
+                                const Real share = x.field_law
+                                                       ? ops.shares.at(o.cell, x.out, in_face)
+                                                       : ray_share(counts.share, false, nullptr, 0.0);
                                 const Colour ray = share * x.weight;
                                 if (!(share > 0.0)) {
                                     continue;
                                 }
                                 kept_of[w] = kept_of[w] + ray;
                                 lines_total += 1;
-                                follower.follow_exit(follower.built_exit(o.cell, x), ray);
+                                follower.follow_exit(follower.built_exit(o.cell, x, in_face), ray);
                             }
                         } else {
                             // The lines of the builder's measure through the cell, as kept_relation.

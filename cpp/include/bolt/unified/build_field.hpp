@@ -77,10 +77,17 @@ namespace bolt {
         // spread 0: ALL_RAYS 1, else 0); the framework makes it again with the receivers'
         // (make_field_part) where the neighbours are known.
         FieldPart part;
-        // By out-entry: the beam of the cell's lines that leave by it after a field-law event
-        // (n_eff and the unevenness u2 inside the entry: beam_stat, the lines of the beam in all
-        // the entries of the entry's piece pooled for its position).
+        // The beams: by out-entry and IN-FACE of the lines (index out * slots + face; slots is the
+        // cell's faces + 1, the last slot being lines that start inside), the cell's lines that
+        // entered by that face and leave by the out-entry after a field-law event: their n_eff and
+        // the unevenness u2 inside the entry (beam_stat: the position of the lines of all the entries
+        // of the piece pooled by a grid as fine as they carry). Lines that came in by another face
+        // are another beam.
+        int slots = 1;
         std::vector<BeamStat> beam;
+        // The side of the piece's grid each beam's position was pooled on (by the beams' index), and
+        // by in-entry the side of the grid of the receiver's table (reported by the ruler).
+        std::vector<int> beam_side, in_side;
         // What the cell hands on of the pattern of the light that lands in an in-entry, as lists by
         // in-entry (hand_start has in_count + 1 places): for each out-entry its field-law exits
         // leave by, the sum over those exits of their weight times the square of how much of a
@@ -115,13 +122,13 @@ namespace bolt {
         long total_answers = 0, total_events = 0, total_line_draws = 0;
     };
 
-    // By out-entry: the ray share r of a line that leaves by it after a field-law event, from
-    // the beam of the cell's lines and the spread of what receives the light there
-    // (`receiver`, by out-entry; empty: 0).
+    // By out-entry and in-face (the beams' index): the ray share r of a line that leaves by it
+    // after a field-law event, from the beam of the cell's lines of that in-face and the spread of
+    // what receives the light there (`receiver`, by out-entry; empty: 0).
     std::vector<Real> built_shares(const BuiltFieldPart& built, ShareSetting setting,
                                    const std::vector<Real>& receiver);
 
-    // The two blocks of a built cell with the ray shares `share` (by out-entry) of its
+    // The two blocks of a built cell with the ray shares `share` (by out-entry and in-face) of its
     // field-law exits: KEPT, the ray part of every exit binned at its out-entry (all of an
     // exit with no field-law event, r of one after it), and MIXED, the field part.
     FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,

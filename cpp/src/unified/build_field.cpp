@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <unordered_map>
 #include <stdexcept>
 
 #include "bolt/core/keyed.hpp"
@@ -376,6 +377,7 @@ namespace bolt {
         built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
         built.in_spread.assign(static_cast<std::size_t>(n_in), 0.0);
         built.in_spread_noise.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_side.assign(static_cast<std::size_t>(n_in), 0);
         // By in-entry: the exits of its lines, and what it hands on (out-entry, value).
         std::vector<std::vector<BuiltExit>> exits_of(static_cast<std::size_t>(n_in));
         std::vector<std::vector<std::pair<int, Real>>> hand_of(static_cast<std::size_t>(n_in));
@@ -395,8 +397,15 @@ namespace bolt {
                 std::vector<FanTriangle> fan;
                 const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
                 const EntryGroup group = entries.in_group[static_cast<std::size_t>(p)];
-                // The piece's lines by the sub-cell they start in and their outcome class.
-                std::vector<Real> table(static_cast<std::size_t>(SUB_CELLS) * classes, 0.0);
+                // The piece's lines by the cell they start in (a grid as fine as the pooled lines
+                // carry: CHI_SQUARE_MIN_EXPECTED lines a cell, each cell cut by the entry's four
+                // direction quarters) and their outcome class.
+                const int grid_cells = grid_side(static_cast<Real>(K) * K * static_cast<Real>(strata.size()) *
+                                                     counts.l_d * counts.l_d,
+                                                 4);
+                const PieceGrid& start_grid = sub.grid(p, grid_cells);
+                const int table_rows = 4 * grid_cells * grid_cells;
+                std::vector<Real> table(static_cast<std::size_t>(table_rows) * classes, 0.0);
                 for (int k = 0; k < K * K; ++k) {
                     const int e = group.first + k;
                     const std::uint64_t stream =
@@ -459,8 +468,9 @@ namespace bolt {
                                                           : 1;
                                         }
                                     }
-                                    table[static_cast<std::size_t>(sub.of(false, e, line.st,
-                                                                          line.direction)) *
+                                    table[static_cast<std::size_t>(
+                                              4 * start_grid.cell(line.st) +
+                                              sub.direction_quarter(false, e, line.direction)) *
                                               classes +
                                           outcome] += 1.0;
                                     // What the exits hand on of a pattern: weight x b_pos^2.
@@ -520,10 +530,11 @@ namespace bolt {
                     total_draws += fate.draws;
                 }
                 Real noise = 0.0;
-                const Real spread = table_effect(table, classes, true, &noise);
+                const Real spread = table_effect(table, table_rows, classes, true, &noise);
                 for (int k = 0; k < K * K; ++k) {
                     built.in_spread[static_cast<std::size_t>(group.first + k)] = spread;
                     built.in_spread_noise[static_cast<std::size_t>(group.first + k)] = noise;
+                    built.in_side[static_cast<std::size_t>(group.first + k)] = grid_cells;
                 }
             }
         }
@@ -531,25 +542,67 @@ namespace bolt {
         built.total_answers = total_answers;
         built.total_events = total_events;
         built.total_line_draws = total_draws;
-        // The beam of each out-entry: the lines of all in-entries that leave by it after a
-        // field-law event, and the same lines pooled over the entries of the out-entry's piece by
-        // position quarter.
+        // The beams: the lines of one IN-FACE that leave by an out-entry after a field-law event
+        // (a line that came in by another face is another beam: its light is another light),
+        // `slots` = the faces + 1 (the last slot: lines that start inside, none here), and the
+        // same lines pooled over the entries of the out-entry's piece by the cells of a grid of
+        // the piece as fine as they carry.
+        const int slots = static_cast<int>(cell.geometry.faces.size()) + 1;
+        built.slots = slots;
         {
-            std::vector<BeamCount> beam(static_cast<std::size_t>(n_out));
-            std::vector<BeamCount> pooled(static_cast<std::size_t>(n_pieces));
+            const auto in_face = [&](int e) {
+                return entries.pieces[static_cast<std::size_t>(entries.in_ref[static_cast<std::size_t>(e)].piece)].face;
+            };
+            const std::size_t n_keys = static_cast<std::size_t>(n_pieces) * static_cast<std::size_t>(slots);
+            // Pass 1: the pooled sums by (out piece, in-face), then the side of each grid.
+            std::vector<Real> psum(n_keys, 0.0), psq(n_keys, 0.0);
             built.exit_start.assign(1, 0);
             built.hand_start.assign(1, 0);
             for (int e = 0; e < n_in; ++e) {
                 const std::size_t ce = static_cast<std::size_t>(e);
+                const int f = in_face(e);
+                for (const BuiltExit& x : exits_of[ce]) {
+                    if (x.field_law) {
+                        const std::size_t key =
+                            static_cast<std::size_t>(entries.out_ref[static_cast<std::size_t>(x.out)].piece) *
+                                slots + f;
+                        const Real w = (x.weight.x + x.weight.y + x.weight.z) / 3.0;
+                        psum[key] += w;
+                        psq[key] += w * w;
+                    }
+                }
+            }
+            std::vector<int> side(n_keys, 0);
+#pragma omp parallel for schedule(dynamic, 16)
+            for (int piece = 0; piece < n_pieces; ++piece) {
+                for (int f = 0; f < slots; ++f) {
+                    const std::size_t key = static_cast<std::size_t>(piece) * slots + f;
+                    if (psq[key] > 0.0) {
+                        side[key] = grid_side(psum[key] * psum[key] / psq[key], 1);
+                        (void)sub.grid(piece, side[key]);
+                    }
+                }
+            }
+            // Pass 2: the counts, by (out-entry, in-face) with the entry's own 16 sub-cells and by
+            // (out piece, in-face) with the grid's cells.
+            std::unordered_map<std::size_t, BeamCount> own;
+            std::unordered_map<std::size_t, BinCount> pooled;
+            for (int e = 0; e < n_in; ++e) {
+                const std::size_t ce = static_cast<std::size_t>(e);
+                const int f = in_face(e);
                 for (std::size_t k = 0; k < exits_of[ce].size(); ++k) {
                     const BuiltExit& x = exits_of[ce][k];
                     if (x.field_law) {
-                        const int at = sub_of[ce][k];
+                        const int piece = entries.out_ref[static_cast<std::size_t>(x.out)].piece;
+                        const std::size_t pkey = static_cast<std::size_t>(piece) * slots + f;
                         const Real w = (x.weight.x + x.weight.y + x.weight.z) / 3.0;
-                        beam[static_cast<std::size_t>(x.out)].add(at, w);
-                        pooled[static_cast<std::size_t>(
-                                   entries.out_ref[static_cast<std::size_t>(x.out)].piece)]
-                            .add(at % 4, w);
+                        own[static_cast<std::size_t>(x.out) * slots + f].add(sub_of[ce][k], w);
+                        BinCount& pool = pooled[pkey];
+                        const PieceGrid& grid = sub.grid(piece, side[pkey]);
+                        if (pool.bin.empty()) {
+                            pool = BinCount(side[pkey] * side[pkey]);
+                        }
+                        pool.add(grid.cell(x.st), w);
                     }
                 }
                 built.exits.insert(built.exits.end(), exits_of[ce].begin(), exits_of[ce].end());
@@ -562,11 +615,22 @@ namespace bolt {
                 }
                 built.hand_start.push_back(static_cast<int>(built.hand_out.size()));
             }
-            built.beam.resize(static_cast<std::size_t>(n_out));
-            for (int o = 0; o < n_out; ++o) {
-                built.beam[static_cast<std::size_t>(o)] = beam_stat(
-                    beam[static_cast<std::size_t>(o)], sub.measure(true, o),
-                    pooled[static_cast<std::size_t>(entries.out_ref[static_cast<std::size_t>(o)].piece)]);
+            built.beam.assign(static_cast<std::size_t>(n_out) * slots, BeamStat{});
+            built.beam_side.assign(static_cast<std::size_t>(n_out) * slots, 0);
+            std::vector<std::size_t> keys;
+            keys.reserve(own.size());
+            for (const auto& [key, count] : own) {
+                keys.push_back(key);
+            }
+#pragma omp parallel for schedule(static)
+            for (long i = 0; i < static_cast<long>(keys.size()); ++i) {
+                const std::size_t key = keys[static_cast<std::size_t>(i)];
+                const int out = static_cast<int>(key / slots), f = static_cast<int>(key % slots);
+                const int piece = entries.out_ref[static_cast<std::size_t>(out)].piece;
+                const std::size_t pkey = static_cast<std::size_t>(piece) * slots + f;
+                built.beam[key] = beam_stat(own.at(key), sub.measure(true, out), pooled.at(pkey),
+                                            sub.grid(piece, side[pkey]).measure);
+                built.beam_side[key] = side[pkey];
             }
         }
         if (with_part) {
@@ -578,9 +642,9 @@ namespace bolt {
     std::vector<Real> built_shares(const BuiltFieldPart& built, ShareSetting setting,
                                    const std::vector<Real>& receiver) {
         std::vector<Real> share(built.beam.size());
-        for (std::size_t o = 0; o < share.size(); ++o) {
-            share[o] = ray_share(setting, true, &built.beam[o],
-                                 o < receiver.size() ? receiver[o] : 0.0);
+        for (std::size_t i = 0; i < share.size(); ++i) {
+            const std::size_t o = i / static_cast<std::size_t>(built.slots);
+            share[i] = ray_share(setting, true, &built.beam[i], o < receiver.size() ? receiver[o] : 0.0);
         }
         return share;
     }
@@ -599,9 +663,12 @@ namespace bolt {
 #pragma omp for schedule(static)
             for (int e = 0; e < n_in; ++e) {
                 const std::size_t ce = static_cast<std::size_t>(e);
+                const int face = entries.pieces[static_cast<std::size_t>(entries.in_ref[ce].piece)].face;
                 for (int k = built.exit_start[ce]; k < built.exit_start[ce + 1]; ++k) {
                     const BuiltExit& x = built.exits[static_cast<std::size_t>(k)];
-                    const Real r = x.field_law ? share[static_cast<std::size_t>(x.out)] : 1.0;
+                    const Real r = x.field_law
+                                       ? share[static_cast<std::size_t>(x.out) * built.slots + face]
+                                       : 1.0;
                     if (r > 0.0) {
                         kept.add(x.out, r * x.weight);
                     }

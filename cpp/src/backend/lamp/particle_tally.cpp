@@ -111,7 +111,7 @@ namespace bolt {
                 lamp_detail::Follower follower(carrier, scene, locators, channels, lc, &arrays);
                 follower.set_chosen(counts.by_lines.empty() ? nullptr : &counts.by_lines);
                 follower.set_labels(counts.share,
-                                    counts.cell_share.empty() ? nullptr : &counts.cell_share,
+                                    &counts.cell_share,
                                     &counts.lamp_share);
                 try {
                     for (const lamp_detail::SourcePlan& plan : plans) {

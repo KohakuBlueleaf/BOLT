@@ -663,7 +663,7 @@ int main(int argc, char** argv) {
     tc.stream = stream + 1000;
     tc.by_lines = chosen;
     tc.share = share;
-    tc.cell_share = ops.share;
+    tc.cell_share = ops.shares;
     tc.lamp_share = frame.products.get<LampShares>(product::LAMP_SHARES);
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
     std::printf("tally: %d batches x %ld particles, %.1f s\n", batches, particles,
@@ -803,40 +803,42 @@ int main(int argc, char** argv) {
                 continue;
             }
             std::vector<Real> weight(built->beam.size(), 0.0), own(built->beam.size(), 0.0);
+            const CellEntries& ce = scene.cell_entries[c];
+            const std::size_t slots = static_cast<std::size_t>(built->slots);
             for (std::size_t j = 0; j + 1 < built->exit_start.size(); ++j) {
                 const Real x = mean3(sol.in_field[static_cast<std::size_t>(num.in_global[c][j])]);
+                const std::size_t face = static_cast<std::size_t>(ce.pieces[static_cast<std::size_t>(ce.in_ref[j].piece)].face);
                 for (int k = built->exit_start[j]; k < built->exit_start[j + 1]; ++k) {
                     const BuiltExit& ex = built->exits[static_cast<std::size_t>(k)];
                     if (ex.field_law) {
-                        weight[static_cast<std::size_t>(ex.out)] += mean3(ex.weight) * x;
-                        own[static_cast<std::size_t>(ex.out)] += mean3(ex.weight);
+                        weight[static_cast<std::size_t>(ex.out) * slots + face] += mean3(ex.weight) * x;
+                        own[static_cast<std::size_t>(ex.out) * slots + face] += mean3(ex.weight);
                     }
                 }
             }
-            for (std::size_t o = 0; o < built->beam.size(); ++o) {
-                if (!(own[o] > 0.0)) {
+            for (std::size_t i = 0; i < built->beam.size(); ++i) {
+                if (!(own[i] > 0.0)) {
                     continue;
                 }
+                const std::size_t o = i / slots, f = i % slots;
                 const std::size_t g = static_cast<std::size_t>(num.out_global[c][o]);
-                const Real r = ops.share[g];
-                rw += r * weight[o];
-                ww += weight[o];
-                rw0 += r * own[o];
-                ww0 += own[o];
+                const Real r = ops.shares.at(static_cast<int>(c), static_cast<int>(o), static_cast<int>(f));
+                rw += r * weight[i];
+                ww += weight[i];
+                rw0 += r * own[i];
+                ww0 += own[i];
                 field_law_entries += 1;
                 positive_entries += r > 0.0 ? 1 : 0;
-                const int face = scene.cell_entries[c].pieces[static_cast<std::size_t>(
-                                                                  scene.cell_entries[c].out_ref[o].piece)]
-                                     .face;
+                const int face = ce.pieces[static_cast<std::size_t>(ce.out_ref[o].piece)].face;
                 Landed& l = by_face[{static_cast<int>(c), face}];
                 l.entries += 1;
                 l.field_law += 1;
                 l.positive += r > 0.0 ? 1 : 0;
-                const Real w = weight[o] > 0.0 ? weight[o] : own[o];
+                const Real w = weight[i] > 0.0 ? weight[i] : own[i];
                 l.weight += w;
                 l.r_weight += r * w;
                 l.receiver += ops.spread[g] * w;
-                l.beam += built->beam[o].spread * w;
+                l.beam += built->beam[i].spread * w;
             }
         }
         {
@@ -1103,12 +1105,20 @@ int main(int argc, char** argv) {
                 if (cell >= ops.built.size() || !ops.built[cell]) {
                     continue;
                 }
-                const BeamStat& b = ops.built[cell]->beam[local];
-                snd.n_eff = b.n_eff;
-                snd.u2 = b.spread;
+                // The beam of the in-face with the largest A.
+                const BuiltFieldPart& bf = *ops.built[cell];
                 snd.s2 = ops.spread[o];
-                snd.a = b.spread > 0.0 && snd.s2 > 0.0 ? b.n_eff * b.spread * snd.s2 : 0.0;
-                snd.r = ops.share[o];
+                snd.a = -1.0;
+                for (int f = 0; f < bf.slots; ++f) {
+                    const BeamStat& b = bf.beam[local * static_cast<std::size_t>(bf.slots) + static_cast<std::size_t>(f)];
+                    const Real a = b.spread > 0.0 && snd.s2 > 0.0 ? b.n_eff * b.spread * snd.s2 : 0.0;
+                    if (a > snd.a) {
+                        snd.a = a;
+                        snd.n_eff = b.n_eff;
+                        snd.u2 = b.spread;
+                        snd.r = ops.shares.at(static_cast<int>(cell), static_cast<int>(local), f);
+                    }
+                }
                 wsum += 1.0;
                 rsum += snd.r;
                 asum += snd.a;
@@ -1148,60 +1158,60 @@ int main(int argc, char** argv) {
             }
             const BuiltFieldPart& b = *ops.built[static_cast<std::size_t>(tc)];
             const CellEntries& ce = scene.cell_entries[static_cast<std::size_t>(tc)];
-            std::vector<Real> same(b.beam.size(), 0.0), all(b.beam.size(), 0.0);
-            for (std::size_t j = 0; j + 1 < b.exit_start.size(); ++j) {
-                const bool from_face = ce.pieces[static_cast<std::size_t>(ce.in_ref[j].piece)].face == tf;
-                for (int k = b.exit_start[j]; k < b.exit_start[j + 1]; ++k) {
-                    const BuiltExit& ex = b.exits[static_cast<std::size_t>(k)];
-                    if (ex.field_law) {
-                        all[static_cast<std::size_t>(ex.out)] += mean3(ex.weight);
-                        if (from_face) {
-                            same[static_cast<std::size_t>(ex.out)] += mean3(ex.weight);
-                        }
-                    }
-                }
-            }
+            const std::size_t slots = static_cast<std::size_t>(b.slots);
+            // By in-face of the lines: the beams of the out-entries of the face.
             struct Item {
-                Real n_eff, u2, s2, a, r, from_same;
-                int piece;
+                Real n_eff, u2, s2, a, r;
+                int piece, side;
             };
-            std::vector<Item> items;
-            Real sn = 0.0, su = 0.0, sa = 0.0, ss = 0.0, fs = 0.0;
-            int count = 0, u_pos = 0, a_one = 0;
-            for (std::size_t o = 0; o < b.beam.size(); ++o) {
-                if (ce.pieces[static_cast<std::size_t>(ce.out_ref[o].piece)].face != tf || !(all[o] > 0.0)) {
+            std::vector<std::vector<Item>> by_in(slots);
+            for (std::size_t i = 0; i < b.beam.size(); ++i) {
+                const std::size_t o = i / slots, f = i % slots;
+                if (ce.pieces[static_cast<std::size_t>(ce.out_ref[o].piece)].face != tf || !(b.beam[i].n_eff > 0.0)) {
                     continue;
                 }
                 const std::size_t g = static_cast<std::size_t>(num.out_global[static_cast<std::size_t>(tc)][o]);
                 Item it;
-                it.n_eff = b.beam[o].n_eff;
-                it.u2 = b.beam[o].spread;
+                it.n_eff = b.beam[i].n_eff;
+                it.u2 = b.beam[i].spread;
                 it.s2 = ops.spread[g];
                 it.a = it.u2 > 0.0 && it.s2 > 0.0 ? it.n_eff * it.u2 * it.s2 : 0.0;
-                it.r = ops.share[g];
-                it.from_same = same[o] / all[o];
+                it.r = ops.shares.at(tc, static_cast<int>(o), static_cast<int>(f));
                 it.piece = ce.out_ref[o].piece;
-                items.push_back(it);
-                sn += it.n_eff;
-                su += it.u2;
-                sa += it.a;
-                ss += it.s2;
-                fs += it.from_same;
-                u_pos += it.u2 > 0.0 ? 1 : 0;
-                a_one += it.a > 1.0 ? 1 : 0;
-                ++count;
+                it.side = b.beam_side[i];
+                by_in[f].push_back(it);
             }
-            std::sort(items.begin(), items.end(), [](const Item& x, const Item& y) { return x.a > y.a; });
-            std::printf("OUTS of (%d,%d): %d out-entries with field-law exits; mean n_eff %.1f, mean u2 %.4f (> 0 on %d), mean receiver s2 %.4f, "
-                        "mean A %.3f (> 1 on %d); mean share of the beam's weight from in-entries of the same face %.3f; the largest A "
-                        "(piece: n_eff, u2, s2, A, r, share from the same face):",
-                        tc, tf, count, count > 0 ? sn / count : 0.0, count > 0 ? su / count : 0.0, u_pos,
-                        count > 0 ? ss / count : 0.0, count > 0 ? sa / count : 0.0, a_one, count > 0 ? fs / count : 0.0);
-            for (std::size_t i = 0; i < items.size() && i < 6; ++i) {
-                std::printf(" (%d: %.0f, %.3f, %.3f, %.2f, %.3f, %.2f)", items[i].piece, items[i].n_eff, items[i].u2, items[i].s2,
-                            items[i].a, items[i].r, items[i].from_same);
+            for (std::size_t f = 0; f < slots; ++f) {
+                std::vector<Item>& items = by_in[f];
+                if (items.empty()) {
+                    continue;
+                }
+                std::sort(items.begin(), items.end(), [](const Item& x, const Item& y) { return x.a > y.a; });
+                Real sn = 0.0, su = 0.0, sa = 0.0, ss = 0.0, sr = 0.0, sq = 0.0;
+                int u_pos = 0, a_one = 0, r_pos = 0;
+                for (const Item& it : items) {
+                    sn += it.n_eff;
+                    su += it.u2;
+                    sa += it.a;
+                    ss += it.s2;
+                    sr += it.r;
+                    sq += it.side;
+                    u_pos += it.u2 > 0.0 ? 1 : 0;
+                    a_one += it.a > 1.0 ? 1 : 0;
+                    r_pos += it.r > 0.0 ? 1 : 0;
+                }
+                const Real n = static_cast<Real>(items.size());
+                std::printf("OUTS of (%d,%d) by lines that came in by face %zu%s: %zu beams; mean grid side q %.1f, mean n_eff %.1f, "
+                            "mean u2 %.4f (> 0 on %d), mean receiver s2_eff %.4f, mean A %.3f (> 1 on %d), mean r %.4f (> 0 on %d); "
+                            "the largest A (piece: q, n_eff, u2, s2_eff, A, r):",
+                            tc, tf, f, f + 1 == slots ? " (started inside)" : "", items.size(), sq / n, sn / n, su / n, u_pos,
+                            ss / n, sa / n, a_one, sr / n, r_pos);
+                for (std::size_t i = 0; i < items.size() && i < 4; ++i) {
+                    std::printf(" (%d: %d, %.0f, %.3f, %.3f, %.2f, %.3f)", items[i].piece, items[i].side, items[i].n_eff,
+                                items[i].u2, items[i].s2, items[i].a, items[i].r);
+                }
+                std::printf("\n");
             }
-            std::printf("\n");
         }
     }
     if (keys.count("sources")) {

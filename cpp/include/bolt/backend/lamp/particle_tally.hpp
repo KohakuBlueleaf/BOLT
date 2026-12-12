@@ -48,7 +48,7 @@ namespace bolt {
         // part of the particle that is still the lamp's. ALL_FIELD with none is the label by the
         // kind of event.
         ShareSetting share = ShareSetting::ALL_FIELD;
-        std::vector<Real> cell_share;
+        ShareTable cell_share;
         LampShares lamp_share;
     };
 

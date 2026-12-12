@@ -546,6 +546,15 @@ namespace bolt {
                 continue;
             }
             const Receiver& rv = rec[fr.owner];
+            {
+                Real mean_depth = 0.0;
+                for (const Vec2 st : fr.poly) {
+                    mean_depth += rv.depth(st);
+                }
+                mean_depth /= static_cast<Real>(fr.poly.size());
+                out.landed_mass += share;
+                out.depth_mass += share * mean_depth;
+            }
             const PlaneCoords pr = itf.plane(rv.cell, rv.face);
             Polygon there;
             for (const Vec2 st : fr.poly) {
@@ -804,6 +813,7 @@ namespace bolt {
         t.sink.assign(ne, 0.0);
         t.lost.assign(ne, 0.0);
         t.spread.assign(ne, 0.0);
+        t.distance.assign(ne, 0.0);
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<Triplets> by_piece(P);
         std::vector<EmptyTable::Counts> counted(P);
@@ -840,6 +850,7 @@ namespace bolt {
                 // The landings by position quarter of the piece (the first four sub-cells):
                 // face (-1 the sink) -> its share in each.
                 std::map<int, std::array<Real, SUB_CELLS>> landed;
+                Real depth_sum = 0.0, depth_weight = 0.0;
                 const int ku = k % K, kv = k / K;
                 Sums column;
                 Real sink = 0.0, lost = 0.0;
@@ -853,6 +864,8 @@ namespace bolt {
                         // The landings by position quarter (the direction square is not cut:
                         // the dispersion is across the position lattice of the piece).
                         const auto book = [&](const Landing& ld, Real weight) {
+                            depth_sum += weight * ld.depth_mass;
+                            depth_weight += weight * ld.landed_mass;
                             for (const Landing::Class& cl : ld.classes) {
                                 std::array<Real, SUB_CELLS>& row = landed[cl.face];
                                 for (int j = 0; j < 4; ++j) {
@@ -1027,13 +1040,14 @@ namespace bolt {
                 t.lost[col] = lost;
                 {
                     std::vector<Real> table;
-                    table.reserve(landed.size() * SUB_CELLS);
-                    for (int s = 0; s < SUB_CELLS; ++s) {
+                    table.reserve(landed.size() * 4);
+                    for (int s = 0; s < 4; ++s) {
                         for (const auto& [face, row] : landed) {
                             table.push_back(row[static_cast<std::size_t>(s)]);
                         }
                     }
-                    t.spread[col] = table_effect(table, static_cast<int>(landed.size()), false,
+                    t.distance[col] = depth_weight > 0.0 ? depth_sum / depth_weight : 0.0;
+                    t.spread[col] = table_effect(table, 4, static_cast<int>(landed.size()), false,
                                                  nullptr);
                 }
                 for (const auto& [row, v] : column.done()) {

@@ -28,6 +28,10 @@ namespace bolt {
         // nothing: the sink), from the same directions and fragments the table is made of. The
         // direction square is not cut: the dispersion is across positions.
         std::vector<Real> spread;
+        // By entry: the mean distance the light of an out-entry travels to the pieces it lands on
+        // (the landed shares of its columns' fragments weighted, along the directions): one number a
+        // column, for the pattern that survives the way (b_pos). 0 for an entry that lands nowhere.
+        std::vector<Real> distance;
         // By entry: the share that lands on a receiving face where it has no entry (a shared
         // part, a blocked set, a dropped piece): nothing from the empty space can, so this
         // is rounding; reported, never added anywhere.
@@ -74,6 +78,9 @@ namespace bolt {
         std::vector<int> entries;
         std::vector<Real> shares;
         Real sink = 0.0, lost = 0.0;
+        // The shares of the piece that land, and their sum weighted by the distance along the
+        // direction from the piece to the receiving plane at the fragment's mean vertex.
+        Real landed_mass = 0.0, depth_mass = 0.0;
         // With `medians` given to land: by receiving face (the interface's face index; -1 the
         // sink), the share of each quarter of the piece (pu + 2 pv, cut at the medians) of the
         // piece's area that lands on it.

@@ -173,12 +173,12 @@ namespace bolt {
     // 0 where no line of the source left there at that stage).
     struct LampShares {
         ShareSetting setting = ShareSetting::ALL_FIELD;
-        std::map<std::array<int, 3>, Real> r;
-        Real at(int source, int stage, int out) const {
+        std::map<std::array<int, 4>, Real> r;
+        Real at(int source, int stage, int out, int in_face) const {
             if (setting != ShareSetting::NEEDED) {
                 return ray_share(setting, true, nullptr, 0.0);
             }
-            const auto found = r.find({source, stage, out});
+            const auto found = r.find({source, stage, out, in_face});
             return found == r.end() ? Real(0.0) : found->second;
         }
     };

@@ -110,6 +110,9 @@ namespace bolt {
             Vec2 st;
             int out_local = -1, out = -1;
             Vec3 local_direction{};
+            // The face of the cell by which the line came into it (the cell's face count: it
+            // started inside): the beam is the lines of one in-face.
+            int in_face = 0;
         };
 
         // The sub-cells of every cell with a region (ray_share's beams), in the cells' order.
@@ -117,14 +120,14 @@ namespace bolt {
                                                               const AssembledScene& scene);
 
         // The ray share of every record of one stage of a walk (ray_share): the beam is the
-        // records of one key (`beam_key`, by record) that leave by one out-entry; `receiver`
+        // records of one key (`beam_key`, by record) and one in-face that leave by one out-entry; `receiver`
         // is the spread of what receives each global out-entry's light (null: 0). With
-        // `table`, NEEDED's shares are put in it under (key, stage, out-entry).
+        // `table`, NEEDED's shares are put in it under (key, stage, out-entry, in-face).
         std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
                                        const std::vector<int>& beam_key, ShareSetting setting,
                                        const std::vector<std::unique_ptr<SubCells>>& sub,
                                        const std::vector<Real>* receiver,
-                                       std::map<std::array<int, 3>, Real>* table, int stage);
+                                       std::map<std::array<int, 4>, Real>* table, int stage);
 
         // The sequences' power by sequence (the source's cell and the cells of the turns)
         // and global in-entry.
@@ -196,11 +199,13 @@ namespace bolt {
             void follow_exit(const ExitRecord& record, Colour weight);
             // The record of an exit of the builder's line of `cell` (the cell's frame), with the
             // cut of the builder's walk.
-            ExitRecord built_exit(int cell, const BuiltExit& x) const;
+            ExitRecord built_exit(int cell, const BuiltExit& x, int in_face) const;
+            // The in-face of the line a packet is (the face count of its cell: it started inside).
+            int in_face_of(const Packet& p) const;
             // The tally's label (ray_share): the setting, the ray share of each global
             // out-entry for the cells' own lines (the builder's beams; null: none) and the lamp
             // end's (null: none).
-            void set_labels(ShareSetting setting, const std::vector<Real>* cell_share,
+            void set_labels(ShareSetting setting, const ShareTable* cell_share,
                             const LampShares* lamp_share) {
                 setting_ = setting;
                 cell_share_ = cell_share;
@@ -262,7 +267,7 @@ namespace bolt {
             bool kept_ = false, cut_at_exit_ = false;
             std::vector<ExitRecord>* records_ = nullptr;
             ShareSetting setting_ = ShareSetting::ALL_FIELD;
-            const std::vector<Real>* cell_share_ = nullptr;
+            const ShareTable* cell_share_ = nullptr;
             const LampShares* lamp_share_ = nullptr;
             Colour kept_exit_{}, dropped_{};
             LampLedger ledger_;

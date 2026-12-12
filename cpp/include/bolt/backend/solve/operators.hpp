@@ -44,10 +44,11 @@ namespace bolt {
         // By global in-entry: the direct s2 (the cell's own lines); 0 on out-entries.
         std::vector<Real> spread_direct;
         int spread_sweeps = 0;
-        // By global out-entry (0 on in-entries): the ray share r of a line that leaves by it
-        // after a field-law event, from the cell's beam there and `spread` (ray_share); for a
-        // cell the builder did not make, ray_share with no beam.
-        std::vector<Real> share;
+        // The ray share r of a line that leaves a cell by an out-entry after a field-law event, by
+        // cell, out-entry and the in-face of the line (ray_share, from the cell's beam of the lines of
+        // that face and `spread` of what receives the light; for a cell the builder did not make,
+        // ray_share with no beam).
+        ShareTable shares;
         // The framework's builder: cells it built, cells that took a built part from
         // the cache, lines it walked (misses only).
         long builds = 0, cache_hits = 0, lines = 0;

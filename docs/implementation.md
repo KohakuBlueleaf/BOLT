@@ -811,18 +811,27 @@ beam's weight in sub-cell `s`, `e_s` the share of the entry's measure it holds (
 piece cut into equal quarters), `n_eff = (sum w)^2 / sum w^2`. `u2` is the chi-square of the
 sub-cells' shares with its noise floor taken off (its expectation `(m - 1) / n_eff` under evenness),
 and no estimate within twice its own standard deviation `sqrt(2 (m - 1)) / n_eff` gives a spread.
-A beam has few lines in one entry (9 to 27 at the default 18 lines a column, against 16 sub-cells),
-so `u2` takes the form its lines can carry (`beam_stat`): POSITION, the beam's lines in all the
-entries of the piece pooled over the direction squares, by the four position quarters (a box's
-outline is a matter of position; used above twice its sd), plus DIRECTION, the part of the
-entry's own estimate its position quarters do not hold (used only above twice its own sd), or the
-entry's own whole estimate where that is larger and above its noise; `n_eff` is the entry's own.
+A beam is the lines of ONE IN-FACE of the cell that leave by the out-entry after a field-law event
+(lines that came in by another face are another beam: their light is another light; the share table is
+by cell, out-entry and in-face, the last slot being lines that started inside: the lamp end's and the
+stages' key is the face the line entered the cell by). A beam has few lines in one entry (9 to 27 at
+the default 18 lines a column), so `u2` takes the form its lines can carry (`beam_stat`): POSITION, the
+beam's lines in all the entries of the piece pooled over the direction squares, by the cells of a
+grid of the piece as fine as the pooled lines carry (a `q x q` grid by the quantiles of the piece's
+measure, `q` the largest integer for which a cell expects at least 5 lines, the chi-square's own
+condition of validity, never below 2 and, for the cost of a grid, never above 16; the noise floor and
+the standard deviation are those of `q^2 - 1` degrees of freedom; used above twice its sd), plus
+DIRECTION, the part of the entry's own 16-sub-cell estimate its position quarters do not hold (used
+only above twice its own sd), or the entry's own whole estimate where that is larger and above its
+noise; `n_eff` is the entry's own.
 `s2` is an effect size, `phi^2 = chi-square / T` of a
 table of the entry's sub-cells (rows) by what the receiver does with the light that lands in
 them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
 - for a cell, its builder's own lines of that in-entry (no new line): the column is the outcome
   class of the line (the face it leaves by after a field-law event, a pass or ray line, no exit),
-  the row the sub-cell it started in, and the expectation under no dependence, `(R - 1)(C - 1) /
+  the row the cell of the piece's grid (as fine as the 288 pooled lines carry, 5 lines a cell, each
+  cell cut by the entry's four direction quarters: `q = 3` at K = 4) and the direction quarter the
+  line started in, and the expectation under no dependence, `(R - 1)(C - 1) /
   (T - 1)` of `phi^2` (the permutation mean of the chi-square), is taken off. One entry's lines are
   too few to carry it (18 lines against 16 rows), so it is POOLED over the direction squares of the
   entry's piece (the entries of a piece hold one value); the noise left, `sqrt(2 (R - 1) (C - 1)) / T`
@@ -841,9 +850,12 @@ them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
 - for the empty space, the table's own construction (4): the dispersion, across the position
   lattice of the piece, of where its directions land: the effect size of the table of the piece's
   four quarters by the face the light lands on (or the sink), from the fragments the table is made
-  of (`EmptyTable::spread`); geometric, no noise, nothing taken off; what the receivers it lands on
-  hand on is not added. Where the neighbour is a cell that states none (`express`), `s2` is 0 and
-  the field takes the exit.
+  of (`EmptyTable::spread`); geometric, no noise, nothing taken off; PLUS WHAT THE RECEIVERS IT LANDS
+  ON HAND ON (the same formula as the hand-over's): `recv(E) = spread(E) + sum over the in-entries e
+  the table lands E's light on of G[e <- E] b_pos(t)^2 s2_eff(e)`, `t` the column's mean landing
+  distance (`EmptyTable::distance`, one number a column, stored when the table is made) over the
+  square root of the area of the landed piece; in the same fixed point. Where the neighbour is a cell
+  that states none (`express`), `s2` is 0 and the field takes the exit.
 
 Limits of NEEDED, as measured on the kit's scenes (mean r 0.001 to 0.007, rays on 0.1 to 3.6 % of the
 out-entries): it gives rays where an uneven beam meets a receiver with a pattern (a handful of the small
@@ -858,8 +870,9 @@ THE BEAM is the population whose biases add and whose noises average: for the bu
 in-entries' lines of the cell together, an out-entry (its `n_eff` and `u2` are a property of the cell
 alone and cached with it, `BuiltFieldPart::beam`; its `r` needs the neighbour, so the framework makes
 the cell's blocks from the exits once the neighbours are known, `make_field_part`, and `Operators::
-share` holds `r` by out-entry); for the lamp end, one source's lines of one stage, an out-entry; for
-the entry relation, one origin cell's lines of one stage, an out-entry (a stage: the lines that have
+shares` holds `r` by out-entry and in-face); for the lamp end, one source's lines of one stage and one
+in-face, an out-entry; for the entry relation, one origin cell's lines of one stage and one in-face, an
+out-entry (a stage: the lines that have
 been shared that many times; the relation is made cell by cell, so that what is held at once is the
 stopped lines of one cell, not of the scene). No number is chosen by hand: the bar is the entry's own noise. The builder's two
 blocks are then: KEPT, the ray part of every exit binned at its out-entry (all of an exit with no

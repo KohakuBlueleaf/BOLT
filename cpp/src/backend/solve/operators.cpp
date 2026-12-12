@@ -183,7 +183,6 @@ namespace bolt {
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             ops.spread.assign(n, 0.0);
             ops.spread_direct.assign(n, 0.0);
-            ops.share.assign(n, 0.0);
             Real tolerance = 0.0;
             for (std::size_t u = 0; u < ops.built.size(); ++u) {
                 if (!ops.built[u]) {
@@ -196,6 +195,32 @@ namespace bolt {
                     if (noise > 0.0 && (tolerance == 0.0 || noise < tolerance)) {
                         tolerance = noise;
                     }
+                }
+            }
+            // What the empty space's table hands on of the pattern: for an exposed out-entry E its
+            // landing on in-entry e, G[e <- E] x b_pos(t)^2, t the column's mean landing distance
+            // over the square root of the area of e's piece.
+            std::vector<Real> gfac(scene.table.G.vals.size(), 0.0);
+            if (!scene.table.distance.empty()) {
+                std::vector<Real> area_in(n, 0.0);
+                for (std::size_t u = 0; u < num.in_global.size(); ++u) {
+                    for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
+                        area_in[static_cast<std::size_t>(num.in_global[u][e])] =
+                            scene.cell_entries[u]
+                                .pieces[static_cast<std::size_t>(scene.cell_entries[u].in_ref[e].piece)]
+                                .area;
+                    }
+                }
+                for (std::size_t k = 0; k < gfac.size(); ++k) {
+                    const Real area = area_in[static_cast<std::size_t>(scene.table.G.rows[k])];
+                    if (!(area > 0.0)) {
+                        continue;
+                    }
+                    const Real d = scene.table.distance[static_cast<std::size_t>(scene.table.G.cols[k])];
+                    const Real t2 = d * d / area;
+                    const Real q = t2 / (t2 + 0.5);
+                    const Real b = 1.0 - q * std::sqrt(q);
+                    gfac[k] = scene.table.G.vals[k] * b * b;
                 }
             }
             // The receivers of the out-entries: the hand-over's in-entries weighted by their
@@ -218,6 +243,12 @@ namespace bolt {
                         recv[g] /= weight[g];
                     } else if (g < scene.table.spread.size()) {
                         recv[g] = scene.table.spread[g];
+                    }
+                }
+                for (std::size_t k = 0; k < gfac.size(); ++k) {
+                    const std::size_t col = static_cast<std::size_t>(scene.table.G.cols[k]);
+                    if (!(weight[col] > 0.0)) {
+                        recv[col] += gfac[k] * in[static_cast<std::size_t>(scene.table.G.rows[k])];
                     }
                 }
             };
@@ -265,13 +296,19 @@ namespace bolt {
             for (std::size_t g = 0; g < n; ++g) {
                 ops.spread[g] = eff[g];
             }
+            ops.shares.none = ray_share(setting, true, nullptr, 0.0);
+            ops.shares.slots.assign(num.out_global.size(), 1);
+            ops.shares.r.assign(num.out_global.size(), {});
             for (std::size_t u = 0; u < num.out_global.size(); ++u) {
+                std::vector<Real> local(num.out_global[u].size(), 0.0);
                 for (std::size_t o = 0; o < num.out_global[u].size(); ++o) {
                     const std::size_t g = static_cast<std::size_t>(num.out_global[u][o]);
                     ops.spread[g] = recv[g];
-                    ops.share[g] = ops.built[u]
-                                       ? ray_share(setting, true, &ops.built[u]->beam[o], recv[g])
-                                       : ray_share(setting, true, nullptr, 0.0);
+                    local[o] = recv[g];
+                }
+                if (ops.built[u]) {
+                    ops.shares.slots[u] = ops.built[u]->slots;
+                    ops.shares.r[u] = built_shares(*ops.built[u], setting, local);
                 }
             }
         }
@@ -334,10 +371,7 @@ namespace bolt {
             UnifiedCell& cell = cells[u];
             const CellEntries& entries = scene.cell_entries[u];
             const std::shared_ptr<const BuiltFieldPart>& built = ops.built[u];
-            std::vector<Real> share(built->beam.size());
-            for (std::size_t o = 0; o < share.size(); ++o) {
-                share[o] = ops.share[static_cast<std::size_t>(scene.numbering.out_global[u][o])];
-            }
+            const std::vector<Real>& share = ops.shares.r[u];
             auto& made = shared_parts[{built.get(), share}];
             if (!made) {
                 made = std::make_shared<const FieldPart>(make_field_part(*built, entries, share));
