@@ -1134,6 +1134,12 @@ namespace bolt {
                 r.stats->bin_visibility += bare_counts.bin_visibility;
                 r.stats->medium_probes += bare_counts.medium_probes;
                 r.stats->support_triangles += bare_counts.support_triangles;
+                r.stats->support_bounds += bare_counts.support_bounds;
+                r.stats->support_requests += bare_counts.support_requests;
+                r.stats->support_success += bare_counts.support_success;
+                r.stats->area_proposals += bare_counts.area_proposals;
+                r.stats->area_accepted += bare_counts.area_accepted;
+                r.stats->area_splits += bare_counts.area_splits;
                 r.stats->shadow_clip_edges += bare_counts.shadow_clip_edges;
                 r.stats->empty_stretches += bare_counts.empty_stretches;
                 r.stats->connections += bare_counts.connections;

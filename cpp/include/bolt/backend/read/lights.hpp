@@ -181,7 +181,14 @@ namespace bolt {
         };
         std::vector<std::vector<Bin>> bins_;
         std::vector<std::array<Vec3, 3>> opaque_support_;
+        // Cells too large for the support budget retain one conservative bound, not their mesh.
+        struct Bound {
+            Vec3 centre;
+            Real radius;
+        };
+        std::vector<Bound> excluded_;
         bool complete_support_ = true;
+        bool separated(const std::array<Vec3, 3>& bin, Vec3 x, ReadStats* stats) const;
         // The bins of one cell's pencils (made once, by the generator's order of the points).
         static void make_bins(const UnifiedCell& cell, std::vector<Bin>& out);
         DirectOptions direct_;

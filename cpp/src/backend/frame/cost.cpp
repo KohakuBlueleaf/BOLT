@@ -268,6 +268,11 @@ namespace bolt {
                          fixed, reuse, fixed + reuse, camera_extra, fixed + reuse + camera_extra, read->pixels);
             std::fprintf(out, "AREA VISIBILITY WORK: candidate triangles SPACE %lld PIXEL %lld; shadow clip edges SPACE %lld PIXEL %lld\n",
                          b.support_triangles, s.support_triangles, b.shadow_clip_edges, s.shadow_clip_edges);
+            std::fprintf(out, "AREA VISIBILITY BOUNDS: SPACE %lld PIXEL %lld; resolved SPACE %lld/%lld PIXEL %lld/%lld\n",
+                         b.support_bounds, s.support_bounds, b.support_success, b.support_requests, s.support_success, s.support_requests);
+            std::fprintf(out, "AREA PROPOSALS: SPACE %lld PIXEL %lld; accepted SPACE %lld PIXEL %lld\n",
+                         b.area_proposals, s.area_proposals, b.area_accepted, s.area_accepted);
+            std::fprintf(out, "AREA SPLITS: SPACE %lld PIXEL %lld\n", b.area_splits, s.area_splits);
             // The gather's build: made once for the frame (SPACE) from the camera's size, so not
             // cacheable across cameras: its raster cells, its events and draws, its look-ups, its segments.
             ClassRow build;

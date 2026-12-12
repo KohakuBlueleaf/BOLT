@@ -39,9 +39,34 @@ namespace bolt {
             const std::size_t i = static_cast<std::size_t>(c);
             const UnifiedCell& cell = carrier.cell(c);
             if (complete_support_ && cell.geometry.has_region() && !cell.abilities.has(Ability::EMPTY)) {
+                const auto& mesh = cell.abilities.triangles;
+                const auto room = support_budget - opaque_support_.size() - excluded_.size();
                 if (!cell.abilities.has(Ability::LENDS_TRIANGLES) || !cell.abilities.has(Ability::PASSES_UNCHANGED) ||
-                    cell.abilities.triangles.size() > support_budget - opaque_support_.size()) {
+                    (!mesh.empty() && room == 0)) {
                     complete_support_ = false;
+                } else if (mesh.size() > room) {
+                    Vec3 low = mesh.front().p[0], high = low;
+                    for (const auto& t : mesh) {
+                        if (t.cover_varies || t.cover != 1) {
+                            complete_support_ = false;
+                            break;
+                        }
+                        for (Vec3 p : t.p) {
+                            low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+                            high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+                        }
+                    }
+                    if (complete_support_) {
+                        const Vec3 centre = cell.placement.to_world(0.5 * (low + high));
+                        Real radius = 0;
+                        for (const auto& t : mesh) {
+                            for (Vec3 p : t.p) {
+                                const Vec3 d = cell.placement.to_world(p) - centre;
+                                radius = std::max(radius, std::hypot(d.x, d.y, d.z));
+                            }
+                        }
+                        excluded_.push_back({centre, radius});
+                    }
                 } else {
                     for (const auto& t : cell.abilities.triangles) {
                         if (t.cover_varies || t.cover != 1) {
@@ -170,6 +195,9 @@ namespace bolt {
         if (patch_split_ > 0) {
             triangle_of_.resize(static_cast<std::size_t>(carrier.count()));
             for (int c = 0; c < carrier.count(); ++c) {
+                if (!carrier.cell(c).abilities.has(Ability::LENDS_TRIANGLES)) {
+                    continue;
+                }
                 const auto& triangles = carrier.cell(c).abilities.triangles;
                 for (std::size_t q = 0; q < triangles.size(); ++q) {
                     triangle_of_[static_cast<std::size_t>(c)][triangles[q].key] = static_cast<int>(q);
@@ -612,6 +640,9 @@ namespace bolt {
             return PatchState::MIXED;
         }
         const UnifiedCell& E = carrier_.cell(e);
+        if (!E.abilities.has(Ability::LENDS_TRIANGLES)) {
+            return PatchState::MIXED;
+        }
         const auto found = triangle_of_[static_cast<std::size_t>(e)].find(a.visibility.key);
         if (found == triangle_of_[static_cast<std::size_t>(e)].end()) {
             return PatchState::MIXED;
@@ -1377,22 +1408,249 @@ namespace bolt {
 
         // First solid-angle moment of the visible bin on one side of the tangent plane.
         Vec3 bin_moment(const Vec3* visible, int count, Vec3 x, Vec3 normal) {
-            Vec3 poly[5];
-            const int n = clip_bin(visible, count, x, normal, 0, poly);
+            // Clip in the receiver frame so world-space rounding cannot
+            // erase a horizon intersection's offset before integration.
+            Vec3 relative[4], poly[5];
+            for (int i = 0; i < count; ++i) {
+                relative[i] = visible[i] - x;
+            }
+            const int n = clip_bin(relative, count, {}, normal, 0, poly);
             if (n < 3) {
                 return {};
             }
             Vec3 m{};
             for (int i = 0; i < n; ++i) {
-                const Vec3 p = poly[i] - x, q = poly[(i + 1) % n] - x;
+                const Vec3 p = poly[i], q = poly[(i + 1) % n];
                 const Vec3 axis = cross(p, q);
                 const Real size = length(axis);
                 if (size > 0) {
                     m = m + (0.5 * std::atan2(size, dot(p, q)) / size) * axis;
                 }
             }
-            return dot(m, poly[0] - x) < 0 ? -1 * m : m;
+            return dot(m, poly[0]) < 0 ? -1 * m : m;
         }
+
+        using Triangle3 = std::array<Vec3, 3>;
+        struct AreaPartition {
+            struct Fan {
+                Triangle3 vertices;
+                Real end;
+            };
+            std::vector<Fan> fan;
+            Real area = 0; // twice physical area until normalized by the bin
+            const Triangle3& choose(Real u) const {
+                for (const auto& t : fan) {
+                    if (u * area < t.end) {
+                        return t.vertices;
+                    }
+                }
+                return fan.back().vertices;
+            }
+        };
+
+        // The ball contains all vertices of the one omitted cell. It need not
+        // be solid. A tangent plane through x certifies only the outside;
+        // everything on the ball side remains a general visibility query.
+        bool split_support(const Triangle3& bin, Vec3 x, Vec3 centre, Real radius,
+                           const std::vector<LitPolygon>& pieces, std::size_t budget,
+                           AreaPartition& clear, AreaPartition& rest, ReadStats* stats) {
+            const Vec3 c = centre - x;
+            const Real d = length(c);
+            const Real scale = std::max({d, length(bin[0] - x), length(bin[1] - x), length(bin[2] - x)});
+            // Include world endpoint rounding in the gap; otherwise a clear
+            // interior sample can cross the tangent after x + delta rounds.
+            const Real slack = numerics().gather_in_face * (scale + length(x));
+            const Real enlarged = radius + 2 * slack;
+            if (!(d > enlarged && slack > 0)) {
+                return false;
+            }
+            const Vec3 axis = (1 / d) * c;
+            const Vec3 middle = (Real(1) / 3) * ((bin[0] - x) + (bin[1] - x) + (bin[2] - x));
+            const Vec3 ortho = middle - dot(middle, axis) * axis;
+            const Real ratio = enlarged / d;
+            if (!(length(ortho) > slack && ratio < 1)) {
+                return false;
+            }
+            const Vec3 normal = std::sqrt(1 - ratio * ratio) * normalize(ortho) - ratio * axis;
+            if (!(dot(c, normal) + (radius + slack) * length(normal) < 0)) {
+                return false;
+            }
+            const Vec3 face = cross(bin[1] - bin[0], bin[2] - bin[0]);
+            const Real full = length(face);
+            // Do not change the proposal if a world-space visibility endpoint
+            // cannot resolve even the shortest bin altitude. Clip relative to x.
+            const Real span = std::max({length(bin[1] - bin[0]), length(bin[2] - bin[0]), length(bin[2] - bin[1])});
+            const Real precision = std::sqrt(std::numeric_limits<Real>::epsilon());
+            if (!(span > 0 && std::isnormal(dot(face, face)) &&
+                  full / span > precision * std::max(scale, length(x)) &&
+                  std::abs(dot(face, bin[0] - x)) > full * slack)) {
+                return false;
+            }
+            for (const auto& p : pieces) {
+                LitPolygon relative;
+                relative.reserve(p.size());
+                for (Vec3 y : p) {
+                    relative.push_back(y - x);
+                }
+                if (stats) {
+                    stats->shadow_clip_edges += 2LL * p.size();
+                }
+                for (int side = 0; side < 2; ++side) {
+                    auto& part = side == 0 ? clear : rest;
+                    LitPolygon clipped(2 * p.size());
+                    const int n = clip_bin(relative.data(), static_cast<int>(p.size()), {},
+                                           side == 0 ? normal : -1 * normal, 0, clipped.data());
+                    for (int i = 2; i < n; ++i) {
+                        const Triangle3 tri{clipped[0], clipped[i - 1], clipped[i]};
+                        const Vec3 cross_area = cross(tri[1] - tri[0], tri[2] - tri[0]);
+                        const Real a = length(cross_area);
+                        if (!(std::isnormal(dot(cross_area, cross_area)) &&
+                              a > std::numeric_limits<Real>::epsilon() * full) || budget == 0) {
+                            return false;
+                        }
+                        if (side == 0) {
+                            for (Vec3 y : tri) {
+                                if (!(dot(y - c, normal) > (radius + slack) * length(normal))) {
+                                    return false;
+                                }
+                            }
+                        }
+                        --budget;
+                        part.area += a;
+                        part.fan.push_back({tri, part.area});
+                    }
+                }
+            }
+            if (!(clear.area > 0 && rest.area > 0 && clear.area + rest.area <= (1 + numerics().gather_in_face) * full)) {
+                return false;
+            }
+            clear.area /= full;
+            rest.area /= full;
+            for (auto* part : {&clear, &rest}) {
+                for (auto& t : part->fan) {
+                    t.end /= full;
+                }
+            }
+            return true;
+        }
+
+        struct AreaPoint {
+            Vec3 delta;
+            Real relative_pdf; // area density times triangle area
+        };
+
+        // Projected solid angle on both sides of the shading horizon. A uniform
+        // component when the triangle straddles the horizon also covers kernels
+        // whose support there differs from a Lambertian. No visibility probes.
+        AreaPoint projected_point(const std::array<Vec3, 3>& world, Vec3 receiver, Vec3 n,
+                                  std::uint64_t key, int s, std::size_t k, ReadStats* stats) {
+            const std::array<Vec3, 3> v{world[0] - receiver, world[1] - receiver, world[2] - receiver};
+            const Vec3 x{};
+            const auto uniform = [&](std::uint64_t tag) {
+                const Real u = std::sqrt(keyed_uniform(key, s, k, tag));
+                const Real w = keyed_uniform(key, s, k, tag + 1);
+                return (1 - u) * v[0] + (u * (1 - w)) * v[1] + (u * w) * v[2];
+            };
+            const auto fresh = [&]() { return AreaPoint{uniform(0x4152454100ULL), 1}; };
+            const Vec3 face = cross(v[1] - v[0], v[2] - v[0]);
+            const Real twice = length(face);
+            if (!(twice > 0 && length(n) > 0)) {
+                return fresh();
+            }
+            n = normalize(n);
+            const Real h = std::abs(dot(face, v[0] - x)) / twice;
+            const Real a = dot(v[0] - x, n), b = dot(v[1] - x, n), c = dot(v[2] - x, n);
+            const Real low = std::min({a, b, c}), high = std::max({a, b, c});
+            const bool crosses = low <= 0 && high >= 0;
+            Real mass = 0;
+            if (high > 0) {
+                mass += dot(n, bin_moment(v.data(), 3, x, n));
+            }
+            if (low < 0) {
+                mass -= dot(n, bin_moment(v.data(), 3, x, -1 * n));
+            }
+            // Distance to the plane and to the triangle's AABB both bound r below.
+            Real box2 = 0;
+            for (int i = 0; i < 3; ++i) {
+                const Real gap = std::max({Real(0), std::min({v[0][i], v[1][i], v[2][i]}) - x[i],
+                                           x[i] - std::max({v[0][i], v[1][i], v[2][i]})});
+                box2 += gap * gap;
+            }
+            const Real rmin = std::max(h, std::sqrt(box2));
+            // Avoid normalizing by a tiny difference of O(1) edge terms:
+            // preserve at least half the significand or use uniform area.
+            const Real reliable = std::sqrt(std::numeric_limits<Real>::epsilon());
+            // Before drawing, check whether the visibility API's world endpoint
+            // would lose more than half the significant digits of the bin scale.
+            const Real span = std::max({length(v[0] - v[1]), length(v[1] - v[2]), length(v[2] - v[0])});
+            const Real extent = std::max({length(receiver), length(v[0]), length(v[1]), length(v[2])});
+            if (!(span > 0 && std::min(h, twice / span) > reliable * extent && mass > reliable && rmin > 0)) {
+                return fresh();
+            }
+            const Real base = crosses ? Real(0.125) : Real(0);
+            const Real scale = (1 - base) * (twice / 2) * h / mass;
+            const Real upper = base + scale * std::min(rmin, std::max(-low, high)) / (rmin*rmin*rmin*rmin);
+            if (!(upper > 0 && std::isfinite(upper))) {
+                return fresh();
+            }
+            for (int i = 0; i < 16; ++i) {
+                if (stats) {
+                    ++stats->area_proposals;
+                }
+                const std::uint64_t tag = 0x50524f4a00ULL + 3 * i;
+                const Vec3 y = uniform(tag), d = y - x;
+                const Real r2 = dot(d, d);
+                const Real pdf = base + scale * std::abs(dot(n, d)) / (r2 * r2);
+                if (keyed_uniform(key, s, k, tag + 2) * upper < pdf) {
+                    if (stats) {
+                        ++stats->area_accepted;
+                    }
+                    return {y, pdf};
+                }
+            }
+            // Conditioned on success the sample has the target PDF, independent
+            // of attempt count. On exhaustion draw an independent uniform point.
+            return fresh();
+        }
+    }
+
+    // Every shadow segment is inside conv(x, bin). Reject an enclosing ball only on a
+    // strict separating axis; failure to prove separation returns to the original map.
+    bool LightMaps::separated(const std::array<Vec3, 3>& bin, Vec3 x, ReadStats* stats) const {
+        for (const auto& b : excluded_) {
+            if (stats) {
+                ++stats->support_bounds;
+            }
+            const Vec3 c = b.centre;
+            const Real scale = b.radius + std::max({length(c - x), length(c - bin[0]), length(c - bin[1]), length(c - bin[2])});
+            const Real radius = b.radius + numerics().gather_in_face * scale;
+            const auto apart = [&](Vec3 axis) {
+                // A triple-cross axis can have a subnormal squared norm even
+                // while its projections are nonzero. Never certify in that case.
+                const Real axis2 = dot(axis, axis);
+                if (!std::isnormal(axis2)) {
+                    return false;
+                }
+                const Real r = radius * std::sqrt(axis2);
+                if (!std::isnormal(r)) {
+                    return false;
+                }
+                if (dot(x - c, axis) < 0) {
+                    axis = -1 * axis;
+                }
+                return dot(x - c, axis) > r && dot(bin[0] - c, axis) > r &&
+                       dot(bin[1] - c, axis) > r && dot(bin[2] - c, axis) > r;
+            };
+            bool ok = apart(x - c) || apart(cross(bin[1] - bin[0], bin[2] - bin[0]));
+            for (int j = 0; j < 3 && !ok; ++j) {
+                const Vec3 edge = bin[j] - x;
+                ok = apart(cross(edge, bin[(j + 1) % 3] - x)) || apart(cross(edge, cross(c - x, edge)));
+            }
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
     }
 
     Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key,
@@ -1453,8 +1711,33 @@ namespace bolt {
                 const bool finite = bin.shaped && sp.shape == SourcePencil::Shape::HEMISPHERE;
                 std::vector<LitPolygon> pieces;
                 const auto& face = maps_[static_cast<std::size_t>(s)][k]->pencil.views.front();
-                const bool resolved = finite && complete_support_ && edge_ramp_ && direct_.form == DirectForm::RAMP &&
-                                      lit_pieces(bin.vertex, xw, opaque_support_, static_cast<std::size_t>(face.width) * face.height, pieces, stats);
+                const std::size_t budget = static_cast<std::size_t>(face.width) * face.height;
+                const bool clipped = finite && complete_support_ && edge_ramp_ && direct_.form == DirectForm::RAMP &&
+                                     opaque_support_.size() + excluded_.size() <= budget &&
+                                     lit_pieces(bin.vertex, xw, opaque_support_, budget, pieces, stats);
+                // Only the surviving convex polygons can see an omitted cell.
+                // A rejected fragment invalidates the whole certificate; never
+                // mix a partial moment with the original full-bin fallback.
+                bool resolved = clipped;
+                if (clipped && !pieces.empty() && !separated(bin.vertex, xw, stats)) {
+                    std::size_t work = budget;
+                    for (const auto& piece : pieces) {
+                        for (std::size_t j = 2; j < piece.size(); ++j) {
+                            if (excluded_.size() > work || !separated({piece[0], piece[j - 1], piece[j]}, xw, stats)) {
+                                resolved = false;
+                                break;
+                            }
+                            work -= excluded_.size();
+                        }
+                        if (!resolved) {
+                            break;
+                        }
+                    }
+                }
+                if (stats && finite && edge_ramp_ && direct_.form == DirectForm::RAMP) {
+                    ++stats->support_requests;
+                    stats->support_success += resolved;
+                }
                 if (resolved && pieces.empty()) {
                     continue;
                 }
@@ -1537,26 +1820,47 @@ namespace bolt {
                             if (stats != nullptr) {
                                 ++stats->area_draws;
                             }
-                            const Real u = std::sqrt(keyed_uniform(key, s, k, 0x4152454100ULL));
-                            const Real v = keyed_uniform(key, s, k, 0x4152454101ULL);
-                            const Vec3 y = (1 - u) * bin.vertex[0] + (u * (1 - v)) * bin.vertex[1] + (u * v) * bin.vertex[2];
-                            // Uniform area PDF cancels the bin's 1/area. Visibility and
-                            // response must use the SAME point, even across the horizon.
-                            const Vec3 delta = y - xw;
-                            const Real r2 = dot(delta, delta);
-                            if (!(r2 > 0)) {
-                                continue;
+                            AreaPartition clear, rest;
+                            const bool split = clipped && excluded_.size() == 1 &&
+                                               split_support(bin.vertex, xw, excluded_[0].centre, excluded_[0].radius,
+                                                             pieces, budget, clear, rest, stats);
+                            const Vec3 normal = E.placement.to_world_direction(a.visibility.shading_normal);
+                            const auto evaluate = [&](const AreaPoint& draw, Real share, bool query) -> Colour {
+                                const Vec3 y = xw + draw.delta;
+                                // Fan selection is proportional to area; after division
+                                // by that probability only the partition area remains.
+                                const Vec3 delta = y - xw;
+                                const Real r2 = dot(delta, delta);
+                                if (!(r2 > 0)) {
+                                    return {};
+                                }
+                                const Vec3 d = (1 / std::sqrt(r2)) * delta;
+                                const Real cosine = -dot(S.placement.to_world_direction(sp.axis), d);
+                                if (!(cosine > 0)) {
+                                    return {};
+                                }
+                                const Real law = sp.law ? sp.law(cosine) : cosine;
+                                const Toward sampled{true, E.placement.to_local(y)};
+                                const Colour at = (share * law / r2 / draw.relative_pdf) * sp.strength * E.rays.kernel(a.handle, sampled).value;
+                                if (!query) {
+                                    return at;
+                                }
+                                const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                                return at * general_transmittance(carrier_, e, xw, y, target_cell, key);
+                            };
+                            if (split) {
+                                const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
+                                const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
+                                const auto left = projected_point(p, {}, normal, mix64(key ^ 0x434c454152ULL), s, k, stats);
+                                const auto right = projected_point(q, {}, normal, key, s, k, stats);
+                                term = evaluate(left, clear.area, false) + evaluate(right, rest.area, true);
+                                if (stats) {
+                                    ++stats->area_splits;
+                                }
+                            } else {
+                                term = evaluate(projected_point(bin.vertex, xw, normal, key, s, k, stats), 1, true);
                             }
-                            const Vec3 d = (1 / std::sqrt(r2)) * delta;
-                            const Real cosine = -dot(S.placement.to_world_direction(sp.axis), d);
-                            if (!(cosine > 0)) {
-                                continue;
-                            }
-                            const Real law = sp.law ? sp.law(cosine) : cosine;
-                            const Toward sampled{true, E.placement.to_local(y)};
-                            term = (law / r2) * sp.strength * E.rays.kernel(a.handle, sampled).value;
-                            const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
-                            transmittance = general_transmittance(carrier_, e, xw, y, target_cell, key);
+                            transmittance = {1, 1, 1};
                         } else if (hit.sight == Sight::SEEN) {
                             counts.seen = 1;
                             transmittance = {hit.factor, hit.factor, hit.factor};

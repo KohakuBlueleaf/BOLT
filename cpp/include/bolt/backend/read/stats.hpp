@@ -75,7 +75,9 @@ namespace bolt {
         long walked_from_camera = 0, chain_lines = 0;
         long map_asked = 0, map_seen = 0, map_hidden = 0, map_unsure = 0;
         // Work of finite visibility independent of ray and map counts.
-        long long support_triangles = 0, shadow_clip_edges = 0;
+        long long support_triangles = 0, shadow_clip_edges = 0, support_bounds = 0;
+        long long support_requests = 0, support_success = 0;
+        long long area_proposals = 0, area_accepted = 0, area_splits = 0;
         // The per-patch list (7.2): the (event, pencil) pairs answered by the list of the receiver's
         // patch with no look-up (wholly lit, wholly in shadow), those with a change across the
         // patch (looked up), and the look-ups the lists' own making cost (a patch's probes, once).
@@ -162,6 +164,12 @@ namespace bolt {
             bin_visibility += o.bin_visibility;
             medium_probes += o.medium_probes;
             support_triangles += o.support_triangles;
+            support_bounds += o.support_bounds;
+            support_requests += o.support_requests;
+            support_success += o.support_success;
+            area_proposals += o.area_proposals;
+            area_accepted += o.area_accepted;
+            area_splits += o.area_splits;
             shadow_clip_edges += o.shadow_clip_edges;
             map_asked += o.map_asked;
             patch_lit += o.patch_lit;

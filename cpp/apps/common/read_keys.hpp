@@ -69,7 +69,7 @@ namespace bolt::setup {
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
             {"nodes", 'i', "0",
              "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels"},
-            {"patch", 'i', "16", "the split of a visible patch's per-patch list"},
+            {"patch", 'i', "16", "the split of a visible patch's per-patch list (0: none)"},
             {"edge", 'i', "1", "0 | 1: the reader's edge handling of the patches"},
             {"recon", 'i', "1",
              "the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison)"},
@@ -306,7 +306,7 @@ namespace bolt::setup {
             long least, most;
         };
         static const Range ranges[] = {
-            {"gk", 1, 1000000}, {"gr", 0, 1000000}, {"push", 0, 1000}, {"nodes", 0, 1000000}, {"patch", 1, 1000000},
+            {"gk", 1, 1000000}, {"gr", 0, 1000000}, {"push", 0, 1000}, {"nodes", 0, 1000000}, {"patch", 0, 1000000},
             {"edge", 0, 1}, {"recon", 0, 2}, {"lat", 1, 1000}, {"reps", 1, 1000000}, {"arrangement", 0, 1},
             {"compare", 0, 1}, {"g", 1, 1000}, {"gd", 1, 1000}, {"samples", 1, 1000000000}, {"skyd", 0, 1000000},
             {"lp", 1, 1000}, {"ld", 1, 1000}, {"lu", 1, 1000}, {"ep", 0, 1000}, {"breport", 0, 1}, {"bsweeps", 0, 1000000}, {"bfine", 0, 100000}, {"order", 0, 100}, {"tent", 0, 1},
