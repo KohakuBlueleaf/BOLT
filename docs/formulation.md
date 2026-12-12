@@ -591,3 +591,22 @@ An artifact of a picture is a term of 8.2 seen; each term has a predicted size, 
 - **Regular lines of a table** (the quadrature): each value is the measure of a set counted by a lattice; its error is bounded by the lattice's cells that the set's boundary crosses, falls as the lines grow and has no sign in the mean of many values; no rate is claimed beyond the bound.
 - **A kind's inner projection** ((REL)): the same covariance on the kind's own patches; it follows the rule of the bins with the patch's size.
 What is OUTSIDE the sum of these predictions, or does not change with the bins and the lines as above, is a fault of the code.
+
+**9.5 A medium in the mathematical form [exact for a homogeneous medium; the tables are a quadrature].**
+A region may be filled by a homogeneous medium: extinction \(\sigma_t\), albedo \(\varpi\) (a colour each), phase function \(p\). Nothing new is needed: the medium is content whose events lie ALONG a line instead of at a point of a surface, and (EXT-SYS), (TAU), (SPLIT) hold with the volume's elements beside the patches.
+
+*States.* The region's own lattice cuts the medium into boxes \(b\). A box has arriving and leaving states like a patch side. Its state measure is the measure of collisions in it, \(\nu(b)=4\pi\,\sigma_t\,\vert b\vert\) (one number where the phase function is isotropic: the scattered light leaves uniform over the sphere, as a Lambert side leaves uniform over the hemisphere; direction squares over the sphere otherwise).
+
+*The geometry's tables, by the same lines.* A line of weight \(w\) (one of the regular lines of the whole cell by which the tables of (TAU) are made) that travels in the medium from path length \(0\) collides in \([t,t+dt]\) with the measure \(w\,\sigma_te^{-\sigma_tt}dt\) and passes a length \(L\) uncollided with \(w\,e^{-\sigma_tL}\). So, for a line that crosses box \(b\) over \([t_1,t_2]\) and box \(b'\) over \([t_3,t_4]\), \(t_2\le t_3\), and meets a surface or a face at \(t_e\):
+
+**(VOL)** \[ G[b,\text{start}]=w\,(e^{-\sigma_tt_1}-e^{-\sigma_tt_2}),\qquad G[b',b]=w\,(e^{\sigma_tt_2}-e^{\sigma_tt_1})(e^{-\sigma_tt_3}-e^{-\sigma_tt_4}),\qquad G[\text{end},b]=w\,e^{-\sigma_tt_e}(e^{\sigma_tt_2}-e^{\sigma_tt_1}) \]
+
+and \(G[\text{end},\text{start}]=w\,e^{-\sigma_tt_e}\); a box with itself likewise (the flights that start and collide in the same box). Each is the measure of the flights between two states along that line, in closed form; each is symmetric in its two ends (the reversed line gives the same number), so every segment is counted for both ends as for surfaces, the columns sum to one exactly (\(1-e^{-\sigma_tL}\) collided plus \(e^{-\sigma_tL}\) passed), and the tables are reciprocal in the quadrature's own measure. Surfaces inside the medium are patches as before; a gap between two crossings is weighted by its own \(e^{-\sigma_t\cdot}\).
+
+*The response.* A collision scatters the share \(\varpi\) with the phase function and absorbs the rest. The phase function has a density and no branch: the box's matrix is \(B=\varpi\,p\) averaged over its states (isotropic: rank one, one unknown a box). The medium's branch is the PASSAGE: light that crosses uncollided, with the weight \(e^{-\sigma_tL}\).
+
+*The splits (9.1).* For light that arrives as field, everything is the tables above (F² = M: the passage included, as a block from in-entries to out-entries). For a LINE that carries light: its uncollided part goes on as a line with the weight \(e^{-\sigma_tL}\) (R¹); its collided part is written in the field at once, as a row on the leaving states of the boxes it crosses, the weight \(\varpi\,(e^{-\sigma_tt_1}-e^{-\sigma_tt_2})\) on box \(b\) (F¹): the expectation of the collision, with no draw and no walk.
+
+*The read (9.3).* A line that carries radiance through the medium: its passage goes on as a line with the weight \(e^{-\sigma_tL}\); its row holds, for every box it crosses, the weight \((e^{-\sigma_tt_1}-e^{-\sigma_tt_2})\,\varpi\,p\) toward the line, on the box's arriving states (the field-carried arrival by look-up, through a convex combination over neighbouring boxes; the line-carried arrival in the line form, at regular points of the crossing).
+
+*Error.* The medium adds no class: the boxes' size is an inner projection ((REL): light and response taken as their means inside a box), which follows the rule of the bins of 9.4; the lines are the tables' quadrature.
