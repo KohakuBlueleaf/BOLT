@@ -147,6 +147,11 @@ namespace bolt {
             {"edge_depth_tolerance", &Numerics::edge_depth_tolerance, 1e-6},
             {"edge_first_order", &Numerics::edge_first_order, 2.0},
             {"patch_sliver_share", &Numerics::patch_sliver_share, 0.1},
+            {"gather_start_back", &Numerics::gather_start_back, 1e-4},
+            {"gather_in_face", &Numerics::gather_in_face, 1e-6},
+            {"gather_beyond_depth", &Numerics::gather_beyond_depth, 1e-3},
+            {"gather_blend_cells", &Numerics::gather_blend_cells, 3.0},
+            {"gather_own_plane_cells", &Numerics::gather_own_plane_cells, 0.25},
         };
 
         Numerics& in_force() {

@@ -6,20 +6,13 @@
 #include <utility>
 
 #include "bolt/backend/pencil/visibility_map.hpp"
+#include "bolt/core/numerics.hpp"
 
 namespace bolt {
 
     namespace {
 
         constexpr Real INF = std::numeric_limits<Real>::infinity();
-
-        // A lattice cell of the raster against a lattice cell of a node's neighbour: the depth
-        // difference, in raster cells, up to which two fragments are one surface (the slope of a
-        // surface seen at up to about 72 degrees; beyond it the cells are not blended).
-        constexpr Real BLEND_CELLS = 3.0;
-        // A fragment whose plane passes within this many raster cells of the point is the point's
-        // own surface and is not "beyond" it.
-        constexpr Real OWN_PLANE_CELLS = 0.25;
 
         // The tie rule of the edge functions: the lattice point on an edge belongs to the triangle
         // whose edge function grows along the first axis (the second where it does not).
@@ -265,7 +258,8 @@ namespace bolt {
         const Real fi = v.index_i(a), fj = v.index_j(b);
         const int i0 = static_cast<int>(std::floor(fi)), j0 = static_cast<int>(std::floor(fj));
         const Real tx = fi - static_cast<Real>(i0), ty = fj - static_cast<Real>(j0);
-        const Real blend = BLEND_CELLS * cell_size_, own = OWN_PLANE_CELLS * cell_size_;
+        const Numerics& num = numerics();
+        const Real blend = num.gather_blend_cells * cell_size_, own = num.gather_own_plane_cells * cell_size_;
         // The first fragment of raster cell (i, j) beyond the point (not its own surface): the
         // nearest in depth to `want` when given (the layer the reference cell found), else the
         // first beyond; -1 where there is none.
@@ -279,7 +273,7 @@ namespace bolt {
             const Vec3 centre_line = v.start(v.coord_a(i), v.coord_b(j));
             for (long f = l.first[static_cast<std::size_t>(c)]; f < l.first[static_cast<std::size_t>(c) + 1]; ++f) {
                 const GatherFragment& g = l.fragments[static_cast<std::size_t>(f)];
-                if (!(g.depth > depth_x + 1e-3 * cell_size_)) {
+                if (!(g.depth > depth_x + num.gather_beyond_depth * cell_size_)) {
                     continue;
                 }
                 const Vec3 p = centre_line + g.depth * d;
@@ -327,12 +321,7 @@ namespace bolt {
         if (out->count == 0) {
             return false;
         }
-        if (!(total > 0.0)) {
-            out->count = 1;
-            out->index[0] = ref;
-            out->weight[0] = 1.0;
-            return true;
-        }
+        // (total > 0: the reference cell is the nearest one, its bilinear weight is at least a quarter.)
         for (int k = 0; k < out->count; ++k) {
             out->weight[k] /= total;
         }

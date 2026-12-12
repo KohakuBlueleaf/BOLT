@@ -419,6 +419,22 @@ namespace bolt {
         // merged into that neighbour (a sliver the cell's lattice and entry pieces cut off has a
         // full patch's reach over a small part of its area).
         Real patch_sliver_share;
+        // The gather's fragments (read): a fragment lying inside its cell is asked from a point this far
+        // before it along its node's direction (relative to the scene's radius); a fragment lying in a
+        // face of its cell is asked as a line that enters through that face (no offset).
+        Real gather_start_back;
+        // A surface lies in a face's plane (the point's distance from the plane, relative to the scene's
+        // radius).
+        Real gather_in_face;
+        // The next fragment beyond a point along a node lies further than this many raster cells' fraction
+        // (relative to a raster cell's size) of depth.
+        Real gather_beyond_depth;
+        // Two raster cells' fragments are one surface when their depths differ by at most this many raster
+        // cells (the slope of a surface seen at up to about 72 degrees); beyond it they are not blended.
+        Real gather_blend_cells;
+        // A fragment whose plane passes within this many raster cells of a point is the point's own
+        // surface, not beyond it.
+        Real gather_own_plane_cells;
     };
 
     // The defaults for Real.
