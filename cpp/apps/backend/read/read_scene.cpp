@@ -186,7 +186,27 @@ int main(int argc, char** argv) {
         events = events > 0 ? events : 64;
         steps = steps > 0 ? steps : 4 * events;
     } else {
-        scene = std::make_shared<const Scene>(load_scene(name, width, height));
+        Scene loaded = load_scene(name, width, height);
+        if (keys.count("cam")) {
+            // cam=ex,ey,ez,tx,ty,tz,fov[,v]: the eye, the target and the field of view in degrees (horizontal;
+            // with a last `v` the vertical one) of a camera of our own (the world's y up), for a file with none.
+            double v[7] = {0, 0, 0, 0, 0, 0, 60};
+            char tail = 'h';
+            std::sscanf(keys["cam"].c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%c", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
+                        &v[6], &tail);
+            Camera cam;
+            cam.eye = {v[0], v[1], v[2]};
+            cam.forward = normalize(Vec3{v[3] - v[0], v[4] - v[1], v[5] - v[2]});
+            cam.right = normalize(cross(cam.forward, Vec3{0.0, 1.0, 0.0}));
+            cam.up = cross(cam.right, cam.forward);
+            const Real t = std::tan(0.5 * v[6] * 3.14159265358979323846 / 180.0);
+            cam.width = width;
+            cam.height = height;
+            cam.tan_half_x = tail == 'v' ? t * width / height : t;
+            cam.tan_half_y = cam.tan_half_x * height / width;
+            loaded.camera = cam;
+        }
+        scene = std::make_shared<const Scene>(std::move(loaded));
         events = events > 0 ? events : walk_cut(largest_albedo(*scene));
         steps = steps > 0 ? steps : 4 * events;
         KindChoice kind;
@@ -390,6 +410,7 @@ int main(int argc, char** argv) {
     std::vector<Real> mean, error, span, delta, sumsq, part_value, part_carried, part_rows;
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
+    long long camera_raster_points = 0;
     t0 = Clock::now();
     ReadStats stats;
     long lines = 0, repeated = 0;
@@ -409,6 +430,7 @@ int main(int argc, char** argv) {
         lines = pic.lines;
         repeated = pic.repeated_lines;
         const PencilCounts& m = pic.map_counts;
+        camera_raster_points = m.points_tested;
         std::printf("camera's map by %s on a %d x %d lattice (%d lines a pixel): points %ld; by raster: "
                     "triangles %ld (set aside %ld), points tested %ld covered %ld, face triangles %ld, "
                     "merged lines %ld; by lines: answers %ld, empty stretches %ld, cells crossed %ld\n",
@@ -537,13 +559,19 @@ int main(int argc, char** argv) {
     read_cost.pixels = static_cast<long>(width) * height;
     read_cost.seconds = read_seconds;
     const StageCost read_row_cost = read_row(read_cost);
-    long long seg_frame = 0, geo = 0, mad = 0, stored = 0;
+    long long seg_frame = 0, geo = 0, mad = 0, stored = 0, draws = 0, raster_points = camera_raster_points;
     if (solved) {
         for (const StageCost& c : frame->costs) {
             seg_frame += c.segments;
             geo += c.geometric_total();
             mad += c.multiply_adds;
             stored += c.stored_values;
+            draws += c.draws;
+            for (const NamedCount& g : c.geometric) {
+                if (g.name.find("lattice points tested") != std::string::npos) {
+                    raster_points += g.count;
+                }
+            }
         }
     }
     const long long seg_read = stats.steps + stats.bare_steps + stats.connections + stats.map_unsure;
@@ -552,7 +580,10 @@ int main(int argc, char** argv) {
     {
         std::ofstream cost_file(base + "_cost.txt");
         cost_file << "segments_frame " << seg_frame << "\nsegments_read " << seg_read << "\ngeometric " << geo
-                  << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined << "\n";
+                  << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined
+                  << "\ndraws " << draws + read_row_cost.draws << "\nraster_points " << raster_points
+                  << "\nmap_lookups " << stats.map_asked << "\npixels " << pixels << "\nframe_seconds " << frame_seconds
+                  << "\nread_seconds " << read_seconds << "\n";
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
     std::printf("picture: mean pixel %.6f -> %s.npy; (a) the reconstruction's difference: mean span %.3e (signed "
