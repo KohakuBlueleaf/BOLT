@@ -12,6 +12,7 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -76,9 +77,11 @@ namespace bolt {
             // beside its hit stays on the part it hit, so that what the lamp lays never reaches a
             // patch that no line can reach.
             std::vector<int> row_neighbours;
-            // A BOX of the medium (a pseudo patch with no fragments): its volume, and its
-            // `area` is the measure of collisions in it, 4 pi sigma_t |b| (9.5). `uniform` is
-            // the isotropic phase function (one state), else 2 K x K squares over the sphere.
+            // A BOX of the medium (a pseudo patch with no fragments): its volume, the volume of
+            // the medium's FREE SPACE in it (the lattice cell less the opaque matter of the
+            // content: light travels, and collides, nowhere else), and its `area` is the measure
+            // of collisions in it, 4 pi sigma_t |b| (9.5). `uniform` is the isotropic phase
+            // function (one state), else 2 K x K squares over the sphere.
             bool box = false;
             Real volume = 0.0;
             // A box: the points of the region's regular sample that fall in it (the lattice its
@@ -90,20 +93,56 @@ namespace bolt {
             Vec3 extent{};
         };
 
+        // What the cell's GEOMETRY alone decides, made once for the cells whose geometry is the
+        // same (docs/implementation.md 5.5, "Sharing"): the lattice planes, the fragments, the
+        // partition of the fragments into patches and into connected surfaces with its supports,
+        // the lookups by point, and the medium's boxes with their free-space volumes. A patch's
+        // material, albedo, emission, uniformity and a box's measure are the attributes each cell
+        // gives its own copy of the patches (PatchSet); nothing here reads a material but to say
+        // which pieces are one material, and which meshes are opaque matter.
+        struct PatchShape {
+            int K = 1;
+            std::vector<Plane3> planes;
+            std::vector<Fragment> fragments;
+            // The patches of the surface, then the medium's boxes (from `first_box`), with their
+            // geometric members only; and by patch the patches that share an edge with it.
+            std::vector<Patch> patches;
+            int first_box = 0;
+            std::vector<std::vector<int>> adjacent;
+            // By piece: the lattice planes that cross it; by (piece, signs against them): the
+            // fragment; by fragment: its signs (the nearest fragment of a piece holds a point whose
+            // signs no fragment has, where a sliver was left to its neighbour).
+            std::vector<std::vector<int>> crossing;
+            std::unordered_map<std::string, int> by_signs;
+            std::vector<std::vector<char>> signs;
+            std::vector<std::vector<int>> piece_fragments;
+            // By (piece, entry piece): its fragments; by entry piece: its fragments of a surface
+            // lying in a face.
+            std::unordered_map<std::string, std::vector<int>> by_entry;
+            std::unordered_map<int, std::vector<int>> by_piece;
+            // The boxes by their signs against all the planes, and in the order of the patches.
+            std::unordered_map<std::string, int> box_by_signs;
+            std::vector<std::string> box_signs;
+        };
+
         class PatchSet {
         public:
             // `pieces` the region's pieces in the cell's frame (a piece in a face has `face` and
             // `st`), `world_origin` the world point of the cell's frame, `scene` the scene they
             // belong to, `geometry` the cell's own, `entries` the assembly's, K the cell's
             // direction count.
-            // `medium`, when the region is filled by one, cuts its free space into the lattice's
-            // boxes, which follow the surface patches in the numbering.
+            // `medium`, when the region is filled by one (of extinction above 0), cuts its free
+            // space into the lattice's boxes, which follow the surface patches in the numbering.
+            // The geometry's part is shared by the sets of cells whose geometry is the same.
             PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
                      const CellGeometry& geometry, const CellEntries& entries,
                      const Medium* medium = nullptr);
 
 
-            // The medium: its extinction (0 for none) and the box that holds a point (-1: none).
+            // The medium: its extinction (0 for none) and the box that holds a point: every point
+            // of the medium's free space belongs to a box (the box of its lattice cell; where that
+            // cell holds no sample of the regular sample, the box whose cell differs from it by the
+            // fewest planes, the nearest by centroid among those); -1 only where there is no box.
             Real sigma() const { return sigma_; }
             Colour medium_albedo() const { return medium_albedo_; }
             Real medium_g() const { return medium_g_; }
@@ -130,8 +169,8 @@ namespace bolt {
             int count() const { return static_cast<int>(patches_.size()); }
             const Patch& patch(int p) const { return patches_[static_cast<std::size_t>(p)]; }
             const std::vector<Patch>& patches() const { return patches_; }
-            const std::vector<Fragment>& fragments() const { return fragments_; }
-            int planes() const { return static_cast<int>(planes_.size()); }
+            const std::vector<Fragment>& fragments() const { return shape_->fragments; }
+            int planes() const { return static_cast<int>(shape_->planes.size()); }
 
             // The states of the patch sides. A side whose response is uniform in direction has
             // ONE leaving unknown and ONE arriving state; any other has K x K of each (the
@@ -166,7 +205,9 @@ namespace bolt {
 
             // The patch a point of the piece `piece` lies on, met on `side` (+1 front, -1 back);
             // for a surface lying in a face `entry_piece` is the entry piece that holds the point.
-            // -1 when there is none (a side that is not a patch, a point no fragment holds).
+            // -1 when there is none (a side that is not a patch). A point of a piece that no
+            // fragment holds by its signs (a sliver of the piece was left to its neighbour) is held
+            // by the nearest fragment of the piece.
             int find(int piece, int side, Vec3 point, int entry_piece) const;
 
             // The patch of the front side of the surface lying in a face that holds the point
@@ -210,9 +251,11 @@ namespace bolt {
             // The slope of a uniform side's arrival (irradiance, by arriving state) along its two
             // surface axes: the least-squares slope over its neighbours of the same connected
             // surface (one-sided where they are missing; the direction no neighbour gives is 0),
-            // LIMITED per channel so that the nodal function stays non-negative on the patch's
-            // disc: the sum of |g_a| R at most the arrival itself (R the disc's radius). The
-            // entry of arriving state a and axis k is at 2 a + k.
+            // LIMITED by ONE scale for the three channels (a limiter a channel would change the
+            // colour) so that the nodal function stays non-negative on the patch itself: per
+            // channel the sum of |g_a| h_a / 2 at most the arrival (h_a the patch's width along
+            // the axis; the disc of the weights reaches farther, and a limiter by it cuts a slope
+            // across a step to nothing). The entry of arriving state a and axis k is at 2 a + k.
             void arrival_slopes(const std::vector<Colour>& arrival, std::vector<Colour>* slopes) const;
 
             // The named product `neighbours` (docs/implementation.md 5.5): by leaving unknown and
@@ -230,24 +273,13 @@ namespace bolt {
             int K_ = 1;
             Real sigma_ = 0.0, medium_g_ = 0.0;
             Colour medium_albedo_{};
-            std::unordered_map<std::string, int> box_by_signs_;
             int leaving_count_ = 0, arriving_count_ = 0;
             std::vector<int> leaving_first_, arriving_first_;
-            // By patch: the patches that share an edge with it (sorted); and the dark patches.
-            std::vector<std::vector<int>> adjacent_;
-            std::vector<char> dark_;
-            void build_support(const std::vector<char>* dark);
-            std::vector<Plane3> planes_;
-            std::vector<Fragment> fragments_;
+            // The geometry's part, shared; this set's own patches (the shape's, with the cell's
+            // attributes and its supports as fix_support left them); and the dark patches.
+            std::shared_ptr<const PatchShape> shape_;
             std::vector<Patch> patches_;
-            // By piece: the lattice planes that cross it; by (piece, signs against them): the
-            // fragment.
-            std::vector<std::vector<int>> crossing_;
-            std::unordered_map<std::string, int> by_signs_;
-            // By (piece, entry piece): its fragments.
-            std::unordered_map<std::string, std::vector<int>> by_entry_;
-            // By entry piece: its fragments of a surface lying in a face.
-            std::unordered_map<int, std::vector<int>> by_piece_;
+            std::vector<char> dark_;
             const std::vector<Piece>* pieces_ = nullptr;
             const CellGeometry* geometry_ = nullptr;
         };
