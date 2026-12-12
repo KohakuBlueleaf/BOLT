@@ -701,7 +701,10 @@ namespace bolt {
             for (std::size_t f = 0; f < c.geometry.faces.size(); ++f) {
                 const FaceGeometry& face = c.geometry.faces[f];
                 const Real height = dot(face.normal(), local_point - face.origin);
-                if (std::abs(height) > numerics().entry_settle) {
+                // `entry_settle` is relative (no parameter is a length): against the size of the
+                // coordinates the height was computed from.
+                const Real size = std::max<Real>(1.0, length(local_point - face.origin));
+                if (std::abs(height) > numerics().entry_settle * size) {
                     continue;
                 }
                 const Vec2 at = face.coords(local_point);

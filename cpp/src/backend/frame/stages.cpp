@@ -66,7 +66,7 @@ namespace bolt {
             }
             if (!side.light_maps.empty()) {
                 const PencilCounts& m = side.map_counts;
-                cost.note += text("; pencil %ld points", side.ledger.pencil_points,
+                cost.note += text("; pencil %ld points (%ld fallbacks)", side.ledger.pencil_points,
                                   side.ledger.pencil_fallbacks) +
                              text(", %ld crossings of the first segments laid", side.ledger.crossings) +
                              text(", %ld walked from the origin", side.ledger.pencil_fallbacks) +
