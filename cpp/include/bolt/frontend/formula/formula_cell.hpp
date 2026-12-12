@@ -64,12 +64,12 @@ namespace bolt {
         // for them: no line, no pencil; direct shadows at the patches' resolution) instead of by
         // their pencils.
         bool emitters_in_field = false;
-        // The first-moment correction (formulation 9.2, 5.5): the cell keeps the first moments of
-        // its tables and gives the correction as sources (named products `correction_private` and
+        // The first-moment correction (formulation 9.2, 5.5): 0 none (the first-order kind: one
+        // number an element, kept to compare), else the cell keeps the first moments of its tables
+        // and gives the correction as sources (named products `correction_private` and
         // `correction_out`) for the frame to solve again `order` times (the frame's own count, the
-        // same key of the programs); its arrival products then hold the correction. The second order
-        // is the kind: 0 is only the setting that compares a difference (one number an element).
-        int order = 2;
+        // same key of the programs); its arrival products then hold the correction.
+        int order = 0;
         // The wide density part is read and written through the bilinear tent over the squares
         // (5.5 I); false: one square a direction (the first-order read, to compare).
         bool direction_tent = true;

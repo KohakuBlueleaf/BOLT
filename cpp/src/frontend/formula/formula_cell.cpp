@@ -910,7 +910,8 @@ namespace bolt {
         // surface that emits is a uniform side (the field form holds the whole source). They are
         // carried by regular PENCILS (a source is regular pencils wherever it can declare them):
         // each emitting piece a lattice of HEMISPHERE pencils about its normal with the cosine law. The
-        // argument `emitters_in_field` asks the FIELD carrier for them instead (the cheap setting).
+        // argument `emitters_in_field` asks that their light be laid by the field form instead (the
+        // cheap setting).
         // Any other emitter is carried by its lines.
         if (emits) {
             bool all_uniform = true;
@@ -925,10 +926,8 @@ namespace bolt {
                 cell.declaration.source = SourceAsks::FIELD;
             } else if (all_uniform && counts.emitter_points >= 1) {
                 // Every emitter of the cell is a pencil's: there is no part of the source that is not a
-                // pencil (`emit_rest` empty, `rest_power` 0). The source's light is in ONE carrier (the
-                // lamp end's `source_carriers`): the rays carrier takes the pencils where the back end
-                // takes pencils, else `emit`, the whole (the base cell's lines of the same emitters),
-                // never both; the field carrier takes `express_source`'s vector and neither.
+                // pencil (`emit_rest` empty, `rest_power` 0). `emit` stays the whole of the same
+                // emitters' lines (the base cell's), for the back end that does not take pencils.
                 cell.source.emit_rest = nullptr;
                 cell.source.rest_power = Colour{};
                 for (const Piece& pc : state->pieces) {
