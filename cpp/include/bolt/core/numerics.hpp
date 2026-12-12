@@ -373,6 +373,13 @@ namespace bolt {
         // however many lines the source is given); a side is a whole number.
         Real pencil_lattice_side_min;
         Real pencil_lattice_side_max;
+        // A pencil's lattice side is doubled (up to the maximum) while the share of BOUNDARY cells
+        // among its lit cells (a lit cell with an unlit or other-surface neighbour) is above this.
+        // Scale free: the share is a ratio of cell counts, of the order of (perimeter of the
+        // edges) x (cell side) / (lit area), so 3 % bounds the cells an edge can have aliased to
+        // a few in a hundred lit cells, each wrong by at most one cell and, the lattice being
+        // offset by a key, by zero on average.
+        Real pencil_boundary_share;
         // The map's lit/shadow test: a lattice cell is lit for a point when what its line first
         // meets is not nearer than the point's own plane by more than this (relative to the
         // distance).

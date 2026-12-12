@@ -299,10 +299,10 @@ namespace bolt {
     }
 
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool lamp_end) {
+                       PencilCounts* counts, bool lamp_end, const PencilClip* clip) {
         PencilMap map = mode == PencilMode::LINES
                             ? map_by_lines(carrier, pencil, counts, lamp_end)
-                            : map_by_raster(carrier, pencil, counts, lamp_end);
+                            : map_by_raster(carrier, pencil, counts, lamp_end, clip);
         for (int c = 0; c < carrier.count(); ++c) {
             if (lamp_end ? meets_at_face(carrier.cell(c)) : holds_unlent_content(carrier.cell(c))) {
                 map.unlent_cells.push_back(c);

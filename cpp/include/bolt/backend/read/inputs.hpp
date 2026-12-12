@@ -45,9 +45,8 @@ namespace bolt {
         // The per-patch list of the pencils (7.2): the receiver's triangle is cut into split^2
         // patches, and for each patch and pencil, once, whether the pencil is wholly lit, wholly in
         // shadow or has a change across the patch; only the last is looked up for a point of it.
-        // 0: every pencil is looked up for every point (the default: the list did not pay on the
-        // scenes measured, see the hand-in).
-        int patch_split = 0;
+        // 0: every pencil is looked up for every point.
+        int patch_split = 16;
     };
 
 }  // namespace bolt

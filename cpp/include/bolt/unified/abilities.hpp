@@ -35,6 +35,12 @@ namespace bolt {
         // without asking it (the pencil's map across cells that lend); without the flag the
         // cell is a MEETING AT ITS FACE and answers the line itself.
         PASSES_UNCHANGED,
+        // Some pieces of the content are PERFECT FLAT MIRRORS (a plane, one reflected line with
+        // no spread and the weight of its reflectance): `Abilities::mirrors` lists them. A stage
+        // that carries a regular pencil of lines may then lay what the mirror reflects by the
+        // IMAGE pencil (the pencil's image across the plane is a regular pencil too) instead of
+        // by the reflected lines one by one; without the flag the cell answers every line.
+        FLAT_MIRRORS,
     };
 
     // A triangle lent for visibility, in the cell's frame.
@@ -44,6 +50,15 @@ namespace bolt {
         // looks out of).
         bool two_sided = false;
         // The cell's key of it (the key of a Visibility record).
+        std::uint64_t key = 0;
+    };
+
+    // A perfect flat mirror piece (the cell's frame): the triangle, the weight (a channel
+    // each) the reflected line carries, and the cell's key of it (the key of a Visibility
+    // record).
+    struct FlatMirror {
+        std::array<Vec3, 3> p;
+        Colour reflectance{};
         std::uint64_t key = 0;
     };
 
@@ -61,6 +76,8 @@ namespace bolt {
         std::uint32_t flags = 0;
         // LENDS_TRIANGLES: the triangles.
         std::vector<LentTriangle> triangles;
+        // FLAT_MIRRORS: the perfect flat mirror pieces.
+        std::vector<FlatMirror> mirrors;
         // ANALYTIC_SOURCE: the emitters (their number is Source::analytic_count).
         std::vector<AnalyticEmitter> emitters;
         // ANALYTIC_KERNEL: the response at an event is a Lambert law of this albedo (a

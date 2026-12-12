@@ -1,15 +1,20 @@
 #include "bolt/backend/lamp/lamp_side.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/backend/pencil/lookup.hpp"
 #include "follow.hpp"
 
 namespace bolt {
@@ -232,13 +237,229 @@ namespace bolt {
             } else if (sp.shape == SourcePencil::Shape::SPHERE) {
                 points = 4.0 * PI * r2 / scale.area;
             } else if (sp.shape == SourcePencil::Shape::HEMISPHERE) {
-                // The cube's six views hold the whole sphere; half of it is dark.
-                points = 4.0 * PI * r2 / scale.area;
+                // The hemisphere's one whole and four half faces hold the half sphere exactly.
+                points = 2.0 * PI * r2 / scale.area;
             } else {
                 points = 2.0 * PI * (1.0 - std::cos(sp.cone_angle)) * r2 / scale.area;
             }
             return std::min(std::max(points, floor_points),
                             numerics().pencil_lattice_side_max * numerics().pencil_lattice_side_max);
+        }
+
+        // The share of the lit cells of a map that are BOUNDARY cells: a lit cell (its line meets
+        // something) with a 4-neighbour of its view that is unlit or is not one continuous surface
+        // with it (surface_changes). A lattice that aliases an edge has many of them: a cell
+        // across an edge is wrong by up to one cell, so the lit fraction's error grows with the
+        // share. 0 when nothing is lit.
+        Real boundary_share(const PencilMap& map) {
+            long lit = 0, boundary = 0;
+            for (std::size_t vw = 0; vw < map.pencil.views.size(); ++vw) {
+                const PencilView& v = map.pencil.views[vw];
+                for (int j = 0; j < v.height; ++j) {
+                    for (int i = 0; i < v.width; ++i) {
+                        const PencilHit& a = map.at(vw, i, j);
+                        if (a.kind == PencilHit::Kind::NONE) {
+                            continue;
+                        }
+                        ++lit;
+                        const int ni[4] = {i - 1, i + 1, i, i}, nj[4] = {j, j, j - 1, j + 1};
+                        for (int q = 0; q < 4; ++q) {
+                            if (ni[q] < 0 || ni[q] >= v.width || nj[q] < 0 || nj[q] >= v.height) {
+                                continue;
+                            }
+                            if (surface_changes(v, a, i, j, map.at(vw, ni[q], nj[q]), ni[q], nj[q])) {
+                                ++boundary;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            return lit > 0 ? static_cast<Real>(boundary) / static_cast<Real>(lit) : Real(0.0);
+        }
+
+        // THE IMAGE PENCILS OF FLAT MIRRORS (docs/implementation.md 7.2). A pencil whose lattice
+        // meets a perfect flat mirror piece (an ability FLAT_MIRRORS piece, one reflected line with
+        // no spread and the weight of its reflectance) has, beyond the mirror, the lines of the
+        // IMAGE pencil: the pencil reflected across the plane (a point pencil's origin, a parallel
+        // pencil's direction and rectangle), carrying the reflectance times the strength, a regular
+        // lattice again. Its lines are the continuation of the original's lines through the piece:
+        // only the lattice points whose line crosses the piece's triangle at a point the original
+        // pencil sees (the original map's look-up of that point) carry light, its raster leaves
+        // out the geometry on the far side of the plane, and the original's lines that meet the
+        // piece are not followed (the image's carry them). Covered: perfect flat mirror pieces, a
+        // pencil at a time. Not covered: curved (smooth shaded) and rough mirrors (their lines are
+        // followed), the image of an image (a line of an image pencil that meets a mirror is
+        // followed), a pencil whose origin lies in the mirror's plane.
+        struct ImageSet {
+            std::vector<std::unique_ptr<PencilDescription>> descriptions;
+            std::vector<std::unique_ptr<PencilMap>> maps;
+            std::vector<int> cells;
+            // By cell, by piece key: the piece has an image pencil.
+            std::vector<std::vector<char>> imaged;
+            long pieces = 0;
+        };
+
+        bool in_triangle(Vec3 x, const std::array<Vec3, 3>& p) {
+            const Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
+            const Real s0 = dot(cross(p[1] - p[0], x - p[0]), n), s1 = dot(cross(p[2] - p[1], x - p[1]), n),
+                       s2 = dot(cross(p[0] - p[2], x - p[2]), n);
+            return s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0;
+        }
+
+        ImageSet make_images(const Carrier& carrier, const std::vector<LampPencil>& originals,
+                             const std::vector<LampSide::LightMap>& maps, PencilCounts* counts,
+                             std::uint64_t stream) {
+            ImageSet set;
+            set.imaged.resize(static_cast<std::size_t>(carrier.count()));
+            struct World {
+                int cell;
+                std::uint64_t key;
+                std::array<Vec3, 3> p;
+                Vec3 n;
+                Colour rho;
+            };
+            std::vector<World> mirrors;
+            for (int c = 0; c < carrier.count(); ++c) {
+                const UnifiedCell& cell = carrier.cell(c);
+                if (!cell.abilities.has(Ability::FLAT_MIRRORS)) {
+                    continue;
+                }
+                for (const FlatMirror& m : cell.abilities.mirrors) {
+                    World w;
+                    w.cell = c;
+                    w.key = m.key;
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        w.p[k] = cell.placement.to_world(m.p[k]);
+                    }
+                    w.n = normalize(cross(w.p[1] - w.p[0], w.p[2] - w.p[0]));
+                    w.rho = m.reflectance;
+                    mirrors.push_back(w);
+                }
+            }
+            if (mirrors.empty()) {
+                return set;
+            }
+            const std::size_t originals_count = maps.size();
+            for (std::size_t q = 0; q < originals_count; ++q) {
+                const LampPencil& lp = originals[maps[q].pencil];
+                const PencilMap& map = maps[q].map;
+                // The mirror pieces the pencil's lines meet.
+                std::set<std::pair<int, std::uint64_t>> met;
+                for (std::size_t vw = 0; vw < map.pencil.views.size(); ++vw) {
+                    for (const PencilHit& h : map.hits[vw]) {
+                        if (h.kind != PencilHit::Kind::NONE && h.cell >= 0 && h.key_known) {
+                            met.insert({h.cell, h.key});
+                        }
+                    }
+                }
+                const bool parallel = lp.pencil.shape == PencilDescription::Shape::PARALLEL;
+                for (const World& w : mirrors) {
+                    if (met.find({w.cell, w.key}) == met.end()) {
+                        continue;
+                    }
+                    // The side the pencil is on: the front normal n looks to it.
+                    Vec3 n = w.n;
+                    const Real side = parallel ? -dot(lp.pencil.axis, n) : dot(lp.pencil.origin - w.p[0], n);
+                    if (!(std::abs(side) > 1e-9 * (1.0 + length(w.p[0])))) {
+                        continue;
+                    }
+                    if (side < 0.0) {
+                        n = -1.0 * n;
+                    }
+                    const auto reflect_point = [&](Vec3 x) { return x - 2.0 * dot(x - w.p[0], n) * n; };
+                    const auto reflect_direction = [&](Vec3 d) { return d - 2.0 * dot(d, n) * n; };
+                    PencilDescription img = lp.pencil;
+                    img.origin = reflect_point(lp.pencil.origin);
+                    img.centre = reflect_point(lp.pencil.centre);
+                    img.axis = reflect_direction(lp.pencil.axis);
+                    img.strength = Colour{lp.pencil.strength.x * w.rho.x, lp.pencil.strength.y * w.rho.y,
+                                          lp.pencil.strength.z * w.rho.z};
+                    img.power = Colour{};
+                    img.border = true;
+                    const std::uint64_t id = static_cast<std::uint64_t>(originals.size() + set.maps.size());
+                    img.shift_a = 2.0 * keyed_uniform(stream, static_cast<std::uint64_t>(lp.cell), id,
+                                                      PURPOSE_PENCIL_SHIFT_A) - 1.0;
+                    img.shift_b = 2.0 * keyed_uniform(stream, static_cast<std::uint64_t>(lp.cell), id,
+                                                      PURPOSE_PENCIL_SHIFT_B) - 1.0;
+                    Pencil ip = make_pencil(img);
+                    // The points that carry light: the line crosses the piece's triangle ahead of
+                    // its start, at a point the original pencil sees.
+                    bool any = false;
+                    for (PencilView& v : ip.views) {
+                        auto keep = std::make_shared<std::vector<char>>(
+                            static_cast<std::size_t>(v.width) * static_cast<std::size_t>(v.height), 0);
+                        for (int j = 0; j < v.height; ++j) {
+                            for (int i = 0; i < v.width; ++i) {
+                                const Vec3 s = v.start(i, j), d = v.direction(i, j);
+                                const Real denominator = dot(d, n);
+                                if (!(denominator > 1e-12)) {
+                                    continue;
+                                }
+                                const Real t = dot(w.p[0] - s, n) / denominator;
+                                if (!(t > 0.0)) {
+                                    continue;
+                                }
+                                const Vec3 x = s + t * d;
+                                if (!in_triangle(x, w.p)) {
+                                    continue;
+                                }
+                                const Visible seen = visible_exact(map, carrier, x, w.cell, 0, nullptr, &w.key);
+                                if (seen.transmittance.x > 0.0 || seen.transmittance.y > 0.0 ||
+                                    seen.transmittance.z > 0.0) {
+                                    (*keep)[static_cast<std::size_t>(j) * static_cast<std::size_t>(v.width) +
+                                            static_cast<std::size_t>(i)] = 1;
+                                    any = true;
+                                }
+                            }
+                        }
+                        v.keep = keep;
+                    }
+                    if (!any) {
+                        continue;
+                    }
+                    const PencilClip clip{w.p[0], n};
+                    auto made = std::make_unique<PencilMap>(
+                        make_map(carrier, ip, PencilMode::RASTER, counts, true, &clip));
+                    // The faces the lines crossed before the plane are not the lines' (they are in
+                    // the image space): their crossings are dropped.
+                    for (std::size_t vw = 0; vw < made->pencil.views.size() && vw < made->crossing_first.size();
+                         ++vw) {
+                        const PencilView& v = made->pencil.views[vw];
+                        std::vector<int> first(made->crossing_first[vw].size(), 0);
+                        std::vector<PencilCrossing> list;
+                        const std::size_t points = static_cast<std::size_t>(v.width) * static_cast<std::size_t>(v.height);
+                        for (std::size_t point = 0; point < points; ++point) {
+                            first[point] = static_cast<int>(list.size());
+                            const int i = static_cast<int>(point % static_cast<std::size_t>(v.width)),
+                                      j = static_cast<int>(point / static_cast<std::size_t>(v.width));
+                            const Real denominator = dot(v.direction(i, j), n);
+                            const Real t = denominator > 1e-12 ? dot(w.p[0] - v.start(i, j), n) / denominator : 0.0;
+                            for (int k = made->crossing_first[vw][point]; k < made->crossing_first[vw][point + 1]; ++k) {
+                                const PencilCrossing& c = made->crossing_list[vw][static_cast<std::size_t>(k)];
+                                if (c.distance > t) {
+                                    list.push_back(c);
+                                }
+                            }
+                        }
+                        first[points] = static_cast<int>(list.size());
+                        made->crossing_first[vw] = std::move(first);
+                        made->crossing_list[vw] = std::move(list);
+                    }
+                    set.descriptions.push_back(std::make_unique<PencilDescription>(img));
+                    set.maps.push_back(std::move(made));
+                    set.cells.push_back(lp.cell);
+                    std::vector<char>& flags = set.imaged[static_cast<std::size_t>(w.cell)];
+                    if (flags.size() <= w.key) {
+                        flags.resize(static_cast<std::size_t>(w.key) + 1, 0);
+                    }
+                    if (!flags[static_cast<std::size_t>(w.key)]) {
+                        flags[static_cast<std::size_t>(w.key)] = 1;
+                        ++set.pieces;
+                    }
+                }
+            }
+            return set;
         }
 
         Real channel_mean(Colour c) {
@@ -493,24 +714,54 @@ namespace bolt {
             long points = 0;
             // The factor that makes the lattice's powers sum to the declared power.
             Colour scale{1.0, 1.0, 1.0};
+            // An image pencil's lattice (false: a pencil's own, whose lines that meet a flat mirror
+            // piece with an image are not followed).
+            bool image = false;
         };
         std::vector<Lattice> lattices;
         if (use_pencils) {
+            const PencilMode mode =
+                counts.pencil_first == PencilFirst::RASTER ? PencilMode::RASTER : PencilMode::LINES;
             for (std::size_t q = 0; q < all_pencils.size(); ++q) {
-                const LampPencil& lp = all_pencils[q];
+                LampPencil& lp = all_pencils[q];
                 if (lp.cell < 0 || lp.cell >= carrier.count() ||
                     carriers[static_cast<std::size_t>(lp.cell)] != SourceCarrier::RAYS) {
                     throw std::invalid_argument(
                         "lamp side: a pencil names a cell whose source is not in the RAYS "
                         "carrier");
                 }
-                out.light_maps.push_back({lp.cell, q,
-                                          make_map(carrier, make_pencil(lp.pencil),
-                                                   counts.pencil_first == PencilFirst::RASTER
-                                                       ? PencilMode::RASTER
-                                                       : PencilMode::LINES,
-                                                   &out.map_counts, true)});
+                // EVERY PENCIL IS OFFSET BY A KEY: its lattice is shifted along both coordinates
+                // by a fraction of half a cell keyed by (stream, cell, pencil), and has one more
+                // border row and column, so no two pencils (and no two runs of other streams) put
+                // their cells on the same places and an edge is aliased the same way by none.
+                lp.pencil.border = true;
+                lp.pencil.shift_a = 2.0 * keyed_uniform(counts.stream, static_cast<std::uint64_t>(lp.cell),
+                                                        static_cast<std::uint64_t>(q),
+                                                        PURPOSE_PENCIL_SHIFT_A) - 1.0;
+                lp.pencil.shift_b = 2.0 * keyed_uniform(counts.stream, static_cast<std::uint64_t>(lp.cell),
+                                                        static_cast<std::uint64_t>(q),
+                                                        PURPOSE_PENCIL_SHIFT_B) - 1.0;
+                PencilMap map = make_map(carrier, make_pencil(lp.pencil), mode, &out.map_counts, true);
+                // THE LATTICE'S SIDE FOLLOWS WHAT THE PENCIL SEES: from the side the rule of 6.6
+                // gives (the lower bound) the side is doubled while the share of boundary cells
+                // among the lit cells is above `pencil_boundary_share`, up to
+                // `pencil_lattice_side_max`.
+                if (mode == PencilMode::RASTER) {
+                    const int cap = static_cast<int>(numerics().pencil_lattice_side_max);
+                    while (lp.pencil.size < cap && boundary_share(map) > numerics().pencil_boundary_share) {
+                        lp.pencil.size = std::min(cap, 2 * lp.pencil.size);
+                        map = make_map(carrier, make_pencil(lp.pencil), mode, &out.map_counts, true);
+                    }
+                }
+                out.light_maps.push_back({lp.cell, q, std::move(map)});
             }
+        }
+        // The image pencils of the flat mirrors the pencils' lines meet (above): their own
+        // lattices, beside the pencils', for the lamp end's lines only (the read does not look
+        // them up).
+        ImageSet images;
+        if (use_pencils && counts.pencil_first == PencilFirst::RASTER) {
+            images = make_images(carrier, all_pencils, out.light_maps, &out.map_counts, counts.stream);
         }
         const std::vector<lamp_detail::SourcePlan> plans = lamp_detail::plan_sources(
             carrier, counts.lines, counts.direction_side, &carriers,
@@ -525,6 +776,21 @@ namespace bolt {
             l.cell = out.light_maps[q].cell;
             l.description = &all_pencils[out.light_maps[q].pencil].pencil;
             l.map = &out.light_maps[q].map;
+            l.first = total;
+            l.scale = pencil_power_scale(*l.description, l.map->pencil);
+            for (const PencilView& v : l.map->pencil.views) {
+                l.view_first.push_back(l.points);
+                l.points += static_cast<long>(v.width) * v.height;
+            }
+            total += l.points;
+            lattices.push_back(std::move(l));
+        }
+        for (std::size_t k = 0; k < images.maps.size(); ++k) {
+            Lattice l;
+            l.cell = images.cells[k];
+            l.description = images.descriptions[k].get();
+            l.map = images.maps[k].get();
+            l.image = true;
             l.first = total;
             l.scale = pencil_power_scale(*l.description, l.map->pencil);
             for (const PencilView& v : l.map->pencil.views) {
@@ -575,6 +841,14 @@ namespace bolt {
                                 continue;
                             }
                             const PencilHit& hit = l.map->at(view, i, j);
+                            if (!l.image && hit.kind != PencilHit::Kind::NONE && hit.cell >= 0 && hit.key_known &&
+                                static_cast<std::size_t>(hit.cell) < images.imaged.size() &&
+                                hit.key < images.imaged[static_cast<std::size_t>(hit.cell)].size() &&
+                                images.imaged[static_cast<std::size_t>(hit.cell)][static_cast<std::size_t>(hit.key)]) {
+                                // A flat mirror piece with an image pencil: the image's lines
+                                // carry what it reflects.
+                                continue;
+                            }
                             int hit_cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
                             if (hit_cell >= 0 &&
                                 !carrier.cell(hit_cell).geometry.has_region()) {

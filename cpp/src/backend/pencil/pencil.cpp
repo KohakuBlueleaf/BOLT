@@ -1,5 +1,6 @@
 #include "bolt/backend/pencil/pencil.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -54,20 +55,24 @@ namespace bolt {
     }
 
     Real PencilView::half_diagonal() const {
-        const Real x = length(ax) / static_cast<Real>(width);
-        const Real y = length(ay) / static_cast<Real>(height);
+        const Real x = length(ax) * half_a();
+        const Real y = length(ay) * half_b();
         return std::sqrt(x * x + y * y);
     }
 
     Real PencilView::measure(int i, int j) const {
-        const Real da = 1.0 / static_cast<Real>(width);
-        const Real db = 1.0 / static_cast<Real>(height);
+        // The cell cut to the face.
         const Real a = coord_a(i), b = coord_b(j);
-        if (kind == PencilKind::PARALLEL) {
-            return 4.0 * da * db * length(ax) * length(ay);
+        const Real a0 = std::max(a - half_a(), Real(-1.0)), a1 = std::min(a + half_a(), Real(1.0));
+        const Real b0 = std::max(b - half_b(), b_lo), b1 = std::min(b + half_b(), b_hi);
+        if (!(a1 > a0) || !(b1 > b0)) {
+            return 0.0;
         }
-        const Vec3 c00 = direction(a - da, b - db), c10 = direction(a + da, b - db);
-        const Vec3 c11 = direction(a + da, b + db), c01 = direction(a - da, b + db);
+        if (kind == PencilKind::PARALLEL) {
+            return (a1 - a0) * (b1 - b0) * length(ax) * length(ay);
+        }
+        const Vec3 c00 = direction(a0, b0), c10 = direction(a1, b0);
+        const Vec3 c11 = direction(a1, b1), c01 = direction(a0, b1);
         return triangle_solid_angle(c00, c10, c11) +
                triangle_solid_angle(c00, c11, c01);
     }
@@ -111,6 +116,27 @@ namespace bolt {
         for (int f = 0; f < 6; ++f) {
             p.views.push_back(
                 frustum(origin, forwards[f], ups[f], 1.0, 1.0, size, size));
+        }
+        return p;
+    }
+
+    Pencil hemisphere_pencil(Vec3 origin, Vec3 axis, int size) {
+        require(size >= 2, "pencil: a hemisphere's lattice is of 2 x 2 or more");
+        const int side = size + size % 2;
+        const Vec3 up = normalize(axis);
+        const Vec3 helper = std::abs(up.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+        const Vec3 e1 = normalize(cross(up, helper));
+        const Vec3 e2 = cross(up, e1);
+        Pencil p;
+        p.views.push_back(frustum(origin, up, helper, 1.0, 1.0, side, side));
+        const Vec3 sides[4] = {e1, -1.0 * e1, e2, -1.0 * e2};
+        for (const Vec3& s : sides) {
+            // Looking along a side with the axis as up: ay is minus the axis, so b in [-1, 0]
+            // runs from the cube's edge (45 degrees to the axis) up to the horizon.
+            PencilView v = frustum(origin, s, up, 1.0, 1.0, side, side / 2);
+            v.b_lo = -1.0;
+            v.b_hi = 0.0;
+            p.views.push_back(v);
         }
         return p;
     }

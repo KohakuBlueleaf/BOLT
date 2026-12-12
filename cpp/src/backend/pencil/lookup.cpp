@@ -32,7 +32,7 @@ namespace bolt {
                 *a = dot(rel, v.ax) / dot(v.ax, v.ax);
                 *b = dot(rel, v.ay) / dot(v.ay, v.ay);
             }
-            return std::abs(*a) <= 1.0 && std::abs(*b) <= 1.0;
+            return v.in_face(*a, *b);
         }
 
         int nearest(Real index, int count) {

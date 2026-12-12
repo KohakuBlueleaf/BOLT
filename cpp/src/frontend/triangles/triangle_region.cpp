@@ -282,6 +282,14 @@ namespace bolt {
             const Piece& pc = p->content.pieces()[i];
             c.abilities.triangles.push_back(
                 {pc.p, pc.two_sided, static_cast<std::uint64_t>(i)});
+            // A perfect mirror on a flat triangle (no shading normal) is a flat mirror piece: one
+            // reflected line, no spread. A smooth (curved) or rough mirror is not.
+            const Material& m = p->scene->materials[static_cast<std::size_t>(pc.material)];
+            if (m.mirror && !m.gltf && pc.triangle >= 0 &&
+                !p->scene->triangles[static_cast<std::size_t>(pc.triangle)].smooth()) {
+                c.abilities.mirrors.push_back({pc.p, m.rho, static_cast<std::uint64_t>(i)});
+                c.abilities.set(Ability::FLAT_MIRRORS);
+            }
         }
         if (!p->emitters->empty()) {
             c.abilities.set(Ability::ANALYTIC_SOURCE);

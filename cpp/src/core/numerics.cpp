@@ -136,6 +136,7 @@ namespace bolt {
             {"kept_witness_expected", &Numerics::kept_witness_expected, 20.0},
             {"pencil_lattice_side_min", &Numerics::pencil_lattice_side_min, 8.0},
             {"pencil_lattice_side_max", &Numerics::pencil_lattice_side_max, 192.0},
+            {"pencil_boundary_share", &Numerics::pencil_boundary_share, 0.03},
             {"edge_depth_tolerance", &Numerics::edge_depth_tolerance, 1e-6},
             {"edge_first_order", &Numerics::edge_first_order, 2.0},
         };

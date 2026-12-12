@@ -20,7 +20,7 @@ namespace bolt {
             Real best = std::numeric_limits<Real>::infinity();
             for (std::size_t vw = 0; vw < map.pencil.views.size(); ++vw) {
                 const PencilView& v = map.pencil.views[vw];
-                const Real step = 2.0 / static_cast<Real>(v.width);
+                const Real step = v.step_a();
                 const auto above = [&](int i, int j) { return dot(v.direction(i, j), axis) > 0.0; };
                 const auto point = [&](int i, int j, const PencilHit& h) {
                     return v.start(i, j) + h.distance * v.direction(i, j);

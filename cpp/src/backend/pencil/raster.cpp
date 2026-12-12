@@ -429,8 +429,7 @@ namespace bolt {
             const Real xx = dot(v.ax, v.ax), yy = dot(v.ay, v.ay);
             const Real round = numerics().pencil_distance_round;
             // A cell reaches half a lattice step either way along each coordinate.
-            const Real half_a = 1.0 / static_cast<Real>(v.width),
-                       half_b = 1.0 / static_cast<Real>(v.height);
+            const Real half_a = v.half_a(), half_b = v.half_b();
             long tested = 0, covered = 0;
 #pragma omp parallel for schedule(dynamic, 1) reduction(+ : tested, covered)
             for (int band = 0; band < bands; ++band) {
@@ -695,7 +694,7 @@ namespace bolt {
     }  // namespace
 
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts, bool lamp_end) {
+                            PencilCounts* counts, bool lamp_end, const PencilClip* clip) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::RASTER;
@@ -723,6 +722,16 @@ namespace bolt {
                 f.two_sided = lt.two_sided;
                 for (std::size_t k = 0; k < 3; ++k) {
                     f.w[k] = cell.placement.to_world(lt.p[k]);
+                }
+                if (clip != nullptr) {
+                    bool beyond = false;
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        beyond = beyond || dot(f.w[k] - clip->point, clip->normal) >
+                                               1e-9 * (1.0 + length(clip->point));
+                    }
+                    if (!beyond) {
+                        continue;
+                    }
                 }
                 flat.push_back(f);
             }

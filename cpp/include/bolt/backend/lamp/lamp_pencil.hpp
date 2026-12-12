@@ -51,6 +51,11 @@ namespace bolt {
         // lattice's points carry it exactly: their powers are scaled by declared / sum, so a coarse
         // lattice never mis-integrates the law.
         Colour power{};
+        // The offset of the lattice, as fractions in [-1, 1) of half a cell along each coordinate
+        // (keyed by the pencil: 0 means none), and whether the lattice has the border row and
+        // column (PencilView::border). A HEMISPHERE is one whole face and four half faces.
+        Real shift_a = 0.0, shift_b = 0.0;
+        bool border = false;
     };
 
     // The cell whose source the pencil is (its lines are drawn by that cell otherwise).

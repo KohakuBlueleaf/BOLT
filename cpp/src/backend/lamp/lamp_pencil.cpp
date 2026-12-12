@@ -9,27 +9,52 @@
 
 namespace bolt {
 
+    namespace {
+
+        // The lattices of `p` offset by the description's fractions of half a cell and given the
+        // border row and column.
+        Pencil shifted(Pencil p, const PencilDescription& d) {
+            for (PencilView& v : p.views) {
+                v.border = d.border;
+                if (d.border) {
+                    v.width += 1;
+                    v.height += 1;
+                }
+                v.shift_a = d.shift_a * v.half_a();
+                v.shift_b = d.shift_b * v.half_b();
+            }
+            return p;
+        }
+
+        Pencil unshifted_pencil(const PencilDescription& d) {
+            switch (d.shape) {
+                case PencilDescription::Shape::SPHERE:
+                    // The cube's six faces.
+                    return cube_pencil(d.origin, d.size);
+                case PencilDescription::Shape::HEMISPHERE:
+                    // One whole face of the cube about the axis and four half faces.
+                    return hemisphere_pencil(d.origin, d.axis, d.size);
+                case PencilDescription::Shape::CONE:
+                    if (!(d.cone_angle > 0.0 && d.cone_angle < 0.5 * PI)) {
+                        throw std::invalid_argument("pencil: a cone's angle is below pi / 2");
+                    }
+                    return spot_pencil(d.origin, d.axis, d.cone_angle, d.size);
+                case PencilDescription::Shape::PARALLEL:
+                    if (!(d.radius > 0.0)) {
+                        throw std::invalid_argument("pencil: a parallel pencil needs the sphere");
+                    }
+                    return directional_pencil(d.axis, d.centre, d.radius, d.size);
+            }
+            return {};
+        }
+
+    }  // namespace
+
     Pencil make_pencil(const PencilDescription& d) {
         if (d.size < 1) {
             throw std::invalid_argument("pencil: the lattice size is 1 or more");
         }
-        switch (d.shape) {
-            case PencilDescription::Shape::SPHERE:
-            case PencilDescription::Shape::HEMISPHERE:
-                // The cube's six faces; a HEMISPHERE's points below the horizon carry no light.
-                return cube_pencil(d.origin, d.size);
-            case PencilDescription::Shape::CONE:
-                if (!(d.cone_angle > 0.0 && d.cone_angle < 0.5 * PI)) {
-                    throw std::invalid_argument("pencil: a cone's angle is below pi / 2");
-                }
-                return spot_pencil(d.origin, d.axis, d.cone_angle, d.size);
-            case PencilDescription::Shape::PARALLEL:
-                if (!(d.radius > 0.0)) {
-                    throw std::invalid_argument("pencil: a parallel pencil needs the sphere");
-                }
-                return directional_pencil(d.axis, d.centre, d.radius, d.size);
-        }
-        return {};
+        return shifted(unshifted_pencil(d), d);
     }
 
     namespace {
@@ -81,12 +106,15 @@ namespace bolt {
 
     Colour pencil_point_power(const PencilDescription& d, const PencilView& view, int i,
                               int j) {
+        if (view.keep && !(*view.keep)[static_cast<std::size_t>(j) * static_cast<std::size_t>(view.width) +
+                                       static_cast<std::size_t>(i)]) {
+            return Colour{};
+        }
         if (d.shape == PencilDescription::Shape::PARALLEL) {
             // The lines of the disc of the scene's sphere carry the light: the lattice cell's
             // area inside the disc (lattice coordinates, the disc their unit disc).
             const Real a = view.coord_a(static_cast<Real>(i)), b = view.coord_b(static_cast<Real>(j));
-            const Real da = 1.0 / static_cast<Real>(view.width),
-                       db = 1.0 / static_cast<Real>(view.height);
+            const Real da = view.half_a(), db = view.half_b();
             const Real overlap = disc_overlap(a - da, a + da, b - db, b + db);
             return (length(view.ax) * length(view.ay) * overlap) * d.strength;
         }
@@ -140,8 +168,10 @@ namespace bolt {
     }
 
     int pencil_size(const SourcePencil& s, Real points) {
-        const Real views = s.shape == SourcePencil::Shape::SPHERE ||
-                                   s.shape == SourcePencil::Shape::HEMISPHERE ? 6.0 : 1.0;
+        // A sphere's cube has six whole faces, a hemisphere's one whole and four half faces (three
+        // faces' worth of lattice points).
+        const Real views = s.shape == SourcePencil::Shape::SPHERE ? 6.0
+                           : s.shape == SourcePencil::Shape::HEMISPHERE ? 3.0 : 1.0;
         const Real lit = s.shape == SourcePencil::Shape::PARALLEL ? 0.25 * PI : 1.0;
         return std::max(1, static_cast<int>(std::ceil(std::sqrt(points / (views * lit)))));
     }

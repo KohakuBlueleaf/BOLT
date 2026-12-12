@@ -9,40 +9,6 @@
 
 namespace bolt {
 
-    namespace {
-
-        // Whether the first meetings of two lattice cells of one view are NOT one continuous
-        // surface: one meets nothing and the other something; or both meet a surface and the meeting
-        // of either lies off the plane of the other's (its point and unit normal) by more than the
-        // lattice cell's own size at that distance (across the lines for a PARALLEL view, in angle for
-        // a PERSPECTIVE one); where a normal is not known, another cell met. A shadow's edge on a
-        // surface, a silhouette and a crease are such changes, whichever cell they belong to.
-        bool surface_changes(const PencilView& v, const PencilHit& a, int ax, int ay,
-                             const PencilHit& b, int bx, int by) {
-            const bool ha = a.kind != PencilHit::Kind::NONE, hb = b.kind != PencilHit::Kind::NONE;
-            if (ha != hb) {
-                return true;
-            }
-            if (!ha) {
-                return false;
-            }
-            const bool known = (a.normal.x != 0.0 || a.normal.y != 0.0 || a.normal.z != 0.0) &&
-                               (b.normal.x != 0.0 || b.normal.y != 0.0 || b.normal.z != 0.0);
-            if (!known) {
-                return a.cell != b.cell;
-            }
-            const Vec3 pa = v.start(ax, ay) + a.distance * v.direction(ax, ay);
-            const Vec3 pb = v.start(bx, by) + b.distance * v.direction(bx, by);
-            const Real across = 2.0 * length(v.ax) / static_cast<Real>(v.width);
-            const Real size = v.kind == PencilKind::PARALLEL
-                                  ? across
-                                  : across * std::max(a.distance, b.distance);
-            const Vec3 d = pb - pa;
-            return std::max(std::abs(dot(a.normal, d)), std::abs(dot(b.normal, d))) > size;
-        }
-
-    }  // namespace
-
     LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps,
                          const std::vector<char>& field_carried, bool edge, int patch_split)
         : carrier_(carrier),
@@ -316,7 +282,7 @@ namespace bolt {
                 i = static_cast<int>(std::floor(v.index_i(a) + 0.5));
                 j = static_cast<int>(std::floor(v.index_j(b) + 0.5));
                 depth = dot(xw - v.origin, v.forward);
-                cell_size = 2.0 * length(v.ax) / static_cast<Real>(v.width);
+                cell_size = v.step_a() * length(v.ax);
             } else {
                 const Vec3 d = xw - v.origin;
                 const Real f = dot(d, v.forward);
@@ -324,7 +290,7 @@ namespace bolt {
                     continue;
                 }
                 const Real a = dot(d, v.ax) / (f * dot(v.ax, v.ax)), b = dot(d, v.ay) / (f * dot(v.ay, v.ay));
-                if (std::abs(a) > 1.0 || std::abs(b) > 1.0) {
+                if (!v.in_face(a, b)) {
                     continue;
                 }
                 i = static_cast<int>(std::floor(v.index_i(a) + 0.5));
@@ -333,7 +299,7 @@ namespace bolt {
                 // The angle one lattice cell spans at the point: its tangent-plane length over
                 // 1 + the squared tangent-plane distance of the point.
                 const Real ua = a * length(v.ax), ub = b * length(v.ay);
-                cell_size = 2.0 * length(v.ax) / static_cast<Real>(v.width) / (1.0 + ua * ua + ub * ub);
+                cell_size = v.step_a() * length(v.ax) / (1.0 + ua * ua + ub * ub);
             }
             if (i >= 0 && i < v.width && j >= 0 && j < v.height) {
                 vw = k;
@@ -539,7 +505,7 @@ namespace bolt {
                         b_ = dot(dd, pv.ay) / (f * dot(pv.ay, pv.ay));
                         depth = length(dd);
                     }
-                    if (std::abs(a_) > 1.0 || std::abs(b_) > 1.0) {
+                    if (!pv.in_face(a_, b_)) {
                         continue;
                     }
                     vw = w;
@@ -596,7 +562,7 @@ namespace bolt {
                 // point's depth x width), a point's cube half of the spacing's angle at the nearest
                 // blocker seen in the change.
                 Real reach;
-                const Real cell_size = 2.0 * length(pv.ax) / static_cast<Real>(pv.width);
+                const Real cell_size = pv.step_a() * length(pv.ax);
                 if (parallel) {
                     reach = 0.5 * depth_max * sp.width / cell_size;
                 } else {

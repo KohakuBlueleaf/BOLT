@@ -46,6 +46,9 @@ namespace bolt {
         PURPOSE_LOBE = 7,
         // Which branch a smooth dielectric takes (docs/implementation.md 13.2).
         PURPOSE_BRANCH = 8,
+        // The offset of a pencil's lattice along its two coordinates (docs/implementation.md 7.2).
+        PURPOSE_PENCIL_SHIFT_A = 9,
+        PURPOSE_PENCIL_SHIFT_B = 10,
     };
 
 }  // namespace bolt

@@ -203,8 +203,24 @@ namespace bolt {
     // a MEETING AT ITS FACE (meets_at_face) is met where the line enters its region: the hit is
     // TURNED at that distance, the line is resumed there and the cell answers it itself (its
     // pass, its weight, its crossings). Both realisations do the same.
+    // `clip` (by raster only): a half space. The lent triangles that have no corner strictly
+    // on the side `normal` looks to of the plane through `point` are left out (the real
+    // geometry on the far side of a mirror, which an image pencil's lines do not meet): an IMAGE
+    // pencil's lines are meant beyond the mirror's plane.
+    struct PencilClip {
+        Vec3 point{}, normal{};
+    };
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool lamp_end = false);
+                       PencilCounts* counts, bool lamp_end = false, const PencilClip* clip = nullptr);
+
+    // Whether the first meetings of two lattice cells of one view are NOT one continuous
+    // surface: one meets nothing and the other something; or both meet a surface and the meeting
+    // of either lies off the plane of the other's (its point and unit normal) by more than the
+    // lattice cell's own size at that distance (across the lines for a PARALLEL view, in angle for
+    // a PERSPECTIVE one); where a normal is not known, another cell met. A shadow's edge on a
+    // surface, a silhouette and a crease are such changes, whichever cell they belong to.
+    bool surface_changes(const PencilView& v, const PencilHit& a, int ax, int ay, const PencilHit& b,
+                         int bx, int by);
 
     // The first meeting of one world line (start o, unit direction d) by lines: the
     // carrier's walk through the cells, from the cell `start_cell` that holds o (-1:
