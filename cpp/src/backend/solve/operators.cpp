@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <omp.h>
 #include <limits>
 #include <map>
 #include <tuple>
@@ -461,6 +462,7 @@ namespace bolt {
         ops.losses.assign(cells.size(), nullptr);
         ops.built.assign(cells.size(), nullptr);
         FieldCache cache;
+        std::vector<std::size_t> expressing;
         // The first pass: the cells `express` makes, and the builder's product of the others
         // (its blocks follow in the second pass, once the neighbours' spreads are known).
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -470,11 +472,8 @@ namespace bolt {
             }
             const CellEntries& entries = scene.cell_entries[u];
             if (cell.callbacks.express) {
-                ops.parts[u] = std::make_shared<const FieldPart>(
-                    cell.callbacks.express(entries));
-                ++ops.expressed;
-                add_made(ops.made, ops.parts[u]->made);
-                finish_cell(cell, u, entries, ops, converted, mode);
+                // Made below, all together (the cells' calls are independent).
+                expressing.push_back(u);
             } else if (cell.rays.present()) {
                 const long misses = cache.misses;
                 ops.built[u] = cache.get(cell, entries, counts);
@@ -491,6 +490,56 @@ namespace bolt {
                     "prepare_operators: " + where(u) +
                     " has a region and neither `express` nor a ray part to build its "
                     "field part from");
+            }
+        }
+        // The cells that express their part: the cells with the most in-entries one after another
+        // (what is parallel inside their calls has the threads), the others in parallel; each is
+        // finished (validated, stored, its source's field form expressed) by the thread that made
+        // its part when no map is shared between cells (the sparse mode: nothing is converted).
+        {
+            long total_in = 0;
+            for (const std::size_t u : expressing) {
+                total_in += scene.cell_entries[u].in_count();
+            }
+            const long threads = std::max(1, omp_get_max_threads());
+            std::vector<std::size_t> large, small;
+            for (const std::size_t u : expressing) {
+                (static_cast<long>(scene.cell_entries[u].in_count()) * threads > total_in ? large : small)
+                    .push_back(u);
+            }
+            const bool independent = mode.format == BlockFormat::SPARSE;
+            const auto make_one = [&](std::size_t u) {
+                ops.parts[u] = std::make_shared<const FieldPart>(
+                    cells[u].callbacks.express(scene.cell_entries[u]));
+                if (independent) {
+                    finish_cell(cells[u], u, scene.cell_entries[u], ops, converted, mode);
+                }
+            };
+            for (const std::size_t u : large) {
+                make_one(u);
+            }
+            std::exception_ptr failure;
+            const long count = static_cast<long>(small.size());
+#pragma omp parallel for schedule(dynamic, 1)
+            for (long i = 0; i < count; ++i) {
+                try {
+                    make_one(small[static_cast<std::size_t>(i)]);
+                } catch (...) {
+#pragma omp critical(bolt_prepare_failure)
+                    if (!failure) {
+                        failure = std::current_exception();
+                    }
+                }
+            }
+            if (failure) {
+                std::rethrow_exception(failure);
+            }
+            for (const std::size_t u : expressing) {
+                ++ops.expressed;
+                add_made(ops.made, ops.parts[u]->made);
+                if (!independent) {
+                    finish_cell(cells[u], u, scene.cell_entries[u], ops, converted, mode);
+                }
             }
         }
         shares_and_spreads(ops, scene, counts.share);
@@ -543,9 +592,20 @@ namespace bolt {
         std::vector<Colour> y(x.size());
         std::exception_ptr failure;
         const int cells = static_cast<int>(ops.parts.size());
+        // The cells with the most entries first, so that the threads that take the small ones
+        // last finish together (a cell's blocks cost about its entries).
+        std::vector<int> cell_order(static_cast<std::size_t>(cells));
+        for (int u = 0; u < cells; ++u) {
+            cell_order[static_cast<std::size_t>(u)] = u;
+        }
+        std::stable_sort(cell_order.begin(), cell_order.end(), [&](int a, int b) {
+            return num.in_global[static_cast<std::size_t>(a)].size() >
+                   num.in_global[static_cast<std::size_t>(b)].size();
+        });
         // A cell writes only its own out-entries and private unknowns.
 #pragma omp parallel for schedule(dynamic, 1)
-        for (int u = 0; u < cells; ++u) {
+        for (int k = 0; k < cells; ++k) {
+            const int u = cell_order[static_cast<std::size_t>(k)];
             if (!ops.parts[static_cast<std::size_t>(u)]) {
                 continue;
             }

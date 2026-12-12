@@ -74,7 +74,11 @@ namespace bolt {
     // `callbacks.express(entries)` when it is set, else the framework's builder through
     // the ray part with `counts` (through one FieldCache: equal cells are built once).
     // `express` is called EXACTLY ONCE a cell, with the cell's entries of the assembly,
-    // in the cells' order and never in parallel, before anything else uses the cell: it
+    // before anything else uses the cell. Calls for DIFFERENT cells may run at the same time
+    // (the cells with the most in-entries one after another, each by itself, so that what is
+    // parallel inside a call has the threads; the others in parallel): a call reads the shared
+    // data (the scene) and writes only its own cell's state and the part it returns, and does
+    // not depend on the order of the cells. It
     // also rebinds the cell's own state to those entries (its ray part's rows then name
     // them). So after prepare_operators every cell is bound to the assembly's entries
     // (the lamp side and the read run after it), a cell object is bound to one

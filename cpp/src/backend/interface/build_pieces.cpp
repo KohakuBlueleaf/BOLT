@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <stdexcept>
 #include <string>
 
@@ -99,12 +100,39 @@ namespace bolt::interface_build {
     void pieces(Interface& itf, const std::vector<std::vector<FaceCut>>& cuts) {
         const int R = static_cast<int>(itf.regions.size());
         // Pieces: each grid cell of each face intersected with each part's open support.
+        // The work is one (face, part): its pieces are made apart from every other's (they read the
+        // faces, the parts and the cuts and write nothing shared), in parallel, and appended in the
+        // order of the faces and parts, so that the numbering of the pieces is the serial one.
+        struct Task {
+            int c, f, pid;
+        };
+        struct Result {
+            std::vector<PositionPiece> pieces;
+            std::vector<int> cells;
+            std::vector<DroppedPiece> dropped;
+            long grid_cells = 0;
+        };
+        std::vector<Task> tasks;
         for (int c = 0; c < R; ++c) {
             for (int f = 0; f < itf.face_count(c); ++f) {
+                for (const int pid : itf.face_parts[itf.face_index(c, f)]) {
+                    tasks.push_back({c, f, pid});
+                }
+            }
+        }
+        std::vector<Result> results(tasks.size());
+        std::exception_ptr failure;
+        const long task_count = static_cast<long>(tasks.size());
+#pragma omp parallel for schedule(dynamic, 1)
+        for (long t = 0; t < task_count; ++t) {
+            try {
+                const int c = tasks[static_cast<std::size_t>(t)].c, f = tasks[static_cast<std::size_t>(t)].f,
+                          pid = tasks[static_cast<std::size_t>(t)].pid;
+                Result& res = results[static_cast<std::size_t>(t)];
                 const int fi = itf.face_index(c, f);
                 const int nu = itf.face_nu[fi], nv = itf.face_nv[fi];
                 const PlaneCoords pc = itf.plane(c, f);
-                for (const int pid : itf.face_parts[fi]) {
+                {
                     const Part& p = itf.parts[pid];
                     const ConvexSet open =
                         (p.cell_a == c && p.face_a == f)
@@ -160,7 +188,7 @@ namespace bolt::interface_build {
                             const Real y0 = static_cast<Real>(iv) / nv, y1 = static_cast<Real>(iv + 1) / nv;
                             const Real cell_st = 1.0 / static_cast<Real>(nu * nv);
                             const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
-                            itf.counts.grid_cells += 1;
+                            res.grid_cells += 1;
                             // The share and the other cell's grid cell it lies in (M3): the
                             // whole share when one grid cell of the other cell covers it, else
                             // its part in each grid cell that meets it; a contact class at a
@@ -270,14 +298,14 @@ namespace bolt::interface_build {
                                     continue;
                                 }
                                 if (a * face_scale(pc) < floor_world) {
-                                    itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
+                                    res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                     continue;
                                 }
                                 // Its polygons in the canonical form; a polygon under 1e-12
                                 // of the piece left out keeps its area in the piece's area.
                                 ConvexSet poly = canonical(part, numerics().piece_polygon_sliver * a);
                                 if (poly.empty()) {
-                                    itf.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
+                                    res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                     continue;
                                 }
                                 found.push_back({c, f, pid, iu, iv, std::move(poly),
@@ -290,14 +318,34 @@ namespace bolt::interface_build {
                                                  centroid_key(y.polygons);
                                       });
                             for (PositionPiece& piece : found) {
-                                itf.grid[fi][iu + nu * iv].push_back(
-                                    static_cast<int>(itf.pieces.size()));
-                                itf.pieces.push_back(std::move(piece));
+                                res.cells.push_back(iu + nu * iv);
+                                res.pieces.push_back(std::move(piece));
                             }
                           }
                         }
                     }
                 }
+            } catch (...) {
+#pragma omp critical(bolt_pieces_failure)
+                if (!failure) {
+                    failure = std::current_exception();
+                }
+            }
+        }
+        if (failure) {
+            std::rethrow_exception(failure);
+        }
+        for (long t = 0; t < task_count; ++t) {
+            Result& res = results[static_cast<std::size_t>(t)];
+            const int fi = itf.face_index(tasks[static_cast<std::size_t>(t)].c,
+                                          tasks[static_cast<std::size_t>(t)].f);
+            itf.counts.grid_cells += res.grid_cells;
+            for (const DroppedPiece& d : res.dropped) {
+                itf.dropped.push_back(d);
+            }
+            for (std::size_t i = 0; i < res.pieces.size(); ++i) {
+                itf.grid[fi][res.cells[i]].push_back(static_cast<int>(itf.pieces.size()));
+                itf.pieces.push_back(std::move(res.pieces[i]));
             }
         }
     }

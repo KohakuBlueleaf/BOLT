@@ -38,10 +38,13 @@ namespace bolt {
                 }
                 const Real* row = &a[static_cast<std::size_t>(k) * n];
                 const Real inv = 1.0 / row[k];
-                // In parallel only where a step's update is large enough to pay for the
-                // threads (about a million multiply-adds).
+                // In parallel where a step's update is large enough to pay for a team of threads
+                // (a quarter of a million multiply-adds: a team costs tens of microseconds to a
+                // millisecond when the host is busy, and a factorisation makes one for each of its
+                // n steps): the steps below it are a small part of the factorisation (n_c^3 / 3 in
+                // all).
                 const long work = static_cast<long>(n - k) * static_cast<long>(n - k);
-#pragma omp parallel for schedule(static) if (work > 1000000)
+#pragma omp parallel for schedule(static) if (work > 250000)
                 for (int i = k + 1; i < n; ++i) {
                     Real* r = &a[static_cast<std::size_t>(i) * n];
                     const Real l = r[k] * inv;

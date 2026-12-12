@@ -13,6 +13,6 @@ namespace bolt {
     // The map by the rasterisation of the lent triangles, the cells that do not lend
     // answered by lines and merged (raster.cpp).
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts, bool lamp_end);
+                            PencilCounts* counts, bool lamp_end, bool lookup);
 
 }  // namespace bolt

@@ -154,7 +154,12 @@ namespace bolt {
         }
         // The in-entries by the hand-over and the table.
         const Transport t = make_transport(scene);
-        for (std::size_t i = 0; i < nE; ++i) {
+        // Each in-entry reads the out-entries' values made above and writes its own: in parallel
+        // (the counts are summed after).
+        long transport_values = 0, laid_unplaced = 0;
+#pragma omp parallel for schedule(static) reduction(+ : transport_values, laid_unplaced) if (nE > 100000)
+        for (long ii = 0; ii < static_cast<long>(nE); ++ii) {
+            const std::size_t i = static_cast<std::size_t>(ii);
             if (scene.faces.entry_side(static_cast<int>(i)) != SIDE_IN) {
                 continue;
             }
@@ -166,14 +171,14 @@ namespace bolt {
                 placed += t.H.vals[static_cast<std::size_t>(k)] *
                           scene.measure(static_cast<int>(o)) / m;
             }
-            rep.transport_values += 2L * (t.H.start[i + 1] - t.H.start[i]);
+            transport_values += 2L * (t.H.start[i + 1] - t.H.start[i]);
             const Real rest = std::max(Real(0), Real(1) - placed);
             const Colour laid = f.in_field[i] - f.xu[i];
             Colour rest_light{};
             if (rest > 0.0) {
                 rest_light = (Real(1) / (rest * m)) * laid;
             } else if (laid.x != 0.0 || laid.y != 0.0 || laid.z != 0.0) {
-                ++rep.laid_unplaced;
+                ++laid_unplaced;
             }
             Colour pos{}, dir = rest * absolute(rest_light - mean);
             for (int k = t.H.start[i]; k < t.H.start[i + 1]; ++k) {
@@ -186,6 +191,8 @@ namespace bolt {
             f.d_pos[i] = pos;
             f.d_dir[i] = dir;
         }
+        rep.transport_values += transport_values;
+        rep.laid_unplaced += laid_unplaced;
     }
 
 }  // namespace bolt

@@ -56,6 +56,8 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
+#include <omp.h>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -615,10 +617,12 @@ int main(int argc, char** argv) {
     }
     fc.storage.tolerance = keys.count("tol") ? static_cast<Real>(std::atof(keys["tol"].c_str())) : Real(0);
     fc.on_begin = [t_frame = Clock::now()](const std::string& stage) {
-        std::printf("stage begins: %s (%.1f s into the frame)\n", stage.c_str(), seconds_since(t_frame));
+        std::printf("stage begins: %s (%.1f s into the frame, process cpu %.1f s)\n", stage.c_str(), seconds_since(t_frame),
+                    static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
         std::fflush(stdout);
     };
     FrameResult frame = run_frame(std::move(cells), fc, standard_stages(lamp));
+    std::printf("frame ends: process cpu %.1f s\n", static_cast<double>(std::clock()) / CLOCKS_PER_SEC);
     print_cost_table(stdout, frame);
     {
         // The formula kind's own ledger (the cost table's builder row has its lines, segments and
@@ -741,8 +745,11 @@ int main(int argc, char** argv) {
     tc.fine = &ops.fine;
     tc.lamp_share = frame.products.get<LampShares>(product::LAMP_SHARES);
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
-    std::printf("tally: %d batches x %ld particles, %.1f s\n", batches, particles,
-                seconds_since(t0));
+    const Real tally_seconds = seconds_since(t0);
+    std::printf("tally: %d batches x %ld particles, %.1f s; %ld segments (answers of the cells), %.3f M segments a second a thread (%d threads at most work: a batch is followed by one thread)\n",
+                batches, particles, tally_seconds, tally.ledger.steps,
+                tally.ledger.steps / std::max<Real>(1e-9, tally_seconds) / std::min(batches, omp_get_max_threads()) / 1e6,
+                std::min(batches, omp_get_max_threads()));
     const Real power = mean3(lamp_ledger.emitted);
     const Real hit_scale = static_cast<Real>(batches) * static_cast<Real>(particles) /
                            std::max<Real>(1e-300, power);
