@@ -81,6 +81,10 @@ namespace bolt {
             // the isotropic phase function (one state), else 2 K x K squares over the sphere.
             bool box = false;
             Real volume = 0.0;
+            // A box: the points of the region's regular sample that fall in it (the lattice its
+            // volume and centroid were counted on), in the order of the sample's sweep: the places
+            // of the lines its leaving states start (formula_leaving.hpp).
+            std::vector<Vec3> samples;
         };
 
         class PatchSet {

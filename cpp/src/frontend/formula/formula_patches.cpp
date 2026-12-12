@@ -511,6 +511,7 @@ namespace bolt {
                     box.area = 4.0 * PI * sigma_ * box.volume;
                     box.rho = medium->albedo;
                     box.centroid = (1.0 / static_cast<Real>(acc.count)) * acc.sum;
+                    box.samples = acc.points;
                     Real far = 0.0;
                     for (const Vec3& x : acc.points) {
                         far = std::max(far, length(x - box.centroid));

@@ -12,6 +12,7 @@
 
 #include "formula_correction.hpp"
 #include "formula_law.hpp"
+#include "formula_leaving.hpp"
 #include "formula_operator.hpp"
 #include "formula_patches.hpp"
 #include "formula_phase.hpp"
@@ -716,6 +717,51 @@ namespace bolt {
             LineDraw d = base.line(h, wide_ids[static_cast<std::size_t>(t)], {x - t, u.y});
             d.weight = (h.carried * static_cast<Real>(nd)) * d.weight;
             return d;
+        };
+
+        // FIELD IN, RAYS OUT: the i-th of n leaving lines of a private unknown (the cell's patches'
+        // leaving states, a medium box's): lines of the state's own measure, the lattice of its
+        // support and its law (formula_leaving.hpp), each with the weight 1 / n (the weights add to
+        // what one unit of the state sends out, 1 a channel), and the handle with which `answer`
+        // treats a LEAVE line from that place: for a patch the cell's own event at the place (a
+        // probe from its side meets the piece there), for a box the collision there.
+        cell.rays.leaving = [state, base](const Unknown& unknown, int i, int n, Vec2 u) {
+            LeavingDraw out;
+            if (!state->patches || unknown.set.kind != SetKind::PRIVATE || unknown.set.index != 0 ||
+                unknown.index < 0 || unknown.index >= state->patches->leaving_count() || n < 1) {
+                return out;
+            }
+            const detail::LeavingPlace place =
+                detail::leaving_place(*state->patches, state->pieces, unknown.index, i, n, u);
+            out.origin = place.origin;
+            out.direction = place.direction;
+            if (!(place.weight > 0.0)) {
+                return out;
+            }
+            if (place.box) {
+                out.handle = collision_handle(place.origin, place.direction);
+                out.weight = Colour{place.weight, place.weight, place.weight};
+                return out;
+            }
+            struct Discard : Receiver {
+                void add(const Unknown&, Colour) override {}
+            } discard;
+            Line probe;
+            probe.start = Line::Start::INSIDE;
+            probe.carries = Line::Carries::LIGHT;
+            probe.origin = place.origin + place.reach * place.normal;
+            probe.direction = -1.0 * place.normal;
+            probe.weight = {1.0, 1.0, 1.0};
+            const Answer met = base.answer(probe, discard);
+            // A hole of a partly covered surface, or a piece the probe does not meet at the place:
+            // no line from it.
+            if (met.kind != Answer::Kind::EVENT || static_cast<int>(met.visibility.key) != place.piece ||
+                std::abs(met.distance - place.reach) > 1e-3 * place.reach) {
+                return out;
+            }
+            out.handle = met.handle;
+            out.weight = Colour{place.weight, place.weight, place.weight};
+            return out;
         };
 
         if (medium != nullptr) {
