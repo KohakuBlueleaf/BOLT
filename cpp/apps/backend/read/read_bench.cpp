@@ -54,6 +54,9 @@ namespace {
         long long lookups_space = 0, lookups_pixel = 0;
         long long lines_space = 0, lines_pixel = 0;
         double seconds = 0.0;
+        // The forms' counts a pixel: the gather's (nodes cut, undecided, sub-lines sent, finer look-ups) and the
+        // direct term's (bins summed, cut, undecided, lines sent).
+        double gather_form[4] = {0.0, 0.0, 0.0, 0.0}, direct_form[4] = {0.0, 0.0, 0.0, 0.0};
     };
 
     // The look-ups of a read's stats, as the cost table books them (a field read of an in-entry, a table or a row,
@@ -150,6 +153,16 @@ namespace {
         m.lookups_pixel = lookups_of(cost.stats);
         m.lines_space = lines_of(cost.built);
         m.lines_pixel = static_cast<long long>(pic.lines) + lines_of(cost.stats);
+        const double pixels = static_cast<double>(cost.pixels);
+        m.gather_form[0] = cost.stats.gather_cut / pixels;
+        m.gather_form[1] = cost.stats.gather_undecided / pixels;
+        m.gather_form[2] = cost.stats.gather_sub_lines / pixels;
+        m.gather_form[3] = cost.stats.gather_fine_lookups / pixels;
+        const DirectCounts d = reader.direct_counts();
+        m.direct_form[0] = d.summed / pixels;
+        m.direct_form[1] = d.cut / pixels;
+        m.direct_form[2] = d.undecided / pixels;
+        m.direct_form[3] = d.lines / pixels;
         return m;
     }
 
@@ -323,18 +336,20 @@ int main(int argc, char** argv) {
                 ref.segments_pixel);
 
     char head[512];
-    std::snprintf(head, sizeof head, "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s", "no",
+    std::snprintf(head, sizeof head, "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s  %s", "no",
                   "mean-ratio", "rms", "rms-low4", "worst-low4", "segments SP", "segments PX", "raster SP",
-                  "raster PX", "look-ups SP", "look-ups PX", "lines SP", "lines PX", "read s", "setting");
+                  "raster PX", "look-ups SP", "look-ups PX", "lines SP", "lines PX", "read s",
+                  "gather cut/undec/sub-lines/fine a px; direct summed/cut/undec/lines a px", "setting");
     std::vector<std::string> table;
     table.push_back(head);
     const auto row = [&](const char* number, const Errors& e, const Made& m, const std::string& text) {
         char line[768];
         std::snprintf(line, sizeof line,
-                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %9.2f  %s",
+                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %9.2f  %.2f/%.2f/%.2f/%.2f; %.2f/%.2f/%.2f/%.2f  %s",
                       number, e.mean_ratio, e.rms, e.rms_low, e.worst_low, m.segments_space, m.segments_pixel,
                       m.raster_space, m.raster_pixel, m.lookups_space, m.lookups_pixel, m.lines_space, m.lines_pixel,
-                      m.seconds, text.c_str());
+                      m.seconds, m.gather_form[0], m.gather_form[1], m.gather_form[2], m.gather_form[3],
+                      m.direct_form[0], m.direct_form[1], m.direct_form[2], m.direct_form[3], text.c_str());
         table.push_back(line);
     };
     Errors zero;

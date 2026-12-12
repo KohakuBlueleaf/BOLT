@@ -57,22 +57,36 @@ namespace bolt::setup {
 
     inline std::string text_of(long v) { return std::to_string(v); }
 
+    inline std::string text_of_real(Real v) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof buffer, "%g", static_cast<double>(v));
+        return buffer;
+    }
+
     // `lookup_read`: the default of push depends on the read (1 with read=lookup, 0 with read=lines).
     inline std::vector<KeyInfo> key_table(bool lookup_read) {
         const FieldBuildCounts build{};
         const KindChoice kind{};
         const FrameCounts frame{};
         const EmitterPointCounts emitter{};
+        // The read's own defaults are those of ReadOptions (reader.hpp), stated once.
+        const ReadOptions reader{};
         return {
             {"out", 'w', BOLT_OUT_DIR, "where the files go"},
             {"tag", 'w', "", "added to the file names"},
             {"read", 'w', "lookup", "lookup | lines: the read"},
             {"arrival", 'w', "map", "map | connect: how a pushed event takes the sources (read=lookup)"},
-            {"push", 'i', lookup_read ? "1" : "0",
+            {"push", 'i', lookup_read ? text_of(reader.push) : "0",
              "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
             {"gather", 'w', "raster",
              "raster | lines: how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference)"},
-            {"gk", 'i', "4", "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
+            {"gform", 'w', "point",
+             "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0)"},
+            {"gdetect", 'w', "map", "map | value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum)"},
+            {"gm", 'i', text_of(reader.gather_m), "the form lines: gm x gm regular lines inside a cut node"},
+            {"dform", 'w', "ramp", "point | ramp | share | march | lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup)"},
+            {"dm", 'i', text_of(DirectOptions{}.lines), "the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms)"},
+            {"gk", 'i', text_of(reader.gather_k), "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
             {"nodes", 'i', "0",
              "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels"},
@@ -85,9 +99,9 @@ namespace bolt::setup {
             {"cammap", 'w', "raster", "raster | lines: the realisation of the camera's map (read=lookup)"},
             {"arrangement", 'i', "0", "1: SCENE is a hand-written arrangement (room_product, room_field_only, ...)"},
             {"compare", 'i', "0", "1: also the camera's map by lines and the identity against it (read=lookup)"},
-            {"e", 'r', "0.02", "the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells)"},
-            {"g", 'i', "4", "the lines read's lattice at an event"},
-            {"gd", 'i', "4", "the lattice of points a source"},
+            {"e", 'r', text_of_real(reader.e), "the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells)"},
+            {"g", 'i', text_of(reader.g), "the lines read's lattice at an event"},
+            {"gd", 'i', text_of(reader.g_direct), "the lattice of points a source"},
             {"samples", 'i', "16", "samples a pixel (read=lines)"},
             {"kind", 'w', "formula", "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
             {"share", 'w', "needed", "needed | field | rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells)"},
@@ -162,7 +176,7 @@ namespace bolt::setup {
     }
 
     // The keys that have no effect with read=lines, and the one with read=lookup.
-    inline const char* const DEAD_WITH_LINES[] = {"push", "arrival", "recon", "lat", "reps", "cammap", "compare", "gather", "gk", "gr", "nodes"};
+    inline const char* const DEAD_WITH_LINES[] = {"push", "arrival", "recon", "lat", "reps", "cammap", "compare", "gather", "gform", "gdetect", "gm", "dform", "dm", "gk", "gr", "nodes"};
     inline const char* const DEAD_WITH_LOOKUP[] = {"samples"};
 
     inline Scene load_scene(const std::string& name, int width, int height) {
@@ -274,6 +288,17 @@ namespace bolt::setup {
             (share != "rays" && share != "field" && share != "needed")) {
             std::fprintf(err, "read is lookup or lines; arrival map or connect; cammap "
                               "raster or lines; share needed, field or rays\n");
+            return false;
+        }
+        if ((rk.word("gform") != "point" && rk.word("gform") != "share" && rk.word("gform") != "levels" &&
+             rk.word("gform") != "lines") ||
+            (rk.word("gdetect") != "map" && rk.word("gdetect") != "value") || rk.key("gm") < 1) {
+            std::fprintf(err, "gform is point, share, levels or lines; gdetect map or value; gm 1 or more\n");
+            return false;
+        }
+        DirectForm dform_checked;
+        if (!direct_form_from_name(rk.word("dform"), &dform_checked) || rk.key("dm") < 1) {
+            std::fprintf(err, "dform is point, ramp, share, march or lines; dm 1 or more\n");
             return false;
         }
         if (rk.word("sources") != "split" && rk.word("sources") != "rays") {
@@ -558,6 +583,15 @@ namespace bolt::setup {
         options.push = static_cast<int>(rk.key("push"));
         options.gather = rk.word("gather") == "raster" ? GatherMode::RASTER : GatherMode::LINES;
         options.gather_k = static_cast<int>(rk.key("gk"));
+        const std::string gform = rk.word("gform");
+        options.gather_form = gform == "share"    ? GatherForm::SHARE
+                              : gform == "levels" ? GatherForm::LEVELS
+                              : gform == "lines"  ? GatherForm::LINES
+                                                  : GatherForm::POINT;
+        options.gather_detect = rk.word("gdetect") == "value" ? GatherDetect::VALUE : GatherDetect::MAP;
+        options.gather_m = static_cast<int>(rk.key("gm"));
+        direct_form_from_name(rk.word("dform"), &options.direct.form);
+        options.direct.lines = static_cast<int>(rk.key("dm"));
         options.gather_cells = static_cast<int>(rk.key("gr"));
         options.nodes = static_cast<int>(rk.key("nodes"));
         options.max_events = rf.events;

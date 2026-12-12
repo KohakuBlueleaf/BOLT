@@ -258,9 +258,21 @@ int main(int argc, char** argv) {
                 stats.arrival_map, stats.map_asked, stats.map_seen, stats.map_hidden, stats.map_unsure,
                 stats.arrival_connect, stats.connections, stats.blocked);
     std::printf("  not read, counted: rows of segments read %ld, row items with no product %ld, faces no out-entry "
-                "holds %ld, fragments with no event at their surface %ld; lines ended on a cell with no ray part %ld\n",
+                "holds %ld, fragments with no event at their surface %ld; lines ended on a cell with no ray part %ld; "
+                "medium boxes: made %ld (SPACE), stored values read %ld (PIXEL), node lines of boxes on a marked fragment %ld\n",
                 stats.segment_rows, stats.row_item_missing, stats.face_unheld,
-                reader.gather_stats().gather_missed, stats.field_only_ends);
+                reader.gather_stats().gather_missed, stats.field_only_ends, reader.gather_stats().box_made,
+                stats.box_reads, reader.gather_stats().box_marked);
+    {
+        // The area lamps' direct term, by the form asked (dform): a pixel's bins summed, cut by the form's own
+        // geometry, undecided (taken by lines) and the lines sent.
+        const DirectCounts d = reader.direct_counts();
+        std::printf("  direct term of the area lamps (dform=%s): a pixel: bins summed %.2f, cut %.2f, undecided %.2f, "
+                    "lines sent %.2f\n",
+                    word("dform").c_str(), static_cast<double>(d.summed) / pixels,
+                    static_cast<double>(d.cut) / pixels, static_cast<double>(d.undecided) / pixels,
+                    static_cast<double>(d.lines) / pixels);
+    }
     if (stats.patch_lit + stats.patch_shadow + stats.patch_mixed > 0) {
         std::printf("  per-patch list: (event, pencil) pairs answered by it: wholly lit %ld, wholly in shadow %ld; "
                     "looked up (a change across the patch or no list) %ld; the lists' own probes %ld look-ups\n",
@@ -363,6 +375,14 @@ int main(int argc, char** argv) {
                   << "\ngather_marked " << reader.gather_stats().gather_marked
                   << "\ngather_events " << stats.gather_events << "\ngather_lookups " << stats.gather_lookups
                   << "\ngather_fallback_lines " << stats.gather_fallback_lines
+                  << "\nbox_made " << reader.gather_stats().box_made << "\nbox_reads " << stats.box_reads
+                  << "\nbox_marked " << reader.gather_stats().box_marked
+                  << "\ngather_cut " << stats.gather_cut << "\ngather_undecided " << stats.gather_undecided
+                  << "\ngather_sub_lines " << stats.gather_sub_lines
+                  << "\ngather_fine_lookups " << stats.gather_fine_lookups
+                  << "\ndirect_summed " << reader.direct_counts().summed << "\ndirect_cut " << reader.direct_counts().cut
+                  << "\ndirect_undecided " << reader.direct_counts().undecided
+                  << "\ndirect_lines " << reader.direct_counts().lines
                   << "\ngather_unknown " << stats.gather_unknown
                   << "\ngather_nodes_made " << stats.gather_nodes_made
                   << "\ngather_node_lookups " << stats.gather_node_lookups
@@ -380,7 +400,8 @@ int main(int argc, char** argv) {
         std::printf("gather: SPACE: lattice of %zu directions, rasters %lld cells (%d a side), %lld fragments, "
                     "%lld fragment answers (%lld marked, not terminals); PIXEL: %.1f events gathered, %.1f look-ups, "
                     "%.2f fall-back lines a pixel; %lld events whose cell could not say its density; NODES: SPACE %lld "
-                    "made (%lld look-ups) on %zu patches, PIXEL %.2f interpolations a pixel, %lld events with no nodes\n",
+                    "made (%lld look-ups) on %zu patches, PIXEL %.2f interpolations a pixel, %lld events with no nodes; "
+                    "FORM: %.2f nodes cut, %.2f undecided, %.2f sub-lines, %.2f finer look-ups a pixel\n",
                     reader.gather_nodes(), static_cast<long long>(gs.gather_raster_cells), reader.gather_cells(),
                     static_cast<long long>(gs.gather_fragments), static_cast<long long>(gs.gather_answers),
                     static_cast<long long>(gs.gather_marked), static_cast<double>(stats.gather_events) / pixels,
@@ -390,7 +411,10 @@ int main(int argc, char** argv) {
                     static_cast<long long>(stats.gather_nodes_made),
                     static_cast<long long>(stats.gather_node_lookups), reader.patch_count(),
                     static_cast<double>(stats.gather_node_events) / pixels,
-                    static_cast<long long>(stats.gather_node_misses));
+                    static_cast<long long>(stats.gather_node_misses),
+                    static_cast<double>(stats.gather_cut) / pixels, static_cast<double>(stats.gather_undecided) / pixels,
+                    static_cast<double>(stats.gather_sub_lines) / pixels,
+                    static_cast<double>(stats.gather_fine_lookups) / pixels);
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
     std::printf("picture: mean pixel %.6f -> %s.npy; (a) the reconstruction's difference: mean span %.3e (signed "
