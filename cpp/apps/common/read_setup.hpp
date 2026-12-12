@@ -186,7 +186,7 @@ namespace bolt::setup {
             {"lu", 'i', text_of(kind.lattice.l_u), "the formula kind's law's lattice"},
             {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
             {"breport", 'i', "0", "1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part)"},
-            {"bsweeps", 'i', "1024", "the most sweeps of the formula kind's balance of its tables"},
+            {"bsweeps", 'i', text_of(kind.lattice.balance_sweeps), "the most sweeps of the formula kind's balance of its tables"},
             {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
             {"handon", 'w', "none",

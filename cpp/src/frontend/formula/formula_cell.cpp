@@ -364,13 +364,14 @@ namespace bolt {
                     std::fprintf(stderr,
                                  "formula tables of cell '%s' (%d in-entries, %d states): sweeps %d, stop %d, residual %.3e -> %.3e; "
                                  "support components %ld (%ld kept the raw table, %ld proven unequal%s%s); quadrature loss / sum e "
-                                 "%.3e (worst element %.3e)\n%s",
+                                 "%.3e (worst element %.3e); material columns cut %ld (worst %.4f)\n%s",
                                  name.c_str(), entries->in_count(), set->leaving_count(), tau.balance_sweeps, tau.balance_stop,
                                  double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                                  tau.balance_components_raw, tau.balance_components_unequal, tau.balance_note.empty() ? "" : ": ",
                                  tau.balance_note.c_str(),
                                  tau.quad_measure > 0.0 ? double(tau.quad_loss / tau.quad_measure) : 0.0,
-                                 double(tau.quad_loss_worst), tau.report.c_str());
+                                 double(tau.quad_loss_worst), tau.material_columns_cut, double(tau.material_cut_worst),
+                                 tau.report.c_str());
                 }
                 if (counts.order > 0) {
                     correction = std::make_shared<const detail::Correction>(tau, *set, *entries, lines.geometry);
@@ -415,6 +416,9 @@ namespace bolt {
                 l.balance_sweeps = std::max(l.balance_sweeps, tau.balance_sweeps);
                 l.balance_weighted = std::max<double>(l.balance_weighted, tau.balance_residual_weighted);
                 l.balance_before = std::max<double>(l.balance_before, tau.balance_residual_before);
+                l.material_columns_cut += tau.material_columns_cut;
+                l.material_cut_worst = std::max<double>(l.material_cut_worst, tau.material_cut_worst);
+                l.material_loss += tau.material_loss;
                 l.quad_loss += tau.quad_loss;
                 l.quad_measure += tau.quad_measure;
                 l.quad_loss_worst = std::max<double>(l.quad_loss_worst, tau.quad_loss_worst);

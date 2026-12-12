@@ -11,6 +11,7 @@
 #include <omp.h>
 #include <unordered_map>
 
+#include "bolt/frontend/formula/formula_constants.hpp"
 #include "formula_geometry.hpp"
 #include "formula_law.hpp"
 #include "formula_phase.hpp"
@@ -32,22 +33,12 @@ namespace bolt {
             // would decide). Regular, not random: the same for every cell.
             constexpr Vec2 POSITION_SHIFT{0.6180339887498949, 0.4142135623730951};
             constexpr Vec2 DIRECTION_SHIFT{0.4142135623730951, 0.6180339887498949};
-            // The balance of the tables is done when every row sum is within this of its exact
-            // measure; or when a sweep moves no factor by more than the solve's own stop
-            // (numerics().solve_stop), the residual then being the answer; or when the residual's own
-            // decrease says so (gaining less than BALANCE_GAIN while the sweeps double: flat; not below
-            // where it began: no solution): no count of sweeps ends them. The cells
-            // that ended each way are in the ledger and printed with the balance.
-            constexpr Real BALANCE_TOLERANCE = 1e-12;
-            // The first checkpoint of the balance's sweeps (then every doubling of them).
-            constexpr int BALANCE_FIRST_CHECK = 16;
-            // What the balance is worth: the raw rows are off their targets by the lattice's count
-            // error, of order 1 (relative); the sweeps are continued while doubling them gains more
-            // than this in the residual. A scaling whose support has no total support converges only
-            // sub-geometrically (the residual like 1/k while the factors grow without bound: the
-            // residual halves per doubling of the sweeps, at a cost that doubles), and one at a gauge
-            // does not change at all: both end here, with the residual reported.
-            constexpr Real BALANCE_GAIN = 1e-4;
+            // The balance's numbers (the sweeps' stops and the tests' tolerance) are in
+            // formula_constants.hpp, one sentence each.
+            using formula_constants::BALANCE_FIRST_CHECK;
+            using formula_constants::BALANCE_GAIN;
+            using formula_constants::BALANCE_TOLERANCE;
+            using formula_constants::TEST_ULPS_PER_TERM;
 
             struct Position2 {
                 Vec2 st;
@@ -746,17 +737,82 @@ namespace bolt {
                 }
             };
 
-            // The walk along one line of weight w from the state `previous` at the point q in the
+            // THE TWO-ENDED QUADRATURE. Every element has lines of its own: an in-entry's regular
+            // lattice, and every state with a surface of its own (not a box, not a surface lying in a
+            // face: the entries' lines are those) `l_p^2` points of its support, picked by the area
+            // (the fragment the point (j + 1/2) / l_p^2 of the cumulative area falls in, its
+            // centroid), l_d x l_d directions in each square of the state. A family has a DENSITY, its
+            // lines a unit of measure e_x: q_x = n_x / e_x. A segment (a gap between two elements)
+            // that a line of the family O has found may be found by the lines of the families of its
+            // two ends as well (the reverse line), and by O's own: the balance heuristic gives a
+            // sample the weight 1 / (the sum of the densities of the families that can produce the
+            // segment), so that a gap met by one line of a large family, whose end is a tiny state of
+            // its own density n / e (large), weighs at most e / n, never the large family's weight.
+            std::vector<Real> family(static_cast<std::size_t>(nin + nL), 0.0);
+            std::vector<int> own_points(static_cast<std::size_t>(nL), 0);
+            const int own_count = std::max(1, l_p * l_p);
+            for (int i = 0; i < nin; ++i) {
+                const EntryRef ref = entries.in_ref[static_cast<std::size_t>(i)];
+                family[static_cast<std::size_t>(i)] =
+                    static_cast<Real>(piece_lattice[static_cast<std::size_t>(ref.piece)].size()) * l_d * l_d /
+                    entries.in_measure[static_cast<std::size_t>(i)];
+            }
+            for (int a = 0; a < nA; ++a) {
+                const int patch_index = patches.patch_of_arriving(a);
+                const Patch& P = patches.patch(patch_index);
+                if (P.box || P.face >= 0) {
+                    continue;
+                }
+                Real area = 0.0;
+                for (const int fi : P.fragments) {
+                    const Fragment& fr = patches.fragments()[static_cast<std::size_t>(fi)];
+                    area += fr.entry_piece < 0 && fr.area > 0.0 ? fr.area : Real(0.0);
+                }
+                const int l = patches.leaving_of(a);
+                if (!(area > 0.0) || !(patches.state_measure(l) > 0.0)) {
+                    continue;
+                }
+                own_points[static_cast<std::size_t>(l)] = own_count;
+                family[static_cast<std::size_t>(nin + l)] =
+                    static_cast<Real>(own_count) * (P.uniform ? K * K : 1) * l_d * l_d / patches.state_measure(l);
+            }
+            const auto family_of = [&](const End& e) -> Real {
+                switch (e.kind) {
+                    case Kind::IN:
+                        return family[static_cast<std::size_t>(e.index)];
+                    case Kind::LEAVE:
+                        return family[static_cast<std::size_t>(nin + e.index)];
+                    case Kind::ARRIVE:
+                        return family[static_cast<std::size_t>(nin + patches.leaving_of(e.index))];
+                    case Kind::OUT:
+                        return family[static_cast<std::size_t>(reverse_in(e.index))];
+                    default:
+                        return 0.0;
+                }
+            };
+
+            // The walk along one line of the family of `previous` (nominal weight `nominal`, the
+            // inverse of the family's density there) from the state `previous` at the point q in the
             // direction d (the crossings of the content in order, `start_patch` the patch the line
-            // starts on when it starts in a face's surface), booking its gaps; an in-entry's line
-            // carries `entering_line` (the law's question at the entry), a state's does not.
-            const auto walk = [&](Collector& c, End previous, Vec3 q, Vec3 d, Real w,
+            // starts on when it starts in a face's surface), booking its gaps, each with its own
+            // weight (above); an in-entry's line carries `entering_line` (the law's question at the
+            // entry), a state's does not.
+            const auto walk = [&](Collector& c, End previous, Vec3 q, Vec3 d, Real nominal,
                                   const std::vector<Crossing>& crossings, int start_patch,
                                   const Line* entering_line, bool leaves, const RayExit& exit,
                                   int previous_piece, int previous_side, int previous_patch) {
                 // The walk along the line: `previous` is the state that begins the
                 // next gap (the far side of the last crossing; the entry at first).
                 Vec3 previous_point = q;
+                const Real q_origin = 1.0 / nominal;
+                bool previous_is_origin = true;
+                Real w = nominal;
+                // The weight of a gap from x to y: one over the densities of the families that can
+                // find it (the line's own, the family at the gap's start when it is not the line's
+                // origin, the family at its end).
+                const auto gap_weight = [&](const End& x, const End& y) {
+                    return 1.0 / (q_origin + (previous_is_origin ? Real(0.0) : family_of(x)) + family_of(y));
+                };
                 int depth = 0;
                 std::map<int, int> inside;
                 // The closed solids that transmit (glass): `solid` counts those the line is inside, the
@@ -819,6 +875,7 @@ namespace bolt {
                     }
                     const bool matter = met.mesh >= 0 && opaque.at(met.mesh) != 0;
                     if (depth == 0) {
+                        w = gap_weight(previous, near_end);
                         const Real gap_length = length(point - previous_point);
                         std::vector<PatchSet::BoxPiece> crossed;
                         const bool in_solid = solid > 0;
@@ -877,6 +934,7 @@ namespace bolt {
                         solid += n - before;
                     }
                     previous = far_end;
+                    previous_is_origin = false;
                     previous_point = point;
                     previous_piece = cr.piece;
                     previous_side = far_side;
@@ -908,6 +966,7 @@ namespace bolt {
                             c.unplaced += 1;
                         }
                     }
+                    w = gap_weight(previous, end);
                     const Real gap_length = length(exit.point - previous_point);
                     std::vector<PatchSet::BoxPiece> crossed;
                     const bool in_solid = solid > 0;
@@ -929,6 +988,7 @@ namespace bolt {
                 } else if (depth == 0) {
                     // A line that meets no face (a convex region has none but by rounding): what
                     // is left of its weight travels to nothing, the sink.
+                    w = gap_weight(previous, End{Kind::SINK, 0});
                     c.open_ends += 1;
                     c.open_weight += w;
                     add_gap(c, previous, End{Kind::SINK, 0}, w,
@@ -938,7 +998,7 @@ namespace bolt {
                     // cell): the rest of its weight lies in the matter, which is no state; the gaps
                     // before it were booked as they were met, and the weight of this end is named.
                     c.matter_ends += 1;
-                    c.matter_weight += w;
+                    c.matter_weight += nominal;
                 }
             };
 
@@ -991,18 +1051,16 @@ namespace bolt {
                 }
             }
 
-            // The states no line reaches. A patch that the lattice's lines of the in-entries pass
-            // between (a sliver at a facet's corner, a piece of a curved surface smaller than the
-            // lines' spacing) has no arrival: no row to balance and no light, a dark spot. The tables
-            // are symmetric (a segment counts for both its ends), so such a state makes lines of its
-            // OWN, from the centroid of each fragment of its patch, l_d x l_d directions in each square
-            // of the state (a uniform side's state holds all K x K), with the state's exact measure
-            // shared over them: the
-            // segments they make are booked as any other (the balance then scales the row to the
-            // measure). A side of squares takes the lines of the square that is unreached, in
-            // the directions that leave the fragment's own plane; a surface lying in a face keeps
-            // the in-entries' lines.
-            std::vector<int> unreached;
+            // THE STATES' OWN LINES (the two-ended quadrature above). Every state with a surface of its
+            // own makes `own_count` points of its support (the fragment the point (j + 1/2) / own_count
+            // of the area falls in, at its centroid), `l_d x l_d` directions in each square of the
+            // state (a uniform side's state holds all `K x K`; a side of squares' state its own
+            // square), the state's exact measure shared over the lines, booked as any other segment
+            // with its gaps' weights. A direction below the plane of the fragment the line starts on
+            // is a direction the surface does not hold: its share of the measure is the SINK's, so that
+            // the lines of a state sum to its measure. A surface lying in a face keeps the entries'
+            // lines (it leaves at once through its face). The states no entry line reached are counted.
+            std::vector<char> reached_by_entries(static_cast<std::size_t>(nA), 0);
             {
                 std::vector<Real> reached(static_cast<std::size_t>(nA), 0.0);
                 for (const Collector& c : collectors) {
@@ -1011,30 +1069,58 @@ namespace bolt {
                     }
                 }
                 for (int a = 0; a < nA; ++a) {
+                    reached_by_entries[static_cast<std::size_t>(a)] = reached[static_cast<std::size_t>(a)] > 0.0 ? 1 : 0;
                     const Patch& P = patches.patch(patches.patch_of_arriving(a));
                     if (!(reached[static_cast<std::size_t>(a)] > 0.0) && !P.box && P.face < 0) {
-                        unreached.push_back(a);
+                        tau.unreached_states += 1;
                     }
                 }
             }
-            tau.unreached_states = static_cast<long>(unreached.size());
 #pragma omp parallel for schedule(dynamic, 4)
-            for (long u = 0; u < static_cast<long>(unreached.size()); ++u) {
+            for (long a = 0; a < static_cast<long>(nA); ++a) {
                 Collector& c = collectors[static_cast<std::size_t>(omp_get_thread_num())];
-                const int a = unreached[static_cast<std::size_t>(u)];
-                const int patch_index = patches.patch_of_arriving(a);
+                const int patch_index = patches.patch_of_arriving(static_cast<int>(a));
                 const Patch& P = patches.patch(patch_index);
-                const int l = patches.leaving_of(a);
+                const int l = patches.leaving_of(static_cast<int>(a));
+                if (own_points[static_cast<std::size_t>(l)] == 0) {
+                    continue;
+                }
                 const Real measure = patches.state_measure(l);
                 const int squares = P.uniform ? K * K : 1;
-                const int own_square = a - patches.arriving_first(patch_index);
+                const int own_square = static_cast<int>(a) - patches.arriving_first(patch_index);
                 std::vector<std::pair<Real, int>> hits;
                 std::vector<Crossing> crossings;
+                Real area = 0.0;
                 for (const int fi : P.fragments) {
                     const Fragment& fr = patches.fragments()[static_cast<std::size_t>(fi)];
-                    if (fr.entry_piece >= 0 || !(fr.area > 0.0)) {
+                    area += fr.entry_piece < 0 && fr.area > 0.0 ? fr.area : Real(0.0);
+                }
+                const int points = own_points[static_cast<std::size_t>(l)];
+                Real before = 0.0;
+                std::size_t next = 0;
+                const Fragment* last = nullptr;
+                for (int j = 0; j < points; ++j) {
+                    // The fragment the point's place on the cumulative area falls in.
+                    const Real target = (static_cast<Real>(j) + 0.5) / static_cast<Real>(points) * area;
+                    const Fragment* chosen = nullptr;
+                    for (; next < P.fragments.size(); ++next) {
+                        const Fragment& fr = patches.fragments()[static_cast<std::size_t>(P.fragments[next])];
+                        if (fr.entry_piece >= 0 || !(fr.area > 0.0)) {
+                            continue;
+                        }
+                        chosen = last = &fr;
+                        if (before + fr.area >= target) {
+                            break;
+                        }
+                        before += fr.area;
+                    }
+                    if (chosen == nullptr) {
+                        chosen = last;  // rounding at the end of the area
+                    }
+                    if (chosen == nullptr) {
                         continue;
                     }
+                    const Fragment& fr = *chosen;
                     const Piece& source_piece = pieces[static_cast<std::size_t>(fr.piece)];
                     const Frame side_frame = P.side > 0 ? source_piece.frame
                                                         : Frame{source_piece.frame.t1, -1.0 * source_piece.frame.t2,
@@ -1048,12 +1134,9 @@ namespace bolt {
                                 const Vec2 sq{(iu + (aa + DIRECTION_SHIFT.x) / l_d) / K,
                                               (iv + (b + DIRECTION_SHIFT.y) / l_d) / K};
                                 const Vec3 d = face_square_direction(P.uniform ? side_frame : P.frame, sq, true);
-                                const Real w = measure / static_cast<Real>(squares) * (fr.area / P.area) /
+                                const Real w = measure / static_cast<Real>(squares) / static_cast<Real>(points) /
                                                (static_cast<Real>(l_d) * l_d);
                                 if (!(dot(d, side_frame.m) > 0.0)) {
-                                    // Below the fragment's own plane: its share of the state's
-                                    // measure is the sink's (a direction the surface does not hold),
-                                    // so that the lines of the state sum to its measure.
                                     c.sinks.push_back({source_of(End{Kind::LEAVE, l}), w,
                                                        leave_moment(l, q, d, w)});
                                     c.below_weight += w;
@@ -1066,12 +1149,12 @@ namespace bolt {
                                                          : std::numeric_limits<Real>::infinity();
                                 tree.all_hits(q, d, tmax, &hits);
                                 crossings.clear();
-                                for (const auto& [t, j] : hits) {
+                                for (const auto& [t, j2] : hits) {
                                     if (t <= SELF_HIT) {
                                         continue;  // the surface the line starts on
                                     }
                                     crossings.push_back(
-                                        {t, j, dot(d, pieces[static_cast<std::size_t>(j)].frame.m) < 0.0});
+                                        {t, j2, dot(d, pieces[static_cast<std::size_t>(j2)].frame.m) < 0.0});
                                 }
                                 walk(c, End{Kind::LEAVE, l}, q, d, w, crossings, -1, nullptr, leaves,
                                      exit, fr.piece, P.side, patch_index);
@@ -1321,18 +1404,24 @@ namespace bolt {
             tau.balance_components = component_count;
             // The rows at the candidate and its residual; the loss of each component.
             Real worst = 0.0;
+            // (the rows of different elements are independent: the pass is parallel)
             const auto rows_pass = [&](const std::vector<Real>& lj, const std::vector<Real>& ls) {
-                worst = 0.0;
+                Real top = 0.0;
+                long not_a_number = 0;
+#pragma omp parallel for schedule(static) reduction(max : top) reduction(+ : not_a_number)
                 for (int s = 0; s < nodes; ++s) {
                     if (!active[static_cast<std::size_t>(s)]) {
                         continue;
                     }
                     log_r[static_cast<std::size_t>(s)] = log_row(lj, ls, s);
                     const Real d = std::abs(std::expm1(log_r[static_cast<std::size_t>(s)] - log_e[static_cast<std::size_t>(s)]));
-                    if (!(d <= worst)) {
-                        worst = d;  // also a d that is not a number
+                    if (!std::isfinite(d)) {
+                        ++not_a_number;
+                    } else {
+                        top = std::max(top, d);
                     }
                 }
+                worst = not_a_number > 0 ? std::numeric_limits<Real>::quiet_NaN() : top;
             };
             const auto loss_pass = [&](const std::vector<Real>& lj, std::vector<Real>* by_component) {
                 by_component->assign(static_cast<std::size_t>(component_count), 0.0);
@@ -1388,24 +1477,27 @@ namespace bolt {
                 bool kept_last = true;
                 while (sweeps < limit && worst > BALANCE_TOLERANCE) {
                     Real moved = 0.0;
-                    bool bad = false;
+                    long not_a_number = 0;
+#pragma omp parallel for schedule(static) reduction(max : moved) reduction(+ : not_a_number)
                     for (int s = 0; s < nodes; ++s) {
                         u[static_cast<std::size_t>(s)] = 0.0;
                         if (active[static_cast<std::size_t>(s)]) {
                             const Real v = Real(0.5) * (log_e[static_cast<std::size_t>(s)] - log_r[static_cast<std::size_t>(s)]);
                             if (!std::isfinite(v)) {
-                                bad = true;
-                                break;
+                                ++not_a_number;
+                            } else {
+                                u[static_cast<std::size_t>(s)] = v;
+                                moved = std::max(moved, std::abs(std::expm1(v)));
                             }
-                            u[static_cast<std::size_t>(s)] = v;
-                            moved = std::max(moved, std::abs(std::expm1(v)));
                         }
                     }
+                    const bool bad = not_a_number > 0;
                     if (bad) {
                         tau.balance_stop = 3;
                         tau.balance_note = tau.balance_note.empty() ? "a row left the finite range after " + std::to_string(sweeps) + " sweeps" : tau.balance_note;
                         break;
                     }
+#pragma omp parallel for schedule(static)
                     for (int s = 0; s < nodes; ++s) {
                         log_s[static_cast<std::size_t>(s)] += u[static_cast<std::size_t>(s)];
                         for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
@@ -1667,6 +1759,43 @@ namespace bolt {
                     tau.matrix_x[static_cast<std::size_t>(a)].push_back({l, (1.0 / w) * v});
                 }
             }
+            // THE MATERIAL'S COLUMNS ARE PASSIVE. B's column of an arriving state is the mean over its
+            // arrivals (weighted by the lines' weights) of what the law's lattice of l_u x l_u draws
+            // finds the response to carry away: the integral of the density f cos over the leaving
+            // squares, a QUADRATURE of the lobe. The material's true albedo is at most 1 per channel
+            // (and approaches 1 at grazing arrivals, where the Fresnel part meets the diffuse part), but
+            // the estimate of a lobe from a finite lattice is not bounded by the integral it estimates:
+            // a column can pass 1 by the lattice's error (the draws that fall on the lobe's peak count
+            // more than their share). Nothing in the tables (reciprocal sub-measures: transfers, sink
+            // and loss sum to 1) can cause it. The column is therefore handed out like the tables: the
+            // part of a channel's column above 1 is refused, in proportion over its entries, and booked
+            // as the material's quadrature loss (`material_loss`, in the arrivals' weight; counted and
+            // its worst column named), never moved to another entry. A column at most 1 is untouched.
+            for (int which = 0; which < 2; ++which) {
+                auto& matrix = which == 0 ? tau.matrix_x : tau.matrix_z;
+                const std::vector<Real>& weight = which == 0 ? arrived_x : arrived_z;
+                for (int a = 0; a < nA; ++a) {
+                    auto& column = matrix[static_cast<std::size_t>(a)];
+                    Colour sum{};
+                    for (const auto& [l, b] : column) {
+                        sum = sum + b;
+                    }
+                    const Real top = std::max({sum.x, sum.y, sum.z});
+                    if (!(top > 1.0)) {
+                        continue;
+                    }
+                    const Colour keep{sum.x > 1.0 ? Real(1.0) / sum.x : Real(1.0), sum.y > 1.0 ? Real(1.0) / sum.y : Real(1.0),
+                                      sum.z > 1.0 ? Real(1.0) / sum.z : Real(1.0)};
+                    for (auto& [l, b] : column) {
+                        b = Colour{b.x * keep.x, b.y * keep.y, b.z * keep.z};
+                    }
+                    tau.material_columns_cut += 1;
+                    tau.material_cut_worst = std::max<Real>(tau.material_cut_worst, top);
+                    tau.material_loss += weight[static_cast<std::size_t>(a)] *
+                                         ((sum.x - std::min<Real>(sum.x, 1.0)) + (sum.y - std::min<Real>(sum.y, 1.0)) +
+                                          (sum.z - std::min<Real>(sum.z, 1.0))) / 3.0;
+                }
+            }
             // THE KIND'S OWN HARD TESTS of what it hands out (the first fault is named; the cell
             // throws with its name). Tolerances are the rounding of the sums only: eight units of the
             // last place of the type for each term added.
@@ -1702,7 +1831,7 @@ namespace bolt {
                         sum += v;
                         furnace[static_cast<std::size_t>(graph.to[static_cast<std::size_t>(first) + k])] += e * v;
                     }
-                    const Real tol = 8.0 * static_cast<Real>(col.arrive_tau.size() + col.out_tau.size() + 2) * eps;
+                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive_tau.size() + col.out_tau.size() + 2) * eps;
                     if (!(std::abs(sum - 1.0) <= tol)) {
                         fail("the transfers, the sink and the loss of " + where(s) + " sum to " + std::to_string(sum) + ", not 1");
                     }
@@ -1730,7 +1859,7 @@ namespace bolt {
                         const std::size_t kb = static_cast<std::size_t>(back - graph.start[static_cast<std::size_t>(t)]);
                         const Real vb = kb < other.arrive_tau.size() ? other.arrive_tau[kb] : other.out_tau[kb - other.arrive_tau.size()];
                         const Real x = e * v, y = exact[static_cast<std::size_t>(t)] * vb;
-                        if (!(std::abs(x - y) <= 8.0 * eps * (x + y))) {
+                        if (!(std::abs(x - y) <= TEST_ULPS_PER_TERM * eps * (x + y))) {
                             fail("the pair " + where(s) + " and " + where(t) + " is not reciprocal in the measure: " +
                                  std::to_string(x) + " against " + std::to_string(y));
                         }
@@ -1743,7 +1872,7 @@ namespace bolt {
                     }
                     const Column& col = column_of(s);
                     const Real f = furnace[static_cast<std::size_t>(s)] / e;
-                    const Real tol = 8.0 * static_cast<Real>(graph.start[static_cast<std::size_t>(s) + 1] - graph.start[static_cast<std::size_t>(s)] + 2) * eps;
+                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(graph.start[static_cast<std::size_t>(s) + 1] - graph.start[static_cast<std::size_t>(s)] + 2) * eps;
                     if (!(f >= 0.0 && f <= 1.0 + tol)) {
                         fail("the geometric furnace of " + where(s) + " is " + std::to_string(f) + ", outside [0, 1]");
                     } else if (!(std::abs(f - (1.0 - col.sink - col.loss)) <= 4.0 * tol)) {
@@ -1765,7 +1894,7 @@ namespace bolt {
                             }
                             column = column + b;
                         }
-                        const Real tol = 8.0 * static_cast<Real>(matrix[static_cast<std::size_t>(a)].size() + 2) * eps;
+                        const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(matrix[static_cast<std::size_t>(a)].size() + 2) * eps;
                         for (int q = 0; q < 3; ++q) {
                             if (!(channel(column, q) <= 1.0 + tol)) {
                                 fail(std::string("the column of B_") + (which == 0 ? "x" : "z") + " of arriving state " +
@@ -1787,7 +1916,7 @@ namespace bolt {
                             sent = sent + col.arrive_tau[k] * b;
                         }
                     }
-                    const Real tol = 8.0 * static_cast<Real>(col.arrive.size() + col.out.size() + 2) * eps;
+                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive.size() + col.out.size() + 2) * eps;
                     for (int q = 0; q < 3; ++q) {
                         if (!(channel(sent, q) <= 1.0 + tol)) {
                             fail("what " + where(s) + " sends (exits and B S) is " + std::to_string(channel(sent, q)) +

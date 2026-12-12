@@ -36,6 +36,8 @@
 // closed form, the passage as the branch); only an emitting medium is refused.
 #pragma once
 
+#include "bolt/frontend/formula/formula_constants.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -95,10 +97,9 @@ namespace bolt {
         // two directions' gap and the refused part.
         bool report = false;
         // The most sweeps of the balance of the tables (the program's key `bsweeps`): the damped
-        // symmetric scaling of the edge weights, stopped earlier by the residual's decrease. 1024 is
-        // the lead's number; it controls the estimate's accuracy and no legality (to the count the
-        // cell hands out a valid table).
-        int balance_sweeps = 1024;
+        // symmetric scaling of the edge weights, stopped earlier by the residual's decrease
+        // (formula_constants.hpp says what the default is).
+        int balance_sweeps = formula_constants::BALANCE_SWEEPS_DEFAULT;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a
@@ -164,6 +165,10 @@ namespace bolt {
         // support graph (those that kept the raw table, those proven to have no exact scaling).
         double quad_loss = 0.0, quad_measure = 0.0, quad_loss_worst = 0.0;
         long balance_components = 0, balance_components_raw = 0, balance_components_unequal = 0;
+        // The material's columns of B that were cut to 1 (the lattice's estimate of a lobe passed
+        // it), the worst column's sum and the refused arrival weight.
+        long material_columns_cut = 0;
+        double material_cut_worst = 0.0, material_loss = 0.0;
         // The fragments of a surface lying in a face that were dropped for being a sliver of the
         // piece's area (rounding of the clip, no measure to carry: no state is made of them).
         long dropped_slivers = 0;

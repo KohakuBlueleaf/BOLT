@@ -122,6 +122,11 @@ namespace bolt {
             std::string report;
             // The first fault of the kind's own hard tests of the tables (empty when it has none).
             std::string table_fault;
+            // The material's columns that passed 1 in a channel (the lattice's estimate of a lobe is
+            // not bounded by its integral) and were handed out passive; the worst column's sum and the
+            // refused weight (the arrivals' weight times the part above 1).
+            long material_columns_cut = 0;
+            Real material_cut_worst = 0.0, material_loss = 0.0;
             // The components of the support graph the balance declared (no solution) and the elements
             // in them: they keep the tables as the lines made them.
             // The components of the support graph, those that kept the raw table as their candidate
