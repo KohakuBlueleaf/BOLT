@@ -228,12 +228,24 @@ namespace bolt {
             return coverage(law, alpha);
         }
 
+        namespace {
+            // The chain lives in bits 40 to 62 of word 0 (the top bit tells a medium's handle).
+            constexpr int CHAIN_SHIFT = 40;
+            constexpr std::uint64_t CHAIN_MASK = (std::uint64_t(1) << 23) - 1;
+        }  // namespace
+
+        int chain_of(const Handle& handle) {
+            return static_cast<int>((handle.word[0] >> CHAIN_SHIFT) & CHAIN_MASK);
+        }
+
         Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along,
-                            bool radiance, Real inside_length) {
+                            bool radiance, Real inside_length, int chain) {
             const Vec2 b = barycentric(pc.p, point);
             Handle h;
             h.word[0] = static_cast<std::uint64_t>(static_cast<std::uint32_t>(piece)) |
-                        (back ? (std::uint64_t(1) << 32) : 0);
+                        (back ? (std::uint64_t(1) << 32) : 0) |
+                        ((static_cast<std::uint64_t>(std::max(chain, 0)) & CHAIN_MASK)
+                         << CHAIN_SHIFT);
             const std::uint64_t arrival =
                 (quantise(dot(along, pc.frame.t1)) << 32) | quantise(dot(along, pc.frame.t2));
             if (!pc.two_sided) {

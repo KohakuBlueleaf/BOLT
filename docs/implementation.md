@@ -2987,9 +2987,9 @@ The sections above are built; what is left is by reason, each a refusal by name 
   (`TriangleCell`: Lambert and mirror surfaces only, kept beside the unified kind as the contract's
   first form).
 - The cut of a chain of events inside a glass body has no weight to derive it from: a reflection
-  beyond the critical angle carries 1, so the cut by the largest weight a branch carries (13.2) is
-  that of the body's tint, a count of events that a line trapped between the flat faces of a body
-  uses whole.
+  beyond the critical angle carries 1. A line trapped in glass ends by a named work budget and its
+  weight is booked as unresolved (13.2); a cell's proof that a closed class cannot reach its exit,
+  or a periodic sum over it, is not built.
 - A cutting of found scenes is not part of the algorithm (1.2): a scene comes with its regions.
 - Stored sides inside a cell and their look-up, instances sharing one operator beyond what the
   builder's cache shares by the equal numbers of the cell in its own frame: each would enter as one
@@ -3367,6 +3367,16 @@ the glass to the emitter, and counts whole (an emitter met after a sharp surface
 whole): the bright spot below a glass ball under a lamp is such a caustic, noisy by its
 nature. The truth of the family `L S+ D` (the light tracer of the caustic) follows the same
 branches.
+
+**The budget of a trapped line.** Total internal reflection carries weight exactly 1, so no
+albedo bound ends a line trapped between the flat faces of a body, and none is invented: no
+absorption is added to make it converge. The chain inside a body ends after a work budget, the
+numerics' `glass_chain_budget` (a number of consecutive events of a transmitting body's surfaces in
+one cell; a work budget, not a physical bound): the cell answers ENDED with `Answer::unresolved`, the
+weight the line still carries. A stage books it in its own ledger entry `unresolved` (flux: not
+absorbed, not cut, not lost) and counts the lines ended so; the reads count them too. A picture
+or a table that has unresolved lines says how many, and the flux they hold bounds what they could
+add.
 
 **Cases settled.** (1) A body whose faces are flat traps the line that enters it near the
 silhouette (it meets the faces inside past the critical angle, again and again): a smooth ball

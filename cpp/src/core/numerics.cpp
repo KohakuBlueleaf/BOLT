@@ -25,6 +25,7 @@ namespace bolt {
             {"builder_cut_weight", &Numerics::builder_cut_weight, 1e-4},
             {"sharp_chain_cut_weight", &Numerics::sharp_chain_cut_weight, 1e-9},
             {"rough_alpha_min", &Numerics::rough_alpha_min, 1e-4},
+            {"glass_chain_budget", &Numerics::glass_chain_budget, 256.0},
             {"shading_bend_cosine", &Numerics::shading_bend_cosine, 1e-2},
             {"shading_raise_height", &Numerics::shading_raise_height, 1e-2},
             {"shading_raise_fraction", &Numerics::shading_raise_fraction, 0.9},

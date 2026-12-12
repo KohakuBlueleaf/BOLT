@@ -13,6 +13,7 @@
 #include "region_medium.hpp"
 #include "surface_event.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
@@ -293,10 +294,29 @@ namespace bolt {
             }
             const Piece& pc = content.pieces()[static_cast<std::size_t>(m.piece)];
             const Material& mat = scene->materials[static_cast<std::size_t>(pc.material)];
+            // The chain of a line inside a transmitting body: the consecutive events of such
+            // surfaces since the line left the last event of another kind (it counts across the
+            // events of this cell only; a pass out of the cell starts it again). A line that has
+            // had the budget of them is ended, its weight booked as unresolved (a work budget:
+            // total internal reflection has weight 1, nothing bounds it, nothing is absorbed).
+            const bool in_body = transmits(surface_kind(mat));
+            int chain = 0;
+            if (in_body) {
+                const int before = line.start == Line::Start::LEAVE && !is_scatter(line.handle)
+                                       ? chain_of(line.handle)
+                                       : 0;
+                if (before >= static_cast<int>(numerics().glass_chain_budget)) {
+                    a.kind = Answer::Kind::ENDED;
+                    a.distance = m.distance;
+                    a.unresolved = line.weight;
+                    return a;
+                }
+                chain = before + 1;
+            }
             a.kind = Answer::Kind::EVENT;
             a.point = m.point;
             a.handle = pack_surface(pc, m.piece, m.back, m.point, line.direction,
-                                    line.carries == Line::Carries::RADIANCE, m.distance);
+                                    line.carries == Line::Carries::RADIANCE, m.distance, chain);
             a.lines = event_lines(mat);
             if (mat.emitted.x > 0.0 || mat.emitted.y > 0.0 || mat.emitted.z > 0.0) {
                 a.value = surface_cover(*scene, content.pieces()[static_cast<std::size_t>(m.piece)],

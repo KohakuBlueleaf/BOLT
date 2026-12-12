@@ -31,6 +31,12 @@ namespace bolt {
         // The glTF model's GGX alpha is at least this (a narrower lobe is not
         // represented; a mirror is the sharp law).
         Real rough_alpha_min;
+        // A WORK BUDGET, not a physical bound: a line inside a transmitting body is ended by
+        // its cell after this many consecutive events of the body's surfaces (a whole number).
+        // Total internal reflection carries weight exactly 1, so no albedo bound ends a line
+        // trapped between flat faces and none is invented (no absorption is added); what the
+        // line still carries is booked as `unresolved` and the line is counted (13.2).
+        Real glass_chain_budget;
         // Shading normals (13.4): a viewer below the shading normal's horizon is put this
         // cosine above it by the bend (the viewer's cosine with the bent normal).
         Real shading_bend_cosine;

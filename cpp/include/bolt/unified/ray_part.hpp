@@ -168,6 +168,13 @@ namespace bolt {
         Real cosine = 0.0;
         Real density = 0.0;
 
+        // ENDED by a WORK BUDGET (not by an absorbing surface): the weight the line still
+        // carried when the cell stopped it, a channel each (the answer's own end: all of the
+        // weight that arrived). Zero for every other end. A stage books it in its own ledger entry
+        // `unresolved` (flux: neither absorbed nor lost) and counts the line (a line ended by the
+        // budget); a stage that does not know the entry takes it as absorbed.
+        Colour unresolved{};
+
         // FINE CONTENT (any kind of answer; 0 and false for every cell with none): the line's path
         // up to this answer was decided by content finer than any entry of the cell, a surface
         // that has both outcomes inside one entry's piece (an alpha-tested surface: the line went
