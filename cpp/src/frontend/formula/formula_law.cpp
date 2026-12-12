@@ -42,7 +42,11 @@ namespace bolt {
             struct LobeAccount {
                 bool known = false;
                 Colour budget{}, loss{}, excess{}, shortfall{}, dropped{}, raw_mean{}, stored{};
+                Colour reference{};
+                bool has_reference = false;
             };
+
+            thread_local int fine_points = 0;
 
             std::vector<Colour> stored_weights(const std::vector<LineDraw>& draws, const LobeBudgetFn* lobe,
                                                const Handle& handle, int line, int lattice, Vec2 shift,
@@ -59,7 +63,13 @@ namespace bolt {
                     }
                     // The budget and the raw weights of the whole lattice in one call: the budget depends
                     // on the material and the arrival only.
-                    known = (*lobe)(handle, line, numbers, &budget, &raw) && raw.size() == count;
+                    Colour reference{};
+                    known = (*lobe)(handle, line, numbers, &budget, &raw, fine_points > 0 ? &reference : nullptr, fine_points) &&
+                            raw.size() == count;
+                    if (known && fine_points > 0 && reference.x >= 0.0 && reference.y >= 0.0 && reference.z >= 0.0) {
+                        account->reference = reference;
+                        account->has_reference = true;
+                    }
                     if (known) {
                         for (std::size_t k = 0; k < count; ++k) {
                             total = total + raw[k];
@@ -166,6 +176,10 @@ namespace bolt {
             return {(a + shift.x) / lattice, (b + shift.y) / lattice};
         }
 
+        void set_fine_reference(int points) {
+            fine_points = points;
+        }
+
         Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
                          long* drawn, std::uint32_t narrow, const LobeBudgetFn* lobe) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
@@ -249,7 +263,8 @@ namespace bolt {
                     r.excess = r.excess + account.excess;
                     r.shortfall = r.shortfall + account.shortfall;
                     r.dropped = r.dropped + account.dropped;
-                    r.lobes.push_back({i, account.budget, account.raw_mean, account.stored, account.dropped, account.loss});
+                    r.lobes.push_back({i, account.budget, account.raw_mean, account.stored, account.dropped, account.loss,
+                                       account.reference, account.has_reference});
                 } else {
                     r.all_known = false;
                 }

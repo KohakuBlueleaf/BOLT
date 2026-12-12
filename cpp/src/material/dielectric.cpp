@@ -1,7 +1,12 @@
 #include "bolt/material/dielectric.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <tuple>
 
 #include "bolt/material/ggx.hpp"
 
@@ -126,6 +131,76 @@ namespace bolt {
             out.weight = c * r.f;
         }
         return out;
+    }
+
+    namespace {
+
+        constexpr int BUDGET_NODES = 48, BUDGET_QUADRATURE = 96;
+        using BudgetTable = std::array<FrostedBudget, BUDGET_NODES>;
+
+        // The table of one (roughness, index, side): at the nodes cos = (i / 47)^2, the mean over a 96 x 96
+        // midpoint grid of the visible normals of the branch's weight (the law's own sampler, base colour 1,
+        // flux form) times the branch's probability.
+        BudgetTable build_budget_table(const Material& m, bool inside) {
+            using namespace ggx;
+            BudgetTable table;
+            Material unit = m;
+            unit.rho = {1.0, 1.0, 1.0};
+            const Frame side{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+            const Real eta_o = inside ? m.ior : Real(1.0), eta_t = inside ? Real(1.0) : m.ior;
+            const Real alpha = alpha_of(m.roughness);
+            for (int i = 0; i < BUDGET_NODES; ++i) {
+                const Real x = static_cast<Real>(i) / (BUDGET_NODES - 1), co = x * x;
+                const Vec3 wo{std::sqrt(std::max<Real>(0.0, 1.0 - co * co)), 0.0, co};
+                Real reflected = 0.0, transmitted = 0.0;
+                for (int p = 0; p < BUDGET_QUADRATURE; ++p) {
+                    for (int q = 0; q < BUDGET_QUADRATURE; ++q) {
+                        const Vec2 u{Real((p + 0.5) / BUDGET_QUADRATURE), Real((q + 0.5) / BUDGET_QUADRATURE)};
+                        const Vec3 h = visible_normal(alpha, wo, u);
+                        const Real F = fresnel_dielectric(dot(wo, h), eta_o, eta_t);
+                        reflected += F * rough_dielectric_sample(unit, side, inside, wo, 0.0, u, false).weight.x;
+                        transmitted += (1.0 - F) * rough_dielectric_sample(unit, side, inside, wo, 1.0, u, false).weight.x;
+                    }
+                }
+                table[static_cast<std::size_t>(i)] = {reflected / (BUDGET_QUADRATURE * BUDGET_QUADRATURE),
+                                                      transmitted / (BUDGET_QUADRATURE * BUDGET_QUADRATURE)};
+            }
+            return table;
+        }
+
+    }  // namespace
+
+    FrostedBudget rough_dielectric_budget(const Material& m, bool inside, Real cos_o) {
+        using Key = std::tuple<Real, Real, bool>;
+        static std::mutex lock;
+        static std::map<Key, std::shared_ptr<const BudgetTable>> cache;
+        static thread_local Key last_key{-1.0, -1.0, false};
+        static thread_local std::shared_ptr<const BudgetTable> last;
+        const Key key{m.roughness, m.ior, inside};
+        if (!last || key != last_key) {
+            std::shared_ptr<const BudgetTable> found;
+            {
+                std::lock_guard<std::mutex> guard(lock);
+                const auto it = cache.find(key);
+                if (it != cache.end()) {
+                    found = it->second;
+                }
+            }
+            if (!found) {
+                const auto made = std::make_shared<const BudgetTable>(build_budget_table(m, inside));
+                std::lock_guard<std::mutex> guard(lock);
+                found = cache.emplace(key, made).first->second;
+            }
+            last = found;
+            last_key = key;
+        }
+        const Real s = (BUDGET_NODES - 1) * std::sqrt(std::min<Real>(1.0, std::max<Real>(0.0, cos_o)));
+        const int i = std::min(BUDGET_NODES - 2, static_cast<int>(s));
+        const Real f = s - i;
+        const FrostedBudget& a = (*last)[static_cast<std::size_t>(i)];
+        const FrostedBudget& b = (*last)[static_cast<std::size_t>(i + 1)];
+        return {static_cast<Real>((1.0 - f) * a.reflected + f * b.reflected),
+                static_cast<Real>((1.0 - f) * a.transmitted + f * b.transmitted)};
     }
 
     Colour volume_factor(const Material& m, Real length) {

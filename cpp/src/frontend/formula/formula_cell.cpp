@@ -391,6 +391,14 @@ namespace bolt {
                                      m.coat.present() ? ", coat" : "", key % 16, double(acc.weight),
                                      double(acc.budget / acc.weight), double(acc.raw / acc.weight), double(acc.stored / acc.weight),
                                      double(acc.dropped / acc.weight), double(acc.loss / acc.weight));
+                        if (acc.reference_weight > 0.0) {
+                            std::fprintf(stderr,
+                                         "    fine reference (a quadrature of %d points of the law's integral of this lobe, on %s of the arrivals' weight): "
+                                         "budget %.5f, the law's integral %.5f, ratio %.5f\n",
+                                         counts.fine_reference, std::to_string(double(acc.reference_weight / acc.weight)).substr(0, 6).c_str(),
+                                         double(acc.reference_budget / acc.reference_weight), double(acc.reference_value / acc.reference_weight),
+                                         acc.reference_value > 0.0 ? double(acc.reference_budget / acc.reference_value) : 0.0);
+                        }
                     }
                 }
                 if (counts.order > 0) {

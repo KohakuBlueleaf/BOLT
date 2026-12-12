@@ -85,6 +85,9 @@ namespace bolt {
         // budget, the draws' raw mean, the stored total, the flux the law drops, the budget no draw carried.
         struct LobeAccounts {
             Real weight = 0.0, budget = 0.0, raw = 0.0, stored = 0.0, dropped = 0.0, loss = 0.0;
+            // The arrivals that have the fine reference of `bfine`: their weight and the weighted sums of the budget and
+            // of the law's integral by the fine quadrature (the same arrivals).
+            Real reference_weight = 0.0, reference_budget = 0.0, reference_value = 0.0;
         };
 
         struct Tau {

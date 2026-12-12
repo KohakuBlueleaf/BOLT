@@ -101,6 +101,10 @@ namespace bolt {
         // symmetric scaling of the edge weights, stopped earlier by the residual's decrease
         // (formula_constants.hpp says what the default is and what it controls).
         int balance_sweeps = formula_constants::BALANCE_SWEEPS_DEFAULT;
+        // The size of the fine quadrature of the law's integral that the accounts of `report` print beside each
+        // lobe's budget (the program's key `bfine`: points along the polar angle; 0 none): made for a few arrivals
+        // of each material and lobe, slow.
+        int fine_reference = 0;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a

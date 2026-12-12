@@ -730,8 +730,10 @@ namespace bolt {
                 // (the response's narrow lines are in `r.narrow`; the bit set the call also gives is
                 // not read: formula_law.cpp writes it through the pointer whatever it is)
                 std::uint32_t narrow_bits = 0;
+                set_fine_reference(counts.report ? counts.fine_reference : 0);
                 const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
                                                     P.frame.m, &c.law_draws, &narrow_bits, nullptr, lobe);
+                set_fine_reference(0);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
                 // The response's accounts at this arrival: what was represented on a state, what no
                 // state holds (the line's direction falls in no square of its patch).
@@ -818,6 +820,11 @@ namespace bolt {
                         acc.stored += w * mean3(lobe_report.stored);
                         acc.dropped += w * mean3(lobe_report.dropped);
                         acc.loss += w * mean3(lobe_report.loss);
+                        if (lobe_report.has_reference) {
+                            acc.reference_weight += w;
+                            acc.reference_budget += w * mean3(lobe_report.budget);
+                            acc.reference_value += w * mean3(lobe_report.reference);
+                        }
                     }
                     c.material_weight += w;
                     c.material_excess += w * mean_excess;
@@ -1305,6 +1312,9 @@ namespace bolt {
                     total.stored += acc.stored;
                     total.dropped += acc.dropped;
                     total.loss += acc.loss;
+                    total.reference_weight += acc.reference_weight;
+                    total.reference_budget += acc.reference_budget;
+                    total.reference_value += acc.reference_value;
                 }
                 tau.unrepresented_no_patch += c.unrepresented_no_patch;
                 tau.unrepresented_no_square += c.unrepresented_no_square;

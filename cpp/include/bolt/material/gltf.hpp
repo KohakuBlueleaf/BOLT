@@ -66,6 +66,20 @@ namespace bolt {
     };
     RoughBudgets rough_budgets(const Material& m, Real cos_o);
 
+    // The BUDGETS of the same two parts under a clear coat of factor k and roughness rc (13.6): the law's
+    // integral of f (1 - k max(E_c(mu_o), E_c(mu_i))) cos over the hemisphere, the coat's attenuation inside
+    // the integral (not the bound 1 - k E_c(mu_o) outside it). Each term of the law keeps its own weight: the
+    // single-scattering reflections by the tables M1 and M5 (the integrals of the draws' weights 1 and
+    // (1 - o.h)^5 times max(E_c(mu_o), E_c(mu_i)), made once over cos_o, roughness and rc like A1 and A5,
+    // looked up trilinearly), the multiple scattering and the diffuse base by the mean of the max over
+    // their own density in mu_i, exact over the interpolation of the albedos. k = 0 is `rough_budgets`.
+    RoughBudgets rough_budgets_coated(const Material& m, Real cos_o, Real factor, Real coat_roughness);
+    // The share of its own albedo a Lambert base keeps under the coat: 1 - k 2 integral
+    // max(E_c(mu_o), E_c(mu)) mu dmu, exact over the interpolation of E_c.
+    Real lambert_coated_retained(Real cos_o, Real factor, Real coat_roughness);
+    // Makes the tables of the coated budgets (at the first call otherwise: call it outside a parallel region).
+    void make_coat_tables();
+
     // The largest albedo a material's walk may carry in a channel: rho for a Lambert
     // reflector or a mirror, the largest rough_albedo over a grid of cosines for the
     // glTF surface. It sets the walk's cut.

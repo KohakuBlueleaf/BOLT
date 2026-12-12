@@ -73,10 +73,16 @@ namespace bolt {
         // branches and the budgets.
         // One lobe's accounts (a channel each): its budget, the mean of the draws' raw weights, the total
         // stored, the flux the law drops, the budget no draw carried.
+        // `reference`: the law's integral of the lobe by the fine quadrature (`bfine`), where the callback made one
+        // for this arrival (`has_reference`).
         struct LobeReport {
             int line = -1;
             Colour budget{}, raw_mean{}, stored{}, dropped{}, loss{};
+            Colour reference{};
+            bool has_reference = false;
         };
+        // The fine reference's size (the program's key `bfine`) for the calling thread's next responses: 0 none.
+        void set_fine_reference(int points);
         struct Response {
             std::vector<LawLine> branches, density, narrow;
             std::vector<LobeReport> lobes;

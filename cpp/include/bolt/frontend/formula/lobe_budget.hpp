@@ -5,6 +5,9 @@
 // part of the response at the arrival, and the budgets and the branches' weights add to at most 1 in
 // every channel, algebraically: the response is passive at the arrival that made it. The law's draws
 // of a lobe (a lattice of numbers) estimate only the conditional distribution of its directions.
+// A BUDGET IS THE LAW'S INTEGRAL: the integral of that part of f cos over the directions, the coat's
+// attenuation inside it, never a bound of it; a lobe whose integral is not available in closed or
+// tabulated form would have the lattice's own estimate capped by the bound (the kinds have none).
 #pragma once
 
 #include <functional>
@@ -22,7 +25,10 @@ namespace bolt {
     // dropped for lying on the other side of the geometric surface than the lobe's own normal (a
     // dropped draw is flux the law absorbs: it stays in the sum of the draws' weights and carries
     // nothing). False: the line is a branch or the law has no budget for it; its own weights stand.
+    // `reference`, when not null and `fine` above 0 (the program's key `bfine`): the law's integral of the lobe by
+    // a fine quadrature of `fine` points along each axis (a diagnostic of the accounts, made for a few
+    // arrivals of each material and lobe; slow), or a negative value where the callback does not make one.
     using LobeBudgetFn = std::function<bool(const Handle& handle, int line, const std::vector<Vec2>& us,
-                                            Colour* budget, std::vector<Colour>* raw)>;
+                                            Colour* budget, std::vector<Colour>* raw, Colour* reference, int fine)>;
 
 }  // namespace bolt

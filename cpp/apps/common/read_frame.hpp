@@ -141,6 +141,7 @@ namespace bolt::setup {
             kind.lattice.emitter_points = static_cast<int>(key("ep"));
             kind.lattice.report = key("breport") != 0;
             kind.lattice.balance_sweeps = static_cast<int>(key("bsweeps"));
+            kind.lattice.fine_reference = static_cast<int>(key("bfine"));
             kind.sources_as_rays = rays;
             // The deposit of the formula kind's lines (FormulaCounts::deposit): the setting by its names.
             using DepositSetting = decltype(kind.lattice.deposit);

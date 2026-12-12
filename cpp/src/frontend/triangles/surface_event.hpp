@@ -139,13 +139,21 @@ namespace bolt {
         LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i,
                               Vec2 u);
         // The BUDGET of the event's line i (made once) and the law's weight of each draw of `us` before a draw the
-        // shading normal drops is zeroed (frontend/formula/lobe_budget.hpp): true for a density lobe
-        // whose flux the material gives algebraically (a Lambert surface, the metallic-roughness law's
-        // reflected part and diffuse base) at an event with no clear coat; false for a branch, a
-        // frosted dielectric's draw, a coat's lobe and a covered surface's straight line, whose own
-        // weights stand.
+        // shading normal drops is zeroed (frontend/formula/lobe_budget.hpp): true for a density lobe, with the
+        // law's own integral of that part of f cos as its flux (a Lambert surface, the metallic-roughness law's
+        // reflected part and diffuse base, the clear coat's lobe and the base under the coat with the coat's
+        // attenuation inside the integral, the frosted dielectric's draw); false for a branch (a mirror, a smooth
+        // interface) and a covered surface's straight line, whose own weights stand.
+        // `reference` (null for none) and `fine` > 0: also the law's integral of the lobe by a fine quadrature
+        // (`surface_lobe_reference`), for the first arrivals of each material and lobe a thread meets; else it is
+        // set to a negative value.
         bool surface_lobe(const MetSurface& surface, const Handle& handle, int i, const std::vector<Vec2>& us,
-                          Colour* budget, std::vector<Colour>* raw);
+                          Colour* budget, std::vector<Colour>* raw, Colour* reference = nullptr, int fine = 0);
+        // The law's integral of the event's line i (a lobe: a coat's, a base's reflected part or diffuse base, a
+        // frosted dielectric's draw) by a graded midpoint quadrature of n points along the polar angle about the
+        // mirror direction and n / 2 along the azimuth: the coverage and the volume of the body included.
+        // Negative where the line is not a lobe. Slow (n = 512: a second): a diagnostic, not a step of the tables.
+        Colour surface_lobe_reference(const MetSurface& surface, int i, int n);
         // The field-law part of the response toward a direction or a point, and the
         // segment that leaves the cell.
         KernelValue surface_kernel(const MetSurface& surface,

@@ -49,6 +49,17 @@ namespace bolt {
     LawSample rough_dielectric_sample(const Material& m, const Frame& side, bool inside,
                                       Vec3 wo, Real u_branch, Vec2 u, bool radiance);
 
+    // The BUDGET of the frosted dielectric's draw (13.3) at cos_o on the side `inside` (the law's integral of
+    // f |cos| over both sides, the flux form, base colour 1): the flux `reflected` (the reflection above the
+    // side) and `transmitted` (the refraction below it, before the base colour's square root and the
+    // radiance form's factor (n_o / n_t)^2), the means over the visible normals of F G2 / G1 and (1 - F) G2 / G1
+    // with the draws that fall on the wrong side as 0. A table over cos_o made once for each roughness,
+    // index and side (the first call of a material), looked up linearly between its nodes.
+    struct FrostedBudget {
+        Real reflected = 0.0, transmitted = 0.0;
+    };
+    FrostedBudget rough_dielectric_budget(const Material& m, bool inside, Real cos_o);
+
     // The factor of the body's volume over a segment of length l inside it (Beer-Lambert,
     // exp(-sigma l) a channel).
     Colour volume_factor(const Material& m, Real length);

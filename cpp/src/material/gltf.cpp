@@ -7,6 +7,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/material/clearcoat.hpp"
 #include "bolt/material/ggx.hpp"
 
 namespace bolt {
@@ -293,6 +294,199 @@ namespace bolt {
             return s * s;
         }
 
+
+        // ---- The coat's budgets (13.6) --------------------------------------------------------------
+        //
+        // The coat takes from the base 1 - k max(E_c(mu_o), E_c(mu_i)) of what it would carry: the law's
+        // integral of a base term t(wi) cos over wi is then (the term's albedo) - k (the integral of t cos
+        // max(E_c(mu_o), E_c(mu_i))). E_c and the weights of the terms' densities are linear in s = sqrt(mu)
+        // between the tables' nodes (the lookup is), so the second integral is exact for the terms that
+        // depend on mu_i alone (multiple scattering, diffuse base, Lambert) and tabulated for the reflections.
+
+        // The integral over s in [0, 1] of max(c, e(s)) w(s) 4 s^3 ds (the measure 2 mu dmu), e and w
+        // linear in s between the nodes: each interval cut where e crosses c, a three-point Gauss rule on
+        // each piece (the integrand is a polynomial of degree 5 there). `w` null: w = 1.
+        Real max_moment(const std::array<Real, NODES>& e, const std::array<Real, NODES>* w, Real c) {
+            static const Real gx[3] = {-0.7745966692414834, 0.0, 0.7745966692414834};
+            static const Real gw[3] = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
+            Real sum = 0.0;
+            for (int i = 0; i + 1 < NODES; ++i) {
+                const Real s0 = static_cast<Real>(i) / (NODES - 1), s1 = static_cast<Real>(i + 1) / (NODES - 1);
+                const Real e0 = e[static_cast<std::size_t>(i)], e1 = e[static_cast<std::size_t>(i + 1)];
+                const Real w0 = w != nullptr ? (*w)[static_cast<std::size_t>(i)] : Real(1.0),
+                           w1 = w != nullptr ? (*w)[static_cast<std::size_t>(i + 1)] : Real(1.0);
+                Real cuts[3] = {s0, s1, s1};
+                int pieces = 1;
+                if ((e0 - c) * (e1 - c) < 0.0) {
+                    cuts[1] = s0 + (s1 - s0) * (c - e0) / (e1 - e0);
+                    cuts[2] = s1;
+                    pieces = 2;
+                }
+                for (int q = 0; q < pieces; ++q) {
+                    const Real a = cuts[q], b = cuts[q + 1];
+                    const Real mid = 0.5 * (a + b), half = 0.5 * (b - a);
+                    for (int g = 0; g < 3; ++g) {
+                        const Real s = mid + half * gx[g];
+                        const Real f = (s - s0) / (s1 - s0);
+                        const Real ev = (1.0 - f) * e0 + f * e1, wv = (1.0 - f) * w0 + f * w1;
+                        sum += half * gw[g] * std::max(c, ev) * wv * 4.0 * s * s * s;
+                    }
+                }
+            }
+            return sum;
+        }
+
+        // The integral of w(s) 4 s^3 ds, w linear between the nodes.
+        Real weight_moment(const std::array<Real, NODES>& w) {
+            std::array<Real, NODES> one;
+            one.fill(1.0);
+            return max_moment(one, &w, -1.0);
+        }
+
+        // The albedo tables' rows at the nodes of mu blended to the roughness, as the law's lookup does.
+        void albedo_rows(Real roughness, std::array<Real, NODES>* a1, std::array<Real, NODES>* a5) {
+            const Tables& t = tables();
+            const Real y = axis(roughness);
+            const int j = std::min(NODES - 2, static_cast<int>(y));
+            const Real fy = y - j;
+            for (int i = 0; i < NODES; ++i) {
+                (*a1)[static_cast<std::size_t>(i)] = (1.0 - fy) * t.a1[static_cast<std::size_t>(j * NODES + i)] +
+                                                     fy * t.a1[static_cast<std::size_t>((j + 1) * NODES + i)];
+                (*a5)[static_cast<std::size_t>(i)] = (1.0 - fy) * t.a5[static_cast<std::size_t>(j * NODES + i)] +
+                                                     fy * t.a5[static_cast<std::size_t>((j + 1) * NODES + i)];
+            }
+        }
+
+        // The tables M1 and M5 of the reflections under the coat, index (jc * NODES + jr) * NODES + i for
+        // the coat's roughness node jc, the base's jr and the cosine node i: the mean over the visible
+        // normals of the draw's weight G2 / G1 (times (1 - o.h)^5 for M5) times max(E_c(mu_o), E_c(mu_i))
+        // (the nodes' own A1 and A5 without the max).
+        // `scatter` and `diffuse` (same index): the mean of max(E_c(mu_o), E_c(mu_i)) over the density of the
+        // multiple scattering (1 - A1(mu_i)) mu_i and of the diffuse base (1 - E(mu_i)) mu_i, exact over the
+        // interpolation of the albedos; `lambert` (index jc * NODES + i): the same mean over the cosine density.
+        struct CoatTables {
+            std::vector<Real> m1, m5, scatter, diffuse, lambert;
+        };
+
+        CoatTables build_coat_tables() {
+            CoatTables t;
+            const std::size_t total = static_cast<std::size_t>(NODES) * NODES * NODES;
+            t.m1.assign(total, 0.0);
+            t.m5.assign(total, 0.0);
+            t.scatter.assign(total, 0.0);
+            t.diffuse.assign(total, 0.0);
+            t.lambert.assign(static_cast<std::size_t>(NODES) * NODES, 0.0);
+            std::vector<Real> ec(static_cast<std::size_t>(NODES) * NODES);
+            for (int j = 0; j < NODES; ++j) {
+                const Real y = static_cast<Real>(j) / (NODES - 1);
+                for (int i = 0; i < NODES; ++i) {
+                    const Real x = static_cast<Real>(i) / (NODES - 1);
+                    ec[static_cast<std::size_t>(j * NODES + i)] = coat_lobe_albedo(y * y, x * x);
+                }
+            }
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int n = 0; n < NODES * NODES; ++n) {
+                const int jr = n / NODES, i = n % NODES;
+                const Real x = static_cast<Real>(i) / (NODES - 1), y = static_cast<Real>(jr) / (NODES - 1);
+                const Real co = x * x, rough = y * y;
+                const Real alpha = alpha_of(rough), a2 = alpha * alpha;
+                const Vec3 wo{std::sqrt(std::max<Real>(0.0, 1.0 - co * co)), 0.0, co};
+                const Real g1o = smith_g1(co, a2);
+                std::array<Real, NODES> s1{}, s5{};
+                for (int p = 0; p < QUADRATURE; ++p) {
+                    for (int q = 0; q < QUADRATURE; ++q) {
+                        const Vec3 h = visible_normal(alpha, wo, {Real((p + 0.5) / QUADRATURE), Real((q + 0.5) / QUADRATURE)});
+                        const Real oh = dot(wo, h);
+                        const Vec3 wi = (2.0 * oh) * h - wo;
+                        if (!(wi.z > 0.0)) {
+                            continue;
+                        }
+                        const Real ratio = 1.0 / (1.0 + smith_lambda(wi.z, a2) * g1o);
+                        const Real x1 = std::max<Real>(0.0, 1.0 - oh);
+                        const Real r5 = ratio * x1 * x1 * x1 * x1 * x1;
+                        const Real sx = (NODES - 1) * std::sqrt(std::min<Real>(1.0, wi.z));
+                        const int k = std::min(NODES - 2, static_cast<int>(sx));
+                        const Real f = sx - k;
+                        for (int jc = 0; jc < NODES; ++jc) {
+                            const Real* row = &ec[static_cast<std::size_t>(jc * NODES)];
+                            const Real e = (1.0 - f) * row[k] + f * row[k + 1];
+                            const Real mx = std::max(row[i], e);
+                            s1[static_cast<std::size_t>(jc)] += ratio * mx;
+                            s5[static_cast<std::size_t>(jc)] += r5 * mx;
+                        }
+                    }
+                }
+                for (int jc = 0; jc < NODES; ++jc) {
+                    const std::size_t at = static_cast<std::size_t>((jc * NODES + jr) * NODES + i);
+                    t.m1[at] = s1[static_cast<std::size_t>(jc)] / (QUADRATURE * QUADRATURE);
+                    t.m5[at] = s5[static_cast<std::size_t>(jc)] / (QUADRATURE * QUADRATURE);
+                }
+            }
+            // The terms that depend on mu_i alone: the means of the max over their densities, by the exact
+            // integration over the interpolation.
+            std::vector<std::array<Real, NODES>> rows(NODES);
+            for (int j = 0; j < NODES; ++j) {
+                for (int i = 0; i < NODES; ++i) {
+                    rows[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] = ec[static_cast<std::size_t>(j * NODES + i)];
+                }
+            }
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int jr = 0; jr < NODES; ++jr) {
+                const Real y = static_cast<Real>(jr) / (NODES - 1);
+                Material node;
+                node.roughness = y * y;
+                const Layers l = layers_of(node);
+                std::array<Real, NODES> a1row, a5row, w_scatter, w_diffuse;
+                albedo_rows(y * y, &a1row, &a5row);
+                for (int i = 0; i < NODES; ++i) {
+                    const std::size_t at = static_cast<std::size_t>(i);
+                    w_scatter[at] = 1.0 - a1row[at];
+                    w_diffuse[at] = 1.0 - (((a1row[at] - a5row[at]) * l.f0_dielectric.x + a5row[at]) +
+                                           (1.0 - a1row[at]) * l.fms_dielectric.x);
+                }
+                const Real whole_scatter = weight_moment(w_scatter), whole_diffuse = weight_moment(w_diffuse);
+                for (int jc = 0; jc < NODES; ++jc) {
+                    for (int i = 0; i < NODES; ++i) {
+                        const Real eo = ec[static_cast<std::size_t>(jc * NODES + i)];
+                        const std::size_t at = static_cast<std::size_t>((jc * NODES + jr) * NODES + i);
+                        t.scatter[at] = whole_scatter > 0.0 ? max_moment(rows[static_cast<std::size_t>(jc)], &w_scatter, eo) / whole_scatter : eo;
+                        t.diffuse[at] = whole_diffuse > 0.0 ? max_moment(rows[static_cast<std::size_t>(jc)], &w_diffuse, eo) / whole_diffuse : eo;
+                    }
+                }
+            }
+            for (int jc = 0; jc < NODES; ++jc) {
+                for (int i = 0; i < NODES; ++i) {
+                    t.lambert[static_cast<std::size_t>(jc * NODES + i)] =
+                        max_moment(rows[static_cast<std::size_t>(jc)], nullptr, ec[static_cast<std::size_t>(jc * NODES + i)]);
+                }
+            }
+            return t;
+        }
+
+        const CoatTables& coat_tables() {
+            static const CoatTables t = build_coat_tables();
+            return t;
+        }
+
+        Real trilinear(const std::vector<Real>& t, Real x, Real y, Real z) {
+            const int i = std::min(NODES - 2, static_cast<int>(x));
+            const int j = std::min(NODES - 2, static_cast<int>(y));
+            const int k = std::min(NODES - 2, static_cast<int>(z));
+            const Real fx = x - i, fy = y - j, fz = z - k;
+            auto at = [&](int a, int b, int c) {
+                return t[static_cast<std::size_t>((c * NODES + b) * NODES + a)];
+            };
+            Real v = 0.0;
+            for (int c = 0; c < 2; ++c) {
+                const Real wc = c == 0 ? 1.0 - fz : fz;
+                for (int b = 0; b < 2; ++b) {
+                    const Real wb = b == 0 ? 1.0 - fy : fy;
+                    v += wc * wb * ((1.0 - fx) * at(i, j + b, k + c) + fx * at(i + 1, j + b, k + c));
+                }
+            }
+            return v;
+        }
+
     }  // namespace
 
     LayerAlbedo layer_albedo(Real cos_o, Real roughness) {
@@ -393,6 +587,45 @@ namespace bolt {
         const Layers l = layers_of(m);
         const TermAlbedos t = term_albedos(l, layer_albedo(cos_o, l.roughness));
         return {t.specular + t.scatter, t.diffuse};
+    }
+
+    void make_coat_tables() {
+        (void)coat_tables();
+    }
+
+    RoughBudgets rough_budgets_coated(const Material& m, Real cos_o, Real k, Real rc) {
+        if (!(k > 0.0)) {
+            return rough_budgets(m, cos_o);
+        }
+        const Layers l = layers_of(m);
+        const LayerAlbedo a = layer_albedo(cos_o, l.roughness);
+        const TermAlbedos t = term_albedos(l, a);
+        const CoatTables& ct = coat_tables();
+        const Real x = axis(cos_o), y = axis(l.roughness), z = axis(rc);
+        // The reflections: the draws' mean of (weight) max(E_c(mu_o), E_c(mu_i)) from the tables.
+        const Real a1 = a.a1 - k * trilinear(ct.m1, x, y, z), a5 = a.a5 - k * trilinear(ct.m5, x, y, z);
+        const Colour metal_ss = (a1 - a5) * l.base + Colour{a5, a5, a5};
+        const Colour dielectric_ss = (a1 - a5) * l.f0_dielectric + Colour{a5, a5, a5};
+        const Colour specular = l.metallic * metal_ss + (1.0 - l.metallic) * dielectric_ss;
+        // The multiple scattering and the diffuse base keep one minus k the mean of the max over their density.
+        const Real scatter_kept = 1.0 - k * trilinear(ct.scatter, x, y, z);
+        const Real diffuse_kept = 1.0 - k * trilinear(ct.diffuse, x, y, z);
+        return {specular + scatter_kept * t.scatter, diffuse_kept * t.diffuse};
+    }
+
+    Real lambert_coated_retained(Real cos_o, Real k, Real rc) {
+        if (!(k > 0.0)) {
+            return 1.0;
+        }
+        const CoatTables& ct = coat_tables();
+        const Real x = axis(cos_o), z = axis(rc);
+        const int i = std::min(NODES - 2, static_cast<int>(x));
+        const int j = std::min(NODES - 2, static_cast<int>(z));
+        const Real fx = x - i, fz = z - j;
+        auto at = [&](int a, int b) { return ct.lambert[static_cast<std::size_t>(b * NODES + a)]; };
+        const Real mean = (1.0 - fz) * ((1.0 - fx) * at(i, j) + fx * at(i + 1, j)) +
+                          fz * ((1.0 - fx) * at(i, j + 1) + fx * at(i + 1, j + 1));
+        return 1.0 - k * mean;
     }
 
     Real rough_weight_bound(const Material& m, Real cos_o) {

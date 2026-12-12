@@ -4,11 +4,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include <tuple>
 #include <stdexcept>
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
+#include "bolt/material/clearcoat.hpp"
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/material/normal_map.hpp"
@@ -507,20 +510,50 @@ namespace bolt {
             return d;
         }
 
+        namespace {
+
+        // The fine reference of a lobe for the accounts: made for the first two arrivals each thread meets of
+        // one material and line (it is slow), else left negative.
+        void fill_reference(const MetSurface& s, int i, Colour* reference, int fine) {
+            if (reference == nullptr) {
+                return;
+            }
+            *reference = Colour{-1.0, -1.0, -1.0};
+            if (fine <= 0) {
+                return;
+            }
+            // (the material's own numbers, never the point's: a coat's factor or roughness may be a texture)
+            using Key = std::tuple<int, Real, Real, Real, int, int, int>;
+            static thread_local std::map<Key, int> made;
+            const Key key{static_cast<int>(s.kind), s.material.roughness, s.material.metallic, s.material.ior,
+                          s.layout.coat ? 1 : 0, s.back ? 1 : 0, i};
+            int& count = made[key];
+            if (count >= 2) {
+                return;
+            }
+            ++count;
+            *reference = surface_lobe_reference(s, i, fine);
+        }
+
+        }  // namespace
+
         bool surface_lobe(const MetSurface& s, const Handle& handle, int i, const std::vector<Vec2>& us,
-                          Colour* budget, std::vector<Colour>* raw) {
+                          Colour* budget, std::vector<Colour>* raw, Colour* reference, int fine) {
+            fill_reference(s, i, reference, fine);
             const LineLayout& L = s.layout;
             if (L.straight && i == L.straight_index) {
                 return false;
             }
             const Vec3 wo = -1.0 * s.along;
             const Real cos_o = dot(wo, s.law.m);
-            // The clear coat (13.6): its lobe has the flux k E_c(mu_o) (E_c the lobe's albedo for factor 1,
-            // the tables' 0.04 A1 + 0.96 A5, at most 1), and the base under it keeps at most the share
-            // 1 - k E_c(mu_o) of what it would carry alone (the attenuation 1 - k max(E_c(mu_o), E_c(mu_i))
-            // is at most that): the budgets add to at most k E + (1 - k E) R <= 1, R the base's albedo.
-            const Real coat_flux = L.coat && cos_o > 0.0 ? s.coat.factor * coat_lobe_albedo(s.coat.roughness, cos_o) : Real(0.0);
+            // The budget of a lobe is the law's integral of its part of f cos over the directions (docs 13.6):
+            // the clear coat's lobe has the flux k E_c(mu_o) (E_c the lobe's albedo for factor 1, the tables'
+            // 0.04 A1 + 0.96 A5), and each lobe of the base under it the integral of its terms times the coat's
+            // attenuation 1 - k max(E_c(mu_o), E_c(mu_i)) (`rough_budgets_coated`, `lambert_coated_retained`:
+            // the attenuation stays inside the integral). The frosted dielectric's draw has the tables of its
+            // reflections and refractions (`rough_dielectric_budget`).
             if (L.coat && i == L.coat_index) {
+                const Real coat_flux = cos_o > 0.0 ? s.coat.factor * coat_lobe_albedo(s.coat.roughness, cos_o) : Real(0.0);
                 *budget = Colour{s.cover * coat_flux, s.cover * coat_flux, s.cover * coat_flux};
                 raw->resize(us.size());
                 for (std::size_t k = 0; k < us.size(); ++k) {
@@ -530,18 +563,46 @@ namespace bolt {
                 return true;
             }
             const bool field_line = i == L.n;
-            const Real under = L.coat ? Real(1.0) - coat_flux : Real(1.0);
             int which = -1;  // the base line the lobe is
             switch (s.kind) {
-                case SurfaceKind::LAMBERT:
-                    // The cosine draw of weight rho: the lobe's flux is the surface's coverage times rho.
-                    *budget = (s.cover * under) * s.material.rho;
+                case SurfaceKind::LAMBERT: {
+                    // The cosine draw of weight rho: the lobe's flux is the surface's coverage times rho, times what
+                    // the coat leaves of it.
+                    const Real kept = L.coat ? lambert_coated_retained(std::max<Real>(cos_o, 0.0), s.coat.factor,
+                                                                       s.coat.roughness)
+                                             : Real(1.0);
+                    *budget = (s.cover * kept) * s.material.rho;
                     which = L.base;
                     break;
+                }
                 case SurfaceKind::ROUGH: {
-                    const RoughBudgets b = cos_o > 0.0 ? rough_budgets(s.material, cos_o) : RoughBudgets{};
-                    *budget = (s.cover * under) * (field_line ? b.diffuse : b.reflected);
+                    RoughBudgets b{};
+                    if (cos_o > 0.0) {
+                        b = L.coat ? rough_budgets_coated(s.material, cos_o, s.coat.factor, s.coat.roughness)
+                                   : rough_budgets(s.material, cos_o);
+                    }
+                    *budget = s.cover * (field_line ? b.diffuse : b.reflected);
                     which = field_line ? L.base : i;
+                    break;
+                }
+                case SurfaceKind::FROSTED: {
+                    if (i != 0) {
+                        return false;
+                    }
+                    Colour b{};
+                    if (cos_o > 0.0) {
+                        const FrostedBudget fb = rough_dielectric_budget(s.material, s.back, cos_o);
+                        const Real eta_o = s.back ? s.material.ior : Real(1.0), eta_t = s.back ? Real(1.0) : s.material.ior;
+                        const Real form = s.radiance ? (eta_o / eta_t) * (eta_o / eta_t) : Real(1.0);
+                        const Colour volume = s.back ? volume_factor(s.material, s.inside_length) : Colour{1.0, 1.0, 1.0};
+                        const Colour through{form * std::sqrt(s.material.rho.x), form * std::sqrt(s.material.rho.y),
+                                             form * std::sqrt(s.material.rho.z)};
+                        b = Colour{volume.x * (fb.reflected + fb.transmitted * through.x),
+                                   volume.y * (fb.reflected + fb.transmitted * through.y),
+                                   volume.z * (fb.reflected + fb.transmitted * through.z)};
+                    }
+                    *budget = s.cover * b;
+                    which = 0;
                     break;
                 }
                 default:

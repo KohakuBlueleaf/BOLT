@@ -352,11 +352,19 @@ namespace bolt {
 
     LobeBudgetFn TriangleRegion::lobe_of() const {
         const std::shared_ptr<const Parts> p = parts_;
-        return [p](const Handle& h, int i, const std::vector<Vec2>& us, Colour* budget, std::vector<Colour>* raw) {
+        // The tables of the coated budgets are made here, once, outside the parallel regions of the cell's tables.
+        for (const Material& m : p->scene->materials) {
+            if (m.coat.present()) {
+                make_coat_tables();
+                break;
+            }
+        }
+        return [p](const Handle& h, int i, const std::vector<Vec2>& us, Colour* budget, std::vector<Colour>* raw,
+                   Colour* reference, int fine) {
             if (is_scatter(h)) {
                 return false;
             }
-            return surface_lobe(met_surface(*p->scene, p->content, h), h, i, us, budget, raw);
+            return surface_lobe(met_surface(*p->scene, p->content, h), h, i, us, budget, raw, reference, fine);
         };
     }
 
