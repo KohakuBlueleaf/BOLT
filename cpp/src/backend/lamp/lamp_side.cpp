@@ -57,6 +57,9 @@ namespace bolt {
         line_draws += o.line_draws;
         pencil_points += o.pencil_points;
         pencil_fallbacks += o.pencil_fallbacks;
+        quads += o.quads;
+        quad_splits += o.quad_splits;
+        quad_points += o.quad_points;
         channel.add(o.channel);
     }
 
@@ -542,7 +545,7 @@ namespace bolt {
                         work.add_work(made.ledger);
                         work_maps.add(made.map_counts);
                         c.pencil_first = PencilFirst::RASTER;
-                        made = lamp_side(carrier, scene, c, pencils, channels);
+                        made = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
                     }
                 };
                 const auto finish = [&](LampSide& made, long asked) {
@@ -857,8 +860,12 @@ namespace bolt {
                                 !carrier.cell(hit_cell).geometry.has_region()) {
                                 hit_cell = -1;
                             }
+                            // The key of a lattice's line: the stream, the cell, the lattice (several
+                            // pencils of one cell, and the cell's ordinary lines, never share a key)
+                            // and the point.
                             const std::uint64_t line_key =
-                                mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
+                                mix64(mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
+                                            (0x70656e63696cULL + static_cast<std::uint64_t>(q))) ^
                                       static_cast<std::uint64_t>(k));
                             // A5 (7.2): a lattice cell whose centre line turns before it lands is
                             // laid over the quad of its four corners' landing points.
