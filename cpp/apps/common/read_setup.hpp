@@ -99,10 +99,10 @@ namespace bolt::setup {
             {"ld", 'i', text_of(build.l_d), "the builder's and the formula kind's directions a side"},
             {"lu", 'i', text_of(kind.lattice.l_u), "the formula kind's law's lattice"},
             {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
-            {"efield", 'i', "0", "1: the kind's emitters are carried by the field instead (the cheap setting)"},
             {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
-            {"field_sources", 'i', "0", "0 the cell's own carrier of a source with both forms, 1 its field form for all, 2 its lines for all"},
+            {"sources", 'w', "split",
+             "split | rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot)"},
             {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
             {"K", 'i', "4", "the bins a face side (as render_scene)"},
             {"hm", 'i', text_of(8), "the hand-over's lattice m"},
@@ -114,8 +114,8 @@ namespace bolt::setup {
             {"stream", 'i', "11", "the run's random stream"},
             {"eshare", 'r', "0", "the lamp end's ray share of an event with a row"},
             {"edepth", 'i', "1", "the events of one line the lamp end's ray share is taken at"},
-            {"ejoin", 'i', text_of(static_cast<long>(emitter.join * 100.0 + 0.5)), "the emitter points' join, in hundredths"},
-            {"emax", 'i', text_of(frame.emitter.max_points), "the most points an emitting piece has a side"},
+            {"ejoin", 'i', text_of(static_cast<long>(emitter.join * 100.0 + 0.5)), "the emitter points' join, in hundredths (acts only with sources=rays)"},
+            {"emax", 'i', text_of(frame.emitter.max_points), "the most points an emitting piece has a side (acts only with sources=rays)"},
             {"diag", 'i', "0", "1: print where the relation G lands on private unknowns"},
             {"cost", 'i', "0", "1: print the stage table of the frame as well as the class table"},
         };
@@ -228,8 +228,8 @@ namespace bolt::setup {
     // frame. Every other key of the table is a read's, and can differ between two reads of one frame (a key a
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
-        static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "efield",
-                                            "order", "tent", "field_sources", "n", "K", "hm", "lamp", "lampd", "rounds",
+        static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "sources",
+                                            "order", "tent", "n", "K", "hm", "lamp", "lampd", "rounds",
                                             "events", "steps", "stream", "eshare", "edepth", "ejoin", "emax", "arrangement",
                                             "share", "batch", "diag", "cost", "compare"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
@@ -274,6 +274,10 @@ namespace bolt::setup {
             (share != "rays" && share != "field" && share != "needed")) {
             std::fprintf(err, "read is lookup or lines; arrival map or connect; cammap "
                               "raster or lines; share needed, field or rays\n");
+            return false;
+        }
+        if (rk.word("sources") != "split" && rk.word("sources") != "rays") {
+            std::fprintf(err, "sources is split or rays\n");
             return false;
         }
         if (rk.word("kind") != "formula" && rk.word("kind") != "lines") {
@@ -345,6 +349,9 @@ namespace bolt::setup {
         const long batch = key("batch");
         const std::uint64_t stream = static_cast<std::uint64_t>(key("stream") + 7919 * batch);
         const std::string share_name = word("share");
+        // sources=rays: the comparison setting (the lamp side's SOURCES_RAYS, the empty space's sources as rays, the
+        // emitter points refined by their pilot).
+        const bool rays = word("sources") == "rays";
         const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS
                                     : share_name == "needed" ? ShareSetting::NEEDED : ShareSetting::ALL_FIELD;
         // The cells: a scene of the kit or of scenes.hpp cut by the front end, or (arrangement=1)
@@ -404,7 +411,7 @@ namespace bolt::setup {
             kind.lattice.l_d = ld;
             kind.lattice.l_u = static_cast<int>(key("lu"));
             kind.lattice.emitter_points = static_cast<int>(key("ep"));
-            kind.lattice.emitters_in_field = key("efield") != 0;
+            kind.sources_as_rays = rays;
             kind.lattice.order = static_cast<int>(key("order"));
             kind.lattice.direction_tent = key("tent") != 0;
             UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
@@ -442,7 +449,7 @@ namespace bolt::setup {
             lamp.max_events = events;
             lamp.max_steps = steps;
             lamp.sequence_length = 4;
-            lamp.field_sources = key("field_sources");
+            lamp.field_sources = rays ? SOURCES_RAYS : SOURCES_AS_DECLARED;
             lamp.stream = stream;
             lamp.share = share;
             lamp.event_share = static_cast<Real>(real("eshare"));
@@ -459,6 +466,7 @@ namespace bolt::setup {
             fc.order = static_cast<int>(key("order"));
             fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
             fc.emitter.max_points = static_cast<int>(key("emax"));
+            fc.emitter.pilot = rays;
             std::vector<Stage> stages = standard_stages(lamp);
             frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
             if (frame->emitter_report.pieces > 0) {
