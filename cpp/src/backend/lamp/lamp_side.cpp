@@ -8,6 +8,7 @@
 #include <string>
 
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "follow.hpp"
 
@@ -184,9 +185,9 @@ namespace bolt {
         // the lines is the median area of the exposed pieces (the receivers' bins, from the
         // interface), so a PARALLEL pencil over the disc of the scene's sphere needs
         // pi R^2 / A points, a point's sphere 4 pi R^2 / A, a cone its solid angle's share of
-        // that (R the scene's half extent), and never fewer than MIN_LATTICE_SIDE^2 points or
-        // more than MAX_LATTICE_SIDE^2.
-        constexpr int MIN_LATTICE_SIDE = 8, MAX_LATTICE_SIDE = 192;
+        // that (R the scene's half extent), and never fewer than pencil_lattice_side_min^2 points or
+        // more than pencil_lattice_side_max^2.
+        
 
         struct PieceScale {
             Real area = 0.0, radius = 0.0;
@@ -220,7 +221,7 @@ namespace bolt {
         }
 
         Real pencil_points_to_resolve(const SourcePencil& sp, const PieceScale& scale) {
-            const Real floor_points = static_cast<Real>(MIN_LATTICE_SIDE) * MIN_LATTICE_SIDE;
+            const Real floor_points = numerics().pencil_lattice_side_min * numerics().pencil_lattice_side_min;
             if (!(scale.area > 0.0)) {
                 return floor_points;
             }
@@ -237,7 +238,7 @@ namespace bolt {
                 points = 2.0 * PI * (1.0 - std::cos(sp.cone_angle)) * r2 / scale.area;
             }
             return std::min(std::max(points, floor_points),
-                            static_cast<Real>(MAX_LATTICE_SIDE) * MAX_LATTICE_SIDE);
+                            numerics().pencil_lattice_side_max * numerics().pencil_lattice_side_max);
         }
 
         Real channel_mean(Colour c) {

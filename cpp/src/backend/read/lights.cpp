@@ -1,5 +1,7 @@
 #include "bolt/backend/read/lights.hpp"
 
+#include "bolt/core/numerics.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8,13 +10,6 @@
 namespace bolt {
 
     namespace {
-
-        // The depth (relative) within which a lattice cell's first meeting is the point's own
-        // surface: a meeting nearer than the point by more is a blocker. A rounding tolerance.
-        constexpr double EDGE_DEPTH_TOLERANCE = 1e-6;
-        // The nearest a blocker may stand to an emitter's point, in spacings of the lattice the
-        // point is one of, for the edge's ramp (the first order of the edge's position).
-        constexpr double EDGE_FIRST_ORDER = 2.0;
 
         // Whether the first meetings of two lattice cells of one view are NOT one continuous
         // surface: one meets nothing and the other something; or both meet a surface and the meeting
@@ -215,7 +210,7 @@ namespace bolt {
                 const Vec3 start = pv.start(x, y);
                 return dot(xw - start, normal) / across_normal;
             };
-            const Real tol = EDGE_DEPTH_TOLERANCE * std::max<Real>(1.0, std::abs(depth));
+            const Real tol = numerics().edge_depth_tolerance * std::max<Real>(1.0, std::abs(depth));
             const Real reach = 0.5 * depth * width;
             if ((nearest - 1.5) * cell_size >= reach) {
                 return -1.0;
@@ -366,7 +361,7 @@ namespace bolt {
         if (f.partner[at] < 0) {
             return t;
         }
-        const Real tol = EDGE_DEPTH_TOLERANCE * std::max<Real>(1.0, std::abs(depth));
+        const Real tol = numerics().edge_depth_tolerance * std::max<Real>(1.0, std::abs(depth));
         const PencilHit& own = map.at(vw, i, j);
         const PencilView& view = map.pencil.views[vw];
         // The cell across the nearest change: the nearest source cell itself when its first
@@ -396,9 +391,9 @@ namespace bolt {
             blocker = own.distance;
         }
         // First order holds while the blocker is farther from the point's origin than the patch the
-        // point stands for is wide (EDGE_FIRST_ORDER spacings): a blocker nearer than that moves
+        // point stands for is wide (numerics().edge_first_order spacings): a blocker nearer than that moves
         // its edge by more than the linear law covers, and the map's hard edge is kept.
-        if (!parallel && blocker < EDGE_FIRST_ORDER * sp.spacing) {
+        if (!parallel && blocker < numerics().edge_first_order * sp.spacing) {
             return t;
         }
         const Real span = parallel ? (depth - blocker) * sp.width
@@ -565,7 +560,7 @@ namespace bolt {
                             break;
                         }
                         const Real plane_depth = dot(w0 - start, normal) / across_normal;
-                        const Real tol = EDGE_DEPTH_TOLERANCE * std::max<Real>(1.0, std::abs(plane_depth));
+                        const Real tol = numerics().edge_depth_tolerance * std::max<Real>(1.0, std::abs(plane_depth));
                         const bool lit = map.at(w, ci, cj).distance >= plane_depth - tol;
                         if (lit != (state == PatchState::LIT)) {
                             state = PatchState::MIXED;

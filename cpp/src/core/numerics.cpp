@@ -134,6 +134,10 @@ namespace bolt {
             {"check_read_exact", &Numerics::check_read_exact, 1e-9},
             {"pencil_distance_round", &Numerics::pencil_distance_round, 1e-9},
             {"kept_witness_expected", &Numerics::kept_witness_expected, 20.0},
+            {"pencil_lattice_side_min", &Numerics::pencil_lattice_side_min, 8.0},
+            {"pencil_lattice_side_max", &Numerics::pencil_lattice_side_max, 192.0},
+            {"edge_depth_tolerance", &Numerics::edge_depth_tolerance, 1e-6},
+            {"edge_first_order", &Numerics::edge_first_order, 2.0},
         };
 
         Numerics& in_force() {

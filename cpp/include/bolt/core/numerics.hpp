@@ -368,6 +368,19 @@ namespace bolt {
         // chance of a pass) is at least this; none seen then fails the row (the chance of
         // that, for a legal cell, is below exp(-this)).
         Real kept_witness_expected;
+        // A pencil's lattice holds at least this side squared lattice points (the first meetings
+        // of a few lines are not a map) and at most this side squared (the map's size is bounded
+        // however many lines the source is given); a side is a whole number.
+        Real pencil_lattice_side_min;
+        Real pencil_lattice_side_max;
+        // The map's lit/shadow test: a lattice cell is lit for a point when what its line first
+        // meets is not nearer than the point's own plane by more than this (relative to the
+        // distance).
+        Real edge_depth_tolerance;
+        // The penumbra's first-order ramp of a point's pencil holds while the nearest blocker is
+        // at least this many spacings of the emitter's lattice of points away (a nearer blocker
+        // moves its edge by more than the linear law covers and the map's hard edge is kept).
+        Real edge_first_order;
     };
 
     // The defaults for Real.
