@@ -16,11 +16,13 @@
 // direction in its square). The moments of ALL the targets of an
 // element and the sink sum to zero, so the correction only MOVES light between targets. g_E is the
 // slope of the solved light along each axis, from the neighbours of the element (central
-// difference by their spacings, the one-sided difference where one neighbour is missing),
-// LIMITED so that the linear light stays non-negative on the element: the sum over axes of
-// |g_a| h_a / 2 is at most u_E in every channel, by ONE scale for the three channels (the
-// smallest: a limiter a channel would change the colour; a slope across a jump is cut by the
-// same limiter: the jump is the lines' work).
+// difference by their spacings, the one-sided difference where one neighbour is missing; a
+// patch's two surface slopes the least-squares fit over its neighbours),
+// LIMITED so that the linear light stays within the range of the values of the element and of
+// the neighbours the slopes are taken from (monotone_scale, core/slope_limit.hpp): the sum over
+// axes of |g_a| h_a / 2 is at most the room to the range's ends in every channel, by ONE scale
+// for the three channels (the smallest: a limiter a channel would change the colour); a slope
+// across a jump is cut by the same limiter: the jump is the lines' work; non-negativity follows.
 //
 // The cell gives the correction as sources: on its private unknowns (B applied to the arrivals'
 // c: B_x to the in-entries' part, B_z to the patches') and on its out-entries (the c of E_z and
@@ -89,6 +91,11 @@ namespace bolt {
             // two axes of the direction square (a side or box of squares).
             std::vector<std::array<Stencil, PatchSet::AXES>> l_stencil_;
             std::vector<std::array<Real, PatchSet::AXES>> l_width_;
+            // By leaving state of a patch (not a box): its two surface slopes are the least-squares
+            // fit over its neighbours' states, each with the two coefficients (PatchSet::slope_fit);
+            // the product's slots 0 and 1 are not used for it.
+            std::vector<char> l_fitted_;
+            std::vector<std::vector<std::pair<int, std::array<Real, 2>>>> l_fit_;
             std::vector<Entry> sx_, ex_, sz_, ez_;
             std::vector<std::vector<std::pair<int, Colour>>> bx_, bz_;
             long stored_ = 0;

@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <array>
 #include <cstdint>
 #include <map>
 #include <mutex>
 #include <numeric>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/slope_limit.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/unified/build_field.hpp"
@@ -60,6 +62,76 @@ namespace bolt {
 
         namespace {
 
+            // The least-squares slope over the offsets d_r (in the patch's two axes) of the neighbours
+            // whose values differ from the patch's by the values v_r: g = A^-1 sum d_r v_r, A the sum
+            // of d d^T, which is g = sum c_r v_r with c_r = A^-1 d_r; by the symmetric 2 x 2's
+            // eigenvectors, a direction whose eigenvalue is below SLOPE_EIGENVALUE_FLOOR of the
+            // largest has no neighbours along it (its coefficient is 0). A neighbour off the axes is
+            // counted by its own offset in both.
+            std::vector<std::array<Real, 2>> fit_coefficients(const std::vector<std::array<Real, 2>>& d) {
+                Real a00 = 0.0, a01 = 0.0, a11 = 0.0;
+                for (const auto& o : d) {
+                    a00 += o[0] * o[0];
+                    a01 += o[0] * o[1];
+                    a11 += o[1] * o[1];
+                }
+                std::vector<std::array<Real, 2>> out(d.size(), std::array<Real, 2>{0.0, 0.0});
+                const Real tr = a00 + a11, det = a00 * a11 - a01 * a01;
+                const Real disc = std::sqrt(std::max<Real>(0.0, 0.25 * tr * tr - det));
+                const Real l1 = 0.5 * tr + disc, l2 = 0.5 * tr - disc;
+                if (!(l1 > 0.0)) {
+                    return out;
+                }
+                Vec2 e1 = std::abs(a01) > 0.0 ? Vec2{l1 - a11, a01} : (a00 >= a11 ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0});
+                const Real n1 = std::sqrt(e1.x * e1.x + e1.y * e1.y);
+                e1 = {e1.x / n1, e1.y / n1};
+                const Vec2 e2{-e1.y, e1.x};
+                for (std::size_t r = 0; r < d.size(); ++r) {
+                    const Real b1 = e1.x * d[r][0] + e1.y * d[r][1];
+                    out[r][0] += e1.x * b1 / l1;
+                    out[r][1] += e1.y * b1 / l1;
+                    if (l2 > SLOPE_EIGENVALUE_FLOOR * l1) {
+                        const Real b2 = e2.x * d[r][0] + e2.y * d[r][1];
+                        out[r][0] += e2.x * b2 / l2;
+                        out[r][1] += e2.y * b2 / l2;
+                    }
+                }
+                return out;
+            }
+
+            // The weight's reach of a surface patch is its own size in each of its two axes: its
+            // support is the ellipse about its centroid, in its tangent plane, whose semi-axes are
+            // twice the farther side of its fragments along its t1 and t2 (out to its neighbours'
+            // centroids); a box's is the disc of its radius. `support_norm2` is the squared norm
+            // of a point's offset in those units (the weight is nonzero below 1).
+            Real support_norm2(const Patch& q, Vec3 point) {
+                const Vec3 d = point - q.centroid;
+                if (q.box) {
+                    return dot(d, d) / (q.radius * q.radius);
+                }
+                const Real x = dot(d, q.frame.t1) / (2.0 * q.half.x), y = dot(d, q.frame.t2) / (2.0 * q.half.y);
+                return x * x + y * y;
+            }
+
+            // The extent of a surface patch's support along the unit direction u (the support
+            // function of its ellipse).
+            Real support_along(const Patch& q, Vec3 u) {
+                const Real a = 2.0 * q.half.x * dot(q.frame.t1, u), b = 2.0 * q.half.y * dot(q.frame.t2, u);
+                return std::sqrt(a * a + b * b);
+            }
+
+            // Two surface patches' supports meet: the distance of their centroids is less than the
+            // sum of their extents along the line joining them.
+            bool supports_meet(const Patch& a, const Patch& b) {
+                const Vec3 d = b.centroid - a.centroid;
+                const Real distance = length(d);
+                if (!(distance > 0.0)) {
+                    return true;
+                }
+                const Vec3 u = (1.0 / distance) * d;
+                return distance < support_along(a, u) + support_along(b, u);
+            }
+
             // The support of the reconstruction of every surface patch (9.3): the patch itself, the
             // patches that share an edge with it and those one more shared edge away, whose discs
             // meet its disc (the diagonal ones). Never a patch that is merely near: two patches on
@@ -95,9 +167,7 @@ namespace bolt {
                     std::sort(reach.begin(), reach.end());
                     reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
                     for (const int r : reach) {
-                        if (r != static_cast<int>(q) &&
-                            length(patches[static_cast<std::size_t>(r)].centroid - p.centroid) <
-                                patches[static_cast<std::size_t>(r)].radius + p.radius) {
+                        if (r != static_cast<int>(q) && supports_meet(patches[static_cast<std::size_t>(r)], p)) {
                             p.neighbours.push_back(r);
                         }
                     }
@@ -357,31 +427,6 @@ namespace bolt {
                     }
                 }
 
-                // The patches' geometric numbers: area, mean normal, frame, the face they lie in.
-                for (Patch& p : S.patches) {
-                    std::sort(p.fragments.begin(), p.fragments.end());
-                    Vec3 mean{};
-                    for (const int fi : p.fragments) {
-                        const Fragment& f = S.fragments[static_cast<std::size_t>(fi)];
-                        const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
-                        p.area += f.area;
-                        mean = mean + (f.area * static_cast<Real>(p.side)) * f.normal;
-                        if (p.face < 0 && pc.face >= 0) {
-                            p.face = pc.face;
-                        }
-                    }
-                    const Fragment& first = S.fragments[static_cast<std::size_t>(p.fragments.front())];
-                    p.normal = length(mean) > 0.0 ? normalize(mean)
-                                                  : static_cast<Real>(p.side) * first.normal;
-                    const Piece& first_piece = pieces[static_cast<std::size_t>(first.piece)];
-                    Vec3 t1 = first_piece.frame.t1 - dot(first_piece.frame.t1, p.normal) * p.normal;
-                    if (!(length(t1) > 0.0)) {
-                        t1 = first_piece.frame.t2 - dot(first_piece.frame.t2, p.normal) * p.normal;
-                    }
-                    t1 = normalize(t1);
-                    p.frame = {t1, cross(p.normal, t1), p.normal};
-                }
-
                 // The connected surfaces: every fragment of one material and one side (of one
                 // face for a surface lying in a face) against its neighbours by an edge, over the
                 // whole cell; two patches of one surface are the neighbours of the reconstruction.
@@ -446,40 +491,23 @@ namespace bolt {
                         }
                     }
                 }
-                for (std::size_t q = 0; q < S.patches.size(); ++q) {
-                    Patch& p = S.patches[q];
-                    p.surface = surfaces.find(static_cast<int>(q));
-                    Vec3 c{};
-                    for (const int fi : p.fragments) {
-                        const Fragment& f = S.fragments[static_cast<std::size_t>(fi)];
-                        c = c + f.area * f.centroid;
-                    }
-                    p.centroid = (1.0 / p.area) * c;
-                    Real far = 0.0;
-                    for (const int fi : p.fragments) {
-                        for (const Vec3& v : S.fragments[static_cast<std::size_t>(fi)].poly) {
-                            far = std::max(far, length(v - p.centroid));
-                        }
-                    }
-                    p.radius = 1.5 * far;
-                }
                 for (std::vector<int>& a : S.adjacent) {
                     std::sort(a.begin(), a.end());
                     a.erase(std::unique(a.begin(), a.end()), a.end());
                 }
-                build_support_of(S.patches, S.adjacent, nullptr);
-                // The support of the light rows: by the same edges, but only within one part of the faces'
-                // entry pieces (pieces that share an edge within one part are the assembly's neighbours).
-                {
-                    UnionFind entry_parts(entries.pieces.size());
-                    for (std::size_t e = 0; e < entries.neighbours.size(); ++e) {
-                        for (const EntryNeighbour& nb : entries.neighbours[e]) {
-                            entry_parts.join(static_cast<int>(e), nb.piece);
-                        }
+
+                // The parts of the faces' entry pieces (pieces that share an edge within one part are
+                // the assembly's neighbours), and by patch the part its entry piece is in (-1: none).
+                UnionFind entry_parts(entries.pieces.size());
+                for (std::size_t e = 0; e < entries.neighbours.size(); ++e) {
+                    for (const EntryNeighbour& nb : entries.neighbours[e]) {
+                        entry_parts.join(static_cast<int>(e), nb.piece);
                     }
-                    std::vector<int> part(S.patches.size(), -1);
-                    for (std::size_t q = 0; q < S.patches.size(); ++q) {
-                        for (const int fi : S.patches[q].fragments) {
+                }
+                const auto parts_of = [&](const std::vector<Patch>& patches) {
+                    std::vector<int> part(patches.size(), -1);
+                    for (std::size_t q = 0; q < patches.size(); ++q) {
+                        for (const int fi : patches[q].fragments) {
                             const int piece = S.fragments[static_cast<std::size_t>(fi)].entry_piece;
                             if (piece >= 0) {
                                 part[q] = entry_parts.find(piece);
@@ -487,6 +515,163 @@ namespace bolt {
                             }
                         }
                     }
+                    return part;
+                };
+
+                // The SLIVER patches: a patch whose area is below numerics().patch_sliver_share of its
+                // largest neighbour's (a neighbour that shares an edge with it, on one side of one
+                // material, within one part of a face's entry pieces: never across a part's border or
+                // a contact line) is merged into that neighbour, the smallest first, a neighbour
+                // that has taken others counted with them. The cut by the lattice planes and the
+                // entry pieces leaves such patches, which have a full patch's reach over a small part
+                // of its area.
+                {
+                    const std::size_t n = S.patches.size();
+                    const std::vector<int> part = parts_of(S.patches);
+                    const auto same_part = [&](std::size_t a, std::size_t b) {
+                        return part[a] < 0 || part[b] < 0 || part[a] == part[b];
+                    };
+                    std::vector<Real> mass(n, 0.0);
+                    for (std::size_t q = 0; q < n; ++q) {
+                        for (const int fi : S.patches[q].fragments) {
+                            mass[q] += S.fragments[static_cast<std::size_t>(fi)].area;
+                        }
+                    }
+                    std::vector<std::size_t> order(n);
+                    std::iota(order.begin(), order.end(), 0);
+                    std::stable_sort(order.begin(), order.end(),
+                                     [&](std::size_t a, std::size_t b) { return mass[a] < mass[b]; });
+                    UnionFind merged(n);
+                    std::vector<char> absorbed(n, 0);
+                    for (const std::size_t q : order) {
+                        if (absorbed[q]) {
+                            continue;
+                        }
+                        const int rq = merged.find(static_cast<int>(q));
+                        int best = -1;
+                        for (const int a : S.adjacent[q]) {
+                            const int ra = merged.find(a);
+                            if (ra == rq || !same_part(q, static_cast<std::size_t>(a))) {
+                                continue;
+                            }
+                            if (best < 0 || mass[static_cast<std::size_t>(ra)] > mass[static_cast<std::size_t>(best)]) {
+                                best = ra;
+                            }
+                        }
+                        if (best >= 0 && mass[static_cast<std::size_t>(rq)] <
+                                             numerics().patch_sliver_share * mass[static_cast<std::size_t>(best)]) {
+                            const Real total = mass[static_cast<std::size_t>(rq)] + mass[static_cast<std::size_t>(best)];
+                            merged.join(rq, best);
+                            mass[static_cast<std::size_t>(merged.find(rq))] = total;
+                            absorbed[q] = 1;
+                        }
+                    }
+                    // The patches that are left, in the order of their first member, with the
+                    // fragments of the patches merged into them.
+                    std::map<int, int> index_of_root;
+                    std::vector<int> new_of(n, -1);
+                    std::vector<Patch> kept;
+                    std::vector<int> surface_of;
+                    for (std::size_t q = 0; q < n; ++q) {
+                        const int root = merged.find(static_cast<int>(q));
+                        auto it = index_of_root.find(root);
+                        if (it == index_of_root.end()) {
+                            it = index_of_root.emplace(root, static_cast<int>(kept.size())).first;
+                            Patch p;
+                            p.side = S.patches[q].side;
+                            kept.push_back(std::move(p));
+                            surface_of.push_back(surfaces.find(static_cast<int>(q)));
+                        }
+                        new_of[q] = it->second;
+                        Patch& into = kept[static_cast<std::size_t>(it->second)];
+                        into.fragments.insert(into.fragments.end(), S.patches[q].fragments.begin(),
+                                              S.patches[q].fragments.end());
+                    }
+                    for (Fragment& f : S.fragments) {
+                        for (int& id : f.patch) {
+                            if (id >= 0) {
+                                id = new_of[static_cast<std::size_t>(id)];
+                            }
+                        }
+                    }
+                    std::vector<std::vector<int>> adjacent(kept.size());
+                    for (std::size_t q = 0; q < n; ++q) {
+                        for (const int a : S.adjacent[q]) {
+                            if (new_of[q] != new_of[static_cast<std::size_t>(a)]) {
+                                adjacent[static_cast<std::size_t>(new_of[q])].push_back(new_of[static_cast<std::size_t>(a)]);
+                            }
+                        }
+                    }
+                    for (std::vector<int>& a : adjacent) {
+                        std::sort(a.begin(), a.end());
+                        a.erase(std::unique(a.begin(), a.end()), a.end());
+                    }
+                    for (std::size_t q = 0; q < kept.size(); ++q) {
+                        kept[q].surface = surface_of[q];
+                    }
+                    S.patches = std::move(kept);
+                    S.adjacent = std::move(adjacent);
+                }
+
+                // The patches' geometric numbers: area, mean normal, frame, the face they lie in.
+                for (Patch& p : S.patches) {
+                    std::sort(p.fragments.begin(), p.fragments.end());
+                    Vec3 mean{};
+                    for (const int fi : p.fragments) {
+                        const Fragment& f = S.fragments[static_cast<std::size_t>(fi)];
+                        const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
+                        p.area += f.area;
+                        mean = mean + (f.area * static_cast<Real>(p.side)) * f.normal;
+                        if (p.face < 0 && pc.face >= 0) {
+                            p.face = pc.face;
+                        }
+                    }
+                    const Fragment& first = S.fragments[static_cast<std::size_t>(p.fragments.front())];
+                    p.normal = length(mean) > 0.0 ? normalize(mean)
+                                                  : static_cast<Real>(p.side) * first.normal;
+                    const Piece& first_piece = pieces[static_cast<std::size_t>(first.piece)];
+                    Vec3 t1 = first_piece.frame.t1 - dot(first_piece.frame.t1, p.normal) * p.normal;
+                    if (!(length(t1) > 0.0)) {
+                        t1 = first_piece.frame.t2 - dot(first_piece.frame.t2, p.normal) * p.normal;
+                    }
+                    t1 = normalize(t1);
+                    p.frame = {t1, cross(p.normal, t1), p.normal};
+                }
+
+                // The centroid and the reach of every patch: its own size in each of its two axes (the
+                // farther side of its fragments about the centroid along its frame's t1 and t2),
+                // not a disc about its farthest vertex (a thin strip is no wider than it is).
+                for (Patch& p : S.patches) {
+                    Vec3 c{};
+                    for (const int fi : p.fragments) {
+                        const Fragment& f = S.fragments[static_cast<std::size_t>(fi)];
+                        c = c + f.area * f.centroid;
+                    }
+                    p.centroid = (1.0 / p.area) * c;
+                    Vec2 half{0.0, 0.0};
+                    for (const int fi : p.fragments) {
+                        for (const Vec3& v : S.fragments[static_cast<std::size_t>(fi)].poly) {
+                            half = {std::max(half.x, std::abs(dot(v - p.centroid, p.frame.t1))),
+                                    std::max(half.y, std::abs(dot(v - p.centroid, p.frame.t2)))};
+                        }
+                    }
+                    if (!(half.x > 0.0)) {
+                        half.x = half.y;
+                    }
+                    if (!(half.y > 0.0)) {
+                        half.y = half.x;
+                    }
+                    if (!(half.x > 0.0)) {
+                        half = {Real(0.5 * std::sqrt(p.area)), Real(0.5 * std::sqrt(p.area))};
+                    }
+                    p.half = half;
+                    p.radius = 2.0 * std::max(half.x, half.y);
+                }
+                build_support_of(S.patches, S.adjacent, nullptr);
+                // The support of the light rows: by the same edges, but only within one part of the faces'
+                // entry pieces.
+                {
+                    const std::vector<int> part = parts_of(S.patches);
                     const auto same_part = [&](std::size_t a, std::size_t b) {
                         return part[a] < 0 || part[b] < 0 || part[a] == part[b];
                     };
@@ -510,8 +695,7 @@ namespace bolt {
                         reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
                         for (const int r : reach) {
                             if (r != static_cast<int>(q) &&
-                                length(S.patches[static_cast<std::size_t>(r)].centroid - p.centroid) <
-                                    S.patches[static_cast<std::size_t>(r)].radius + p.radius) {
+                                supports_meet(S.patches[static_cast<std::size_t>(r)], p)) {
                                 p.row_neighbours.push_back(r);
                             }
                         }
@@ -850,6 +1034,71 @@ namespace bolt {
                 box.area = 4.0 * PI * sigma_ * box.volume;
                 box.rho = medium->albedo;
             }
+            // The MEASURES (Patch::measure): the unknown of a uniform patch is the phi-weighted
+            // mean of the light, and the weight the deposit gives it from a point x of patch q is
+            // phi_p(x) = the row reconstruction's weight over the uniform patches of q's support,
+            // normalised; so its measure is m_p = the integral over the surface of phi_p, by a
+            // lattice of a x a points of the area-preserving map on every triangle of a fan of
+            // every fragment (a = K, the cell's own count), the weights the points' share of the
+            // area. The sum of the measures is the area (phi sums to one at every point). The
+            // phi_p-weighted mean of the base colour is the albedo a deposit is divided by.
+            for (Patch& p : patches_) {
+                p.measure = p.area;
+                p.rho_basis = p.rho;
+            }
+            {
+                std::vector<Real> mass(patches_.size(), 0.0);
+                std::vector<Colour> colour(patches_.size(), Colour{});
+                std::vector<std::pair<int, Real>> support;
+                const int a = std::max(1, K);
+                for (int q = 0; q < shape_->first_box; ++q) {
+                    const Patch& P = patches_[static_cast<std::size_t>(q)];
+                    if (!P.uniform) {
+                        continue;
+                    }
+                    for (const int fi : P.fragments) {
+                        const Fragment& f = shape_->fragments[static_cast<std::size_t>(fi)];
+                        const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
+                        const std::array<Vec3, 3>& corners = scene.triangles[static_cast<std::size_t>(pc.triangle)].p;
+                        for (std::size_t i = 1; i + 1 < f.poly.size(); ++i) {
+                            const Real at = 0.5 * length(cross(f.poly[i] - f.poly[0], f.poly[i + 1] - f.poly[0]));
+                            const Real each = at / static_cast<Real>(a * a);
+                            for (int v = 0; v < a; ++v) {
+                                for (int u = 0; u < a; ++u) {
+                                    const Vec3 x = triangle_map(f.poly[0], f.poly[i], f.poly[i + 1],
+                                                                (u + 0.5) / a, (v + 0.5) / a);
+                                    row_reconstruction(q, x, &support);
+                                    Real held = 0.0;
+                                    for (const auto& [r, w] : support) {
+                                        held += patches_[static_cast<std::size_t>(r)].uniform ? w : Real(0.0);
+                                    }
+                                    if (!(held > 0.0)) {
+                                        mass[static_cast<std::size_t>(q)] += each;
+                                        continue;
+                                    }
+                                    const Colour rho = base_colour(scene, pc.triangle,
+                                                                   barycentric(corners, x + world_origin));
+                                    for (const auto& [r, w] : support) {
+                                        if (patches_[static_cast<std::size_t>(r)].uniform) {
+                                            const Real share = each * w / held;
+                                            mass[static_cast<std::size_t>(r)] += share;
+                                            colour[static_cast<std::size_t>(r)] =
+                                                colour[static_cast<std::size_t>(r)] + share * rho;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for (int q = 0; q < shape_->first_box; ++q) {
+                    Patch& P = patches_[static_cast<std::size_t>(q)];
+                    if (P.uniform && mass[static_cast<std::size_t>(q)] > 0.0) {
+                        P.measure = mass[static_cast<std::size_t>(q)];
+                        P.rho_basis = (1.0 / P.measure) * colour[static_cast<std::size_t>(q)];
+                    }
+                }
+            }
             for (const Patch& p : patches_) {
                 leaving_first_.push_back(leaving_count_);
                 arriving_first_.push_back(arriving_count_);
@@ -1101,25 +1350,13 @@ namespace bolt {
                 const int states = P.uniform ? 1 : (P.box ? 2 * K_ * K_ : K_ * K_);
                 for (int s = 0; s < states; ++s) {
                     const int l = leaving_first_[static_cast<std::size_t>(p)] + s;
-                    // The direction this unknown is of (a uniform side: the normal).
-                    Vec3 toward = P.box ? Vec3{0.0, 0.0, 1.0} : P.frame.m;
-                    if (!P.uniform) {
-                        const int local = s % (K_ * K_);
-                        const Vec2 centre{Real((static_cast<Real>(local % K_) + 0.5) * inv),
-                                          Real((static_cast<Real>(local / K_) + 0.5) * inv)};
-                        const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
-                        const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
-                        toward = square_direction(P.box ? (s < K_ * K_ ? up : down) : P.frame, centre);
-                    }
                     for (std::size_t a = 0; a < axis.size(); ++a) {
                         for (int side = 0; side < 2; ++side) {
                             const int r = best[a][static_cast<std::size_t>(side)];
                             if (r < 0) {
                                 continue;
                             }
-                            const int q = patches_[static_cast<std::size_t>(r)].uniform
-                                              ? leaving_first_[static_cast<std::size_t>(r)]
-                                              : leaving_state(r, toward);
+                            const int q = neighbour_state(p, s, r);
                             if (q >= 0) {
                                 put(l, static_cast<int>(a), side == 0 ? -1 : 1, q,
                                     spacing[a][static_cast<std::size_t>(side)]);
@@ -1172,8 +1409,7 @@ namespace bolt {
             const std::vector<int>& support = patches_[static_cast<std::size_t>(p)].row_neighbours;
             for (const int r : support.empty() ? patches_[static_cast<std::size_t>(p)].neighbours : support) {
                 const Patch& q = patches_[static_cast<std::size_t>(r)];
-                const Vec3 d = point - q.centroid;
-                const Real x = dot(d, d) / (q.radius * q.radius);
+                const Real x = support_norm2(q, point);
                 if (x < 1.0) {
                     const Real w = (1.0 - x) * (1.0 - x);
                     out->push_back({r, w});
@@ -1195,8 +1431,7 @@ namespace bolt {
             Real total = 0.0;
             for (const int r : patches_[static_cast<std::size_t>(p)].neighbours) {
                 const Patch& q = patches_[static_cast<std::size_t>(r)];
-                const Vec3 d = point - q.centroid;
-                const Real x = dot(d, d) / (q.radius * q.radius);
+                const Real x = support_norm2(q, point);
                 if (x < 1.0) {
                     const Real w = (1.0 - x) * (1.0 - x);
                     out->push_back({r, w});
@@ -1217,7 +1452,7 @@ namespace bolt {
             if (P.box) {
                 return P.uniform ? P.area : P.area / static_cast<Real>(2 * K_ * K_);
             }
-            return PI * P.area / (P.uniform ? 1.0 : static_cast<Real>(K_ * K_));
+            return PI * (P.uniform ? P.measure : P.area / static_cast<Real>(K_ * K_));
         }
 
         void PatchSet::reconstruction_nodes(int p, Vec3 point, std::vector<Node>* out) const {
@@ -1246,91 +1481,96 @@ namespace bolt {
                     continue;
                 }
                 const Colour own = arrival[static_cast<std::size_t>(arriving_first_[p])];
-                // The normal equations of the least squares over the neighbours: A g = b.
-                Real a00 = 0.0, a01 = 0.0, a11 = 0.0;
-                Colour b0{}, b1{};
+                std::vector<int> ids;
+                std::vector<std::array<Real, 2>> offsets;
                 for (const int r : P.neighbours) {
                     const Patch& Q = patches_[static_cast<std::size_t>(r)];
                     if (r == static_cast<int>(p) || Q.box || !Q.uniform) {
                         continue;
                     }
                     const Vec3 d = Q.centroid - P.centroid;
-                    const Real x = dot(d, P.frame.t1), y = dot(d, P.frame.t2);
-                    const Colour de = arrival[static_cast<std::size_t>(arriving_first_[static_cast<std::size_t>(r)])] - own;
-                    a00 += x * x;
-                    a01 += x * y;
-                    a11 += y * y;
-                    b0 = b0 + x * de;
-                    b1 = b1 + y * de;
+                    ids.push_back(r);
+                    offsets.push_back({dot(d, P.frame.t1), dot(d, P.frame.t2)});
                 }
-                // The symmetric 2 x 2 by its eigenvectors: a direction whose eigenvalue is below
-                // `floor` of the largest has no neighbours along it (its slope is 0).
-                const Real tr = a00 + a11, det = a00 * a11 - a01 * a01;
-                const Real disc = std::sqrt(std::max<Real>(0.0, 0.25 * tr * tr - det));
-                const Real l1 = 0.5 * tr + disc, l2 = 0.5 * tr - disc;
-                if (!(l1 > 0.0)) {
-                    continue;
-                }
-                Vec2 e1 = std::abs(a01) > 0.0 ? Vec2{l1 - a11, a01} : (a00 >= a11 ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0});
-                const Real n1 = std::sqrt(e1.x * e1.x + e1.y * e1.y);
-                e1 = {e1.x / n1, e1.y / n1};
-                const Vec2 e2{-e1.y, e1.x};
-                Colour g0{}, g1{};
-                const auto along = [&](const Vec2& e, Real lambda) {
-                    // g += e (e . b) / lambda
-                    const Colour eb = e.x * b0 + e.y * b1;
-                    g0 = g0 + (e.x / lambda) * eb;
-                    g1 = g1 + (e.y / lambda) * eb;
-                };
-                along(e1, l1);
-                if (l2 > SLOPE_EIGENVALUE_FLOOR * l1) {
-                    along(e2, l2);
-                }
-                Colour g[2] = {g0, g1};
-                // The limiter: the nodal function u_r + g . (x - c_r) is non-negative on the PATCH
-                // itself: the sum over the axes of |g_a| times the half width of the patch along
-                // the axis (the disc of the weights reaches farther, to 1.5 times the farthest
-                // vertex: a limiter by the disc cuts a slope across a step to nothing and leaves
-                // the scallops of the corner).
-                Real half[2] = {0.0, 0.0};
-                {
-                    Real lo[2] = {std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()};
-                    Real hi[2] = {-lo[0], -lo[1]};
-                    for (const int fi : P.fragments) {
-                        for (const Vec3& v : shape_->fragments[static_cast<std::size_t>(fi)].poly) {
-                            const Real t[2] = {dot(v, P.frame.t1), dot(v, P.frame.t2)};
-                            for (int k = 0; k < 2; ++k) {
-                                lo[k] = std::min(lo[k], t[k]);
-                                hi[k] = std::max(hi[k], t[k]);
-                            }
-                        }
-                    }
-                    for (int k = 0; k < 2; ++k) {
-                        half[k] = hi[k] > lo[k] ? 0.5 * (hi[k] - lo[k]) : Real(0.0);
+                const std::vector<std::array<Real, 2>> coefficient = fit_coefficients(offsets);
+                Colour g[2] = {Colour{}, Colour{}};
+                Real lowest[3] = {own.x, own.y, own.z}, highest[3] = {own.x, own.y, own.z};
+                for (std::size_t k = 0; k < ids.size(); ++k) {
+                    const Colour value = arrival[static_cast<std::size_t>(
+                        arriving_first_[static_cast<std::size_t>(ids[k])])];
+                    const Colour de = value - own;
+                    g[0] = g[0] + coefficient[k][0] * de;
+                    g[1] = g[1] + coefficient[k][1] * de;
+                    const Real v[3] = {value.x, value.y, value.z};
+                    for (int c = 0; c < 3; ++c) {
+                        lowest[c] = std::min(lowest[c], v[c]);
+                        highest[c] = std::max(highest[c], v[c]);
                     }
                 }
-                // ONE scale for the three channels (a limiter per channel would change the colour):
-                // the smallest of the channels' scales.
+                // The limiter (core/slope_limit.hpp): ONE scale for the three channels (a limiter a
+                // channel would change the colour); the linear light u_r + g . (x - c_r) over the
+                // patch (the farther side of its fragments about the centroid, `half`) stays within
+                // the range of the values of the patch and of the neighbours the slope is taken from,
+                // so a jump of the light, a shadow's edge, has no slope: it is the lines' work. (The
+                // disc the weights reach is farther than the patch, and a limiter by it cuts a slope
+                // across a step to nothing and leaves the scallops of a corner; the patch's own size
+                // is the element's.)
+                const Real own_v[3] = {own.x, own.y, own.z};
                 Real scale = 1.0;
                 for (int c = 0; c < 3; ++c) {
-                    const auto at = [&](Colour& v) -> Real& { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
-                    const Real have = std::max<Real>(c == 0 ? own.x : c == 1 ? own.y : own.z, 0.0);
-                    Real reach = 0.0;
-                    for (int k = 0; k < 2; ++k) {
-                        reach += std::abs(at(g[k])) * half[k];
-                    }
-                    if (reach > have) {
-                        scale = std::min<Real>(scale, have / reach);
-                    }
+                    const Real gx = c == 0 ? g[0].x : c == 1 ? g[0].y : g[0].z;
+                    const Real gy = c == 0 ? g[1].x : c == 1 ? g[1].y : g[1].z;
+                    const Real spread = std::abs(gx) * P.half.x + std::abs(gy) * P.half.y;
+                    scale = std::min(scale, monotone_scale(own_v[c], lowest[c], highest[c], spread));
                 }
-                if (scale < 1.0) {
-                    for (int k = 0; k < 2; ++k) {
-                        g[k] = scale * g[k];
-                    }
-                }
-                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = g[0];
-                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p] + 1)] = g[1];
+                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = scale * g[0];
+                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p] + 1)] = scale * g[1];
             }
+        }
+
+        void PatchSet::slope_fit(int p, std::vector<Fit>* out) const {
+            out->clear();
+            const Patch& P = patches_[static_cast<std::size_t>(p)];
+            if (P.box) {
+                return;
+            }
+            std::vector<int> ids;
+            std::vector<std::array<Real, 2>> offsets;
+            for (const int r : P.neighbours) {
+                if (r == p || patches_[static_cast<std::size_t>(r)].box) {
+                    continue;
+                }
+                const Vec3 d = patches_[static_cast<std::size_t>(r)].centroid - P.centroid;
+                ids.push_back(r);
+                offsets.push_back({dot(d, P.frame.t1), dot(d, P.frame.t2)});
+            }
+            const std::vector<std::array<Real, 2>> coefficient = fit_coefficients(offsets);
+            for (std::size_t k = 0; k < ids.size(); ++k) {
+                Fit f;
+                f.patch = ids[k];
+                f.c[0] = coefficient[k][0];
+                f.c[1] = coefficient[k][1];
+                out->push_back(f);
+            }
+        }
+
+        int PatchSet::neighbour_state(int p, int s, int r) const {
+            const Patch& P = patches_[static_cast<std::size_t>(p)];
+            if (patches_[static_cast<std::size_t>(r)].uniform) {
+                return leaving_first_[static_cast<std::size_t>(r)];
+            }
+            // The direction the state is of (a uniform side: the normal).
+            Vec3 toward = P.box ? Vec3{0.0, 0.0, 1.0} : P.frame.m;
+            if (!P.uniform) {
+                const Real inv = 1.0 / static_cast<Real>(K_);
+                const int local = s % (K_ * K_);
+                const Vec2 centre{Real((static_cast<Real>(local % K_) + 0.5) * inv),
+                                  Real((static_cast<Real>(local / K_) + 0.5) * inv)};
+                const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+                const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
+                toward = square_direction(P.box ? (s < K_ * K_ ? up : down) : P.frame, centre);
+            }
+            return leaving_state(r, toward);
         }
 
         int PatchSet::find(int piece, int side, Vec3 point, int entry_piece) const {

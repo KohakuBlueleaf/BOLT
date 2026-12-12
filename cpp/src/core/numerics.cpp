@@ -145,6 +145,7 @@ namespace bolt {
             {"quad_k_max", &Numerics::quad_k_max, 16.0},
             {"edge_depth_tolerance", &Numerics::edge_depth_tolerance, 1e-6},
             {"edge_first_order", &Numerics::edge_first_order, 2.0},
+            {"patch_sliver_share", &Numerics::patch_sliver_share, 0.1},
         };
 
         Numerics& in_force() {

@@ -61,15 +61,30 @@ namespace bolt {
             // The albedo (the area mean of the base colour at the fragments' centroids) and the
             // emitted radiance toward the side.
             Colour rho{}, emitted{};
+            // The MEASURE of the patch's unknown (a uniform side; else its area): the integral of
+            // the weight phi_p of its reconstruction over the surface, m_p = sum over the patches q
+            // of the integral over q of phi_p (the weights of a point of q over the support of q),
+            // by the quadrature the weights are evaluated with, made once with the set. The unknown
+            // of a patch is the phi_p-weighted mean of the light, so that a UNIFORM light, whose
+            // flux on the patch is E m_p, gives the same value E on every patch; the sum of the
+            // measures over the patches of a surface is its area. `rho_basis` is the albedo of
+            // that mean (the phi_p-weighted mean of the base colour), the one a deposit is divided
+            // by.
+            Real measure = 0.0;
+            Colour rho_basis{};
             std::vector<int> fragments;
             // The connected surface it belongs to (patches joined through edges of their
             // fragments, one side, one material, the crease rule of the patch itself): its number,
-            // the patch's area centroid and the radius of the disc about it that holds the patch
-            // (1.5 times the farthest vertex), and the patches of the same surface whose discs meet
-            // its disc, itself first: the support of the reconstruction (9.3).
+            // the patch's area centroid, its reach (a box: the radius of the disc about the centroid
+            // that holds it; a surface patch: `half`, the farther side of its fragments about the
+            // centroid along its frame's t1 and t2, its OWN size in each axis, whose weight is
+            // nonzero inside the ellipse of semi-axes twice that: out to its neighbours' centroids),
+            // and the patches of the same surface whose supports meet its own, itself first: the
+            // support of the reconstruction (9.3).
             int surface = -1;
             Vec3 centroid{};
             Real radius = 0.0;
+            Vec2 half{};
             std::vector<int> neighbours;
             // The support of the LIGHT rows (the transpose of the reconstruction, written by the lamp
             // end and the relation before the solve, so before anything is known to be dark): the
@@ -161,9 +176,12 @@ namespace bolt {
             static bool uniform_surface(const Scene& scene, const Material& material,
                                         const Triangle& triangle);
 
-            // The exact measure of the state of leaving unknown `l`: pi times the area for a uniform
-            // side, its share of it for a square of the side's K x K, the collisions' measure of a
-            // box (its share of it for one of its 2 K x K squares).
+            // The exact measure of the state of leaving unknown `l`: pi times the patch's measure
+            // (Patch::measure: the area, for a uniform side the integral of its weight) for a
+            // uniform side, its share of the area for a square of the side's K x K, the collisions'
+            // measure of a box (its share of it for one of its 2 K x K squares). The tables'
+            // balance, the correction's densities, the emitters' flux and the arrival's division
+            // all use this one measure: the basis the deposit is written in.
             Real state_measure(int l) const;
 
             int count() const { return static_cast<int>(patches_.size()); }
@@ -231,8 +249,9 @@ namespace bolt {
 
             // The reconstruction of 9.3 at a point of patch `p`: its neighbours (Patch::
             // neighbours) with non-negative weights that sum to one, continuous across the
-            // patches' borders: w_r = (1 - d_r^2 / R_r^2)^2 for d_r < R_r, d_r the distance of
-            // the point to the patch's centroid, normalised.
+            // patches' borders: w_r = (1 - n_r^2)^2 for n_r < 1, n_r the norm of the point's offset
+            // from the patch's centroid along its two axes in units of twice its half widths (a box:
+            // the distance over its radius), normalised.
             void reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
             // The same over the support of the light rows (Patch::row_neighbours).
             void row_reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
@@ -251,12 +270,29 @@ namespace bolt {
             // The slope of a uniform side's arrival (irradiance, by arriving state) along its two
             // surface axes: the least-squares slope over its neighbours of the same connected
             // surface (one-sided where they are missing; the direction no neighbour gives is 0),
-            // LIMITED by ONE scale for the three channels (a limiter a channel would change the
-            // colour) so that the nodal function stays non-negative on the patch itself: per
-            // channel the sum of |g_a| h_a / 2 at most the arrival (h_a the patch's width along
-            // the axis; the disc of the weights reaches farther, and a limiter by it cuts a slope
-            // across a step to nothing). The entry of arriving state a and axis k is at 2 a + k.
+            // LIMITED by `monotone_scale` (core/slope_limit.hpp), ONE scale for the three channels:
+            // the linear light over the patch (its half widths about its centroid) stays within
+            // the range of the arrivals of the patch and of the neighbours the slope is taken
+            // from, so that a jump of the light has no slope (it is the lines' work). The entry of
+            // arriving state a and axis k is at 2 a + k.
             void arrival_slopes(const std::vector<Colour>& arrival, std::vector<Colour>* slopes) const;
+
+            // The slope of a patch's leaving density along its two surface axes by a LEAST-SQUARES
+            // fit over its neighbours (the patch's own centroid offsets in its t1, t2): the slope
+            // is g_a = sum over the neighbours r of c_a(r) (u_r - u_p), the coefficients of
+            // A^-1 d_r with A the sum of d d^T over the neighbours (a direction whose eigenvalue
+            // is below SLOPE_EIGENVALUE_FLOOR of the largest has no coefficient: its slope is 0).
+            // A neighbour off the axes (diagonal) is counted by its own offset in both. Returns the
+            // neighbours of patch `p` (not a box, not itself) and their two coefficients.
+            struct Fit {
+                int patch = 0;
+                Real c[2] = {0.0, 0.0};
+            };
+            void slope_fit(int p, std::vector<Fit>* out) const;
+            // The leaving unknown of patch `r` that corresponds to the state `s` (its index in
+            // patch `p`) of the patch `p`: `r`'s one state where it is uniform, else the state that
+            // holds the direction of the square `s` stands for; -1 where `r` holds none.
+            int neighbour_state(int p, int s, int r) const;
 
             // The named product `neighbours` (docs/implementation.md 5.5): by leaving unknown and
             // axis, the unknown before and the unknown after along the axis and the spacing of
@@ -264,7 +300,10 @@ namespace bolt {
             // axes (a box: the cell frame's x, y), 2 a box's z (a patch: none), 3, 4 the two
             // axes of the direction square (a side or box of squares only). The entry of unknown
             // l and axis a is at 2 (AXES l + a): {before, after, 0}, then {spacing before,
-            // spacing after, 0} at the next place; a missing unknown is -1 with spacing 0.
+            // spacing after, 0} at the next place; a missing unknown is -1 with spacing 0. A
+            // neighbour is put on the axis its offset lies nearest, with its offset's length along
+            // it: a stencil of two (the read's); the first-moment correction takes its patches'
+            // surface slopes from `slope_fit` and no longer from slots 0, 1.
             static constexpr int AXES = 5;
             void neighbour_table(std::vector<Colour>* out) const;
 

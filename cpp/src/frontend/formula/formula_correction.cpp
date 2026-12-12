@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "bolt/core/slope_limit.hpp"
 #include "bolt/core/squares.hpp"
 
 namespace bolt {
@@ -70,10 +71,31 @@ namespace bolt {
                 return Colour{};
             }
 
-            // The slopes of one element (`axes` of them) limited so that the linear light stays
-            // non-negative on it: per channel, the sum of |g_a| h_a / 2 at most the element's density;
-            // ONE scale for the three channels (the smallest), so the limiter never changes a colour.
-            void limit(const Colour& own, const Real* width, int axes, Colour* g) {
+            // The values of the neighbours a stencil takes its slope from, widening the range
+            // [lowest, highest] the linear light must stay inside.
+            void widen(const Colour& v, Colour* lowest, Colour* highest) {
+                *lowest = Colour{std::min(lowest->x, v.x), std::min(lowest->y, v.y), std::min(lowest->z, v.z)};
+                *highest = Colour{std::max(highest->x, v.x), std::max(highest->y, v.y), std::max(highest->z, v.z)};
+            }
+
+            void widen(const Stencil& s, const std::vector<Colour>& flux, const std::vector<Real>& nu,
+                       Colour* lowest, Colour* highest) {
+                if (s.lo >= 0 && s.d_lo > 0.0) {
+                    widen(density(flux, nu, s.lo), lowest, highest);
+                }
+                if (s.hi >= 0 && s.d_hi > 0.0) {
+                    widen(density(flux, nu, s.hi), lowest, highest);
+                }
+            }
+
+            // The slopes of one element (`axes` of them) limited (core/slope_limit.hpp,
+            // monotone_scale) so that the linear light stays within the range of the values of the
+            // element and of the neighbours the slopes are taken from, [lowest, highest]: per
+            // channel the sum of |g_a| h_a / 2 at most the room to the range's ends; ONE scale for
+            // the three channels (the smallest), so the limiter never changes a colour. A jump of
+            // the light has no slope (it is the lines' work); non-negativity follows.
+            void limit(const Colour& own, const Colour& lowest, const Colour& highest, const Real* width,
+                       int axes, Colour* g) {
                 Real scale = 1.0;
                 for (int c = 0; c < 3; ++c) {
                     const auto at = [&](const Colour& v) -> Real { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
@@ -81,10 +103,7 @@ namespace bolt {
                     for (int a = 0; a < axes; ++a) {
                         reach += std::abs(at(g[a])) * width[a] * 0.5;
                     }
-                    const Real have = std::max<Real>(at(own), 0.0);
-                    if (reach > have) {
-                        scale = std::min<Real>(scale, have / reach);
-                    }
+                    scale = std::min(scale, monotone_scale(at(own), at(lowest), at(highest), reach));
                 }
                 if (scale < 1.0) {
                     for (int a = 0; a < axes; ++a) {
@@ -178,6 +197,8 @@ namespace bolt {
             nu_l_hat_.assign(static_cast<std::size_t>(nl_), 0.0);
             l_stencil_.assign(static_cast<std::size_t>(nl_), {});
             l_width_.assign(static_cast<std::size_t>(nl_), {});
+            l_fitted_.assign(static_cast<std::size_t>(nl_), 0);
+            l_fit_.assign(static_cast<std::size_t>(nl_), {});
             std::vector<Colour> nb;
             patches.neighbour_table(&nb);
             for (int p = 0; p < patches.count(); ++p) {
@@ -205,6 +226,8 @@ namespace bolt {
                     width[1] = Real(hi_a[1] - lo_a[1]);
                 }
                 const int states = P.uniform ? 1 : (P.box ? 2 * K * K : K * K);
+                std::vector<PatchSet::Fit> fit;
+                patches.slope_fit(p, &fit);
                 for (int s = 0; s < states; ++s) {
                     const int l = patches.leaving_first(p) + s;
                     nu_l_[static_cast<std::size_t>(l)] = patches.state_measure(l);
@@ -222,6 +245,19 @@ namespace bolt {
                     l_width_[static_cast<std::size_t>(l)] = {width[0], width[1], width[2],
                                                              P.uniform ? Real(0.0) : inv,
                                                              P.uniform ? Real(0.0) : inv};
+                    // A patch's two surface slopes are the least-squares fit over its neighbours
+                    // (PatchSet::slope_fit; the product's pair stencil of slots 0 and 1 puts a
+                    // diagonal neighbour's cross-axis difference on one axis): the neighbour's
+                    // state is the one of the same direction.
+                    if (!P.box) {
+                        l_fitted_[static_cast<std::size_t>(l)] = 1;
+                        for (const PatchSet::Fit& f : fit) {
+                            const int q = patches.neighbour_state(p, s, f.patch);
+                            if (q >= 0) {
+                                l_fit_[static_cast<std::size_t>(l)].push_back({q, {f.c[0], f.c[1]}});
+                            }
+                        }
+                    }
                 }
             }
 
@@ -281,12 +317,13 @@ namespace bolt {
             for (int i = 0; i < nin_; ++i) {
                 const Colour own = density(in_flux, nu_in_, i);
                 std::array<Colour, 4>& g = g_in[static_cast<std::size_t>(i)];
+                Colour lowest = own, highest = own;
                 for (int a = 0; a < 4; ++a) {
-                    g[static_cast<std::size_t>(a)] =
-                        slope_of(in_stencil_[static_cast<std::size_t>(i)][static_cast<std::size_t>(a)], in_flux,
-                                 nu_in_, own);
+                    const Stencil& st = in_stencil_[static_cast<std::size_t>(i)][static_cast<std::size_t>(a)];
+                    g[static_cast<std::size_t>(a)] = slope_of(st, in_flux, nu_in_, own);
+                    widen(st, in_flux, nu_in_, &lowest, &highest);
                 }
-                limit(own, in_width_[static_cast<std::size_t>(i)].data(), 4, g.data());
+                limit(own, lowest, highest, in_width_[static_cast<std::size_t>(i)].data(), 4, g.data());
             }
             out->slopes.assign(static_cast<std::size_t>(5 * nl_), Colour{});
             for (int l = 0; l < nl_; ++l) {
@@ -295,12 +332,26 @@ namespace bolt {
                 }
                 const Colour own = density(z, nu_l_, l);
                 std::array<Colour, PatchSet::AXES>& g = g_l[static_cast<std::size_t>(l)];
+                Colour lowest = own, highest = own;
                 for (int a = 0; a < PatchSet::AXES; ++a) {
-                    g[static_cast<std::size_t>(a)] =
-                        slope_of(l_stencil_[static_cast<std::size_t>(l)][static_cast<std::size_t>(a)], z, nu_l_,
-                                 own);
+                    const Stencil& st = l_stencil_[static_cast<std::size_t>(l)][static_cast<std::size_t>(a)];
+                    g[static_cast<std::size_t>(a)] = slope_of(st, z, nu_l_, own);
+                    if (!(l_fitted_[static_cast<std::size_t>(l)] != 0 && a < 2)) {
+                        widen(st, z, nu_l_, &lowest, &highest);
+                    }
                 }
-                limit(own, l_width_[static_cast<std::size_t>(l)].data(), PatchSet::AXES, g.data());
+                if (l_fitted_[static_cast<std::size_t>(l)] != 0) {
+                    // The patch's surface slopes: the least-squares fit over its neighbours.
+                    g[0] = Colour{};
+                    g[1] = Colour{};
+                    for (const auto& [q, c] : l_fit_[static_cast<std::size_t>(l)]) {
+                        const Colour v = density(z, nu_l_, q);
+                        g[0] = g[0] + c[0] * (v - own);
+                        g[1] = g[1] + c[1] * (v - own);
+                        widen(v, &lowest, &highest);
+                    }
+                }
+                limit(own, lowest, highest, l_width_[static_cast<std::size_t>(l)].data(), PatchSet::AXES, g.data());
                 // The product's slots (0, 1 the surface axes, 2 a box's z, 3, 4 the square's).
                 for (int a = 0; a < PatchSet::AXES; ++a) {
                     out->slopes[static_cast<std::size_t>(5 * l + a)] = g[static_cast<std::size_t>(a)];

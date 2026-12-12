@@ -38,7 +38,7 @@ namespace bolt {
             arrival->albedo.assign(static_cast<std::size_t>(nA), Colour{});
             for (int a = 0; a < nA; ++a) {
                 const int p = patches.patch_of_arriving(a);
-                arrival->area.push_back(patches.patch(p).area);
+                arrival->area.push_back(patches.patch(p).measure);
                 arrival->uniform.push_back(patches.patch(p).uniform ? 1 : 0);
                 arrival->leaving_of.push_back(patches.leaving_of(a));
                 // The albedo of a uniform side is B's: the first entry of its column (the mean of the
@@ -48,11 +48,12 @@ namespace bolt {
                         tau.matrix_z[static_cast<std::size_t>(a)].front().second;
                 }
                 // The albedo that turns a deposit into the light that arrived (the lamp end's row
-                // writes rho(x) w at the point x a line hits, the arrival is w): the patch's own mean
-                // of the pointwise albedo the rows use (the base colour at its fragments' centroids, by
-                // area: the lamp's lines are uniform over the side). On a textured side it differs from
-                // B's; on a side whose column is empty it is still the side's.
-                arrival->rho.push_back(patches.patch(p).uniform ? patches.patch(p).rho : Colour{});
+                // writes rho(x) w at the point x a line hits, the arrival is w): the mean of the
+                // pointwise albedo the rows use taken in the measure of the patch's unknown (the base
+                // colour weighted by the patch's weight phi_p over the surface, Patch::rho_basis: the
+                // lamp's lines are uniform over the side). On a textured side it differs from B's; on
+                // a side whose column is empty it is still the side's.
+                arrival->rho.push_back(patches.patch(p).uniform ? patches.patch(p).rho_basis : Colour{});
             }
 
             // B applied to a column of the tables: the sum over the arriving states of B[. <- a]
@@ -165,8 +166,8 @@ namespace bolt {
             measure.sets.push_back(std::move(priv_measure));
             op.part.quadrature = std::move(measure);
 
-            // The emitters' light: the flux a uniform emitting side sends, L_e pi A, on its
-            // unknown.
+            // The emitters' light: the flux a uniform emitting side sends, L_e pi m (m the measure of
+            // its unknown: a uniform emission gives a uniform field), on its unknown.
             SourceVector e;
             e.set = priv;
             e.arrival_class = 0;
@@ -175,7 +176,7 @@ namespace bolt {
             for (int p = 0; p < patches.count(); ++p) {
                 const Patch& P = patches.patch(p);
                 if (P.uniform && (P.emitted.x > 0.0 || P.emitted.y > 0.0 || P.emitted.z > 0.0)) {
-                    const Real flux = PI * P.area;
+                    const Real flux = PI * P.measure;
                     e.values[static_cast<std::size_t>(patches.leaving_first(p))] = {
                         P.emitted.x * flux, P.emitted.y * flux, P.emitted.z * flux};
                     emits = true;

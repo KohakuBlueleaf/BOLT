@@ -27,18 +27,18 @@ namespace bolt {
     namespace detail {
 
         // What the callback after the solve needs of the tables: S_x and S_z (without B) over
-        // the arriving states, the patches' areas, the albedo B holds (the declared measure's) and the side's own mean albedo (what a deposit is divided by).
+        // the arriving states, the patches' measures (Patch::measure: the unknown's basis), the albedo B holds (the declared measure's) and the side's own mean albedo (what a deposit is divided by).
         struct ArrivalTables {
             int arriving = 0, leaving = 0, in_count = 0;
             std::vector<int> sx_row, sx_col, sz_row, sz_col;
             std::vector<Real> sx_val, sz_val;
-            // By arriving state: the area of its patch, the patch's uniform flag, and (uniform)
+            // By arriving state: the measure of its patch (its area where it is not uniform), the patch's uniform flag, and (uniform)
             // the albedo B holds, the leaving unknown that is its reverse.
             std::vector<Real> area;
             std::vector<char> uniform;
             std::vector<Colour> albedo;
-            // By arriving state: the side's own mean albedo (the pointwise albedo of the rows, by
-            // area), which turns the lamp's deposit on a uniform side into the light that arrived.
+            // By arriving state: the side's own mean albedo (the pointwise albedo of the rows, in the
+            // measure of the patch's unknown), which turns the lamp's deposit on a uniform side into the light that arrived.
             std::vector<Colour> rho;
             std::vector<int> leaving_of;
 

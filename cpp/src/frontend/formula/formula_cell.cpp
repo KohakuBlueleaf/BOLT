@@ -577,8 +577,13 @@ namespace bolt {
             if (patches.patch(p).uniform) {
                 a.lines = 0;
                 if (light) {
-                    // The light a line carries is put on the patches by the TRANSPOSE of the read's
-                    // interpolation at EVERY order: the reconstruction's weights at the hit point over
+                    // MASS-CONSISTENT: the unknown of patch r is the phi_r-weighted mean of the light and
+                    // its measure m_r = the integral of phi_r over the surface (Patch::measure, made
+                    // with the patch set by the same weights), so that a UNIFORM light E, which
+                    // deposits E m_r on r, gives the arrival (flux over measure) E on every patch;
+                    // the measures sum to the area, and the write is the transpose of the read in that
+                    // measure. The light a line carries is put on the patches by the TRANSPOSE of the
+                    // read's interpolation at EVERY order: the reconstruction's weights at the hit point over
                     // its patch and its neighbours on the same connected surface (non-negative, summing to
                     // one over the support: the energy is the same). The support is the read's, within the
                     // border of one part of a face (a part the lamp's light must not cross is not known

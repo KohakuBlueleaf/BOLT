@@ -410,6 +410,12 @@ namespace bolt {
         // at least this many spacings of the emitter's lattice of points away (a nearer blocker
         // moves its edge by more than the linear law covers and the map's hard edge is kept).
         Real edge_first_order;
+        // A patch of the formula kind whose area is below this share of its largest neighbour's
+        // in the same connected part (the neighbours that share an edge with it, on one side of
+        // one material, within one part of a face's entry pieces) is no state of its own: it is
+        // merged into that neighbour (a sliver the cell's lattice and entry pieces cut off has a
+        // full patch's reach over a small part of its area).
+        Real patch_sliver_share;
     };
 
     // The defaults for Real.
