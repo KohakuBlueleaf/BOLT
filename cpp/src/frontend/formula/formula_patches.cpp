@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <map>
 #include <numeric>
@@ -15,6 +16,12 @@ namespace bolt {
     namespace detail {
 
         namespace {
+            // A direction of the neighbours' spread whose eigenvalue is below this share of the
+            // largest carries no slope (the neighbours lie along one line).
+            constexpr Real SLOPE_EIGENVALUE_FLOOR = 1e-3;
+            // The points a side of a fan triangle of a fragment is cut into where the area a
+            // nodal function stands for is integrated.
+            constexpr int EFFECT_POINTS = 6;
 
             std::string key_of(int piece, const std::vector<char>& signs) {
                 std::string s(reinterpret_cast<const char*>(&piece), sizeof(int));
@@ -54,8 +61,9 @@ namespace bolt {
 
         PatchSet::PatchSet(const Scene& scene, const std::vector<Piece>& pieces,
                            Vec3 world_origin, const CellGeometry& geometry,
-                           const CellEntries& entries, const Medium* medium)
+                           const CellEntries& entries, const Medium* medium, bool linear)
             : pieces_(&pieces) {
+            spread_ = linear;
             geometry_ = &geometry;
             const int K = geometry.K;
             Real scale = 0.0;
@@ -311,6 +319,16 @@ namespace bolt {
             // face for a surface lying in a face) against its neighbours by an edge, over the
             // whole cell; two patches of one surface are the neighbours of the reconstruction.
             UnionFind surfaces(patches_.size());
+            // The PARTS of the faces' entry pieces (pieces that share an edge within one part, the
+            // assembly's neighbours: never across a part's boundary): a surface lying in a face is
+            // joined only within one part, for a part of the face that touches another cell's solid
+            // is not lit like the part that is exposed (their light jumps at the boundary).
+            UnionFind entry_parts(entries.pieces.size());
+            for (std::size_t e = 0; e < entries.neighbours.size(); ++e) {
+                for (const EntryNeighbour& nb : entries.neighbours[e]) {
+                    entry_parts.join(static_cast<int>(e), nb.piece);
+                }
+            }
             std::map<std::vector<int>, std::vector<std::pair<int, int>>> classes;  // key -> (fragment, side)
             for (std::size_t i = 0; i < fragments_.size(); ++i) {
                 const Piece& pc = pieces[static_cast<std::size_t>(fragments_[i].piece)];
@@ -351,6 +369,10 @@ namespace bolt {
                             continue;
                         }
                         if (dot(fa.normal, fb.normal) < crease_cosine) {
+                            continue;
+                        }
+                        if (fa.entry_piece >= 0 && fb.entry_piece >= 0 &&
+                            entry_parts.find(fa.entry_piece) != entry_parts.find(fb.entry_piece)) {
                             continue;
                         }
                         if (polys_share_edge(fa.poly, fb.poly, reach, reach)) {
@@ -477,6 +499,49 @@ namespace bolt {
                         if (r != q && length(patches_[r].centroid - p.centroid) <
                                           patches_[r].radius + p.radius) {
                             p.neighbours.push_back(static_cast<int>(r));
+                        }
+                    }
+                }
+            }
+            // The area each node's flux stands for: the integral of its nodal function over the
+            // surface (each fragment's area at its centroid), so that they add to the surface's area.
+            for (Patch& p : patches_) {
+                p.flux_area = spread_ && !p.box ? 0.0 : p.area;
+            }
+            if (spread_) {
+                // (a regular lattice of EFFECT_POINTS^2 points in each triangle of the fragment's
+                // fan: the nodal functions vary on the patches' own scale, one point would not do)
+                std::vector<std::pair<int, Real>> nodes;
+                for (const Fragment& f : fragments_) {
+                    for (std::size_t t = 1; t + 1 < f.poly.size(); ++t) {
+                        const Vec3 a = f.poly[0], b = f.poly[t], c = f.poly[t + 1];
+                        const Real part = 0.5 * length(cross(b - a, c - a)) /
+                                          static_cast<Real>(EFFECT_POINTS * EFFECT_POINTS);
+                        for (int j = 0; j < EFFECT_POINTS; ++j) {
+                            for (int i = 0; i < EFFECT_POINTS; ++i) {
+                                // The centres of the EFFECT_POINTS^2 congruent triangles of the
+                                // triangle's edge subdivision: the upright ones then the inverted.
+                                for (int kind = 0; kind < 2; ++kind) {
+                                    if (kind == 1 && i + j + 1 >= EFFECT_POINTS) {
+                                        break;
+                                    }
+                                    if (kind == 0 && i + j >= EFFECT_POINTS) {
+                                        break;
+                                    }
+                                    const Real u = (i + (kind == 0 ? 1.0 / 3.0 : 2.0 / 3.0)) / EFFECT_POINTS;
+                                    const Real v = (j + (kind == 0 ? 1.0 / 3.0 : 2.0 / 3.0)) / EFFECT_POINTS;
+                                    const Vec3 x = a + u * (b - a) + v * (c - a);
+                                    for (const int q : f.patch) {
+                                        if (q < 0) {
+                                            continue;
+                                        }
+                                        spread(q, x, &nodes);
+                                        for (const auto& [r, w] : nodes) {
+                                            patches_[static_cast<std::size_t>(r)].flux_area += part * w;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -720,6 +785,130 @@ namespace bolt {
             }
             for (auto& [r, w] : *out) {
                 w /= total;
+            }
+        }
+
+        void PatchSet::spread(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const {
+            const Patch& P = patches_[static_cast<std::size_t>(p)];
+            if (!spread_ || P.box || !P.uniform) {
+                out->assign(1, {p, 1.0});
+                return;
+            }
+            reconstruction(p, point, out);
+            for (const auto& [r, w] : *out) {
+                const Patch& Q = patches_[static_cast<std::size_t>(r)];
+                if (Q.box || !Q.uniform) {
+                    out->assign(1, {p, 1.0});
+                    return;
+                }
+            }
+        }
+
+        void PatchSet::reconstruction_nodes(int p, Vec3 point, std::vector<Node>* out) const {
+            std::vector<std::pair<int, Real>> weights;
+            reconstruction(p, point, &weights);
+            out->clear();
+            for (const auto& [r, w] : weights) {
+                const Patch& q = patches_[static_cast<std::size_t>(r)];
+                Node n;
+                n.patch = r;
+                n.phi = w;
+                if (!q.box) {
+                    const Vec3 d = point - q.centroid;
+                    n.dx = dot(d, q.frame.t1);
+                    n.dy = dot(d, q.frame.t2);
+                }
+                out->push_back(n);
+            }
+        }
+
+        void PatchSet::arrival_slopes(const std::vector<Colour>& arrival, std::vector<Colour>* slopes) const {
+            slopes->assign(2 * arrival.size(), Colour{});
+            for (std::size_t p = 0; p < patches_.size(); ++p) {
+                const Patch& P = patches_[p];
+                if (P.box || !P.uniform) {
+                    continue;
+                }
+                const Colour own = arrival[static_cast<std::size_t>(arriving_first_[p])];
+                // The normal equations of the least squares over the neighbours: A g = b.
+                Real a00 = 0.0, a01 = 0.0, a11 = 0.0;
+                Colour b0{}, b1{};
+                for (const int r : P.neighbours) {
+                    const Patch& Q = patches_[static_cast<std::size_t>(r)];
+                    if (r == static_cast<int>(p) || Q.box || !Q.uniform) {
+                        continue;
+                    }
+                    const Vec3 d = Q.centroid - P.centroid;
+                    const Real x = dot(d, P.frame.t1), y = dot(d, P.frame.t2);
+                    const Colour de = arrival[static_cast<std::size_t>(arriving_first_[static_cast<std::size_t>(r)])] - own;
+                    a00 += x * x;
+                    a01 += x * y;
+                    a11 += y * y;
+                    b0 = b0 + x * de;
+                    b1 = b1 + y * de;
+                }
+                // The symmetric 2 x 2 by its eigenvectors: a direction whose eigenvalue is below
+                // `floor` of the largest has no neighbours along it (its slope is 0).
+                const Real tr = a00 + a11, det = a00 * a11 - a01 * a01;
+                const Real disc = std::sqrt(std::max<Real>(0.0, 0.25 * tr * tr - det));
+                const Real l1 = 0.5 * tr + disc, l2 = 0.5 * tr - disc;
+                if (!(l1 > 0.0)) {
+                    continue;
+                }
+                Vec2 e1 = std::abs(a01) > 0.0 ? Vec2{l1 - a11, a01} : (a00 >= a11 ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0});
+                const Real n1 = std::sqrt(e1.x * e1.x + e1.y * e1.y);
+                e1 = {e1.x / n1, e1.y / n1};
+                const Vec2 e2{-e1.y, e1.x};
+                Colour g0{}, g1{};
+                const auto along = [&](const Vec2& e, Real lambda) {
+                    // g += e (e . b) / lambda
+                    const Colour eb = e.x * b0 + e.y * b1;
+                    g0 = g0 + (e.x / lambda) * eb;
+                    g1 = g1 + (e.y / lambda) * eb;
+                };
+                along(e1, l1);
+                if (l2 > SLOPE_EIGENVALUE_FLOOR * l1) {
+                    along(e2, l2);
+                }
+                Colour g[2] = {g0, g1};
+                // The limiter: the nodal function u_r + g . (x - c_r) is non-negative on the PATCH
+                // itself: the sum over the axes of |g_a| times the half width of the patch along
+                // the axis (the disc of the weights reaches farther, to 1.5 times the farthest
+                // vertex: a limiter by the disc cuts a slope across a step to nothing and leaves
+                // the scallops of the corner).
+                Real half[2] = {0.0, 0.0};
+                {
+                    Real lo[2] = {std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()};
+                    Real hi[2] = {-lo[0], -lo[1]};
+                    for (const int fi : P.fragments) {
+                        for (const Vec3& v : fragments_[static_cast<std::size_t>(fi)].poly) {
+                            const Real t[2] = {dot(v, P.frame.t1), dot(v, P.frame.t2)};
+                            for (int k = 0; k < 2; ++k) {
+                                lo[k] = std::min(lo[k], t[k]);
+                                hi[k] = std::max(hi[k], t[k]);
+                            }
+                        }
+                    }
+                    for (int k = 0; k < 2; ++k) {
+                        half[k] = hi[k] > lo[k] ? 0.5 * (hi[k] - lo[k]) : Real(0.0);
+                    }
+                }
+                for (int c = 0; c < 3; ++c) {
+                    const auto at = [&](Colour& v) -> Real& { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
+                    const Real have = std::max<Real>(c == 0 ? own.x : c == 1 ? own.y : own.z, 0.0);
+                    Real reach = 0.0;
+                    for (int k = 0; k < 2; ++k) {
+                        reach += std::abs(at(g[k])) * half[k];
+                    }
+                    if (reach > have) {
+                        const Real f = have / reach;
+                        for (int k = 0; k < 2; ++k) {
+                            at(g[k]) *= f;
+                        }
+                    }
+                }
+                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = g[0];
+                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p] + 1)] = g[1];
             }
         }
 

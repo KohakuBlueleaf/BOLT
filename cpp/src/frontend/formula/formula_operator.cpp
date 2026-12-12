@@ -38,7 +38,7 @@ namespace bolt {
             arrival->albedo.assign(static_cast<std::size_t>(nA), Colour{});
             for (int a = 0; a < nA; ++a) {
                 const int p = patches.patch_of_arriving(a);
-                arrival->area.push_back(patches.patch(p).area);
+                arrival->area.push_back(patches.patch(p).flux_area);
                 arrival->uniform.push_back(patches.patch(p).uniform ? 1 : 0);
                 arrival->leaving_of.push_back(patches.leaving_of(a));
                 if (patches.patch(p).uniform && !tau.matrix_z[static_cast<std::size_t>(a)].empty()) {
@@ -167,7 +167,7 @@ namespace bolt {
             for (int p = 0; p < patches.count(); ++p) {
                 const Patch& P = patches.patch(p);
                 if (P.uniform && (P.emitted.x > 0.0 || P.emitted.y > 0.0 || P.emitted.z > 0.0)) {
-                    const Real flux = PI * P.area;
+                    const Real flux = PI * P.flux_area;
                     e.values[static_cast<std::size_t>(patches.leaving_first(p))] = {
                         P.emitted.x * flux, P.emitted.y * flux, P.emitted.z * flux};
                     emits = true;

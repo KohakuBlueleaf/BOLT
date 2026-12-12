@@ -57,6 +57,17 @@ namespace bolt {
         // for them: no line, no pencil; direct shadows at the patches' resolution) instead of by
         // their pencils.
         bool emitters_in_field = false;
+        // The first-moment correction (formulation 9.2, 5.5): 0 none (the first-order kind: one
+        // number an element, kept to compare), else the cell keeps the first moments of its tables
+        // and gives the correction as sources (named products `correction_private` and
+        // `correction_out`) for the frame to solve again `order` times (the frame's own count, the
+        // same key of the programs); its arrival products then hold the correction.
+        int order = 0;
+        // The tables made in the basis of the read (5.5 H): a line that meets a uniform side gives
+        // its weight to the patches by the nodal functions, at both ends. Off by default: measured
+        // on `room` it scatters the patches' lines count (the ratio of a patch's measure to its
+        // area) by nine percent instead of none, and the picture's error rises (5.5 H).
+        bool spread_tables = false;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a
@@ -93,6 +104,11 @@ namespace bolt {
         long arrivals = 0, law_lost = 0, matrix_values = 0;
         long sx_values = 0, sz_values = 0, ex_values = 0, ez_values = 0;
         long stored_values = 0;
+        // The first moments kept (the components of the four tables) and the largest energy
+        // residual of the moments: |sum of an element's moments| over the sum of their absolute
+        // values (rounding).
+        long moment_values = 0;
+        double moment_residual = 0.0;
         double seconds = 0.0;
         double measure_gap_max = 0.0, measure_gap_sum = 0.0;
     };

@@ -23,6 +23,7 @@
 // the lines met.
 #pragma once
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -36,9 +37,20 @@ namespace bolt {
 
         // The destinations of one source state with the fractions tau of its measure that land
         // there: arriving states and out-entries.
+        // The FIRST MOMENT of a table value (formulation 9.2, the first-moment form): the sum over
+        // the lines of the value of w (x - x_E), x the place of the line's source end on its
+        // element E, x_E the mean of the places of ALL the element's lines (so the moments of all
+        // its destinations and the sink sum to zero): the two axes of a patch's surface (position)
+        // for a leaving state; for an in-entry also the two axes of its square (direction), in
+        // the square's own coordinates [0, 1]. Components 2 and 3 are 0 for a leaving state.
+        using Moment = std::array<Real, 4>;
+
         struct Column {
             std::vector<int> arrive, out;
             std::vector<Real> arrive_tau, out_tau;
+            // The moments of the same entries, and of the sink.
+            std::vector<Moment> arrive_mom, out_mom;
+            Moment sink_mom{};
             // The measure nu_hat of the state (every segment that leaves it, the sink's
             // included) and the part of it that ended in the sink.
             Real nu = 0.0, sink = 0.0;
@@ -62,6 +74,9 @@ namespace bolt {
             // `law_draws`: the lines the law was asked to draw (its calls of `line`).
             long lines = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
                  law_draws = 0;
+            // The largest |sum of an element's moments| over the sum of their absolute values:
+            // the energy residual of the first-moment correction (rounding).
+            Real moment_residual = 0.0;
         };
 
         // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`

@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "formula_correction.hpp"
 #include "formula_law.hpp"
 #include "formula_operator.hpp"
 #include "formula_patches.hpp"
@@ -42,22 +43,30 @@ namespace bolt {
             std::shared_ptr<const detail::PatchSet> patches;
             std::shared_ptr<const EntryLocator> locator;
             std::shared_ptr<detail::Operator> made;
+            // The first-moment correction's tables (null: order 0).
+            std::shared_ptr<const detail::Correction> correction;
+            // The product `neighbours` (the patches' own, made once).
+            std::vector<Colour> neighbours;
             // The medium filling the region (null: none) and, when its phase function is not
             // isotropic, the squares of the sphere it is averaged on.
             const Medium* medium = nullptr;
             std::shared_ptr<const detail::SphereSquares> sphere;
             // The indices of the products in the cell's product names.
-            int product_field = 0, product_lines = 1, product_landed = 4;
+            int product_field = 0, product_lines = 1, product_landed = 4, product_slopes = 7;
 
             // Makes the operator on `entries` (the cell is bound to them from now on).
             void make(const CellEntries& given) {
                 const auto t0 = std::chrono::steady_clock::now();
                 entries = std::make_shared<const CellEntries>(given);
                 auto set = std::make_shared<const detail::PatchSet>(*scene, pieces, world_origin,
-                                                                    lines.geometry, *entries, medium);
+                                                                    lines.geometry, *entries, medium,
+                                                                    counts.order > 0 && counts.spread_tables);
                 const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
                                                             *entries, counts);
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
+                if (counts.order > 0) {
+                    correction = std::make_shared<const detail::Correction>(tau, *set, *entries, lines.geometry);
+                }
                 // What making it cost, for the cost table's builder row: the tables' lines and
                 // their segments, the crossings of the content, the law's lines and the values of
                 // B formed; the arrival tables are what the cell keeps beside its blocks.
@@ -68,7 +77,12 @@ namespace bolt {
                                    {"formula: law lines drawn", tau.law_draws},
                                    {"formula: B values formed", made->matrix}};
                 cost.stored = {{"formula: arrival tables S_x, S_z", made->sx + made->sz}};
+                if (correction) {
+                    cost.stored.push_back({"formula: first moments of S_x, E_x (4) and S_z, E_z (2)",
+                                           correction->stored_moments()});
+                }
                 patches = set;
+                set->neighbour_table(&neighbours);
                 locator = std::make_shared<const EntryLocator>(lines.geometry, *entries);
                 const double seconds =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -89,6 +103,10 @@ namespace bolt {
                 l.ex_values += made->ex;
                 l.ez_values += made->ez;
                 l.stored_values += made->stored;
+                if (correction) {
+                    l.moment_values += correction->stored_moments();
+                    l.moment_residual = std::max<double>(l.moment_residual, correction->energy_residual());
+                }
                 l.seconds += seconds;
                 l.measure_gap_max = std::max<double>(l.measure_gap_max, made->measure_gap);
                 l.measure_gap_sum += made->measure_gap_mean;
@@ -250,7 +268,7 @@ namespace bolt {
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
                          CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED};
         arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given", "neighbours",
-                            "leaving_landed"};
+                            "leaving_landed", "correction_private", "correction_out", "slopes"};
         arrival.run = [state](CellVectors& v) {
             if (!state->made || !state->patches) {
                 throw std::logic_error("formula cell: the arrival before its operator");
@@ -260,6 +278,20 @@ namespace bolt {
             const std::vector<Colour> z(v.private_solutions.at(0).begin(),
                                         v.private_solutions.at(0).end());
             std::vector<Colour> field = t.field_flux(in, z);
+            // The first-moment correction of the solved light (5.5): the arrivals' correction is
+            // part of the arrival the read looks up; the sources it makes (on the private unknowns
+            // and the out-entries) are for the frame to solve again.
+            detail::Correction::Result corrected;
+            if (state->correction) {
+                state->correction->run(in, z, &corrected);
+                for (int a = 0; a < t.arriving; ++a) {
+                    field[static_cast<std::size_t>(a)] = field[static_cast<std::size_t>(a)] +
+                                                        corrected.arrival_x[static_cast<std::size_t>(a)] +
+                                                        corrected.arrival_z[static_cast<std::size_t>(a)];
+                }
+            } else {
+                corrected.slopes.assign(state->neighbours.size() / 2, Colour{});
+            }
             std::vector<Colour> by_lines(static_cast<std::size_t>(t.arriving)),
                 given_lines(static_cast<std::size_t>(t.arriving));
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
@@ -311,9 +343,14 @@ namespace bolt {
                 }
             }
             (*v.products)["leaving_landed"] = std::move(leaving_landed);
-            std::vector<Colour> neighbours;
-            state->patches->neighbour_table(&neighbours);
-            (*v.products)["neighbours"] = std::move(neighbours);
+            (*v.products)["neighbours"] = state->neighbours;
+            (*v.products)["correction_private"] = std::move(corrected.priv);
+            (*v.products)["correction_out"] = std::move(corrected.out);
+            std::vector<Colour> slopes(static_cast<std::size_t>(2 * t.arriving));
+            if (state->correction) {
+                state->patches->arrival_slopes(field, &slopes);
+            }
+            (*v.products)["slopes"] = std::move(slopes);
             (*v.products)["arrival_field"] = std::move(field);
             (*v.products)["arrival_lines"] = std::move(by_lines);
             (*v.products)["arrival_lines_given"] = std::move(given_lines);
@@ -326,6 +363,8 @@ namespace bolt {
             std::find(names.begin(), names.end(), "arrival_lines") - names.begin());
         state->product_landed = static_cast<int>(
             std::find(names.begin(), names.end(), "leaving_landed") - names.begin());
+        state->product_slopes = static_cast<int>(
+            std::find(names.begin(), names.end(), "slopes") - names.begin());
 
         // The ray part: the triangle kind's. The BRANCHES of an event's response (its lines whose
         // direction does not depend on the law's numbers) go on as lines; the part with a density
@@ -444,13 +483,39 @@ namespace bolt {
             if (patches.patch(p).uniform) {
                 a.lines = 0;
                 if (light) {
-                    row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
-                } else {
+                    // The light a line carries is put on the patches by the TRANSPOSE of the read's
+                    // interpolation (second order, 5.5): the reconstruction's weights at the hit
+                    // point over its patch and its neighbours on the same surface (non-negative,
+                    // summing to one: the energy is the same); order 0 writes it on the patch it hit.
                     std::vector<std::pair<int, Real>> support;
-                    patches.reconstruction(p, a.point, &support);
-                    for (const auto& [r, w] : support) {
-                        row.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(r)},
-                                (w / PI) * (rho * carried));
+                    bool all_uniform = st.counts.order > 0;
+                    if (all_uniform) {
+                        patches.reconstruction(p, a.point, &support);
+                        for (const auto& [r, w] : support) {
+                            all_uniform = all_uniform && patches.patch(r).uniform;
+                        }
+                    }
+                    if (all_uniform) {
+                        for (const auto& [r, w] : support) {
+                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(r)}, w * (rho * carried));
+                        }
+                    } else {
+                        row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
+                    }
+                } else {
+                    // The LINEAR reconstruction (5.5): the weights phi_r on `arrival_field` and
+                    // phi_r (x - c_r) on `slopes`, so that a linear field is read exactly.
+                    std::vector<detail::PatchSet::Node> nodes;
+                    patches.reconstruction_nodes(p, a.point, &nodes);
+                    for (const detail::PatchSet::Node& n : nodes) {
+                        const Colour weight = (n.phi / PI) * (rho * carried);
+                        row.add({{SetKind::PRODUCT, st.product_field}, patches.arriving_first(n.patch)}, weight);
+                        if (st.counts.order > 0 && (n.dx != 0.0 || n.dy != 0.0)) {
+                            row.add({{SetKind::PRODUCT, st.product_slopes}, 2 * patches.arriving_first(n.patch)},
+                                    n.dx * weight);
+                            row.add({{SetKind::PRODUCT, st.product_slopes}, 2 * patches.arriving_first(n.patch) + 1},
+                                    n.dy * weight);
+                        }
                     }
                 }
                 return a;

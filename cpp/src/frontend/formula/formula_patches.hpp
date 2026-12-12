@@ -49,6 +49,10 @@ namespace bolt {
             // The face it lies in (a surface lying in a face), else -1.
             int face = -1;
             Real area = 0.0;
+            // The area its flux stands for: `area` for the patch as an indicator function, the
+            // integral of its nodal function phi_r where the tables are made in the basis of the
+            // read (PatchSet::spread): the sum over the patches of a surface is its area.
+            Real flux_area = 0.0;
             // The patch's own frame: m the area-weighted mean of its fragments' normals on its
             // side, t1 and t2 the tangents the pieces' own frames give; its K x K direction
             // squares are the squares of this frame.
@@ -87,7 +91,16 @@ namespace bolt {
             // boxes, which follow the surface patches in the numbering.
             PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
                      const CellGeometry& geometry, const CellEntries& entries,
-                     const Medium* medium = nullptr);
+                     const Medium* medium = nullptr, bool linear = false);
+
+            // Whether the tables are made in the basis of the read (the partition of unity phi_r of
+            // the reconstruction in the place of the patches' indicator functions, 5.5): a line that
+            // meets a uniform side at x gives its weight to the patches by phi_r(x), at both ends.
+            bool linear() const { return spread_; }
+            // The patches a point of patch `p` gives its weight to and the weights (non-negative,
+            // summing to one): the reconstruction's, when `linear` and every patch of it is a
+            // uniform surface side, else the patch alone.
+            void spread(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
 
             // The medium: its extinction (0 for none) and the box that holds a point (-1: none).
             Real sigma() const { return sigma_; }
@@ -157,6 +170,25 @@ namespace bolt {
             // the point to the patch's centroid, normalised.
             void reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
 
+            // The LINEAR reconstruction (5.5): the same weights phi_r (a partition of unity) with
+            // the place of the point in each node's own frame, so that the read value is
+            //   u(x) = sum_r phi_r (u_r + g_r . (x - c_r)),
+            // exact for every linear field. `dx`, `dy` are (x - c_r) along the node's two surface
+            // axes (a node that is a box has none: 0).
+            struct Node {
+                int patch = 0;
+                Real phi = 0.0, dx = 0.0, dy = 0.0;
+            };
+            void reconstruction_nodes(int p, Vec3 point, std::vector<Node>* out) const;
+
+            // The slope of a uniform side's arrival (irradiance, by arriving state) along its two
+            // surface axes: the least-squares slope over its neighbours of the same connected
+            // surface (one-sided where they are missing; the direction no neighbour gives is 0),
+            // LIMITED per channel so that the nodal function stays non-negative on the patch's
+            // disc: the sum of |g_a| R at most the arrival itself (R the disc's radius). The
+            // entry of arriving state a and axis k is at 2 a + k.
+            void arrival_slopes(const std::vector<Colour>& arrival, std::vector<Colour>* slopes) const;
+
             // The named product `neighbours` (docs/implementation.md 5.5): by leaving unknown and
             // axis, the unknown before and the unknown after along the axis and the spacing of
             // each, for the read's use of (CURV). AXES slots a unknown: 0, 1 the surface's two
@@ -170,6 +202,7 @@ namespace bolt {
         private:
             int state_of(int p, Vec3 away, const std::vector<int>& first) const;
             int K_ = 1;
+            bool spread_ = false;
             Real sigma_ = 0.0, medium_g_ = 0.0;
             Colour medium_albedo_{};
             std::unordered_map<std::string, int> box_by_signs_;

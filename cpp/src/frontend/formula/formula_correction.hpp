@@ -1,0 +1,87 @@
+// The first-moment correction of a formula cell (private to frontend/formula; formulation 9.2,
+// the first-moment form; docs/implementation.md 5.5).
+//
+// The cell holds each patch's leaving light and each in-entry's field as ONE number an element.
+// The error of that (COV) is, for every target t and source element E, the integral over E of
+// (k_t - mean of k_t)(u - mean of u), k_t(x) the response of t to light at the place x of E. With
+// the LIGHT expanded to first order in E, u(x) = u_E + g_E . (x - x_E), it is
+//
+//     c_t = sum over E of  (nu(E) / nu_hat(E)) M_tE . g_E,    M_tE = sum of w (x - x_E) over the lines
+//                                                             of E that reach t
+//
+// the response's first moment in the element, a by-product of the lines that make the tables
+// (Column::*_mom): two components for a patch (its surface's two axes), four for an in-entry (two
+// of position on its piece, two of direction in its square). The moments of ALL the targets of an
+// element and the sink sum to zero, so the correction only MOVES light between targets. g_E is the
+// slope of the solved light along each axis, from the neighbours of the element (central
+// difference by their spacings, the one-sided difference where one neighbour is missing),
+// LIMITED so that the linear light stays non-negative on the element: the sum over axes of
+// |g_a| h_a / 2 is at most u_E, a channel at a time (a slope across a jump is cut by the same
+// limiter: the jump is the lines' work).
+//
+// The cell gives the correction as sources: on its private unknowns (B applied to the arrivals'
+// c: B_x to the in-entries' part, B_z to the patches') and on its out-entries (the c of E_z and
+// E_x). Tables kept: S_x, E_x (four moments an entry), S_z, E_z (two).
+#pragma once
+
+#include <array>
+#include <memory>
+#include <vector>
+
+#include "formula_patches.hpp"
+#include "formula_tau.hpp"
+#include "bolt/unified/entries.hpp"
+#include "bolt/unified/geometry.hpp"
+
+namespace bolt {
+
+    namespace detail {
+
+        // The two neighbours of an element along one axis (the indices among the elements of its
+        // kind, -1 for none) and the distance to each, in the axis' own unit (a length along a
+        // surface axis; the square's coordinate, [0, 1], along a direction axis).
+        struct Stencil {
+            int lo = -1, hi = -1;
+            Real d_lo = 0.0, d_hi = 0.0;
+        };
+
+        class Correction {
+        public:
+            Correction(const Tau& tau, const PatchSet& patches, const CellEntries& entries,
+                       const CellGeometry& geometry);
+
+            struct Result {
+                // The correction on the private unknowns and on the out-entries (the cell's own
+                // numbering), the arrivals' (before B) by the in-entries' part and the patches',
+                // and each patch state's limited slope by axis (5 slots a state, as `neighbours`).
+                std::vector<Colour> priv, out, arrival_x, arrival_z, slopes;
+            };
+
+            // The correction of the solved fluxes: `in_flux` by in-entry, `z` by leaving state.
+            void run(const std::vector<Colour>& in_flux, const std::vector<Colour>& z, Result* out) const;
+
+            // The values kept: the moments (the components of the four tables), and the sum of
+            // the squares of the largest energy residual (Tau::moment_residual) as given.
+            long stored_moments() const { return stored_; }
+            Real energy_residual() const { return residual_; }
+
+        private:
+            struct Entry {
+                int row = 0, col = 0;
+                Moment m{};
+            };
+            int nin_ = 0, nl_ = 0, na_ = 0, nout_ = 0;
+            // By element: its true measure (flux per unit of density) and the quadrature's.
+            std::vector<Real> nu_in_, nu_in_hat_, nu_l_, nu_l_hat_;
+            // By element: the stencils of its axes (0, 1 position, 2, 3 direction) and its widths.
+            std::vector<std::array<Stencil, 4>> in_stencil_, l_stencil_;
+            std::vector<std::array<Real, 4>> in_width_, l_width_;
+            std::vector<Entry> sx_, ex_, sz_, ez_;
+            std::vector<std::vector<std::pair<int, Colour>>> bx_, bz_;
+            long stored_ = 0;
+            Real residual_ = 0.0;
+        };
+
+    }  // namespace detail
+
+}  // namespace bolt

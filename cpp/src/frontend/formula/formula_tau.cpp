@@ -27,6 +27,9 @@ namespace bolt {
             // would decide). Regular, not random: the same for every cell.
             constexpr Vec2 POSITION_SHIFT{0.6180339887498949, 0.4142135623730951};
             constexpr Vec2 DIRECTION_SHIFT{0.4142135623730951, 0.6180339887498949};
+            // The moments of an element are held to the energy residual only above this share of
+            // its measure (below it they are rounding about a single place).
+            constexpr Real MOMENT_FLOOR = 1e-9;
 
             struct Position2 {
                 Vec2 st;
@@ -78,12 +81,26 @@ namespace bolt {
             struct Triple {
                 int source, destination;
                 Real weight;
+                Moment mom;
+            };
+
+            struct SinkEntry {
+                int source;
+                Real weight;
+                Moment mom;
+            };
+
+            // Where the two ends of a segment lie and the direction it travels from the first to
+            // the second; an end that is a box (or no real state) has no place on its element.
+            struct Ends {
+                Vec3 pa{}, pb{}, d{};
+                bool a_real = true, b_real = true;
             };
 
             // What one thread collects.
             struct Collector {
                 std::vector<Triple> triples;
-                std::vector<std::pair<int, Real>> sinks;
+                std::vector<SinkEntry> sinks;
                 std::vector<Real> arrived, arrived_x;
                 std::vector<Colour> albedo;
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
@@ -216,24 +233,134 @@ namespace bolt {
                                            : nin + patches.leaving_of(e.index);
             };
 
+            // The places of the source ends on their elements, for the moments. An in-entry: the
+            // place on its piece (the face's two axes, relative to the piece's first corner) and the
+            // square coordinates of the direction the line travels inward, relative to the
+            // square's centre; a leaving state: the place on its patch relative to its centroid
+            // along its two axes.
+            std::vector<Vec3> piece_ref(entries.pieces.size());
+            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                const EntryPiece& pc = entries.pieces[p];
+                Vec2 sum{};
+                Real total = 0.0;
+                for (const Polygon& poly : pc.polygons) {
+                    for (const Vec2& v : poly) {
+                        sum = sum + v;
+                        total += 1.0;
+                    }
+                }
+                piece_ref[p] = geometry.faces[static_cast<std::size_t>(pc.face)].point(
+                    total > 0.0 ? (1.0 / total) * sum : Vec2{});
+            }
+            const auto in_moment = [&](int in, Vec3 point, Vec3 inward, Real w) {
+                const EntryRef r = entries.in_ref[static_cast<std::size_t>(in)];
+                const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(r.piece)];
+                const Frame& f = face_frame[static_cast<std::size_t>(pc.face)];
+                const Vec3 rel = point - piece_ref[static_cast<std::size_t>(r.piece)];
+                const Vec2 sq = disc_to_square({dot(inward, f.t1), dot(inward, f.t2)});
+                const int iu = r.square % K, iv = r.square / K;
+                const Real inv = 1.0 / static_cast<Real>(K);
+                return Moment{w * dot(rel, f.t1), w * dot(rel, f.t2),
+                              w * (sq.x - (iu + 0.5) * inv), w * (sq.y - (iv + 0.5) * inv)};
+            };
+            const auto leave_moment = [&](int leaving, Vec3 point, Real w) {
+                const Patch& P = patches.patch(patches.patch_of_leaving(leaving));
+                if (P.box) {
+                    return Moment{};
+                }
+                const Vec3 rel = point - P.centroid;
+                return Moment{w * dot(rel, P.frame.t1), w * dot(rel, P.frame.t2), 0.0, 0.0};
+            };
+            // The moment of the segment's weight at the source end `e` placed at `point`, the line
+            // travelling `inward` (into the cell, for an in-entry).
+            const auto source_moment = [&](const End& e, Vec3 point, Vec3 inward, Real w) {
+                if (e.kind == Kind::IN) {
+                    return in_moment(e.index, point, inward, w);
+                }
+                if (e.kind == Kind::LEAVE) {
+                    return leave_moment(e.index, point, w);
+                }
+                return Moment{};
+            };
+            // The moment at the source end that is the REVERSE of the destination end `b`.
+            const auto reverse_moment = [&](const End& b, Vec3 point, Vec3 travel, Real w) {
+                if (b.kind == Kind::OUT) {
+                    return in_moment(reverse_in(b.index), point, -1.0 * travel, w);
+                }
+                if (b.kind == Kind::ARRIVE) {
+                    return leave_moment(patches.leaving_of(b.index), point, w);
+                }
+                return Moment{};
+            };
+
             // The segment from `a` to `b` with the weight w: G[b, a] and the reverse's.
-            const auto add_gap = [&](Collector& c, const End& a, const End& b, Real w) {
+            const auto add_gap_base = [&](Collector& c, const End& a, const End& b, Real w, const Ends& ends) {
                 if (a.kind == Kind::SINK && b.kind == Kind::SINK) {
                     return;
                 }
                 c.segments += 1;
+                const Moment ma = ends.a_real ? source_moment(a, ends.pa, ends.d, w) : Moment{};
+                const Moment mb = ends.b_real ? reverse_moment(b, ends.pb, ends.d, w) : Moment{};
                 if (b.kind == Kind::SINK) {
-                    c.sinks.push_back({source_of(a), w});
+                    c.sinks.push_back({source_of(a), w, ma});
                     return;
                 }
                 if (a.kind == Kind::SINK) {
-                    c.sinks.push_back({reverse_source(b), w});
+                    c.sinks.push_back({reverse_source(b), w, mb});
                     return;
                 }
-                c.triples.push_back({source_of(a), destination_of(b), w});
+                c.triples.push_back({source_of(a), destination_of(b), w, ma});
                 const int destination_back =
                     a.kind == Kind::IN ? nA + reverse_out(a.index) : patches.arriving_of(a.index);
-                c.triples.push_back({reverse_source(b), destination_back, w});
+                c.triples.push_back({reverse_source(b), destination_back, w, mb});
+            };
+
+            // In the basis of the read (PatchSet::spread): a segment that ends on a uniform side at a
+            // point gives its weight to the patches by the nodal functions phi_r there, at the
+            // end that is a leaving state and at the end that is an arriving state alike (the
+            // reverse end then has the same weights: the tables stay reciprocal); a column still
+            // sums to its measure (the weights add to one).
+            const bool linear = patches.linear();
+            const auto add_gap = [&](Collector& c, const End& a, const End& b, Real w, const Ends& ends) {
+                if (!linear) {
+                    add_gap_base(c, a, b, w, ends);
+                    return;
+                }
+                thread_local std::vector<std::pair<int, Real>> la, lb;
+                bool spread_a = false, spread_b = false;
+                if (a.kind == Kind::LEAVE && ends.a_real) {
+                    const int p = patches.patch_of_leaving(a.index);
+                    if (patches.patch(p).uniform && !patches.patch(p).box) {
+                        patches.spread(p, ends.pa, &la);
+                        spread_a = true;
+                    }
+                }
+                if (b.kind == Kind::ARRIVE && ends.b_real) {
+                    const int p = patches.patch_of_arriving(b.index);
+                    if (patches.patch(p).uniform && !patches.patch(p).box) {
+                        patches.spread(p, ends.pb, &lb);
+                        spread_b = true;
+                    }
+                }
+                if (!spread_a && !spread_b) {
+                    add_gap_base(c, a, b, w, ends);
+                    return;
+                }
+                if (!spread_a) {
+                    la.assign(1, {-1, 1.0});
+                }
+                if (!spread_b) {
+                    lb.assign(1, {-1, 1.0});
+                }
+                const long before = c.segments;
+                for (const auto& [ra, wa] : la) {
+                    const End aa = spread_a ? End{Kind::LEAVE, patches.leaving_first(ra)} : a;
+                    for (const auto& [rb, wb] : lb) {
+                        const End bb = spread_b ? End{Kind::ARRIVE, patches.arriving_first(rb)} : b;
+                        add_gap_base(c, aa, bb, w * wa * wb, ends);
+                    }
+                }
+                c.segments = before + 1;
             };
 
             // The medium (9.5): along a gap of length L in free space from `a` to `b`, the flights
@@ -247,11 +374,12 @@ namespace bolt {
             };
             const auto medium_gap = [&](Collector& c, const End& a, const End& b, Real w, Vec3 o,
                                         Vec3 d, Real length) {
+                const Ends whole{o, o + length * d, d, true, true};
                 if (!(sigma > 0.0) || !(length > 0.0)) {
-                    add_gap(c, a, b, w);
+                    add_gap(c, a, b, w, whole);
                     return;
                 }
-                add_gap(c, a, b, w * std::exp(-sigma * length));
+                add_gap(c, a, b, w * std::exp(-sigma * length), whole);
                 thread_local std::vector<PatchSet::BoxPiece> pieces_here;
                 patches.segment_boxes(o, d, length, &pieces_here);
                 const std::vector<PatchSet::BoxPiece> boxes = pieces_here;
@@ -267,13 +395,15 @@ namespace bolt {
                 const auto e = [&](Real x) { return std::exp(-sigma * x); };
                 for (std::size_t i = 0; i < boxes.size(); ++i) {
                     const Real t1 = boxes[i].t1, t2 = boxes[i].t2;
-                    add_gap(c, a, arrive[i], w * (e(t1) - e(t2)));
-                    add_gap(c, leave[i], b, w * (e(length - t2) - e(length - t1)));
-                    add_gap(c, leave[i], arrive[i], w * series(sigma * (t2 - t1)));
+                    add_gap(c, a, arrive[i], w * (e(t1) - e(t2)), {o, o, d, true, false});
+                    add_gap(c, leave[i], b, w * (e(length - t2) - e(length - t1)),
+                            {o, o + length * d, d, false, true});
+                    add_gap(c, leave[i], arrive[i], w * series(sigma * (t2 - t1)), {o, o, d, false, false});
                     for (std::size_t j = i + 1; j < boxes.size(); ++j) {
                         const Real t3 = boxes[j].t1, t4 = boxes[j].t2;
                         add_gap(c, leave[i], arrive[j],
-                                w * (e(t3 - t2) - e(t4 - t2) - e(t3 - t1) + e(t4 - t1)));
+                                w * (e(t3 - t2) - e(t4 - t2) - e(t3 - t1) + e(t4 - t1)),
+                                {o, o, d, false, false});
                     }
                 }
             };
@@ -314,9 +444,9 @@ namespace bolt {
                 return std::abs(out->distance - expected) <=
                        numerics().pencil_distance_round * expected;
             };
-            const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
-                                     Vec3 travel, Vec3 other, Real w, const Line* entering,
-                                     const Answer* known, bool from_entry) {
+            const auto arrival_base = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
+                                          Vec3 travel, Vec3 other, Real w, const Line* entering,
+                                          const Answer* known, bool from_entry) {
                 c.arrivals += 1;
                 c.arrived[static_cast<std::size_t>(a)] += w;
                 if (from_entry) {
@@ -360,6 +490,23 @@ namespace bolt {
                         }
                     }
                 }
+            };
+
+            // The arrival, spread over the nodes of the read's basis where the tables are made in it.
+            const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
+                                     Vec3 travel, Vec3 other, Real w, const Line* entering,
+                                     const Answer* known, bool from_entry) {
+                if (linear && patches.patch(patch).uniform && !patches.patch(patch).box) {
+                    thread_local std::vector<std::pair<int, Real>> nodes;
+                    patches.spread(patch, point, &nodes);
+                    for (const auto& [r, wr] : nodes) {
+                        arrival_base(c, patches.arriving_first(r), r, piece, side, point, travel, other,
+                                     w * wr, entering, known, from_entry);
+                    }
+                    return;
+                }
+                arrival_base(c, a, patch, piece, side, point, travel, other, w, entering, known,
+                             from_entry);
             };
 
 #pragma omp parallel for schedule(dynamic, 4)
@@ -556,6 +703,7 @@ namespace bolt {
             // The sums G[d, s], by source, in the order of the source and the destination.
             std::vector<Triple> all;
             std::vector<Real> sink(static_cast<std::size_t>(nin + nL), 0.0);
+            std::vector<Moment> sink_mom(static_cast<std::size_t>(nin + nL), Moment{});
             std::vector<Real> arrived(static_cast<std::size_t>(nA), 0.0);
             std::vector<Colour> albedo(static_cast<std::size_t>(nA), Colour{});
             std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0);
@@ -569,8 +717,12 @@ namespace bolt {
                 tau.law_lost += c.law_lost;
                 tau.law_draws += c.law_draws;
                 all.insert(all.end(), c.triples.begin(), c.triples.end());
-                for (const auto& [source, w] : c.sinks) {
-                    sink[static_cast<std::size_t>(source)] += w;
+                for (const SinkEntry& s : c.sinks) {
+                    sink[static_cast<std::size_t>(s.source)] += s.weight;
+                    for (int k = 0; k < 4; ++k) {
+                        sink_mom[static_cast<std::size_t>(s.source)][static_cast<std::size_t>(k)] +=
+                            s.mom[static_cast<std::size_t>(k)];
+                    }
                 }
                 for (int a = 0; a < nA; ++a) {
                     arrived[static_cast<std::size_t>(a)] += c.arrived[static_cast<std::size_t>(a)];
@@ -602,9 +754,13 @@ namespace bolt {
             for (std::size_t k = 0; k < all.size();) {
                 std::size_t m = k;
                 Real w = 0.0;
+                Moment mom{};
                 while (m < all.size() && all[m].source == all[k].source &&
                        all[m].destination == all[k].destination) {
                     w += all[m].weight;
+                    for (std::size_t q = 0; q < 4; ++q) {
+                        mom[q] += all[m].mom[q];
+                    }
                     ++m;
                 }
                 Column& col = column_of(all[k].source);
@@ -612,17 +768,60 @@ namespace bolt {
                 if (all[k].destination < nA) {
                     col.arrive.push_back(all[k].destination);
                     col.arrive_tau.push_back(w);
+                    col.arrive_mom.push_back(mom);
                 } else {
                     col.out.push_back(all[k].destination - nA);
                     col.out_tau.push_back(w);
+                    col.out_mom.push_back(mom);
                 }
                 k = m;
             }
             for (int s = 0; s < nin + nL; ++s) {
                 Column& col = column_of(s);
                 col.sink = sink[static_cast<std::size_t>(s)];
+                col.sink_mom = sink_mom[static_cast<std::size_t>(s)];
                 col.nu += col.sink;
                 if (col.nu > 0.0) {
+                    // The moments about the mean place of the element's lines: the raw sums less
+                    // the weight times the mean, so that over every destination and the sink they
+                    // add to zero (the correction moves light and makes none).
+                    Moment total = col.sink_mom;
+                    for (const Moment& mm : col.arrive_mom) {
+                        for (std::size_t q = 0; q < 4; ++q) {
+                            total[q] += mm[q];
+                        }
+                    }
+                    for (const Moment& mm : col.out_mom) {
+                        for (std::size_t q = 0; q < 4; ++q) {
+                            total[q] += mm[q];
+                        }
+                    }
+                    Moment mean{};
+                    for (std::size_t q = 0; q < 4; ++q) {
+                        mean[q] = total[q] / col.nu;
+                    }
+                    Moment sum{}, scale{};
+                    const auto centre = [&](Moment& mm, Real weight) {
+                        for (std::size_t q = 0; q < 4; ++q) {
+                            mm[q] -= weight * mean[q];
+                            sum[q] += mm[q];
+                            scale[q] += std::abs(mm[q]);
+                        }
+                    };
+                    for (std::size_t k2 = 0; k2 < col.arrive.size(); ++k2) {
+                        centre(col.arrive_mom[k2], col.arrive_tau[k2]);
+                    }
+                    for (std::size_t k2 = 0; k2 < col.out.size(); ++k2) {
+                        centre(col.out_mom[k2], col.out_tau[k2]);
+                    }
+                    centre(col.sink_mom, col.sink);
+                    for (std::size_t q = 0; q < 4; ++q) {
+                        // (an element whose lines all lie at one place has moments of rounding only)
+                        if (scale[q] > MOMENT_FLOOR * col.nu) {
+                            tau.moment_residual = std::max<Real>(tau.moment_residual,
+                                                                std::abs(sum[q]) / scale[q]);
+                        }
+                    }
                     for (Real& v : col.arrive_tau) {
                         v /= col.nu;
                     }
