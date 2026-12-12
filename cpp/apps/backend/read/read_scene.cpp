@@ -443,6 +443,9 @@ int main(int argc, char** argv) {
                     static_cast<double>(stats.gather_fine_lookups) / pixels);
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
+    if (rf.scene) {
+        print_toy_measured(name, rf.scene->camera, mean);
+    }
     std::printf("picture: mean pixel %.6f -> %s.npy; (a) the reconstruction's difference: mean span %.3e (signed "
                 "delta %+.3e); in-run width %.3e; cost: segments %lld (frame %lld, read %lld), geometric %lld, "
                 "multiply-adds %lld, combined %lld\n",

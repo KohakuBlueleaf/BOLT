@@ -16,6 +16,8 @@ namespace bolt {
         std::string label;
         Real value = 0.0;
         std::string meaning;
+        // 1: the lower end of a band, 2: its upper end (the line after it): the measured value belongs between.
+        int band = 0;
     };
 
     // The names: toy_uniform, toy_ramp, toy_narrow_beam, toy_identity_10, toy_corner_layers, toy_two_sheets,
@@ -28,5 +30,14 @@ namespace bolt {
 
     // The closed form of the scene: its expected values; an unknown name throws std::invalid_argument.
     std::vector<ToyExpected> toy_expected(const std::string& name);
+
+    // The value of each expected line MEASURED in the picture the read wrote: one value for each line of
+    // toy_expected(name), in its order, NaN where the picture cannot give that line. `camera` is the scene's own
+    // camera and `rgb` the linear picture (height x width x 3, rows from the top). Nothing is traced: a pixel's
+    // line meets a known plane of the scene (the camera's geometry); a radiance at a named point is the mean of the
+    // pixels whose line lands within a small window of the point (at least the pixel's own footprint), and a flux,
+    // a centroid and a mean squared distance on a lit face are sums over the pixels that see the face, each pixel's
+    // irradiance pi L / rho times the area of the face it covers. An unknown name throws std::invalid_argument.
+    std::vector<Real> toy_measured(const std::string& name, const Camera& camera, const std::vector<Real>& rgb);
 
 }  // namespace bolt

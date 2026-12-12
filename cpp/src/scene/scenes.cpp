@@ -149,7 +149,13 @@ namespace bolt {
         Camera c;
         c.eye = eye;
         c.forward = normalize(target - eye);
-        c.right = normalize(cross(c.forward, Y));
+        // The reference is +Y; looking exactly along it (cross(forward, Y) is exactly zero: no threshold) the reference
+        // is -Z looking down and +Z looking up, so that right = +X in both.
+        Vec3 side = cross(c.forward, Y);
+        if (side.x == 0.0 && side.y == 0.0 && side.z == 0.0) {
+            side = cross(c.forward, c.forward.y < 0.0 ? Vec3{0.0, 0.0, -1.0} : Vec3{0.0, 0.0, 1.0});
+        }
+        c.right = normalize(side);
         c.up = cross(c.right, c.forward);
         c.tan_half_x = std::tan(0.5 * fov_x_degrees * PI / 180.0);
         c.tan_half_y =

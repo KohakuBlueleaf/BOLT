@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -157,7 +158,9 @@ namespace bolt {
             s.inner_angle = s.outer_angle = BEAM_ALPHA;
             s.intensity = {BEAM_I, BEAM_I, BEAM_I};
             k.scene.spots.push_back(s);
-            k.camera({0.0, 1.0, 4.0}, {0.0, 1.0, 3.0}, 30.0, w, h);
+            // The camera is on the lit side (the beam lands on the wall's z = 3 face), in front of the first cell,
+            // looking along +z through the ten cells; 60 degrees show the whole wall (x in [-1, 1], y in [0, 2]).
+            k.camera({0.0, 1.0, -0.3}, {0.0, 1.0, 3.0}, 60.0, w, h);
             return k.scene;
         }
 
@@ -208,16 +211,19 @@ namespace bolt {
         // (cover 0.5). A line from P to the lamp passes both, so the direct coefficient is
         // (1 - 0.25)(1 - 0.5) = 0.375 at every angle, and the direct irradiance at P is 0.375 E0 with
         // E0 = rectangle_irradiance (the lamp unobstructed).
+        // The floor albedo of the lamp scenes (two_sheets, two_sheets_mirror, occluders): the measured
+        // irradiance of a floor point is pi L / FLOOR_RHO.
+        constexpr Real FLOOR_RHO = 0.5;
         constexpr Real SHEET_LAMP_L = 4.0, SHEET_LAMP_H = 2.0, SHEET_LAMP_HALF = 0.25, SHEET_COVER_A = 0.25,
                        SHEET_COVER_B = 0.5, SHEET_Y_A = 0.8, SHEET_Y_B = 1.2;
         Real sheet_coefficient() { return (1.0 - SHEET_COVER_A) * (1.0 - SHEET_COVER_B); }
         Scene toy_two_sheets(int w, int h) {
             Kit k("toy_two_sheets");
-            k.slab("floor", {-3.0, -0.1, -3.0}, {3.0, 0.0, 3.0}, k.diffuse({0.5, 0.5, 0.5}));
+            k.slab("floor", {-3.0, -0.1, -3.0}, {3.0, 0.0, 3.0}, k.diffuse({FLOOR_RHO, FLOOR_RHO, FLOOR_RHO}));
             lamp_down(k, "lamp", 0.0, 0.0, SHEET_LAMP_H, SHEET_LAMP_HALF, SHEET_LAMP_HALF, SHEET_LAMP_L);
             horizontal_sheet(k, "sheet_a", SHEET_Y_A, 1.5, sheet_material(k, SHEET_COVER_A));
             horizontal_sheet(k, "sheet_b", SHEET_Y_B, 1.5, sheet_material(k, SHEET_COVER_B));
-            k.camera({2.5, 1.0, 2.5}, {0.0, 0.5, 0.0}, 50.0, w, h);
+            k.camera({1.0, 0.4, 1.0}, {0.0, 0.05, 0.0}, 50.0, w, h);  // below the sheets: P is seen with nothing between
             return k.scene;
         }
 
@@ -236,7 +242,7 @@ namespace bolt {
         }
         Scene toy_two_sheets_mirror(int w, int h) {
             Kit k("toy_two_sheets_mirror");
-            k.slab("floor", {-3.0, -0.1, -3.0}, {3.0, 0.0, 3.0}, k.diffuse({0.5, 0.5, 0.5}));
+            k.slab("floor", {-3.0, -0.1, -3.0}, {3.0, 0.0, 3.0}, k.diffuse({FLOOR_RHO, FLOOR_RHO, FLOOR_RHO}));
             k.slab("mirror", {-3.0, 2.0, -3.0}, {3.0, 2.1, 3.0}, k.mirror({MIRROR_RHO, MIRROR_RHO, MIRROR_RHO}));
             const int lit = lambert(k, {}, {SHEET_LAMP_L, SHEET_LAMP_L, SHEET_LAMP_L});
             k.quad({Real(1.0 - MIRROR_LAMP_HALF), 0.002, Real(-MIRROR_LAMP_HALF)}, 2.0 * MIRROR_LAMP_HALF * X,
@@ -245,7 +251,7 @@ namespace bolt {
                      {Real(1.0 + MIRROR_LAMP_HALF), 0.02, Real(MIRROR_LAMP_HALF)});
             horizontal_sheet(k, "sheet_a", SHEET_Y_A, 1.5, sheet_material(k, SHEET_COVER_A));
             horizontal_sheet(k, "sheet_b", SHEET_Y_B, 1.5, sheet_material(k, SHEET_COVER_B));
-            k.camera({-2.5, 1.0, 2.5}, {0.0, 0.5, 0.0}, 50.0, w, h);
+            k.camera({-1.0, 0.4, 1.0}, {0.0, 0.05, 0.0}, 50.0, w, h);  // below the sheets
             return k.scene;
         }
 
@@ -273,7 +279,7 @@ namespace bolt {
             std::vector<Plate> plates;
             std::vector<Real> points;
         };
-        constexpr Real OCCLUDER_LAMP_H = 2.0, OCCLUDER_REACH = 1.5;
+        constexpr Real OCCLUDER_LAMP_H = 2.0, OCCLUDER_REACH = 1.5, OCCLUDER_LAMP_L = 4.0;
         OccluderSetup occluder_setup(const std::string& variant) {
             if (variant == "none") {
                 return {0.5, {}, {-0.3, 0.0, 0.4}};
@@ -323,33 +329,35 @@ namespace bolt {
         // The irradiance fraction at xP: the weight h^2 / (h^2 + d^2)^2 summed (midpoint, 400 samples across
         // the lamp's width, the same density in each lit interval, 400 across z) over the lit part, over the
         // same over the whole lamp (always positive: the weight is).
-        Real irradiance_fraction(const OccluderSetup& s, Real xP) {
+        // The integral of the weight h^2 / (h^2 + d^2)^2 over the lamp's strip u in [u0, u1] (all v): the
+        // irradiance at P is the lamp's radiance times it.
+        Real weight_integral(const OccluderSetup& s, Real xP, Real u0, Real u1) {
             const int N = 400;
-            const auto integral = [&](Real u0, Real u1) {
-                const int nu = std::max(16, static_cast<int>(std::lround(N * (u1 - u0) / (2.0 * s.half))));
-                double sum = 0.0;
-                for (int i = 0; i < nu; ++i) {
-                    const double u = u0 + (u1 - u0) * (i + 0.5) / nu;
-                    for (int j = 0; j < N; ++j) {
-                        const double v = -s.half + 2.0 * s.half * (j + 0.5) / N;
-                        const double d2 = (u - xP) * (u - xP) + v * v;
-                        const double r2 = OCCLUDER_LAMP_H * OCCLUDER_LAMP_H + d2;
-                        sum += OCCLUDER_LAMP_H * OCCLUDER_LAMP_H / (r2 * r2) * (u1 - u0) / nu;
-                    }
+            const int nu = std::max(16, static_cast<int>(std::lround(N * (u1 - u0) / (2.0 * s.half))));
+            double sum = 0.0;
+            for (int i = 0; i < nu; ++i) {
+                const double u = u0 + (u1 - u0) * (i + 0.5) / nu;
+                for (int j = 0; j < N; ++j) {
+                    const double v = -s.half + 2.0 * s.half * (j + 0.5) / N;
+                    const double d2 = (u - xP) * (u - xP) + v * v;
+                    const double r2 = OCCLUDER_LAMP_H * OCCLUDER_LAMP_H + d2;
+                    sum += OCCLUDER_LAMP_H * OCCLUDER_LAMP_H / (r2 * r2) * (u1 - u0) / nu;
                 }
-                return sum * 2.0 * s.half / N;
-            };
-            double lit = 0.0;
-            for (const auto& iv : lit_intervals(s, xP)) {
-                lit += integral(iv.first, iv.second);
             }
-            return static_cast<Real>(lit / integral(-s.half, s.half));
+            return static_cast<Real>(sum * 2.0 * s.half / N);
+        }
+        Real irradiance_fraction(const OccluderSetup& s, Real xP) {
+            Real lit = 0.0;
+            for (const auto& iv : lit_intervals(s, xP)) {
+                lit += weight_integral(s, xP, iv.first, iv.second);
+            }
+            return lit / weight_integral(s, xP, -s.half, s.half);
         }
         Scene toy_occluders(const std::string& variant, int w, int h) {
             const OccluderSetup s = occluder_setup(variant);
             Kit k("toy_occluders_" + variant);
-            k.slab("floor", {-3.0, -0.1, -3.0}, {3.0, 0.0, 3.0}, k.diffuse({0.5, 0.5, 0.5}));
-            lamp_down(k, "lamp", 0.0, 0.0, OCCLUDER_LAMP_H, s.half, s.half, 4.0);
+            k.slab("floor", {-3.0, -0.1, -3.0}, {3.0, 0.0, 3.0}, k.diffuse({FLOOR_RHO, FLOOR_RHO, FLOOR_RHO}));
+            lamp_down(k, "lamp", 0.0, 0.0, OCCLUDER_LAMP_H, s.half, s.half, OCCLUDER_LAMP_L);
             const int grey = k.diffuse({0.3, 0.3, 0.3});
             int n = 0;
             for (const Plate& p : s.plates) {
@@ -357,7 +365,7 @@ namespace bolt {
                 k.solid(lo, hi, grey);
                 k.region("plate_" + std::to_string(n++), lo, hi);
             }
-            k.camera({2.5, 1.2, 2.5}, {0.0, 0.5, 0.0}, 50.0, w, h);
+            k.camera({0.9, 0.5, 1.0}, {0.1, 0.0, 0.0}, 40.0, w, h);  // below every plate, near the points
             return k.scene;
         }
 
@@ -464,11 +472,13 @@ namespace bolt {
                     const Real first = CORNER_FLOOR * L_B * corner_view_factor(s);
                     const std::string at = std::string(channel[c]) + ", s = " + std::to_string(s).substr(0, 4);
                     out.push_back({"floor radiance, first bounce (lower end), " + at, first,
-                                   "rho_F L_B F(s), F = [atan(W / s) - (s / q) atan(W / q)] / pi, q = sqrt(s^2 + H^2), the finite wall; the layer behind must add nothing"});
+                                   "rho_F L_B F(s), F = [atan(W / s) - (s / q) atan(W / q)] / pi, q = sqrt(s^2 + H^2), the finite wall; the layer behind must add nothing",
+                                   1});
                     out.push_back({"floor radiance, all bounces (upper end), " + at,
                                    first / (1.0 - CORNER_B[c] * CORNER_FLOOR / 4.0),
                                    "first bounce / (1 - rho_B rho_F / 4): the wall and the floor each see the other in "
-                                   "at most half their hemisphere"});
+                                   "at most half their hemisphere",
+                                   2});
                 }
             }
         } else if (name == "toy_two_sheets") {
@@ -509,6 +519,210 @@ namespace bolt {
             out.push_back({"emitting patch radiance, each channel", 0.5, "its emission; rho 0"});
         } else {
             throw std::invalid_argument("unknown toy scene '" + name + "'");
+        }
+        return out;
+    }
+
+    namespace {
+
+        // ---- the measured values (toy_measured) ---------------------------------------------------------
+        // The geometry of the camera of a picture: the line of the point (fi, fj) of the image (pixel (i, j)'s
+        // centre is (i + 0.5, j + 0.5)) is forward + (2 fi / w - 1) tan_x right - (2 fj / h - 1) tan_y up
+        // (scene/types.hpp), and a plane of the scene is given by an axis and a value.
+        struct PlaneView {
+            const Camera& cam;
+            const std::vector<Real>& rgb;
+            int axis;
+            Real value;
+
+            // The point where the line of the image point (fi, fj) meets the plane; false when it does not
+            // (parallel, or behind the eye).
+            bool meet(Real fi, Real fj, Vec3* out) const {
+                const Vec3 d = cam.forward + (2.0 * fi / cam.width - 1.0) * cam.tan_half_x * cam.right -
+                               (2.0 * fj / cam.height - 1.0) * cam.tan_half_y * cam.up;
+                if (d[axis] == 0.0) {
+                    return false;
+                }
+                const Real s = (value - cam.eye[axis]) / d[axis];
+                if (!(s > 0.0)) {
+                    return false;
+                }
+                *out = cam.eye + s * d;
+                return true;
+            }
+
+            // What a pixel covers on the plane: its centre, the area (the parallelogram of the corners (i, j),
+            // (i + 1, j), (i, j + 1)) and the extent along each axis; false when any of them misses the plane.
+            struct Cover {
+                Vec3 centre;
+                Real area = 0.0;
+                Vec3 extent;
+            };
+            bool cover(int i, int j, Cover* out) const {
+                Vec3 c, p00, p10, p01;
+                if (!meet(i + 0.5, j + 0.5, &c) || !meet(i, j, &p00) || !meet(i + 1.0, j, &p10) ||
+                    !meet(i, j + 1.0, &p01)) {
+                    return false;
+                }
+                const Vec3 a = p10 - p00, b = p01 - p00;
+                out->centre = c;
+                out->area = length(cross(a, b));
+                out->extent = {std::fabs(a.x) + std::fabs(b.x), std::fabs(a.y) + std::fabs(b.y),
+                               std::fabs(a.z) + std::fabs(b.z)};
+                return true;
+            }
+
+            // The pixel's value: channel c, or (c < 0) the mean of the three.
+            Real pixel(int i, int j, int c) const {
+                const std::size_t k = (static_cast<std::size_t>(j) * cam.width + i) * 3;
+                return c >= 0 ? rgb[k + static_cast<std::size_t>(c)] : (rgb[k] + rgb[k + 1] + rgb[k + 2]) / 3.0;
+            }
+
+            // The mean of the pixels whose centre lands within (wu, wv) of (u0, v0) in the plane's two other axes
+            // (u the axis (axis + 1) % 3, v the axis (axis + 2) % 3), the window at least half the pixel's own
+            // footprint wide; NaN when no pixel lands there.
+            Real window(Real u0, Real v0, Real wu, Real wv, int c) const {
+                const int au = (axis + 1) % 3, av = (axis + 2) % 3;
+                double sum = 0.0;
+                long n = 0;
+                for (int j = 0; j < cam.height; ++j) {
+                    for (int i = 0; i < cam.width; ++i) {
+                        Cover cv;
+                        if (!cover(i, j, &cv)) {
+                            continue;
+                        }
+                        if (std::fabs(cv.centre[au] - u0) <= std::max(wu, 0.5 * cv.extent[au]) &&
+                            std::fabs(cv.centre[av] - v0) <= std::max(wv, 0.5 * cv.extent[av])) {
+                            sum += pixel(i, j, c);
+                            ++n;
+                        }
+                    }
+                }
+                return n > 0 ? static_cast<Real>(sum / n) : std::numeric_limits<Real>::quiet_NaN();
+            }
+
+            // The moments of the light a lit face of albedo rho received: the sums over the pixels that see the
+            // face (the centre inside [lo, hi] in the plane's two axes) of E = pi L / rho times the area.
+            struct Moments {
+                Real flux = 0.0, reflected = 0.0, centroid_u = 0.0, centroid_v = 0.0, spread = 0.0;
+            };
+            Moments moments(Real rho, Real lo_u, Real hi_u, Real lo_v, Real hi_v, Real axis_u, Real axis_v) const {
+                const int au = (axis + 1) % 3, av = (axis + 2) % 3;
+                double flux = 0.0, reflected = 0.0, mu = 0.0, mv = 0.0, spread = 0.0;
+                for (int j = 0; j < cam.height; ++j) {
+                    for (int i = 0; i < cam.width; ++i) {
+                        Cover cv;
+                        if (!cover(i, j, &cv)) {
+                            continue;
+                        }
+                        const Real u = cv.centre[au], v = cv.centre[av];
+                        if (u < lo_u || u > hi_u || v < lo_v || v > hi_v) {
+                            continue;
+                        }
+                        const double radiance = pixel(i, j, -1);
+                        const double e = PI * radiance / rho * cv.area;
+                        flux += e;
+                        reflected += PI * radiance * cv.area;
+                        mu += e * u;
+                        mv += e * v;
+                        spread += e * ((u - axis_u) * (u - axis_u) + (v - axis_v) * (v - axis_v));
+                    }
+                }
+                Moments m;
+                const Real nan = std::numeric_limits<Real>::quiet_NaN();
+                m.flux = static_cast<Real>(flux);
+                m.reflected = static_cast<Real>(reflected);
+                m.centroid_u = flux > 0.0 ? static_cast<Real>(mu / flux) : nan;
+                m.centroid_v = flux > 0.0 ? static_cast<Real>(mv / flux) : nan;
+                m.spread = flux > 0.0 ? static_cast<Real>(spread / flux) : nan;
+                return m;
+            }
+        };
+
+        constexpr Real NOT_MEASURED = std::numeric_limits<Real>::quiet_NaN();
+
+    }  // namespace
+
+    std::vector<Real> toy_measured(const std::string& name, const Camera& cam, const std::vector<Real>& rgb) {
+        if (rgb.size() != static_cast<std::size_t>(cam.width) * cam.height * 3) {
+            throw std::invalid_argument("toy_measured: the picture is not the camera's size");
+        }
+        std::vector<Real> out;
+        const Real nan = NOT_MEASURED;
+        if (name == "toy_uniform") {
+            double sum = 0.0;
+            for (const Real v : rgb) {
+                sum += v;
+            }
+            out.push_back(static_cast<Real>(sum / static_cast<double>(rgb.size())));
+        } else if (name == "toy_ramp") {
+            const PlaneView floor{cam, rgb, 1, 0.0};
+            for (const Real x : {0.25, 0.5, 0.75}) {
+                out.push_back(floor.window(0.0, x, 0.2, 0.02, -1));  // u = z, v = x
+            }
+        } else if (name == "toy_narrow_beam") {
+            const PlaneView floor{cam, rgb, 1, 0.0};  // u = z, v = x
+            const PlaneView::Moments m = floor.moments(BEAM_RHO, -1.0, 1.0, -1.0, 1.0, 0.0, 0.0);
+            out.push_back(m.flux);
+            out.push_back(m.reflected);
+            out.push_back(m.centroid_v);  // x
+            out.push_back(m.centroid_u);  // z
+            out.push_back(m.spread);
+        } else if (name == "toy_identity_10") {
+            const PlaneView wall{cam, rgb, 2, 3.0};  // u = x, v = y
+            const PlaneView::Moments m = wall.moments(0.5, -1.0, 1.0, 0.0, 2.0, 0.0, 1.0);
+            out.push_back(m.flux);
+            out.push_back(m.centroid_u);
+            out.push_back(m.centroid_v);
+            out.push_back(m.spread);
+        } else if (name == "toy_corner_layers") {
+            const PlaneView floor{cam, rgb, 1, 0.0};  // u = z, v = x
+            for (const Real s : {0.05, 0.5, 2.0}) {
+                for (int c = 0; c < 3; ++c) {
+                    const Real v = floor.window(-2.0 + s, 0.0, 0.1 * s, 0.3, c);
+                    out.push_back(v);  // the lower end's line
+                    out.push_back(v);  // the upper end's line: one measurement between the two
+                }
+            }
+        } else if (name == "toy_two_sheets") {
+            const PlaneView floor{cam, rgb, 1, 0.0};
+            const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1) / FLOOR_RHO;
+            const Real e0 = rectangle_irradiance(SHEET_LAMP_L, SHEET_LAMP_HALF, SHEET_LAMP_HALF, SHEET_LAMP_H);
+            out.push_back(e / e0);  // the measured irradiance over the unobstructed closed form
+            out.push_back(nan);     // the unobstructed lamp is not in this picture
+            out.push_back(e);
+        } else if (name == "toy_two_sheets_mirror") {
+            const PlaneView floor{cam, rgb, 1, 0.0};
+            const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1) / FLOOR_RHO;
+            out.push_back(e / (mirror_irradiance() / (sheet_coefficient() * sheet_coefficient())));
+            out.push_back(e);
+        } else if (name.rfind("toy_occluders_", 0) == 0) {
+            const OccluderSetup s = occluder_setup(name.substr(14));
+            const PlaneView floor{cam, rgb, 1, 0.0};  // u = z, v = x
+            const Real window_x = s.half < 0.1 ? 0.002 : 0.02;
+            for (const Real x : s.points) {
+                const Real e = PI * floor.window(0.0, x, 0.05, window_x, -1) / FLOOR_RHO;
+                out.push_back(e / (OCCLUDER_LAMP_L * weight_integral(s, x, -s.half, s.half)));
+                out.push_back(nan);  // the area fraction is not a thing a picture gives
+            }
+        } else if (name == "toy_fog_slab" || name == "toy_fog_sheet") {
+            const PlaneView wall{cam, rgb, 0, FOG_D};  // u = y, v = z
+            const Real v = wall.window(0.0, 0.0, 0.1, 0.1, -1);
+            out.push_back(v);
+            out.push_back(v);
+        } else if (name == "toy_black_channel") {
+            const PlaneView wall{cam, rgb, 2, 0.0};      // u = x, v = y
+            const PlaneView patch{cam, rgb, 2, 0.002};   // the emitting quad
+            for (int c = 0; c < 3; ++c) {
+                out.push_back(wall.window(-0.5, 1.0, 0.05, 0.05, c));
+            }
+            out.push_back(patch.window(0.4, 0.75, 0.05, 0.05, -1));
+        } else {
+            throw std::invalid_argument("unknown toy scene '" + name + "'");
+        }
+        if (out.size() != toy_expected(name).size()) {
+            throw std::logic_error("toy_measured: " + name + " measures " + std::to_string(out.size()) +
+                                   " values for " + std::to_string(toy_expected(name).size()) + " expected lines");
         }
         return out;
     }

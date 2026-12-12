@@ -343,6 +343,10 @@ int main(int argc, char** argv) {
     // The reference first.
     say_begin("read_bench: the reference read");
     const Made ref = make_read(rf, ref_keys, width, height);
+    if (rf.scene) {
+        std::printf("reference read, toy scene lines:\n");
+        print_toy_measured(name, rf.scene->camera, ref.mean);
+    }
     write_npy(files + "_ref.npy", ref.mean, shape);
     std::printf("reference read: %.1f s; segments SPACE %lld PIXEL %lld\n", ref.seconds, ref.segments_space,
                 ref.segments_pixel);
@@ -380,6 +384,9 @@ int main(int argc, char** argv) {
         write_npy(files + "_" + number + ".npy", made.mean, shape);
         write_npy(files + "_" + number + "_diff.npy", diff, shape);
         row(number.c_str(), errors_of(made.mean, ref.mean, width, box), made, settings[s]);
+        if (rf.scene) {
+            print_toy_measured(name, rf.scene->camera, made.mean);
+        }
         std::printf("setting %s done: %s (%s)\n", number.c_str(), settings[s].c_str(),
                     setting_keys_list[s].effective(rf.events, rf.steps, rf.stream).c_str());
     }
