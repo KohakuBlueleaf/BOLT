@@ -652,8 +652,20 @@ namespace bolt {
                 }
                 // A walk by lines alone draws ONE line of a lobe's lattice at every event (the
                 // classical rule: one line an event for what is drawn).
-                for (const GoesOn& g : lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice, true,
-                                                        uniform(p, PURPOSE_LATTICE_PICK))) {
+                // The HEAVIEST of the lines goes on in this same loop and only the others start a
+                // run of their own: the others' weights fall by half or more a level (the lines
+                // of an event share its weight), so the depth of the recursion is the logarithm of
+                // the cut's weight, never a chain's length (light caught between the sides of a
+                // glass solid goes on for a thousand events).
+                const std::vector<GoesOn> on = lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice,
+                                                                true, uniform(p, PURPOSE_LATTICE_PICK));
+                if (on.empty()) {
+                    return L;
+                }
+                std::vector<Packet> children;
+                children.reserve(on.size());
+                std::size_t heaviest = 0;
+                for (const GoesOn& g : on) {
                     const int i = g.index;
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
@@ -667,9 +679,18 @@ namespace bolt {
                     child.connected = false;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
-                    L = L + run(child, r, bare);
+                    if (largest(child.weight) > largest(children.empty() ? Colour{} : children[heaviest].weight)) {
+                        heaviest = children.size();
+                    }
+                    children.push_back(child);
                 }
-                return L;
+                for (std::size_t k = 0; k < children.size(); ++k) {
+                    if (k != heaviest) {
+                        L = L + run(children[k], r, bare);
+                    }
+                }
+                p = children[heaviest];
+                continue;
             }
             // An event.
             p.events += 1;
