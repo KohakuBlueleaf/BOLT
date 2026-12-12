@@ -546,6 +546,21 @@ namespace bolt {
             stage(k, true, false);
             trio(k);
             k.fog("fog", {-0.5, 0.0, -0.3}, {0.5, 1.4, 0.7}, 1.0, {0.9, 0.9, 0.9}, 0.0);
+            // The ball stands across the fog's boundary plane z = -0.3 (its centre lies in it).
+            // Its region is cut there: the dry cell holds the ball's part behind the plane, the
+            // fog's cell the part in front of it (inside the fog), so that every point of the
+            // ball has one owner. Neither is moved. The cut section (x within the ball
+            // region's +-(0.33 + margin), y from 0 to 0.66 + margin) lies within the fog's
+            // x in (-0.5, 0.5), y in (0, 1.4): the section is a face shared by the two cells
+            // (the dry cell's face, whole, against the fog's face z = -0.3, a part of it). No
+            // surface lies in the plane, so nothing is owned by the coplanar section.
+            for (Region& r : k.scene.regions) {
+                if (r.name == "ball") {
+                    const Real lo_z = r.centre.z - r.half.z, cut_z = SLOT_Z;
+                    r.centre.z = 0.5 * (lo_z + cut_z);
+                    r.half.z = 0.5 * (cut_z - lo_z);
+                }
+            }
             k.scene.points.push_back({vec(0.0, 2.2, 0.3), {8.0, 7.6, 7.04}});
             stage_camera(k, w, h);
             return k.scene;
