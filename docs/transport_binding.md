@@ -12,6 +12,10 @@ A parallel source integrates a disc in its transverse plane. Rotate the two samp
 
 Report the actual SPACE and PIXEL counts independently. A ray may cross multiple cells; an event count is not a PT ray count. Never infer an independent path trace from the number of BOLT lookups.
 
+## Medium segments
+
+`transmit` takes a whole connection, whereas `medium_row` writes the row of a walk inside the cell. Clip the interval against local face half-spaces first. A disjoint cell contributes zero. In receiver-to-target order, multiply each segment's in-scatter by the transmission up to its entry, not an exponential of the distance to the receiver in that cell's material. The target radiance still uses the whole connection's visibility. The decomposition assumes that between the two endpoints there is no unaccounted scattering surface; uncertain surface coverage goes through the line reader instead.
+
 ## Launch ledger
 
 A launch is one directed transport or visibility request sent for traversal, even if it misses. Crossing an interface, processing a row or visiting another cell on that same request is not another launch. Charge a separately traced branch, a shadow connection and an unresolved map query once each. Include direct-bin sublines and independent transmittance probes. Do not count an emission sample rejected before tracing. Report raster samples separately: a map hit, a polygon cut and a fragment evaluation are not new rays. In comparisons also give a conservative budget charging the primary camera sample even on raster entry. Retain the older segment ledger as a separate work indicator, never as the number of launches. Accumulate over all repetitions and distinguish frame construction, view preparation and pixel work. A reused frame pays the last two; do not amortise the first view. A partial ledger must state its scope.

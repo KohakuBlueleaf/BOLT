@@ -1905,18 +1905,55 @@ namespace bolt {
     }
 
     Colour Reader::line_in_scatter(Vec3 x, Vec3 direction, Real length, ReadStats* stats) const {
-        Colour sum{};
-        for (const std::pair<int, MediumBoxes>& medium : media_) {
+        // A medium row describes only the walk inside its region. Sending the
+        // whole connection extends a boundary box into the surrounding vacuum.
+        struct Span {
+            int cell;
+            Real begin, end;
+            int face;
+        };
+        std::vector<Span> spans;
+        for (const auto& medium : media_) {
             const UnifiedCell& cell = carrier_.cell(medium.first);
-            LookupRow row;
-            cell.rays.medium_row(cell.placement.to_local(x), cell.placement.to_local_direction(direction), length,
-                                 Colour{1.0, 1.0, 1.0}, row);
-            if (row.items.empty()) {
-                continue;
+            const Vec3 o = cell.placement.to_local(x), d = cell.placement.to_local_direction(direction);
+            Real lo = 0, hi = length;
+            int face = -1;
+            for (std::size_t i = 0; i < cell.geometry.faces.size() && lo < hi; ++i) {
+                const FaceGeometry& f = cell.geometry.faces[i];
+                const Vec3 n = f.normal();
+                const Real a = dot(f.origin - o, n), b = dot(d, n);
+                if (b < 0) {
+                    lo = std::max(lo, a / b);
+                } else if (b > 0 && a / b <= hi) {
+                    hi = a / b;
+                    face = static_cast<int>(i);
+                } else if (b == 0 && a < 0) {
+                    hi = 0;
+                }
             }
-            Answer none;
-            sum = sum + read_row(row, medium.first, none, *in_.solution, stats, direction, false).field;
-            stats->scatter_evals += 1;
+            if (hi > lo) {
+                spans.push_back({medium.first, lo, hi, face});
+            }
+        }
+        std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) { return a.begin < b.begin; });
+        Colour sum{}, prefix{1, 1, 1};
+        for (const Span& span : spans) {
+            const UnifiedCell& cell = carrier_.cell(span.cell);
+            const Vec3 o = cell.placement.to_local(x), d = cell.placement.to_local_direction(direction);
+            LookupRow row;
+            cell.rays.medium_row(o + span.begin * d, d, span.end - span.begin, prefix, row);
+            if (!row.items.empty()) {
+                Answer none;
+                sum = sum + read_row(row, span.cell, none, *in_.solution, stats, direction, false).field;
+                stats->scatter_evals += 1;
+            }
+            if (&span != &spans.back() && cell.rays.transmit) {
+                Vec2 st{};
+                if (span.face >= 0) {
+                    st = cell.geometry.faces[static_cast<std::size_t>(span.face)].coords(o + span.end * d);
+                }
+                prefix = prefix * cell.rays.transmit(LineSegment{o, d, length, span.face, st});
+            }
         }
         return sum;
     }
