@@ -380,6 +380,16 @@ namespace bolt {
         // a few in a hundred lit cells, each wrong by at most one cell and, the lattice being
         // offset by a key, by zero on average.
         Real pencil_boundary_share;
+        // A lattice cell whose lines turn (a mirror branch, a refraction) lays its light over the
+        // QUAD of its four corner lines' landing points (docs/implementation.md 7.2): a cell whose
+        // corners do not land together is split in four, down to this many splits (a whole
+        // number), and below that its centre line is laid as a point.
+        Real quad_split_depth;
+        // The quad is laid by a k x k lattice of bilinear points, k = the quad's extent over the
+        // landing piece's side over this many points a piece side, at least 1 and at most
+        // `quad_k_max`: a cell that spreads lands spread, a cell that focuses lands as one.
+        Real quad_points_per_piece;
+        Real quad_k_max;
         // The map's lit/shadow test: a lattice cell is lit for a point when what its line first
         // meets is not nearer than the point's own plane by more than this (relative to the
         // distance).

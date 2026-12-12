@@ -133,6 +133,10 @@ namespace bolt {
         // are not the result (counted in `lines` and the other counts above, which are the
         // work done), the lines asked of the lamp end, and the numbers the rule took.
         long pilot_lines = 0, asked_lines = 0;
+        // The lattice cells whose lines turn (A5, 7.2): cells laid over the quad of their four
+        // corners' landing points, the splits of a cell whose corners did not land together, and
+        // the cells (or parts of cells) laid as one point a line.
+        long quads = 0, quad_splits = 0, quad_points = 0;
         Real effective_entries = 0.0, power_share = 0.0, stay_share = 0.0;
         long cut_by_weight = 0, cut_by_count = 0;
         // The events at which a line took one drawn line of several (6.5, the lines of an

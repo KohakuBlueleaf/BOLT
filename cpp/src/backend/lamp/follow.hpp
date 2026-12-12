@@ -5,8 +5,10 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
@@ -123,6 +125,34 @@ namespace bolt {
             // The face of the cell by which the line came into it (the cell's face count: it
             // started inside): the beam is the lines of one in-face.
             int in_face = 0;
+        };
+
+        // The landing of one line of a lattice cell's corner (A5, docs/implementation.md 7.2): the
+        // line followed through its turning events, ONE line of each event drawn by the cell's key
+        // (the four corners of a cell share the key, so they draw alike), to the first event
+        // that writes a row.
+        struct Landing {
+            bool ok = false;
+            // The cell of the event and its key of what was met (Visibility::key), the point and
+            // the geometric normal there (world), the unit direction the line arrives along, the
+            // weight it arrives with and how far it flew inside the cell before the event.
+            int cell = -1;
+            std::uint64_t piece = 0;
+            Vec3 point{}, normal{}, direction{};
+            Colour weight{};
+            Real inside = 0.0;
+            // The packet at the event: its sequence of turns, event count and keys.
+            Packet packet;
+        };
+
+        // The lines of a pencil's lattice as functions of the lattice coordinates (a, b): the
+        // origin and unit direction of the line, the relative density of the cell's measure (the
+        // cell's power is shared between sub-cells in its proportion) and the cell that holds an
+        // origin (-1: the empty space).
+        struct LatticeLines {
+            std::function<std::pair<Vec3, Vec3>(Real a, Real b)> line;
+            std::function<Real(Real a, Real b)> density;
+            std::function<int(Vec3 origin)> start_cell;
         };
 
         // The sub-cells of every cell with a region (ray_share's beams), in the cells' order.
@@ -248,6 +278,22 @@ namespace bolt {
             Real follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
                             int hit_cell, std::uint64_t key);
 
+            // A5: a lattice cell's light (`power`: the cell's exact measure times the pencil's
+            // radiance) whose centre line (origin, direction, the cell `centre_hit` the map gave)
+            // TURNS before it lands is laid over the QUAD of its four corner lines' landing points
+            // (the cell is the rectangle [a0, a1] x [b0, b1] of lattice coordinates): returns false,
+            // and does nothing, when the centre line does not turn or does not land (the caller
+            // follows it as a point); else lays the whole power, by the quad when the four corners
+            // land on one piece of one cell by one sequence of turns, the quad not folded, as a k x k
+            // lattice of bilinear points each a line of the landing cell's own answer with weight
+            // (the corners' mean arriving weight) / k^2; by the four sub-cells (down to
+            // `quad_split_depth` splits) when they do not; below that by the centre line of the
+            // part as a point. *limit is where the centre line entered its first cell, or -1
+            // (the crossings of its first segment are counted by the caller).
+            bool lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
+                                  Real a0, Real a1, Real b0, Real b1, int centre_hit,
+                                  Vec3 centre_origin, Vec3 centre_direction, Real* limit);
+
             // The crossings of the first segment of a line a map gave: of the faces
             // [from, to) the lattice line crosses (the map's list) those of the cells that carry
             // light, other than `hit_cell`, up to `limit` (the distance follow_hit returned),
@@ -271,6 +317,16 @@ namespace bolt {
             class Rows;
 
             void run(Packet p);
+            // A5's parts: the landing of a line (nothing booked: the ledger is as it was), a region
+            // of a lattice cell laid whole, and a quad of four landings laid (false: not a quad).
+            Landing probe_hit(Colour weight, Vec3 origin, Vec3 direction, int source, int hit_cell,
+                              std::uint64_t key, Real* entry);
+            void lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
+                            Real a0, Real a1, Real b0, Real b1, int depth);
+            bool lay_quad(Colour power, const Landing land[4]);
+            // The cell a lattice line first meets (the lamp end's rule: a cell met at its face is
+            // met where the line enters its region), -1 for none.
+            int first_cell(Vec3 origin, Vec3 direction, int start_cell, std::uint64_t key) const;
             // The line of `p` leaves cell `p.cell` through `face` at the local point `st`, the
             // world point and direction in `p`: its next cell by the channels (ENTER, or SINK
             // when it meets no region).

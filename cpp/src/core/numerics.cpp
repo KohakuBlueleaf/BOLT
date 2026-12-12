@@ -137,6 +137,9 @@ namespace bolt {
             {"pencil_lattice_side_min", &Numerics::pencil_lattice_side_min, 8.0},
             {"pencil_lattice_side_max", &Numerics::pencil_lattice_side_max, 192.0},
             {"pencil_boundary_share", &Numerics::pencil_boundary_share, 0.03},
+            {"quad_split_depth", &Numerics::quad_split_depth, 2.0},
+            {"quad_points_per_piece", &Numerics::quad_points_per_piece, 4.0},
+            {"quad_k_max", &Numerics::quad_k_max, 16.0},
             {"edge_depth_tolerance", &Numerics::edge_depth_tolerance, 1e-6},
             {"edge_first_order", &Numerics::edge_first_order, 2.0},
         };

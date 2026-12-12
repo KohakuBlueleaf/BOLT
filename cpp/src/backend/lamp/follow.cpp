@@ -689,6 +689,313 @@ namespace bolt {
             return e.t;
         }
 
+        // A5 (docs/implementation.md 7.2). A line of a lattice cell's corner, followed through its
+        // turning events to its landing, and nothing booked.
+        namespace {
+
+            // A receiver that only counts the rows an answer writes.
+            class CountRows : public Receiver {
+            public:
+                void add(const Unknown&, Colour) override { ++calls; }
+                long calls = 0;
+            };
+
+        }  // namespace
+
+        int Follower::first_cell(Vec3 origin, Vec3 direction, int start_cell, std::uint64_t key) const {
+            const PencilHit hit = meet_by_lines(carrier_, origin, direction, start_cell, key, nullptr,
+                                                nullptr, true);
+            int cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
+            if (cell >= 0 && !carrier_.cell(cell).geometry.has_region()) {
+                cell = -1;
+            }
+            return cell;
+        }
+
+        Landing Follower::probe_hit(Colour weight, Vec3 origin, Vec3 direction, int source, int hit_cell,
+                                    std::uint64_t key, Real* entry) {
+            Landing out;
+            if (entry) {
+                *entry = -1.0;
+            }
+            if (hit_cell < 0 || !(largest(weight) > 0.0)) {
+                return out;
+            }
+            const UnifiedCell& first = carrier_.cell(hit_cell);
+            Entry e;
+            if (!first.geometry.has_region() || !region_entry(first, origin, direction, &e)) {
+                return out;
+            }
+            if (entry) {
+                *entry = e.t;
+            }
+            // The probe leaves no trace: the ledger is as it was after it.
+            const LampLedger saved = ledger_;
+            Packet p;
+            p.weight = weight;
+            p.key = key;
+            p.cut_at = numerics().walk_cut_weight * largest(weight);
+            p.direction = direction;
+            p.source = source;
+            p.cell = hit_cell;
+            p.at = Packet::At::ENTER;
+            p.face = e.face;
+            p.point = origin + e.t * direction;
+            p.st = first.geometry.faces[static_cast<std::size_t>(e.face)].coords(first.placement.to_local(p.point));
+            // ONE line of each event, drawn by the key: the corners of one cell draw alike.
+            p.one_line = true;
+            const int limit = counts_.max_steps + counts_.max_events + 2;
+            for (int guard = 0; guard < limit; ++guard) {
+                if (p.at == Packet::At::SINK || !(largest(p.weight) > 0.0) || largest(p.weight) <= p.cut_at ||
+                    p.events >= counts_.max_events || p.steps >= counts_.max_steps) {
+                    break;
+                }
+                p.steps += 1;
+                const UnifiedCell& c = carrier_.cell(p.cell);
+                if (!c.rays.present() || c.declaration.gives == Gives::FIELD_ONLY) {
+                    break;
+                }
+                const std::uint64_t answer_key =
+                    mix64(p.key ^ KEY_STEP ^ mix64(static_cast<std::uint64_t>(p.cell) + 1));
+                Line line;
+                line.carries = Line::Carries::LIGHT;
+                line.weight = p.weight;
+                line.key = answer_key;
+                line.rows = true;
+                line.direction = c.placement.to_local_direction(p.direction);
+                switch (p.at) {
+                    case Packet::At::ENTER:
+                        line.start = Line::Start::ENTER;
+                        line.face = p.face;
+                        line.st = p.st;
+                        break;
+                    case Packet::At::LEAVE:
+                        line.start = Line::Start::LEAVE;
+                        line.handle = p.handle;
+                        line.origin = c.placement.to_local(p.point);
+                        break;
+                    default:
+                        line.start = Line::Start::INSIDE;
+                        line.origin = c.placement.to_local(p.point);
+                        break;
+                }
+                CountRows rows;
+                const Answer a = c.rays.answer(line, rows);
+                if (a.kind == Answer::Kind::PASS) {
+                    const Vec3 d = c.placement.to_world_direction(a.direction);
+                    if (length(d - p.direction) > numerics().carry_pass_straight) {
+                        note_turn(&p, p.cell);
+                    }
+                    p.point = c.placement.to_world(a.point);
+                    p.direction = d;
+                    p.weight = a.weight;
+                    leave(&p, a.face, a.st);
+                    continue;
+                }
+                if (a.kind != Answer::Kind::EVENT) {
+                    break;
+                }
+                if (rows.calls > 0) {
+                    // The landing: the first event that writes a row.
+                    out.ok = true;
+                    out.cell = p.cell;
+                    out.piece = a.visibility.key;
+                    out.point = c.placement.to_world(a.visibility.point);
+                    out.normal = c.placement.to_world_direction(a.visibility.geometric_normal);
+                    out.direction = p.direction;
+                    out.weight = p.weight;
+                    out.inside = a.distance;
+                    out.packet = p;
+                    break;
+                }
+                if (!c.rays.line || a.lines < 1) {
+                    break;
+                }
+                // An event with no row: its ray lines (one is drawn); a field-law line that goes
+                // on is not a turn (the probe is not followed on).
+                const LineDraw field_law = c.rays.line(
+                    a.handle, a.lines,
+                    Vec2{keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_LINE + 2 * a.lines),
+                         keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_LINE + 2 * a.lines + 1)});
+                if (largest(p.weight * field_law.weight) > 0.0) {
+                    break;
+                }
+                std::vector<Packet> children;
+                for (int i = 0; i < a.lines; ++i) {
+                    const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
+                    const Vec2 u{keyed_uniform(counts_.stream, 0, answer_key, purpose),
+                                 keyed_uniform(counts_.stream, 0, answer_key, purpose + 1)};
+                    const LineDraw d = c.rays.line(a.handle, i, u);
+                    if (!(largest(p.weight * d.weight) > 0.0)) {
+                        continue;
+                    }
+                    Packet child = p;
+                    child.at = Packet::At::LEAVE;
+                    child.point = c.placement.to_world(d.origin);
+                    child.direction = c.placement.to_world_direction(d.direction);
+                    child.handle = a.handle;
+                    child.weight = p.weight * d.weight;
+                    child.events = p.events + 1;
+                    child.key = mix64(answer_key ^ (KEY_LINE * (i + 1)));
+                    children.push_back(std::move(child));
+                }
+                if (children.empty()) {
+                    break;
+                }
+                Real total = 0.0;
+                for (const Packet& child : children) {
+                    total += largest(child.weight);
+                }
+                Real u = total * keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_ONE_LINE);
+                std::size_t k = 0;
+                for (; k + 1 < children.size(); ++k) {
+                    if (u < largest(children[k].weight)) {
+                        break;
+                    }
+                    u -= largest(children[k].weight);
+                }
+                Packet one = std::move(children[k]);
+                one.weight = (total / largest(one.weight)) * one.weight;
+                note_turn(&one, p.cell);
+                p = std::move(one);
+            }
+            ledger_ = saved;
+            return out;
+        }
+
+        bool Follower::lay_quad(Colour power, const Landing land[4]) {
+            const Landing& A = land[0];
+            for (int k = 1; k < 4; ++k) {
+                const Landing& L = land[k];
+                if (L.cell != A.cell || L.piece != A.piece || L.packet.turns != A.packet.turns ||
+                    L.packet.longer != A.packet.longer || L.packet.events != A.packet.events ||
+                    !(dot(L.normal, A.normal) > 0.0)) {
+                    return false;
+                }
+            }
+            // Not folded: the two triangles of the quad (corners in order) are turned the same way
+            // about the piece's normal (a degenerate one, a line or a point, is not folded).
+            const Vec3 n = A.normal;
+            const Real o1 = dot(n, cross(land[1].point - A.point, land[2].point - A.point));
+            const Real o2 = dot(n, cross(land[2].point - A.point, land[3].point - A.point));
+            if (o1 * o2 < 0.0) {
+                return false;
+            }
+            const Vec3 centroid = 0.25 * (land[0].point + land[1].point + land[2].point + land[3].point);
+            Real extent = 0.0;
+            Real inside = std::numeric_limits<Real>::infinity();
+            Colour arriving{};
+            for (int k = 0; k < 4; ++k) {
+                extent = std::max(extent, 2.0 * length(land[k].point - centroid));
+                inside = std::min(inside, land[k].inside);
+                arriving = arriving + 0.25 * land[k].weight;
+            }
+            // The sub-lines start ahead of the event by half the least flight the corners had
+            // inside the cell (inside it): a corner that met the piece at its entry has none.
+            if (!(inside > 0.0)) {
+                return false;
+            }
+            const Real back = 0.5 * inside;
+            // k from the quad's extent against the landing piece's side.
+            const UnifiedCell& cell = carrier_.cell(A.cell);
+            Real side = extent;
+            if (A.piece < cell.abilities.triangles.size()) {
+                const LentTriangle& lt = cell.abilities.triangles[static_cast<std::size_t>(A.piece)];
+                const Real area = 0.5 * length(cross(lt.p[1] - lt.p[0], lt.p[2] - lt.p[0]));
+                if (area > 0.0) {
+                    side = std::sqrt(area);
+                }
+            }
+            int k = 1;
+            if (extent > 0.0 && side > 0.0) {
+                k = static_cast<int>(std::ceil(extent / (side / numerics().quad_points_per_piece)));
+            }
+            k = std::clamp(k, 1, static_cast<int>(numerics().quad_k_max));
+            // The whole power is the cell's, as the corners carried it (what the turns took off
+            // is booked): none is made at a caustic, the quad says only where.
+            ledger_.emitted = ledger_.emitted + power;
+            ledger_.lines += 1;
+            ledger_.pencil_points += 1;
+            ledger_.absorbed = ledger_.absorbed + (power - arriving);
+            const Real share = 1.0 / static_cast<Real>(k * k);
+            for (int m = 0; m < k; ++m) {
+                for (int q = 0; q < k; ++q) {
+                    const Real u = (m + 0.5) / static_cast<Real>(k), v = (q + 0.5) / static_cast<Real>(k);
+                    const Real wa = (1.0 - u) * (1.0 - v), wb = u * (1.0 - v), wc = u * v, wd = (1.0 - u) * v;
+                    const Vec3 x = wa * land[0].point + wb * land[1].point + wc * land[2].point + wd * land[3].point;
+                    const Vec3 d = normalize(wa * land[0].direction + wb * land[1].direction +
+                                             wc * land[2].direction + wd * land[3].direction);
+                    Packet p = A.packet;
+                    p.at = Packet::At::INSIDE;
+                    p.cell = A.cell;
+                    p.point = x - back * d;
+                    p.direction = d;
+                    p.weight = share * arriving;
+                    p.mixed = false;
+                    p.held = false;
+                    p.visit_mixed = false;
+                    p.one_line = false;
+                    p.first_visit = false;
+                    p.key = mix64(A.packet.key ^ mix64(static_cast<std::uint64_t>(m * k + q) + 1));
+                    run(p);
+                }
+            }
+            return true;
+        }
+
+        void Follower::lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
+                                  Real a0, Real a1, Real b0, Real b1, int depth) {
+            const Real ca[4] = {a0, a1, a1, a0}, cb[4] = {b0, b0, b1, b1};
+            Landing land[4];
+            bool all = true;
+            for (int k = 0; k < 4; ++k) {
+                const std::pair<Vec3, Vec3> l = lines.line(ca[k], cb[k]);
+                const int hit = first_cell(l.first, l.second, lines.start_cell(l.first), key);
+                land[k] = probe_hit(power, l.first, l.second, source, hit, key, nullptr);
+                all = all && land[k].ok;
+            }
+            if (all && lay_quad(power, land)) {
+                ledger_.quads += 1;
+                return;
+            }
+            if (depth < static_cast<int>(numerics().quad_split_depth)) {
+                ledger_.quad_splits += 1;
+                const Real am = 0.5 * (a0 + a1), bm = 0.5 * (b0 + b1);
+                const Real sa[4][2] = {{a0, am}, {am, a1}, {a0, am}, {am, a1}};
+                const Real sb[4][2] = {{b0, bm}, {b0, bm}, {bm, b1}, {bm, b1}};
+                Real density[4], total = 0.0;
+                for (int s = 0; s < 4; ++s) {
+                    density[s] = lines.density(0.5 * (sa[s][0] + sa[s][1]), 0.5 * (sb[s][0] + sb[s][1]));
+                    total += density[s];
+                }
+                for (int s = 0; s < 4; ++s) {
+                    lay_region(source, (density[s] / total) * power, key, lines, sa[s][0], sa[s][1], sb[s][0],
+                               sb[s][1], depth + 1);
+                }
+                return;
+            }
+            // Below the depth: the part's centre line, as a point.
+            ledger_.quad_points += 1;
+            const std::pair<Vec3, Vec3> l = lines.line(0.5 * (a0 + a1), 0.5 * (b0 + b1));
+            follow_hit(source, power, l.first, l.second,
+                       first_cell(l.first, l.second, lines.start_cell(l.first), key), key);
+        }
+
+        bool Follower::lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
+                                        Real a0, Real a1, Real b0, Real b1, int centre_hit,
+                                        Vec3 centre_origin, Vec3 centre_direction, Real* limit) {
+            Real entry = -1.0;
+            const Landing centre = probe_hit(power, centre_origin, centre_direction, source, centre_hit, key, &entry);
+            if (limit) {
+                *limit = entry;
+            }
+            if (!centre.ok || (centre.packet.turns.empty() && !centre.packet.longer)) {
+                return false;
+            }
+            lay_region(source, power, key, lines, a0, a1, b0, b1, 0);
+            return true;
+        }
+
         void Follower::cross_first(const PencilCrossing* from, const PencilCrossing* to,
                                    int hit_cell, Real limit, Vec3 direction, Colour weight) {
             // The faces at the distance the line enters the cell it was resumed in (the

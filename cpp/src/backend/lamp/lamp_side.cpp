@@ -40,6 +40,9 @@ namespace bolt {
         line_draws += o.line_draws;
         pencil_points += o.pencil_points;
         pencil_fallbacks += o.pencil_fallbacks;
+        quads += o.quads;
+        quad_splits += o.quad_splits;
+        quad_points += o.quad_points;
         channel.add(o.channel);
     }
 
@@ -854,10 +857,37 @@ namespace bolt {
                                 !carrier.cell(hit_cell).geometry.has_region()) {
                                 hit_cell = -1;
                             }
-                            const Real limit = follower.follow_hit(
-                                l.cell, power, v.start(i, j), v.direction(i, j), hit_cell,
+                            const std::uint64_t line_key =
                                 mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
-                                      static_cast<std::uint64_t>(k)));
+                                      static_cast<std::uint64_t>(k));
+                            // A5 (7.2): a lattice cell whose centre line turns before it lands is
+                            // laid over the quad of its four corners' landing points.
+                            Real limit = -1.0;
+                            bool laid = false;
+                            if (numerics().quad_split_depth >= 0.0) {
+                                const lamp_detail::LatticeLines lattice_lines{
+                                    [&v](Real a, Real b) { return std::make_pair(v.start(a, b), v.direction(a, b)); },
+                                    [&v](Real a, Real b) {
+                                        return v.kind == PencilKind::PERSPECTIVE
+                                                   ? std::pow(dot(v.direction(a, b), v.forward), 3.0)
+                                                   : Real(1.0);
+                                    },
+                                    [&carrier, &l, &v, view](Vec3 origin) {
+                                        return v.kind == PencilKind::PERSPECTIVE
+                                                   ? (view < l.map->origin_cell.size() ? l.map->origin_cell[view] : -1)
+                                                   : carrier.inside(origin);
+                                    }};
+                                const Real ca = v.coord_a(static_cast<Real>(i)), cb = v.coord_b(static_cast<Real>(j));
+                                laid = follower.lay_lattice_cell(
+                                    l.cell, power, line_key, lattice_lines, std::max(ca - v.half_a(), Real(-1.0)),
+                                    std::min(ca + v.half_a(), Real(1.0)), std::max(cb - v.half_b(), v.b_lo),
+                                    std::min(cb + v.half_b(), v.b_hi), hit_cell, v.start(i, j), v.direction(i, j),
+                                    &limit);
+                            }
+                            if (!laid) {
+                                limit = follower.follow_hit(l.cell, power, v.start(i, j), v.direction(i, j),
+                                                            hit_cell, line_key);
+                            }
                             if (limit >= 0.0 && view < l.map->crossing_first.size()) {
                                 // The faces the line crossed before it met what it met.
                                 const std::vector<int>& first = l.map->crossing_first[view];
