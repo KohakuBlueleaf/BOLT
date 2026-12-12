@@ -101,12 +101,16 @@ namespace bolt {
             // `balance_stop`: why the sweeps ended, 0 every row within rounding of its exact measure,
             // 1 settled (a sweep moved no factor by more than the solve's own stop: the rest is the
             // residual, an element infeasible against the lines, `balance_residual`), 2 the guard
-            // that ends a sweep that neither settles nor converges.
+            // that ends a sweep that neither settles nor converges, 3 NO SOLUTION: a state with a
+            // positive target and a row of zeros (counted in `balance_unscaled_*`, and as a residual
+            // of 1 in `balance_residual`); `balance_unmatched_mass` is the absolute sum of the rows'
+            // distances from their targets.
             int balance_sweeps = 0, balance_stop = 0;
             Real balance_residual_weighted = 0.0;
             Real balance_residual_before = 0.0, balance_residual = 0.0, balance_factor_min = 1.0,
                  balance_factor_max = 1.0;
             long balance_unscaled_entries = 0, balance_unscaled_states = 0;
+            Real balance_unmatched_mass = 0.0;
             // The uniform patch states no in-entry line reached, which made lines of their own.
             long unreached_states = 0;
             // The weight of the lines that end in opaque matter (a closed mesh clipped by a face:

@@ -115,6 +115,8 @@ namespace bolt::setup {
             {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
             {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
+            {"deposit", 'w', "footprint",
+             "hit | footprint | weights: where the light a line carries is put on the patches of a uniform side (hit: the patch it hits; footprint: split among the patches by the overlap of the line's beam; weights: the reconstruction's weights, a second basis, to compare)"},
             {"sources", 'w', "split",
              "split | rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot)"},
             {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
@@ -243,7 +245,7 @@ namespace bolt::setup {
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
         static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "sources",
-                                            "order", "tent", "n", "K", "hm", "lamp", "lampd", "rounds",
+                                            "order", "tent", "deposit", "n", "K", "hm", "lamp", "lampd", "rounds",
                                             "events", "steps", "stream", "eshare", "edepth", "ejoin", "emax", "arrangement",
                                             "share", "batch", "diag", "cost", "compare"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
@@ -307,6 +309,10 @@ namespace bolt::setup {
         }
         if (rk.word("kind") != "formula" && rk.word("kind") != "lines") {
             std::fprintf(err, "kind is formula or lines\n");
+            return false;
+        }
+        if (rk.word("deposit") != "hit" && rk.word("deposit") != "footprint" && rk.word("deposit") != "weights") {
+            std::fprintf(err, "deposit is hit, footprint or weights\n");
             return false;
         }
         // A key with no effect in the chosen read is refused, not accepted and ignored.
@@ -439,6 +445,9 @@ namespace bolt::setup {
             kind.sources_as_rays = rays;
             kind.lattice.order = static_cast<int>(key("order"));
             kind.lattice.direction_tent = key("tent") != 0;
+            kind.lattice.deposit = word("deposit") == "hit"       ? FormulaCounts::Deposit::HIT
+                                   : word("deposit") == "weights" ? FormulaCounts::Deposit::WEIGHTS
+                                                                  : FormulaCounts::Deposit::FOOTPRINT;
             UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
             std::string kinds;
             for (const std::string& k : unified.kinds) {

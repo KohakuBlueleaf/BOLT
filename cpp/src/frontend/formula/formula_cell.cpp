@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <span>
 #include <stdexcept>
@@ -65,12 +66,115 @@ namespace bolt {
             std::shared_ptr<const detail::Correction> correction;
             // The product `neighbours` (the patches' own, made once).
             std::vector<Colour> neighbours;
+            // By piece: 1 where the piece is of a closed mesh that transmits (glass). A closed solid
+            // displaces the region's medium: inside it the medium does not exist (a line that leaves
+            // such a piece toward its back side flies inside it to its next event).
+            std::vector<char> solid_piece;
+            // Whether the line begins inside a closed solid that transmits: it leaves an event of a
+            // piece of such a mesh toward the piece's back side (the inside of a closed mesh). A line
+            // that begins elsewhere (a face, a point of the region) is taken to begin outside; a
+            // connection's segment (RayPart::transmit, medium_row) is given no start event and is not
+            // cut by the solids (not done).
+            bool starts_in_solid(const Line& line) const {
+                if (line.start != Line::Start::LEAVE || line.handle.collision || solid_piece.empty()) {
+                    return false;
+                }
+                // (the triangle kind's handle: the piece in the low 32 bits of the first word)
+                const int piece = static_cast<int>(static_cast<std::uint32_t>(line.handle.word[0]));
+                return piece >= 0 && static_cast<std::size_t>(piece) < solid_piece.size() &&
+                       solid_piece[static_cast<std::size_t>(piece)] != 0 &&
+                       dot(line.direction, pieces[static_cast<std::size_t>(piece)].frame.m) < 0.0;
+            }
             // The medium filling the region (null: none) and, when its phase function is not
             // isotropic, the squares of the sphere it is averaged on.
             const Medium* medium = nullptr;
             std::shared_ptr<const detail::SphereSquares> sphere;
             // The indices of the products in the cell's product names.
             int product_field = 0, product_landed = 2, product_slopes = 5;
+
+            // The FOOTPRINT of a line that carries light, split among the patches (FormulaCounts::deposit
+            // = FOOTPRINT): the line's beam (Line::beam_u, beam_v and their growth) at its hit, a
+            // parallelogram of the cross-section perpendicular to its direction, is clipped against the
+            // fragments of every uniform patch of the hit patch's support that face the line (the
+            // patches of the same connected surface, side and material within one part of a face: the
+            // support of the light rows) projected along the direction onto the same plane, and a
+            // patch gets its overlap area over the beam's; the part of the beam that falls on none
+            // of them stays with the hit patch `p`. The overlaps add up to at most the beam (where
+            // folds of a curved surface overlap in projection they are scaled to it). Gives nothing
+            // for a line with no beam (the caller then hits). Never a patch the beam does not overlap.
+            void footprint_shares(const Line& line, const Answer& a, int p,
+                                  std::vector<std::pair<int, Real>>* out) const {
+                out->clear();
+                const Vec3 u = line.beam_u + a.distance * line.beam_growth_u,
+                           v = line.beam_v + a.distance * line.beam_growth_v;
+                const Vec3 d = line.direction;
+                Vec3 e1 = u - dot(u, d) * d;
+                if (!(length(e1) > 0.0)) {
+                    return;
+                }
+                e1 = normalize(e1);
+                const Vec3 e2 = cross(d, e1);
+                const Vec3 corner[4] = {-0.5 * u - 0.5 * v, 0.5 * u - 0.5 * v, 0.5 * u + 0.5 * v,
+                                        -0.5 * u + 0.5 * v};
+                Polygon beam;
+                for (const Vec3& c : corner) {
+                    beam.push_back({dot(c, e1), dot(c, e2)});
+                }
+                beam = counter_clockwise(beam);
+                const Real beam_area = area(beam);
+                if (!(beam_area > 0.0)) {
+                    return;
+                }
+                const detail::PatchSet& set = *patches;
+                std::vector<std::pair<int, Real>> parts;
+                Real overlapped = 0.0;
+                for (const int r : set.patch(p).row_neighbours) {
+                    const detail::Patch& R = set.patch(r);
+                    if (!R.uniform) {
+                        continue;
+                    }
+                    Real sum = 0.0;
+                    for (const int fi : R.fragments) {
+                        const detail::Fragment& f = set.fragments()[static_cast<std::size_t>(fi)];
+                        if (!(dot(d, static_cast<Real>(R.side) * f.normal) < 0.0)) {
+                            continue;  // not facing the line
+                        }
+                        Polygon poly;
+                        for (const Vec3& w : f.poly) {
+                            const Vec3 rel = w - a.point;
+                            poly.push_back({dot(rel, e1), dot(rel, e2)});
+                        }
+                        poly = counter_clockwise(poly);
+                        if (poly.size() < 3) {
+                            continue;
+                        }
+                        const Polygon part = intersect_convex(beam, poly);
+                        if (part.size() >= 3) {
+                            sum += area(part);
+                        }
+                    }
+                    if (sum > 0.0) {
+                        parts.push_back({r, sum});
+                        overlapped += sum;
+                    }
+                }
+                if (parts.empty()) {
+                    return;
+                }
+                const Real norm = std::max(overlapped, beam_area);
+                Real rest = std::max<Real>(beam_area - overlapped, 0.0) / norm;
+                for (const auto& [r, sum] : parts) {
+                    Real share = sum / norm;
+                    if (r == p) {
+                        share += rest;
+                        rest = 0.0;
+                    }
+                    out->push_back({r, share});
+                }
+                if (rest > 0.0) {
+                    out->push_back({p, rest});
+                }
+            }
 
             // The medium's in-scatter along the straight segment from `start` along `direction` for `length` (9.5): the
             // collided part of the line, written as a row on the boxes it crosses (`light`: the leaving states of the
@@ -139,8 +243,9 @@ namespace bolt {
             void make(const CellEntries& given) {
                 const auto t0 = std::chrono::steady_clock::now();
                 entries = std::make_shared<const CellEntries>(given);
-                auto set = std::make_shared<detail::PatchSet>(*scene, pieces, world_origin,
-                                                              lines.geometry, *entries, medium);
+                auto set = std::make_shared<detail::PatchSet>(
+                    *scene, pieces, world_origin, lines.geometry, *entries, medium,
+                    counts.deposit == FormulaCounts::Deposit::WEIGHTS);
                 const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
                                                             *entries, counts);
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
@@ -192,6 +297,8 @@ namespace bolt {
                 l.balance_max = std::max<double>(l.balance_max, tau.balance_factor_max);
                 l.balance_unscaled_entries += tau.balance_unscaled_entries;
                 l.balance_unscaled_states += tau.balance_unscaled_states;
+                l.balance_unmatched += tau.balance_unmatched_mass;
+                l.balance_no_solution += tau.balance_stop == 3 ? 1 : 0;
                 l.unreached_states += tau.unreached_states;
                 l.mass_branches += tau.mass_branches;
                 l.mass_wide += tau.mass_wide;
@@ -393,6 +500,25 @@ namespace bolt {
             emits = emits || m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0;
             state->pieces.push_back(std::move(pc));
         }
+        {
+            // The closed meshes that transmit: a mesh is opaque unless a piece of it transmits (as the
+            // tables' rule); a piece of a transmitting mesh is a piece of a solid that displaces the
+            // medium.
+            std::map<int, char> opaque;
+            for (const Piece& pc : state->pieces) {
+                if (pc.mesh >= 0) {
+                    char& o = opaque.emplace(pc.mesh, char(1)).first->second;
+                    if (scene->materials[static_cast<std::size_t>(pc.material)].transmission > 0.0) {
+                        o = 0;
+                    }
+                }
+            }
+            state->solid_piece.assign(state->pieces.size(), 0);
+            for (std::size_t i = 0; i < state->pieces.size(); ++i) {
+                const int mesh = state->pieces[i].mesh;
+                state->solid_piece[i] = mesh >= 0 && opaque.at(mesh) == 0 ? 1 : 0;
+            }
+        }
         state->lines = lines;
 
         UnifiedCell cell = std::move(lines);
@@ -554,7 +680,9 @@ namespace bolt {
             // the line's passage); the lines themselves are drawn by `answer` below.
             Real through = 1.0;
             const Real sigma = patches.sigma();
-            if (sigma > 0.0) {
+            // Inside a closed solid that transmits the region's medium does not exist: no passage
+            // weight, no collision row (the solid's own medium is the law's).
+            if (sigma > 0.0 && !st.starts_in_solid(line)) {
                 const Vec3 start =
                     line.start == Line::Start::ENTER
                         ? st.lines.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
@@ -612,39 +740,59 @@ namespace bolt {
             if (patches.patch(p).uniform) {
                 a.lines = 0;
                 if (light) {
-                    // MASS-CONSISTENT: the unknown of patch r is the phi_r-weighted mean of the light and
-                    // its measure m_r = the integral of phi_r over the surface (Patch::measure, made
-                    // with the patch set by the same weights), so that a UNIFORM light E, which
-                    // deposits E m_r on r, gives the arrival (flux over measure) E on every patch;
-                    // the measures sum to the area, and the write is the transpose of the read in that
-                    // measure. The light a line carries is put on the patches by the TRANSPOSE of the
-                    // read's interpolation at EVERY order: the reconstruction's weights at the hit point over
-                    // its patch and its neighbours on the same connected surface (non-negative, summing to
-                    // one over the support: the energy is the same). The support is the read's, within the
-                    // border of one part of a face (a part the lamp's light must not cross is not known
-                    // before the solve); a neighbour that is a side of squares has no arrival to hold
-                    // this light (its response is by direction): its weight goes to the others by
-                    // normalising over the uniform ones, so that the row still sums to the line's
-                    // weight; the patch itself is always uniform here, so the support is never empty.
-                    std::vector<std::pair<int, Real>> support;
-                    patches.row_reconstruction(p, a.point, &support);
-                    Real held = 0.0;
-                    for (const auto& [r, w] : support) {
-                        held += patches.patch(r).uniform ? w : Real(0.0);
-                    }
-                    if (held > 0.0) {
-                        for (const auto& [r, w] : support) {
-                            if (patches.patch(r).uniform) {
+                    // The light a line carries is put on the patches in the TABLES' BASIS: the
+                    // tables are made with the patches' indicator functions and balanced to their
+                    // areas, so the unknown of a patch is its mean (its measure the area) and the line's
+                    // light belongs to the patch it covers. HIT: the whole to the patch hit.
+                    // FOOTPRINT (the default): a line with a beam is split among the patches of the
+                    // same connected surface, side and material by the overlap of its footprint with
+                    // each (State::footprint_shares), so that a lattice of lines against the patches'
+                    // lattice does not beat into a grid, with the measure still the area; a line with
+                    // no beam is HIT. The read's reconstruction is NOT the transpose of this: it is a
+                    // post-process of the patch means.
+                    if (st.counts.deposit != FormulaCounts::Deposit::WEIGHTS) {
+                        std::vector<std::pair<int, Real>> shares;
+                        if (st.counts.deposit == FormulaCounts::Deposit::FOOTPRINT) {
+                            st.footprint_shares(line, a, p, &shares);
+                        }
+                        if (shares.empty()) {
+                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
+                        } else {
+                            for (const auto& [r, share] : shares) {
                                 row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(r)},
-                                        (w / held) * (rho * carried));
+                                        share * (rho * carried));
                             }
                         }
                     } else {
-                        row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
+                        // WEIGHTS, a comparison value that mixes in a SECOND basis: the reconstruction's
+                        // weights over the patch and its neighbours on the same connected surface
+                        // (non-negative, summing to one over the support: the energy is the same), within
+                        // the border of one part of a face; the unknown's measure is then the integral of
+                        // the weight (Patch::measure of a set made by weights), so that a uniform light
+                        // gives a uniform field in that basis, which the tables are not made in. A
+                        // neighbour that is a side of squares has no arrival to hold this light: its
+                        // weight goes to the others by normalising over the uniform ones.
+                        std::vector<std::pair<int, Real>> support;
+                        patches.row_reconstruction(p, a.point, &support);
+                        Real held = 0.0;
+                        for (const auto& [r, w] : support) {
+                            held += patches.patch(r).uniform ? w : Real(0.0);
+                        }
+                        if (held > 0.0) {
+                            for (const auto& [r, w] : support) {
+                                if (patches.patch(r).uniform) {
+                                    row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(r)},
+                                            (w / held) * (rho * carried));
+                                }
+                            }
+                        } else {
+                            row.add({{SetKind::PRIVATE, 0}, patches.leaving_first(p)}, rho * carried);
+                        }
                     }
                 } else {
                     // The LINEAR reconstruction (5.5): the weights phi_r on `arrival_field` and
-                    // phi_r (x - c_r) on `slopes`, so that a linear field is read exactly.
+                    // phi_r (x - c_r) on `slopes`, so that a linear field is read exactly. It is the
+                    // read's own post-process of the patches' means, not the transpose of the deposit.
                     std::vector<detail::PatchSet::Node> nodes;
                     patches.reconstruction_nodes(p, a.point, &nodes);
                     for (const detail::PatchSet::Node& n : nodes) {
@@ -751,7 +899,7 @@ namespace bolt {
                 line.start = Line::Start::INSIDE;
             }
             Answer a = inner(line, row);
-            if (line.rows || !(sigma_medium > 0.0) || !state->patches) {
+            if (line.rows || !(sigma_medium > 0.0) || !state->patches || state->starts_in_solid(line)) {
                 return a;
             }
             const Vec3 start =

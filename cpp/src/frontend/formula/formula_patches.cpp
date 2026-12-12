@@ -704,11 +704,11 @@ namespace bolt {
 
                 // The medium's boxes: the cells of the lattice that hold FREE SPACE, found by a
                 // regular sample of the region (4 points a lattice cell along each axis) whose
-                // points inside opaque matter are left out, each box with its volume (the sample's
+                // points inside a closed solid (opaque or transmitting: it displaces the medium) are left out, each box with its volume (the sample's
                 // count of its points times the volume one stands for), centroid and the disc that
-                // holds its samples. A point is in opaque matter when the first opaque surface a ray
-                // from it meets, in any of six fixed directions, is met from behind (the inside of
-                // a closed mesh) and in none it is met from the front.
+                // holds its samples. A point is inside a closed solid when the first surface of a
+                // closed mesh a ray from it meets, in any of six fixed directions, is met from behind
+                // (the inside of a closed mesh) and in none it is met from the front.
                 S.first_box = static_cast<int>(S.patches.size());
                 if (with_boxes) {
                     Vec3 lo = geometry.faces[0].point(geometry.faces[0].polygon[0]), hi = lo;
@@ -725,14 +725,14 @@ namespace bolt {
                     }
                     const int N = std::min(64, std::max(8, 4 * grid));
                     const Vec3 h{(hi.x - lo.x) / N, (hi.y - lo.y) / N, (hi.z - lo.z) / N};
-                    const std::map<int, char> opaque = opaque_meshes(scene, pieces);
                     std::vector<std::array<Vec3, 3>> triangles;
                     std::vector<int> plane, matter;
                     for (std::size_t j = 0; j < pieces.size(); ++j) {
                         triangles.push_back(pieces[j].p);
                         plane.push_back(pieces[j].plane);
-                        if (pieces[j].face < 0 && pieces[j].mesh >= 0 &&
-                            opaque.at(pieces[j].mesh) != 0) {
+                        // A closed solid (a mesh) displaces the region's medium, an opaque one and one
+                        // that transmits alike: the medium of the region is not inside it.
+                        if (pieces[j].face < 0 && pieces[j].mesh >= 0) {
                             matter.push_back(static_cast<int>(j));
                         }
                     }
@@ -986,7 +986,7 @@ namespace bolt {
 
         PatchSet::PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
                            const CellGeometry& geometry, const CellEntries& entries,
-                           const Medium* medium)
+                           const Medium* medium, bool by_weights)
             : pieces_(&pieces) {
             geometry_ = &geometry;
             K_ = geometry.K;
@@ -1034,8 +1034,11 @@ namespace bolt {
                 box.area = 4.0 * PI * sigma_ * box.volume;
                 box.rho = medium->albedo;
             }
-            // The MEASURES (Patch::measure): the unknown of a uniform patch is the phi-weighted
-            // mean of the light, and the weight the deposit gives it from a point x of patch q is
+            // The MEASURES (Patch::measure) are the AREAS, the tables' basis (the patches' indicator
+            // functions: the unknown of a patch is its mean). Only a set made `by_weights` (the
+            // comparison value of `FormulaCounts::deposit`, a SECOND basis, the weights' functions
+            // against the tables' indicators) has the measures below: the unknown of a uniform patch
+            // is the phi-weighted mean of the light, and the weight the deposit gives it from a point x of patch q is
             // phi_p(x) = the row reconstruction's weight over the uniform patches of q's support,
             // normalised; so its measure is m_p = the integral over the surface of phi_p, by a
             // lattice of a x a points of the area-preserving map on every triangle of a fan of
@@ -1046,7 +1049,7 @@ namespace bolt {
                 p.measure = p.area;
                 p.rho_basis = p.rho;
             }
-            {
+            if (by_weights) {
                 std::vector<Real> mass(patches_.size(), 0.0);
                 std::vector<Colour> colour(patches_.size(), Colour{});
                 std::vector<std::pair<int, Real>> support;

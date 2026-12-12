@@ -61,7 +61,10 @@ namespace bolt {
             // The albedo (the area mean of the base colour at the fragments' centroids) and the
             // emitted radiance toward the side.
             Colour rho{}, emitted{};
-            // The MEASURE of the patch's unknown (a uniform side; else its area): the integral of
+            // The MEASURE of the patch's unknown: its AREA (the tables' basis: the patch's indicator
+            // function; a line's light goes to the patch it hits or is split among the patches by
+            // the overlap of its footprint). Only for a set made `by_weights` (the comparison value
+            // of `FormulaCounts::deposit`, a SECOND basis) a uniform side's is the integral of
             // the weight phi_p of its reconstruction over the surface, m_p = sum over the patches q
             // of the integral over q of phi_p (the weights of a point of q over the support of q),
             // by the quadrature the weights are evaluated with, made once with the set. The unknown
@@ -93,8 +96,8 @@ namespace bolt {
             // patch that no line can reach.
             std::vector<int> row_neighbours;
             // A BOX of the medium (a pseudo patch with no fragments): its volume, the volume of
-            // the medium's FREE SPACE in it (the lattice cell less the opaque matter of the
-            // content: light travels, and collides, nowhere else), and its `area` is the measure
+            // the medium's FREE SPACE in it (the lattice cell less the closed solids of the
+            // content, opaque or transmitting: the region's medium is nowhere inside them), and its `area` is the measure
             // of collisions in it, 4 pi sigma_t |b| (9.5). `uniform` is the isotropic phase
             // function (one state), else 2 K x K squares over the sphere.
             bool box = false;
@@ -151,7 +154,7 @@ namespace bolt {
             // The geometry's part is shared by the sets of cells whose geometry is the same.
             PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
                      const CellGeometry& geometry, const CellEntries& entries,
-                     const Medium* medium = nullptr);
+                     const Medium* medium = nullptr, bool by_weights = false);
 
 
             // The medium: its extinction (0 for none) and the box that holds a point: every point

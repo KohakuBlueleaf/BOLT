@@ -397,11 +397,15 @@ namespace bolt {
                 const Real decay = std::exp(-x);
                 return Real((0.5 * x * x - 1.0 + decay * (1.0 + x)) / (x * (x - 1.0 + decay)));
             };
+            // `in_solid`: the gap lies inside a closed solid that transmits: the region's medium does not
+            // exist there (the solid displaces it; its own medium is the law's), so the gap is a flight
+            // with no attenuation, no collision and no box.
             const auto medium_gap = [&](Collector& c, const End& a, const End& b, Real w, Vec3 o,
-                                        Vec3 d, Real length, std::vector<PatchSet::BoxPiece>* crossed) {
+                                        Vec3 d, Real length, std::vector<PatchSet::BoxPiece>* crossed,
+                                        bool in_solid) {
                 crossed->clear();
                 const Ends whole{o, o + length * d, d, true, true};
-                if (!(sigma > 0.0) || !(length > 0.0)) {
+                if (in_solid || !(sigma > 0.0) || !(length > 0.0)) {
                     add_gap(c, a, b, w, whole);
                     return;
                 }
@@ -586,6 +590,21 @@ namespace bolt {
                 Vec3 previous_point = q;
                 int depth = 0;
                 std::map<int, int> inside;
+                // The closed solids that transmit (glass): `solid` counts those the line is inside, the
+                // region's medium not being there. A line that begins inside one (it enters the cell
+                // through a face inside the solid, or starts on its surface going in) meets the solid's
+                // BACK first: for a mesh whose first crossing is a back one the line began inside it.
+                int solid = 0;
+                std::map<int, int> inside_solid;
+                {
+                    for (const Crossing& cr : crossings) {
+                        const int mesh = pieces[static_cast<std::size_t>(cr.piece)].mesh;
+                        if (mesh >= 0 && opaque.at(mesh) == 0 && inside_solid.find(mesh) == inside_solid.end()) {
+                            inside_solid[mesh] = cr.front_first ? 0 : 1;
+                            solid += cr.front_first ? 0 : 1;
+                        }
+                    }
+                }
                 for (const Crossing& cr : crossings) {
                     const Piece& met = pieces[static_cast<std::size_t>(cr.piece)];
                     const Vec3 point = cr.t > 0.0 ? q + cr.t * d : q;
@@ -633,14 +652,15 @@ namespace bolt {
                     if (depth == 0) {
                         const Real gap_length = length(point - previous_point);
                         std::vector<PatchSet::BoxPiece> crossed;
-                        medium_gap(c, previous, near_end, w, previous_point, d, gap_length, &crossed);
+                        const bool in_solid = solid > 0;
+                        medium_gap(c, previous, near_end, w, previous_point, d, gap_length, &crossed, in_solid);
                         // What arrives at a state is the line's whole weight: the part that passed
                         // (from the state that began the gap, an in-entry's or a leaving state's)
                         // and the part the boxes collided, which arrives as the boxes' flights to
                         // the state (their pairs of (VOL), along the line's own direction: a box's
                         // leaving state of that direction), summed (collided_share). The part that
                         // comes from the sink is only the collided one.
-                        const Real through = std::exp(-sigma * gap_length);
+                        const Real through = in_solid ? Real(1.0) : std::exp(-sigma * gap_length);
                         const Real flights = collided_share(crossed, gap_length, true);
                         const Real returns = collided_share(crossed, gap_length, false);
                         const bool from_real =
@@ -678,6 +698,14 @@ namespace bolt {
                         const int before = n;
                         n = cr.front_first ? n + 1 : std::max(0, n - 1);
                         depth += n - before;
+                    } else if (met.mesh >= 0) {
+                        // A crossing of a closed solid that transmits: the medium of the region is
+                        // absent inside it (only a transmission through the surface changes it: the
+                        // line goes straight through; a reflection is another line).
+                        int& n = inside_solid[met.mesh];
+                        const int before = n;
+                        n = cr.front_first ? n + 1 : std::max(0, n - 1);
+                        solid += n - before;
                     }
                     previous = far_end;
                     previous_point = point;
@@ -713,9 +741,10 @@ namespace bolt {
                     }
                     const Real gap_length = length(exit.point - previous_point);
                     std::vector<PatchSet::BoxPiece> crossed;
-                    medium_gap(c, previous, end, w, previous_point, d, gap_length, &crossed);
+                    const bool in_solid = solid > 0;
+                    medium_gap(c, previous, end, w, previous_point, d, gap_length, &crossed, in_solid);
                     if (previous.kind == Kind::LEAVE) {
-                        const Real through = std::exp(-sigma * gap_length);
+                        const Real through = in_solid ? Real(1.0) : std::exp(-sigma * gap_length);
                         const Real returns = collided_share(crossed, gap_length, false);
                         if (end.kind == Kind::OUT) {
                             arrival(c, patches.arriving_of(previous.index), previous_patch,
@@ -1004,6 +1033,11 @@ namespace bolt {
                         row[static_cast<std::size_t>(s)] = r;
                         if (r > 0.0 && exact[static_cast<std::size_t>(s)] > 0.0) {
                             worst = std::max(worst, Real(std::abs(r / exact[static_cast<std::size_t>(s)] - 1.0)));
+                        } else if (exact[static_cast<std::size_t>(s)] > 0.0) {
+                            // A state with a target and a row of zeros has no solution: the scaling
+                            // cannot give it any measure. It is a failure, counted with the worst
+                            // residual (the relative residual of a row of zero is 1), never left out.
+                            worst = std::max(worst, Real(1.0));
                         }
                     }
                     return worst;
@@ -1061,6 +1095,9 @@ namespace bolt {
                         total += exact[static_cast<std::size_t>(s)];
                     }
                     tau.balance_residual_weighted = total > 0.0 ? off / total : 0.0;
+                    // The mass no row matches, in absolute terms (the measure of the states the scaling
+                    // leaves off their target: with a zero row all of it).
+                    tau.balance_unmatched_mass = off;
                 }
                 Real lo = 1.0, hi = 1.0;
                 for (int s = 0; s < nodes; ++s) {
@@ -1074,6 +1111,13 @@ namespace bolt {
                 }
                 tau.balance_factor_min = lo;
                 tau.balance_factor_max = hi;
+                // The balance has no solution where a state with a positive target has no row: the
+                // stop is 3 whatever else ended the sweeps. No state is removed for being small and
+                // nothing is rescaled to make a sum look right: the failure is reported (the largest
+                // relative residual 1 or more, the unmatched mass, the range of the factors above).
+                if (tau.balance_unscaled_entries + tau.balance_unscaled_states > 0) {
+                    tau.balance_stop = 3;
+                }
                 for (int s = 0; s < nodes; ++s) {
                     Column& col = column_of(s);
                     const Real ss = scale[static_cast<std::size_t>(s)];

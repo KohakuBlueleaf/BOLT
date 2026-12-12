@@ -70,6 +70,21 @@ namespace bolt {
         // The wide density part is read and written through the bilinear tent over the squares
         // (5.5 I); false: one square a direction (the first-order read, to compare).
         bool direction_tent = true;
+        // Where the light a line carries is put on the patches of a uniform side (the programs' key
+        // `deposit=`): the tables are made with the patches' INDICATOR functions and balanced to
+        // their AREAS, so the unknown of a patch is its mean and a line's light belongs to the patch
+        // it covers.
+        //   HIT        the line's whole light goes to the patch it hits.
+        //   FOOTPRINT  (the default) a line with a beam (Line::beam_u, beam_v) is split among the
+        //              patches of the same connected surface, side and material by the OVERLAP AREA
+        //              of its footprint (the beam's parallelogram at the hit, projected along the
+        //              line onto the surface) with each; the part that falls on no such patch stays
+        //              with the hit patch; a line with no beam is HIT. The measure stays the area.
+        //   WEIGHTS    the reconstruction's weights and their integral as the measure: a SECOND basis
+        //              (the weights' functions against the tables' indicators), kept only as a
+        //              comparison value.
+        enum class Deposit { HIT, FOOTPRINT, WEIGHTS };
+        Deposit deposit = Deposit::FOOTPRINT;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a
@@ -119,6 +134,10 @@ namespace bolt {
         double balance_weighted = 0.0;
         double balance_before = 0.0, balance_after = 0.0, balance_min = 1.0, balance_max = 1.0;
         long balance_unscaled_entries = 0, balance_unscaled_states = 0;
+        // The mass no row matches (absolute, summed over the cells) and the cells whose balance has no
+        // solution (a state with a target and no row).
+        double balance_unmatched = 0.0;
+        long balance_no_solution = 0;
         // The patch states no in-entry line reached, which made lines of their own.
         long unreached_states = 0;
         double moment_residual = 0.0;

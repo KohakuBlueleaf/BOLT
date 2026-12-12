@@ -82,6 +82,17 @@ namespace bolt {
         // collisions) answers with no draw when the row is used (its expectation is the row) and
         // gives by lines what the row would have said when it is not.
         bool rows = true;
+        // THE BEAM OF THE LINE: the cross-section the line stands for at its START in this cell, a
+        // parallelogram perpendicular to the direction and centred on the line, by its two EDGE
+        // vectors `beam_u`, `beam_v` (the corners are the start's place plus or minus half of each),
+        // and the change of the two edges per unit length along the line (`beam_growth_*`: zero for a
+        // parallel pencil; a cone pencil's cell grows with the distance from its apex), so that at the
+        // distance t the edges are `beam_u + t beam_growth_u` and `beam_v + t beam_growth_v`. All zero:
+        // the line has no footprint (a point line). Filled by the lamp side for the first events of
+        // the lamp end's pencils and lattices; read by a cell that spreads the light a line carries
+        // over the area its beam covers (the formula kind's deposit).
+        Vec3 beam_u{}, beam_v{};
+        Vec3 beam_growth_u{}, beam_growth_v{};
     };
 
     // Where a cell writes the row of an event: its weights on its own unknowns, any
