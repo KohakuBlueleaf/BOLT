@@ -142,71 +142,16 @@ namespace bolt {
             }
         }
 
-    }  // namespace
-
-    std::vector<Real> out_entry_shares(const Operators& ops, const AssembledScene& scene,
-                                       ShareSetting setting) {
-        const EntryNumbering& num = scene.numbering;
-        std::vector<Real> out(static_cast<std::size_t>(num.entry_count), 0.0);
-        for (std::size_t c = 0; c < num.out_global.size(); ++c) {
-            const BuiltFieldPart* built = c < ops.built.size() ? ops.built[c].get() : nullptr;
-            for (std::size_t o = 0; o < num.out_global[c].size(); ++o) {
-                out[static_cast<std::size_t>(num.out_global[c][o])] =
-                    built ? built->ray_share[o] : ray_share(setting, true, nullptr);
-            }
-        }
-        return out;
-    }
-
-    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
-                                const FieldBuildCounts& counts, const StorageMode& mode) {
-        if (cells.size() != scene.cell_entries.size()) {
-            throw std::invalid_argument("prepare_operators: the cells of the assembly");
-        }
-        Operators ops;
-        ops.mode = mode;
-        // The converted parts, once for each part the builder's cache shared.
-        std::map<const FieldPart*, std::shared_ptr<const FieldPart>> converted;
-        ops.parts.assign(cells.size(), nullptr);
-        ops.losses.assign(cells.size(), nullptr);
-        ops.built.assign(cells.size(), nullptr);
-        FieldCache cache;
-        for (std::size_t u = 0; u < cells.size(); ++u) {
-            UnifiedCell& cell = cells[u];
-            if (!cell.geometry.has_region()) {
-                continue;
-            }
-            const CellEntries& entries = scene.cell_entries[u];
-            if (cell.callbacks.express) {
-                ops.parts[u] = std::make_shared<const FieldPart>(
-                    cell.callbacks.express(entries));
-                ++ops.expressed;
-            } else if (cell.rays.present()) {
-                const long misses = cache.misses;
-                const std::shared_ptr<const BuiltFieldPart> built =
-                    cache.get(cell, entries, counts);
-                ops.parts[u] = std::shared_ptr<const FieldPart>(built, &built->part);
-                ops.losses[u] = std::shared_ptr<const FieldLosses>(built, &built->losses);
-                ops.built[u] = built;
-                if (cache.misses > misses) {
-                    ops.lines += built->total_rays;
-                    ops.answers += built->total_answers;
-                    ops.events += built->total_events;
-                    ops.line_draws += built->total_line_draws;
-                }
-            } else {
-                throw std::invalid_argument(
-                    "prepare_operators: " + where(u) +
-                    " has a region and neither `express` nor a ray part to build its "
-                    "field part from");
-            }
+        // What is done to a cell once its part is made: validated, kept as the cell's `field`,
+        // converted to the storage mode (a part the builder's cache shares is converted once; a
+        // part `express` made for its cell alone), and its source's field form expressed.
+        void finish_cell(UnifiedCell& cell, std::size_t u, const CellEntries& entries,
+                         Operators& ops,
+                         std::map<const FieldPart*, std::shared_ptr<const FieldPart>>& converted,
+                         const StorageMode& mode) {
             validate(*ops.parts[u], u);
             cell.field = *ops.parts[u];
             if (mode.format != BlockFormat::SPARSE) {
-                // The stored operator in the mode (the cell keeps the part it gave). A
-                // part the builder's cache shares (it lives as long as the cache does, so
-                // its address names it) is converted once; a part `express` made is
-                // converted for its cell alone.
                 const FieldPart* given = ops.parts[u].get();
                 const bool shared = ops.losses[u] != nullptr;
                 const auto done = shared ? converted.find(given) : converted.end();
@@ -221,11 +166,131 @@ namespace bolt {
                     ops.parts[u] = made;
                 }
             }
-            // The source's field form on the same entries, in the same step.
             if (cell.callbacks.express_source) {
                 cell.source.field = cell.callbacks.express_source(entries);
                 validate_source(cell.source.field, *ops.parts[u], entries, u);
             }
+        }
+
+        // The spread of what receives each out-entry's light and the ray share r there
+        // (Operators::spread, ::share).
+        void shares_and_spreads(Operators& ops, const AssembledScene& scene,
+                                ShareSetting setting) {
+            const EntryNumbering& num = scene.numbering;
+            const std::size_t n = static_cast<std::size_t>(num.entry_count);
+            ops.spread.assign(n, 0.0);
+            ops.share.assign(n, 0.0);
+            for (std::size_t u = 0; u < ops.built.size(); ++u) {
+                if (!ops.built[u]) {
+                    continue;
+                }
+                for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
+                    ops.spread[static_cast<std::size_t>(num.in_global[u][e])] =
+                        ops.built[u]->in_spread[e];
+                }
+            }
+            // The out-entries: what lands on the other side of the shared part, weighted by
+            // the hand-over's values; the empty space's table where the part is exposed.
+            const Triplets& h = scene.handover;
+            std::vector<Real> out(n, 0.0), weight(n, 0.0);
+            for (std::size_t k = 0; k < h.vals.size(); ++k) {
+                const std::size_t in = static_cast<std::size_t>(h.rows[k]);
+                const std::size_t o = static_cast<std::size_t>(h.cols[k]);
+                out[o] += h.vals[k] * ops.spread[in];
+                weight[o] += h.vals[k];
+            }
+            for (std::size_t g = 0; g < n; ++g) {
+                if (weight[g] > 0.0) {
+                    out[g] /= weight[g];
+                } else if (g < scene.table.spread.size()) {
+                    out[g] = scene.table.spread[g];
+                }
+            }
+            // An in-entry keeps its own value; the out-entries take the receivers'.
+            for (std::size_t u = 0; u < num.out_global.size(); ++u) {
+                for (std::size_t o = 0; o < num.out_global[u].size(); ++o) {
+                    const std::size_t g = static_cast<std::size_t>(num.out_global[u][o]);
+                    ops.spread[g] = out[g];
+                    ops.share[g] = ops.built[u]
+                                       ? ray_share(setting, true, &ops.built[u]->beam[o], out[g])
+                                       : ray_share(setting, true, nullptr, 0.0);
+                }
+            }
+        }
+
+    }  // namespace
+
+    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
+                                const FieldBuildCounts& counts, const StorageMode& mode) {
+        if (cells.size() != scene.cell_entries.size()) {
+            throw std::invalid_argument("prepare_operators: the cells of the assembly");
+        }
+        Operators ops;
+        ops.mode = mode;
+        // The converted parts, once for each part the builder's cache shared.
+        std::map<const FieldPart*, std::shared_ptr<const FieldPart>> converted;
+        ops.parts.assign(cells.size(), nullptr);
+        ops.losses.assign(cells.size(), nullptr);
+        ops.built.assign(cells.size(), nullptr);
+        FieldCache cache;
+        // The first pass: the cells `express` makes, and the builder's product of the others
+        // (its blocks follow in the second pass, once the neighbours' spreads are known).
+        for (std::size_t u = 0; u < cells.size(); ++u) {
+            UnifiedCell& cell = cells[u];
+            if (!cell.geometry.has_region()) {
+                continue;
+            }
+            const CellEntries& entries = scene.cell_entries[u];
+            if (cell.callbacks.express) {
+                ops.parts[u] = std::make_shared<const FieldPart>(
+                    cell.callbacks.express(entries));
+                ++ops.expressed;
+                finish_cell(cell, u, entries, ops, converted, mode);
+            } else if (cell.rays.present()) {
+                const long misses = cache.misses;
+                ops.built[u] = cache.get(cell, entries, counts);
+                const BuiltFieldPart& built = *ops.built[u];
+                ops.losses[u] = std::shared_ptr<const FieldLosses>(ops.built[u], &built.losses);
+                if (cache.misses > misses) {
+                    ops.lines += built.total_rays;
+                    ops.answers += built.total_answers;
+                    ops.events += built.total_events;
+                    ops.line_draws += built.total_line_draws;
+                }
+            } else {
+                throw std::invalid_argument(
+                    "prepare_operators: " + where(u) +
+                    " has a region and neither `express` nor a ray part to build its "
+                    "field part from");
+            }
+        }
+        shares_and_spreads(ops, scene, counts.share);
+        // The second pass: the builder's cells, with the ray shares of their out-entries.
+        std::map<std::pair<const BuiltFieldPart*, std::vector<Real>>,
+                 std::shared_ptr<const FieldPart>>
+            shared_parts;
+        for (std::size_t u = 0; u < cells.size(); ++u) {
+            if (!ops.built[u]) {
+                continue;
+            }
+            UnifiedCell& cell = cells[u];
+            const CellEntries& entries = scene.cell_entries[u];
+            const std::shared_ptr<const BuiltFieldPart>& built = ops.built[u];
+            std::vector<Real> share(built->beam.size());
+            for (std::size_t o = 0; o < share.size(); ++o) {
+                share[o] = ops.share[static_cast<std::size_t>(scene.numbering.out_global[u][o])];
+            }
+            if (share == built_shares(*built, counts.share, {})) {
+                ops.parts[u] = std::shared_ptr<const FieldPart>(built, &built->part);
+            } else {
+                auto& made = shared_parts[{built.get(), share}];
+                if (!made) {
+                    made = std::make_shared<const FieldPart>(
+                        make_field_part(*built, entries, share));
+                }
+                ops.parts[u] = made;
+            }
+            finish_cell(cell, u, entries, ops, converted, mode);
         }
         ops.builds = cache.misses;
         ops.cache_hits = cache.hits;

@@ -34,9 +34,10 @@ namespace bolt {
         // the cell's number or place.
         std::uint64_t stream = 0;
         // How a line that leaves after a field-law event is shared between the field and
-        // the rays (ray_share.hpp): BALANCED, the beam is all in-entries' lines of the cell
-        // together, an out-entry.
-        ShareSetting share = ShareSetting::BALANCED;
+        // the rays (ray_share.hpp): NEEDED, the beam is all in-entries' lines of the cell
+        // together, an out-entry, and the receiver's unevenness is what the neighbour (or
+        // the empty space) gives: a cell built alone has none (see built_shares).
+        ShareSetting share = ShareSetting::NEEDED;
     };
 
     // One exit of a line of the build from the cell, handed on to the stages that carry the
@@ -71,11 +72,20 @@ namespace bolt {
         // Two SPARSE blocks from the in-entries to the out-entries, kept by the pieces: KEPT,
         // the ray part of every exit binned at the out-entry it leaves by (all of an exit with
         // no field-law event, r of one after it), and MIXED, the field part ((1 - r) of an
-        // exit after a field-law event); their sum is the table of the whole operator.
+        // exit after a field-law event); their sum is the table of the whole operator. Made
+        // with the shares of a cell that knows no receiver (built_shares with receiver
+        // spread 0: ALL_RAYS 1, else 0); the framework makes it again with the receivers'
+        // (make_field_part) where the neighbours are known.
         FieldPart part;
-        // By out-entry: the ray share r of a line that leaves by it after a field-law event
-        // (ray_share of the beam of the cell's lines that do).
-        std::vector<Real> ray_share;
+        // By out-entry: the beam of the cell's lines that leave by it after a field-law event
+        // (n_eff and the unevenness u2 inside the entry, noise floor off, not clipped).
+        std::vector<BeamStat> beam;
+        // By in-entry: what the cell does with the light that lands in it, as an effect size
+        // (table_effect of the table sub-cell of the entry x outcome class of the line: the
+        // face it leaves by after a field-law event, a pass or ray line, or no exit), pooled
+        // over the direction squares of the entry's piece (the entries of a piece hold the same
+        // value), and the standard deviation of that estimate under no dependence.
+        std::vector<Real> in_spread, in_spread_noise;
         // The exits of the lines, by in-entry (exit_start has in_count + 1 places); a line
         // that leaves by no entry is in `losses.lost`, not here.
         std::vector<int> exit_start;
@@ -95,6 +105,18 @@ namespace bolt {
         std::vector<long> answers;
         long total_answers = 0, total_events = 0, total_line_draws = 0;
     };
+
+    // By out-entry: the ray share r of a line that leaves by it after a field-law event, from
+    // the beam of the cell's lines and the spread of what receives the light there
+    // (`receiver`, by out-entry; empty: 0).
+    std::vector<Real> built_shares(const BuiltFieldPart& built, ShareSetting setting,
+                                   const std::vector<Real>& receiver);
+
+    // The two blocks of a built cell with the ray shares `share` (by out-entry) of its
+    // field-law exits: KEPT, the ray part of every exit binned at its out-entry (all of an
+    // exit with no field-law event, r of one after it), and MIXED, the field part.
+    FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,
+                              const std::vector<Real>& share);
 
     // The field part of a cell with a ray part, by lines. Throws std::invalid_argument
     // for a cell with no ray part or a count below 1. The cell's ray part is called

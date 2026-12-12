@@ -117,11 +117,13 @@ namespace bolt {
                                                               const AssembledScene& scene);
 
         // The ray share of every record of one stage of a walk (ray_share): the beam is the
-        // records of one key (`beam_key`, by record) that leave by one out-entry. With `table`,
-        // BALANCED's shares are put in it under (key, stage, out-entry).
+        // records of one key (`beam_key`, by record) that leave by one out-entry; `receiver`
+        // is the spread of what receives each global out-entry's light (null: 0). With
+        // `table`, NEEDED's shares are put in it under (key, stage, out-entry).
         std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
                                        const std::vector<int>& beam_key, ShareSetting setting,
                                        const std::vector<std::unique_ptr<SubCells>>& sub,
+                                       const std::vector<Real>* receiver,
                                        std::map<std::array<int, 3>, Real>* table, int stage);
 
         // The sequences' power by sequence (the source's cell and the cells of the turns)

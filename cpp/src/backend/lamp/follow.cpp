@@ -46,23 +46,34 @@ namespace bolt {
         std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
                                        const std::vector<int>& beam_key, ShareSetting setting,
                                        const std::vector<std::unique_ptr<SubCells>>& sub,
+                                       const std::vector<Real>* receiver,
                                        std::map<std::array<int, 3>, Real>* table, int stage) {
-            std::vector<Real> r(records.size(), ray_share(setting, true, nullptr));
-            if (setting != ShareSetting::BALANCED) {
+            std::vector<Real> r(records.size(), ray_share(setting, true, nullptr, 0.0));
+            if (setting != ShareSetting::NEEDED) {
                 return r;
             }
-            std::map<std::pair<int, int>, BeamCount> beams;
+            struct Beam {
+                BeamCount count;
+                SubShares measure{};
+            };
+            std::map<std::pair<int, int>, Beam> beams;
             for (std::size_t i = 0; i < records.size(); ++i) {
                 const ExitRecord& x = records[i];
                 const Colour w = x.p.weight;
-                beams[{beam_key[i], x.out}].add(
-                    sub[static_cast<std::size_t>(x.p.cell)]->of(true, x.out_local, x.st,
-                                                                x.local_direction),
-                    (w.x + w.y + w.z) / 3.0);
+                const SubCells& cells = *sub[static_cast<std::size_t>(x.p.cell)];
+                Beam& beam = beams[{beam_key[i], x.out}];
+                if (beam.count.sum == 0.0 && beam.count.square == 0.0) {
+                    beam.measure = cells.measure(true, x.out_local);
+                }
+                beam.count.add(cells.of(true, x.out_local, x.st, x.local_direction),
+                               (w.x + w.y + w.z) / 3.0);
             }
             std::map<std::pair<int, int>, Real> share;
             for (const auto& [key, beam] : beams) {
-                share[key] = ray_share(setting, true, &beam);
+                const BeamStat stat = beam_stat(beam.count, beam.measure);
+                share[key] = ray_share(setting, true, &stat,
+                                       receiver ? (*receiver)[static_cast<std::size_t>(key.second)]
+                                                : 0.0);
                 if (table) {
                     (*table)[{key.first, stage, key.second}] = share[key];
                 }
@@ -717,11 +728,11 @@ namespace bolt {
                                 if (p.visit_mixed) {
                                     const Real rc =
                                         g >= 0 && cell_share_ ? (*cell_share_)[static_cast<std::size_t>(g)]
-                                                              : ray_share(setting_, true, nullptr);
+                                                              : ray_share(setting_, true, nullptr, 0.0);
                                     Real rl = 0.0;
                                     if (p.lamp_part > 0.0) {
                                         rl = g >= 0 && lamp_share_ ? lamp_share_->at(p.source, p.stage, g)
-                                                                   : ray_share(setting_, true, nullptr);
+                                                                   : ray_share(setting_, true, nullptr, 0.0);
                                         p.stage += 1;
                                     }
                                     first = (1.0 - rl) * p.lamp_part;

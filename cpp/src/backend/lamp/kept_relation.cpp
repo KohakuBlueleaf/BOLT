@@ -421,8 +421,12 @@ namespace bolt {
                         for (int k = built->exit_start[static_cast<std::size_t>(o.local)];
                              k < built->exit_start[static_cast<std::size_t>(o.local) + 1]; ++k) {
                             const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
-                            const Real r = x.field_law ? built->ray_share[static_cast<std::size_t>(x.out)]
-                                                       : ray_share(counts.share, false, nullptr);
+                            const Real r =
+                                x.field_law
+                                    ? ops.share[static_cast<std::size_t>(
+                                          num.out_global[static_cast<std::size_t>(o.cell)]
+                                                        [static_cast<std::size_t>(x.out)])]
+                                    : ray_share(counts.share, false, nullptr, 0.0);
                             const Colour ray = r * x.weight;
                             if (!(r > 0.0)) {
                                 continue;
@@ -486,7 +490,7 @@ namespace bolt {
         // The stages: every stopped line is shared by ray_share (the beam: the stage's lines
         // in an out-entry); the field part lands in G's row of its origin, the ray part goes on.
         const std::vector<std::unique_ptr<SubCells>> sub =
-            counts.share == ShareSetting::BALANCED ? lamp_detail::make_sub_cells(carrier, scene)
+            counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
                                                    : std::vector<std::unique_ptr<SubCells>>{};
         for (int stage = 1;; ++stage) {
             std::vector<lamp_detail::ExitRecord> all;
@@ -504,7 +508,7 @@ namespace bolt {
             }
             const std::vector<int> key(all.size(), 0);
             const std::vector<Real> r =
-                lamp_detail::stage_shares(all, key, counts.share, sub, nullptr, stage);
+                lamp_detail::stage_shares(all, key, counts.share, sub, &ops.spread, nullptr, stage);
 #pragma omp parallel reduction(+ : lines_total, answers_total)
             {
                 lamp_detail::Follower follower(carrier, scene, locators, channels, lc);

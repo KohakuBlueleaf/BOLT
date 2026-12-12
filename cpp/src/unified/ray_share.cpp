@@ -8,29 +8,93 @@
 
 namespace bolt {
 
-    Real beam_unevenness(const BeamCount& beam) {
+    BeamStat beam_stat(const BeamCount& beam, const SubShares& measure) {
+        BeamStat out;
         if (!(beam.sum > 0.0) || !(beam.square > 0.0)) {
-            return 0.0;
+            return out;
         }
-        const Real m = static_cast<Real>(SUB_CELLS);
-        const Real n_eff = beam.sum * beam.sum / beam.square;
+        out.n_eff = beam.sum * beam.sum / beam.square;
         Real chi = 0.0;
-        for (const Real w : beam.sub) {
-            const Real d = w / beam.sum - 1.0 / m;
-            chi += d * d;
+        int m = 0;
+        for (std::size_t s = 0; s < beam.sub.size(); ++s) {
+            if (!(measure[s] > 0.0)) {
+                continue;
+            }
+            const Real d = beam.sub[s] / beam.sum - measure[s];
+            chi += d * d / measure[s];
+            ++m;
         }
-        return std::max<Real>(0.0, n_eff * m * chi - (m - 1.0));
+        out.spread = chi - static_cast<Real>(m - 1) / out.n_eff;
+        return out;
     }
 
-    Real ray_share(ShareSetting setting, bool field_law, const BeamCount* beam) {
+    Real table_effect(const std::vector<Real>& table, int classes, bool lines, Real* noise) {
+        const std::size_t k_count = static_cast<std::size_t>(classes);
+        std::vector<Real> row(SUB_CELLS, 0.0), column(k_count, 0.0);
+        Real total = 0.0;
+        for (int s = 0; s < SUB_CELLS; ++s) {
+            for (std::size_t k = 0; k < k_count; ++k) {
+                const Real n = table[static_cast<std::size_t>(s) * k_count + k];
+                row[static_cast<std::size_t>(s)] += n;
+                column[k] += n;
+                total += n;
+            }
+        }
+        if (noise) {
+            *noise = 0.0;
+        }
+        if (!(total > 0.0) || (lines && total < 2.0)) {
+            return 0.0;
+        }
+        Real phi = 0.0;
+        int rows = 0, columns = 0;
+        for (int s = 0; s < SUB_CELLS; ++s) {
+            rows += row[static_cast<std::size_t>(s)] > 0.0 ? 1 : 0;
+            for (std::size_t k = 0; k < k_count; ++k) {
+                const Real rc = row[static_cast<std::size_t>(s)] * column[k];
+                if (!(rc > 0.0)) {
+                    continue;
+                }
+                const Real d = table[static_cast<std::size_t>(s) * k_count + k] - rc / total;
+                phi += d * d / rc;
+            }
+        }
+        for (std::size_t k = 0; k < k_count; ++k) {
+            columns += column[k] > 0.0 ? 1 : 0;
+        }
+        if (lines) {
+            const Real dof = static_cast<Real>((rows - 1) * (columns - 1));
+            phi -= dof / (total - 1.0);
+            if (noise) {
+                *noise = std::sqrt(2.0 * dof) / total;
+            }
+        }
+        return phi;
+    }
+
+    Real needed_share(const BeamStat& beam, Real receiver_spread) {
+        if (!(beam.spread > 0.0) || !(receiver_spread > 0.0) || !(beam.n_eff > 0.0)) {
+            return 0.0;
+        }
+        const Real a = beam.n_eff * beam.spread * receiver_spread;
+        const Real c = receiver_spread;
+        if (!(a > 1.0)) {
+            return 0.0;
+        }
+        const Real root = a + c - a * c;
+        const Real f = root >= 0.0 ? (c + std::sqrt(root)) / (a + c) : c / (a + c);
+        return 1.0 - f;
+    }
+
+    Real ray_share(ShareSetting setting, bool field_law, const BeamStat* beam,
+                   Real receiver_spread) {
         if (!field_law || setting == ShareSetting::ALL_RAYS) {
             return 1.0;
         }
         if (setting == ShareSetting::ALL_FIELD || !beam) {
             return 0.0;
         }
-        const Real s = beam_unevenness(*beam);
-        return s / (1.0 + s);
+        return needed_share(*beam, receiver_spread);
     }
 
     namespace {
@@ -72,12 +136,51 @@ namespace bolt {
 
     }  // namespace
 
+    Vec2 piece_medians(const ConvexSet& polygons) {
+        return {median(polygons, 0), median(polygons, 1)};
+    }
+
+    Real quarter_area(const Polygon& polygon, Vec2 median, int quarter) {
+        // The half-planes s >= median.x or s <= median.x, and the same in t.
+        const bool upper_s = (quarter & 1) != 0, upper_t = (quarter & 2) != 0;
+        Polygon p = clip(polygon, HalfPlane{Vec2{upper_s ? Real(1.0) : Real(-1.0), Real(0.0)}, Vec2{median.x, Real(0.0)}});
+        if (p.empty()) {
+            return 0.0;
+        }
+        p = clip(p, HalfPlane{Vec2{Real(0.0), upper_t ? Real(1.0) : Real(-1.0)}, Vec2{Real(0.0), median.y}});
+        return p.empty() ? 0.0 : area(p);
+    }
+
     SubCells::SubCells(const CellGeometry& geometry, const CellEntries& entries)
         : geometry_(&geometry), entries_(&entries) {
         median_.reserve(entries.pieces.size());
+        quarter_.reserve(entries.pieces.size());
         for (const EntryPiece& pc : entries.pieces) {
-            median_.push_back({median(pc.polygons, 0), median(pc.polygons, 1)});
+            const Vec2 m = piece_medians(pc.polygons);
+            median_.push_back(m);
+            std::array<Real, 4> q{};
+            Real total = 0.0;
+            for (int k = 0; k < 4; ++k) {
+                for (const Polygon& poly : pc.polygons) {
+                    q[static_cast<std::size_t>(k)] += quarter_area(poly, m, k);
+                }
+                total += q[static_cast<std::size_t>(k)];
+            }
+            for (Real& v : q) {
+                v = total > 0.0 ? v / total : 0.25;
+            }
+            quarter_.push_back(q);
         }
+    }
+
+    SubShares SubCells::measure(bool out, int entry) const {
+        const EntryRef ref = (out ? entries_->out_ref : entries_->in_ref)[static_cast<std::size_t>(entry)];
+        const std::array<Real, 4>& q = quarter_[static_cast<std::size_t>(ref.piece)];
+        SubShares share{};
+        for (int s = 0; s < SUB_CELLS; ++s) {
+            share[static_cast<std::size_t>(s)] = 0.25 * q[static_cast<std::size_t>(s % 4)];
+        }
+        return share;
     }
 
     int SubCells::of(bool out, int entry, Vec2 st, Vec3 w) const {

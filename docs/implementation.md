@@ -788,29 +788,57 @@ no field-law event in that cell has `r = 1`; a cell with no ray part, and an eve
 row with no exit line, have `r = 0` (no line to send: the pure-field case). After a field-law
 event `r` has three settings, one key (`ShareSetting`): ALL_FIELD `r = 0` (the field part is all
 of it: the partition by the kind of event, as before), ALL_RAYS `r = 1` (every line is followed;
-the field holds nothing), BALANCED (the default):
+the field holds nothing), NEEDED (the default), the smallest ray share at which the field share's
+bias is down to the noise that is there anyway.
 
-    r = S / (1 + S),    S = max(0, n_eff m sum_s (p_s - 1/m)^2 - (m - 1)),    n_eff = (sum w)^2 / sum w^2
+The derivation. Reading an entry's mean instead of the light errs by the covariance, inside the
+entry, of the light with what receives it (7): zero unless BOTH are uneven inside the entry. For a
+beam through an out-entry `E` whose light is received on the other side of the face by `R` (the
+neighbour cell's in-entry on the same piece, or the empty space's table):
 
-The derivation: reading an entry's mean instead of the light errs by the covariance, inside the
-entry, of the light with what meets it (7); a field share `f` errs by `f^2 C^2 + (1 - f)^2 V / N`
-(the bias of the field, the noise of `N` lines), least at `r = C^2 / (C^2 + V / N)`; with `C` at
-most `s u Phi` (`s` the unevenness of what meets it, `u` the light's relative unevenness inside the
-entry, `Phi` its flux) and `V = W Phi s^2`, `s` cancels and `r = S / (1 + S)`, `S = n u^2`. `S` is
-measured from the beam's own lines: the entry cut into `m = 16` sub-cells of equal measure (its
-piece halved in each of its two position coordinates by measure, its direction square halved in
-each of its two coordinates), `p_s` the share of the beam's weight in sub-cell `s`: the chi-square
-of the counts less its expectation under evenness. THE BEAM is the population whose biases add and
-whose noises average: for the builder, all in-entries' lines of the cell together, an out-entry
-(a property of the cell alone, cached with it: `BuiltFieldPart::ray_share`); for the lamp end, one
-source's lines of one stage, an out-entry; for the entry relation, its lines of one stage, an
-out-entry (a stage: the lines that have been shared that many times). No threshold, no length.
-The builder's two blocks are then: KEPT, the ray part of every exit binned at its out-entry (all of
-an exit with no field-law event, `r` of one after it), and MIXED, the field part; their sum is the
-whole operator as before, and with ALL_FIELD they are the earlier blocks bit for bit. The builder
-hands every exit on (`BuiltFieldPart::exits`: the out-entry, the face point, the direction, the
-weight, whether a field-law line was taken, the start weight for the cut, the key): the entry
-relation continues their ray parts and never walks the entry's cell again (one walk).
+    u2 = sum_s (p_s - e_s)^2 / e_s - (m - 1) / n_eff        the beam's relative unevenness squared inside E
+    s2 = the receiver's relative unevenness squared inside the same entry
+    b2 = u2 s2 where both are positive, else 0               the field share's relative bias squared (a bound:
+                                                             the two need not be aligned)
+    A = n_eff b2,   C = s2                                   the bias against the flux noise the beam's own lines
+                                                             carry at E, and the ray form's own noise there
+    r = 0 when A <= 1; else r = 1 - f, f the larger root of f^2 A + (1 - f)^2 C = 1,
+    f = (C + sqrt(A + C - A C)) / (A + C)   (C / (A + C), the least error, where the root is not real)
+
+`m = 16` sub-cells of the entry (its piece halved in each of its two position coordinates by
+measure, its direction square halved in each of its two coordinates), `p_s` the share of the
+beam's weight in sub-cell `s`, `e_s` the share of the entry's measure it holds (1/16 each for a
+piece cut into equal quarters), `n_eff = (sum w)^2 / sum w^2`. `u2` is the chi-square of the
+sub-cells' shares with its noise floor taken off (its expectation `(m - 1) / n_eff` under evenness),
+not clipped: it is negative for an even beam. `s2` is an effect size, `phi^2 = chi-square / T` of a
+table of the entry's sub-cells (rows) by what the receiver does with the light that lands in
+them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped either:
+- for a cell, its builder's own lines of that in-entry (no new line): the column is the outcome
+  class of the line (the face it leaves by after a field-law event, a pass or ray line, no exit),
+  the row the sub-cell it started in, and the expectation under no dependence, `(R - 1)(C - 1) /
+  (T - 1)` of `phi^2` (the permutation mean of the chi-square), is taken off. One entry's lines are
+  too few to carry it (18 lines against 16 rows), so it is POOLED over the direction squares of the
+  entry's piece (the entries of a piece hold one value); the noise left, `sqrt(2 (R - 1) (C - 1)) / T`
+  (`BuiltFieldPart::in_spread_noise`), is printed by the ruler;
+- for the empty space, the table's own construction (4): the dispersion, across the position
+  lattice of the piece, of where its directions land: the effect size of the table of the piece's
+  four quarters by the face the light lands on (or the sink), from the fragments the table is made
+  of (`EmptyTable::spread`); geometric, no noise, nothing taken off. Where the neighbour is a cell
+  that states none (`express`), `s2` is 0 and the field takes the exit.
+
+THE BEAM is the population whose biases add and whose noises average: for the builder, all
+in-entries' lines of the cell together, an out-entry (its `n_eff` and `u2` are a property of the cell
+alone and cached with it, `BuiltFieldPart::beam`; its `r` needs the neighbour, so the framework makes
+the cell's blocks from the exits once the neighbours are known, `make_field_part`, and `Operators::
+share` holds `r` by out-entry); for the lamp end, one source's lines of one stage, an out-entry; for
+the entry relation, its lines of one stage, an out-entry (a stage: the lines that have been shared
+that many times). No number is chosen by hand: the bar is the entry's own noise. The builder's two
+blocks are then: KEPT, the ray part of every exit binned at its out-entry (all of an exit with no
+field-law event, `r` of one after it), and MIXED, the field part; their sum is the whole operator
+as before, and with ALL_FIELD they are the earlier blocks bit for bit. The builder hands every exit
+on (`BuiltFieldPart::exits`: the out-entry, the face point, the direction, the weight, whether a
+field-law line was taken, the start weight for the cut, the key): the entry relation continues
+their ray parts and never walks the entry's cell again (one walk).
 
 **The builder's default counts** (`l_p`, `l_d`) are a QUALITY KNOB; the default is `l_p 1, l_d 3`. A piece
 that is a grid cell has two triangles, each `k x k` positions with `k = round(0.707 l_p)`, so a column
@@ -1469,14 +1497,16 @@ stays sharp through every sharp event.
   the general path.
 - **The truth by particles** (8): `before` is the never-mixed crossings, `after` the mixed
   ones. The tally's walk is the cells' ray form and does not change with the share; its LABEL does,
-  by the same `ray_share`: at an exit after a field-law event `(1 - r)` of the particle is FIELD
+  by the same `ray_share` (its settings and the rule are 5.2's): at an exit after a field-law event `(1 - r)` of the particle is FIELD
   and `r` RAY (the part of the particle that is still the lamp's by the lamp end's share of that
   source, stage and out-entry, and that field part is `first_exit`, what `S` stands for; the rest by
   the cell's own share); at an exit with none it is RAY where the cell's unmixed light goes by lines.
   `total` is every crossing (before + after) with no label: the solve's total of a face is its field
   (`u` on an out-entry, the in-field on an in-entry) plus the lamp end's rays' crossings plus the
   relation's crossings applied to the in-field, and that row is what the mechanism is judged by.
-- **The ray share in the lamp end and the relation** (5.2): a line that leaves a cell after a
+- **The ray share in the lamp end and the relation** (5.2; the settings ALL_FIELD, ALL_RAYS, NEEDED,
+  the receiver's spread `Operators::spread` is what the rule is given besides the beam): a line that
+  leaves a cell after a
   field-law event is stopped there and recorded; a stage shares all its records by `ray_share` (the
   beam: one source's lines of the stage for the lamp end, the stage's lines for the relation), lays
   `(1 - r) w` on the out-entry (`S`, or G's row of the line's in-entry) and carries `r w` on, which

@@ -35,7 +35,8 @@ namespace bolt {
         stage.run = [counts, pencils = std::move(pencils), maps, name = stage.name](
                         StageContext& ctx, StageCost& cost) {
             LampSide side = lamp_side(ctx.carrier, ctx.scene, counts, pencils,
-                                      &ctx.products.get<Channels>(product::CHANNELS));
+                                      &ctx.products.get<Channels>(product::CHANNELS),
+                                      &ctx.ops.spread);
             cost.channel = side.ledger.channel;
             cost.lines = side.ledger.lines;
             cost.segments = side.ledger.steps + side.map_counts.answers +

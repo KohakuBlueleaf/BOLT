@@ -69,7 +69,7 @@ namespace bolt {
         // How a line that leaves a cell after a field-law event is shared between the field
         // (laid on S) and the rays (it goes on): ray_share, the beam one source's lines of one
         // stage in an out-entry.
-        ShareSetting share = ShareSetting::BALANCED;
+        ShareSetting share = ShareSetting::NEEDED;
         std::uint64_t stream = 0;
     };
 
@@ -169,14 +169,14 @@ namespace bolt {
 
     // The lamp end's ray shares (6.6): by (source cell, stage, global out-entry) the share r of
     // the source's lines that leave by that out-entry after a field-law event at that stage (the
-    // stage: how many such exits the line had before). `at` gives it in every setting (BALANCED:
+    // stage: how many such exits the line had before). `at` gives it in every setting (NEEDED:
     // 0 where no line of the source left there at that stage).
     struct LampShares {
         ShareSetting setting = ShareSetting::ALL_FIELD;
         std::map<std::array<int, 3>, Real> r;
         Real at(int source, int stage, int out) const {
-            if (setting != ShareSetting::BALANCED) {
-                return ray_share(setting, true, nullptr);
+            if (setting != ShareSetting::NEEDED) {
+                return ray_share(setting, true, nullptr, 0.0);
             }
             const auto found = r.find({source, stage, out});
             return found == r.end() ? Real(0.0) : found->second;
@@ -238,9 +238,14 @@ namespace bolt {
     // The next cell of every line is found by the channels (channels/channels.hpp): the
     // frame makes them once for the run and gives them here; given none, they are made
     // for this call.
+    //
+    // `receiver`: by global entry, the spread of what receives the light that leaves by an
+    // out-entry (Operators::spread; null: 0, so that NEEDED shares nothing: the field takes
+    // every exit).
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
                        const LampCounts& counts,
                        const std::vector<LampPencil>& pencils = {},
-                       const Channels* channels = nullptr);
+                       const Channels* channels = nullptr,
+                       const std::vector<Real>* receiver = nullptr);
 
 }  // namespace bolt

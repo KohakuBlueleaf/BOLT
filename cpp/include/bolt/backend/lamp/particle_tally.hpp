@@ -43,7 +43,7 @@ namespace bolt {
         std::vector<char> by_lines;
         // The label of a particle at an exit after a field-law event (ray_share, as the stages
         // that carry the light take it): the setting; by global out-entry the ray share of the
-        // cell's own lines there (out_entry_shares: the builder's beams; empty: the setting's
+        // cell's own lines there (Operators::share; empty: the setting's
         // share with no beam); the lamp end's shares (by source, stage and out-entry) for the
         // part of the particle that is still the lamp's. ALL_FIELD with none is the label by the
         // kind of event.

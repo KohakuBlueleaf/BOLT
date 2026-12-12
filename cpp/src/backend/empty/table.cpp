@@ -1,5 +1,7 @@
 #include "bolt/backend/empty/table.hpp"
 
+#include "bolt/unified/ray_share.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -342,10 +344,11 @@ namespace bolt {
     }
 
     Landing land(const Interface& itf, int piece_id, Vec3 d) {
-        return land(itf, ReceiverIndex(itf), piece_id, d);
+        return land(itf, ReceiverIndex(itf), piece_id, d, nullptr);
     }
 
-    Landing land(const Interface& itf, const ReceiverIndex& index, int piece_id, Vec3 d) {
+    Landing land(const Interface& itf, const ReceiverIndex& index, int piece_id, Vec3 d,
+                 const Vec2* medians) {
         Landing out;
         const PositionPiece& piece = itf.pieces[piece_id];
         const PlaneCoords pe = itf.plane(piece.cell, piece.face);
@@ -508,6 +511,25 @@ namespace bolt {
             }
         }
         // Each owned fragment carried to its receiving face and divided by its pieces.
+        if (medians) {
+            // Each fragment's share of each quarter, by the face it lands on.
+            std::vector<Landing::Class>& classes = out.classes;
+            for (const Fragment& fr : frags) {
+                const int face = fr.owner < 0 ? -1
+                                              : itf.face_index(rec[fr.owner].cell, rec[fr.owner].face);
+                std::size_t at = 0;
+                while (at < classes.size() && classes[at].face != face) {
+                    ++at;
+                }
+                if (at == classes.size()) {
+                    classes.push_back({face, {}});
+                }
+                for (int k = 0; k < 4; ++k) {
+                    classes[at].share[static_cast<std::size_t>(k)] +=
+                        quarter_area(fr.poly, *medians, k) / piece_area;
+                }
+            }
+        }
         Sums shares;
         std::vector<std::vector<std::pair<int, Real>>> squares_of(rec.size());
         std::vector<char> squares_made(rec.size(), 0);
@@ -781,6 +803,7 @@ namespace bolt {
         const int ne = itf.entry_count();
         t.sink.assign(ne, 0.0);
         t.lost.assign(ne, 0.0);
+        t.spread.assign(ne, 0.0);
         const int P = static_cast<int>(itf.pieces.size());
         std::vector<Triplets> by_piece(P);
         std::vector<EmptyTable::Counts> counted(P);
@@ -812,7 +835,11 @@ namespace bolt {
                 centroid = pp.point((1.0 / (3.0 * twice)) * m);
             }
             const int N = K * q;
+            const Vec2 medians = piece_medians(piece.polygons);
             for (int k = 0; k < K * K; ++k) {
+                // The landings by position quarter of the piece (the first four sub-cells):
+                // face (-1 the sink) -> its share in each.
+                std::map<int, std::array<Real, SUB_CELLS>> landed;
                 const int ku = k % K, kv = k / K;
                 Sums column;
                 Real sink = 0.0, lost = 0.0;
@@ -822,7 +849,18 @@ namespace bolt {
                         const Vec2 ctr{Real((ku + (a + 0.5) / q) / K),
                                        Real((kv + (b + 0.5) / q) / K)};
                         const Vec3 d_centre = face_square_direction(frame, ctr, true);
-                        const Landing l = land(itf, index, p, d_centre);
+                        const Landing l = land(itf, index, p, d_centre, &medians);
+                        // The landings by position quarter (the direction square is not cut:
+                        // the dispersion is across the position lattice of the piece).
+                        const auto book = [&](const Landing& ld, Real weight) {
+                            for (const Landing::Class& cl : ld.classes) {
+                                std::array<Real, SUB_CELLS>& row = landed[cl.face];
+                                for (int j = 0; j < 4; ++j) {
+                                    row[static_cast<std::size_t>(j)] +=
+                                        weight * cl.share[static_cast<std::size_t>(j)];
+                                }
+                            }
+                        };
                         EmptyTable::Counts& n = counted[p];
                         n.directions += 1;
                         n.faces_tested += l.faces_tested;
@@ -908,7 +946,9 @@ namespace bolt {
                             for (const Stratum& st : strata) {
                                 const Landing ls = land(
                                     itf, index, p,
-                                    face_square_direction(frame, st.node, true));
+                                    face_square_direction(frame, st.node, true), &medians);
+                                // The strata replace the centre's landing (their weights sum to 1).
+                                book(ls, w * st.weight);
                                 n.directions += 1;
                                 n.strata += 1;
                                 n.faces_tested += ls.faces_tested;
@@ -948,6 +988,7 @@ namespace bolt {
                             }
                             continue;
                         }
+                        book(l, w);
                         if (s == 1) {
                             for (size_t i = 0; i < l.entries.size(); ++i) {
                                 column.add(l.entries[i], w * l.shares[i]);
@@ -984,6 +1025,17 @@ namespace bolt {
                 const int col = itf.entry(p, SIDE_OUT, k);
                 t.sink[col] = sink;
                 t.lost[col] = lost;
+                {
+                    std::vector<Real> table;
+                    table.reserve(landed.size() * SUB_CELLS);
+                    for (int s = 0; s < SUB_CELLS; ++s) {
+                        for (const auto& [face, row] : landed) {
+                            table.push_back(row[static_cast<std::size_t>(s)]);
+                        }
+                    }
+                    t.spread[col] = table_effect(table, static_cast<int>(landed.size()), false,
+                                                 nullptr);
+                }
                 for (const auto& [row, v] : column.done()) {
                     by_piece[p].rows.push_back(row);
                     by_piece[p].cols.push_back(col);

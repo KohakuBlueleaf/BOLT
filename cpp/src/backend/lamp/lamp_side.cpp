@@ -93,7 +93,7 @@ namespace bolt {
 
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
                        const LampCounts& counts, const std::vector<LampPencil>& pencils,
-                       const Channels* given_channels) {
+                       const Channels* given_channels, const std::vector<Real>* receiver) {
         if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 ||
             counts.max_steps < 1 || counts.sequence_length < 0) {
             throw std::invalid_argument(
@@ -289,7 +289,7 @@ namespace bolt {
         // lines of the stage in an out-entry: (1 - r) w is laid on the out-entry (S), r w goes
         // on as the line to its next exit after a field-law event, the next stage.
         const std::vector<std::unique_ptr<SubCells>> sub =
-            counts.share == ShareSetting::BALANCED ? lamp_detail::make_sub_cells(carrier, scene)
+            counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
                                                    : std::vector<std::unique_ptr<SubCells>>{};
         for (int stage = 0; !records.empty(); ++stage) {
             std::vector<int> key(records.size());
@@ -297,7 +297,7 @@ namespace bolt {
                 key[i] = records[i].p.source;
             }
             const std::vector<Real> r =
-                lamp_detail::stage_shares(records, key, counts.share, sub, &out.shares.r, stage);
+                lamp_detail::stage_shares(records, key, counts.share, sub, receiver, &out.shares.r, stage);
             for (std::size_t i = 0; i < records.size(); ++i) {
                 const Colour field = (1.0 - r[i]) * records[i].p.weight;
                 const std::size_t g = static_cast<std::size_t>(records[i].out);

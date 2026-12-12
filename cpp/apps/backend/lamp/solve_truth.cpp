@@ -465,17 +465,17 @@ int main(int argc, char** argv) {
     const Real min_hits = static_cast<Real>(key("minhits", 30));
     const int top = static_cast<int>(key("top", 4));
     const bool arrangement = key("arrangement", 0) != 0;
-    // share=field|rays|balanced: how a line leaving a cell after a field-law event is shared
-    // between the field and the rays (ray_share; default balanced).
-    ShareSetting share = ShareSetting::BALANCED;
+    // share=field|rays|needed: how a line leaving a cell after a field-law event is shared
+    // between the field and the rays (ray_share; default needed).
+    ShareSetting share = ShareSetting::NEEDED;
     if (keys.count("share")) {
         const std::string& v = keys.at("share");
         if (v == "field") {
             share = ShareSetting::ALL_FIELD;
         } else if (v == "rays") {
             share = ShareSetting::ALL_RAYS;
-        } else if (v != "balanced") {
-            std::fprintf(stderr, "share is field, rays or balanced\n");
+        } else if (v != "needed") {
+            std::fprintf(stderr, "share is field, rays or needed\n");
             return 2;
         }
     }
@@ -629,7 +629,7 @@ int main(int argc, char** argv) {
     // The lamp end and the solve again with another stream: the scatter of the model itself.
     LampCounts lamp2 = lamp;
     lamp2.stream = stream + 77;
-    const LampSide side2 = lamp_side(carrier, scene, lamp2);
+    const LampSide side2 = lamp_side(carrier, scene, lamp2, {}, nullptr, &ops.spread);
 
     // The cells whose unmixed light goes by lines, as the frame took them (the tally's classes
     // and row (b) use the same).
@@ -663,7 +663,7 @@ int main(int argc, char** argv) {
     tc.stream = stream + 1000;
     tc.by_lines = chosen;
     tc.share = share;
-    tc.cell_share = out_entry_shares(ops, scene, share);
+    tc.cell_share = ops.share;
     tc.lamp_share = frame.products.get<LampShares>(product::LAMP_SHARES);
     const ParticleTally tally = particle_tally(carrier, scene, tc, lists);
     std::printf("tally: %d batches x %ld particles, %.1f s\n", batches, particles,
@@ -787,27 +787,56 @@ int main(int argc, char** argv) {
             b_total[j] = mean3(tally.block_total.mean[j]);
             b_total_err[j] = mean3(tally.block_total.error[j]);
         }
-        // The flux-weighted mean ray share of the exits after a field-law event: the builder's
-        // exits weighted by the solved in-field of their in-entry.
-        // (Where the field holds no light, ALL_RAYS's, the exits are weighted by their own weight.)
+        // The ray shares (ray_share): where r > 0 landed. By out-entry of the builder's cells,
+        // the weight of the exits after a field-law event (their weight times the solved in-field
+        // of their in-entry; where the field holds no light, ALL_RAYS's, the exit's own weight).
+        struct Landed {
+            int entries = 0, field_law = 0, positive = 0;
+            Real weight = 0.0, r_weight = 0.0, receiver = 0.0, beam = 0.0;
+        };
+        std::map<std::pair<int, int>, Landed> by_face;
         Real rw = 0.0, ww = 0.0, rw0 = 0.0, ww0 = 0.0;
+        int field_law_entries = 0, positive_entries = 0;
         for (std::size_t c = 0; c < ops.built.size(); ++c) {
             const BuiltFieldPart* built = ops.built[c].get();
             if (!built) {
                 continue;
             }
+            std::vector<Real> weight(built->beam.size(), 0.0), own(built->beam.size(), 0.0);
             for (std::size_t j = 0; j + 1 < built->exit_start.size(); ++j) {
                 const Real x = mean3(sol.in_field[static_cast<std::size_t>(num.in_global[c][j])]);
                 for (int k = built->exit_start[j]; k < built->exit_start[j + 1]; ++k) {
                     const BuiltExit& ex = built->exits[static_cast<std::size_t>(k)];
                     if (ex.field_law) {
-                        const Real w = mean3(ex.weight) * x;
-                        rw += built->ray_share[static_cast<std::size_t>(ex.out)] * w;
-                        ww += w;
-                        rw0 += built->ray_share[static_cast<std::size_t>(ex.out)] * mean3(ex.weight);
-                        ww0 += mean3(ex.weight);
+                        weight[static_cast<std::size_t>(ex.out)] += mean3(ex.weight) * x;
+                        own[static_cast<std::size_t>(ex.out)] += mean3(ex.weight);
                     }
                 }
+            }
+            for (std::size_t o = 0; o < built->beam.size(); ++o) {
+                if (!(own[o] > 0.0)) {
+                    continue;
+                }
+                const std::size_t g = static_cast<std::size_t>(num.out_global[c][o]);
+                const Real r = ops.share[g];
+                rw += r * weight[o];
+                ww += weight[o];
+                rw0 += r * own[o];
+                ww0 += own[o];
+                field_law_entries += 1;
+                positive_entries += r > 0.0 ? 1 : 0;
+                const int face = scene.cell_entries[c].pieces[static_cast<std::size_t>(
+                                                                  scene.cell_entries[c].out_ref[o].piece)]
+                                     .face;
+                Landed& l = by_face[{static_cast<int>(c), face}];
+                l.entries += 1;
+                l.field_law += 1;
+                l.positive += r > 0.0 ? 1 : 0;
+                const Real w = weight[o] > 0.0 ? weight[o] : own[o];
+                l.weight += w;
+                l.r_weight += r * w;
+                l.receiver += ops.spread[g] * w;
+                l.beam += built->beam[o].spread * w;
             }
         }
         {
@@ -826,9 +855,89 @@ int main(int argc, char** argv) {
             std::printf("handed-on exits: %ld of the builder's %ld lines, %zu bytes each, %.1f MB\n", exits, lines,
                         sizeof(BuiltExit), static_cast<Real>(exits) * static_cast<Real>(sizeof(BuiltExit)) / 1e6);
         }
-        std::printf("share %s: the flux-weighted mean ray share of the cells' exits after a field-law event %.4f\n",
-                    share == ShareSetting::ALL_FIELD ? "field" : share == ShareSetting::ALL_RAYS ? "rays" : "balanced",
-                    ww > 0.0 ? rw / ww : ww0 > 0.0 ? rw0 / ww0 : 0.0);
+        std::printf("share %s: the flux-weighted mean ray share of the cells' exits after a field-law event %.4f; "
+                    "out-entries with such exits %d, of them with r > 0 %d (%.1f %%)\n",
+                    share == ShareSetting::ALL_FIELD ? "field" : share == ShareSetting::ALL_RAYS ? "rays" : "needed",
+                    ww > 0.0 ? rw / ww : ww0 > 0.0 ? rw0 / ww0 : 0.0, field_law_entries, positive_entries,
+                    field_law_entries > 0 ? 100.0 * positive_entries / field_law_entries : 0.0);
+        {
+            // What the builder's cells say of their receivers (in-entries) and the empty space of
+            // its (exposed out-entries): the effect size s2 and the noise of the pooled estimate.
+            Real sum = 0.0, noise = 0.0;
+            long entries_built = 0, above_noise = 0;
+            for (std::size_t c = 0; c < ops.built.size(); ++c) {
+                if (!ops.built[c]) {
+                    continue;
+                }
+                for (std::size_t e = 0; e < ops.built[c]->in_spread.size(); ++e) {
+                    sum += ops.built[c]->in_spread[e];
+                    noise += ops.built[c]->in_spread_noise[e];
+                    above_noise += ops.built[c]->in_spread[e] > 2.0 * ops.built[c]->in_spread_noise[e] ? 1 : 0;
+                    entries_built += 1;
+                }
+            }
+            Real table_sum = 0.0;
+            long table_entries = 0, table_positive = 0;
+            std::vector<char> exposed(scene.table.spread.size(), 0);
+            for (const int c : scene.table.G.cols) {
+                exposed[static_cast<std::size_t>(c)] = 1;
+            }
+            for (std::size_t g = 0; g < scene.table.spread.size(); ++g) {
+                if (exposed[g] || scene.table.sink[g] > 0.0) {
+                    table_sum += scene.table.spread[g];
+                    table_entries += 1;
+                    table_positive += scene.table.spread[g] > 0.0 ? 1 : 0;
+                }
+            }
+            std::printf("receivers: the builder's in-entries %ld, s2 mean %.4f, noise of the pooled estimate (sd) mean %.4f, "
+                        "above twice its noise %ld (%.1f %%); the empty space's out-entries %ld, s2 mean %.4f, above 0 %ld\n",
+                        entries_built, entries_built > 0 ? sum / entries_built : 0.0,
+                        entries_built > 0 ? noise / entries_built : 0.0, above_noise,
+                        entries_built > 0 ? 100.0 * above_noise / entries_built : 0.0, table_entries,
+                        table_entries > 0 ? table_sum / table_entries : 0.0, table_positive);
+        }
+        {
+            std::vector<std::pair<Real, std::pair<int, int>>> order;
+            Real all = 0.0;
+            for (const auto& [key, l] : by_face) {
+                order.push_back({l.r_weight, key});
+                all += l.r_weight;
+            }
+            std::sort(order.rbegin(), order.rend());
+            std::printf("where r > 0 landed (face: share of all the r-weighted exit weight; flux-weighted mean r; out-entries r > 0 of "
+                        "those with such exits; mean receiver s2; mean beam u2):");
+            for (std::size_t i = 0; i < order.size() && i < 14; ++i) {
+                const Landed& l = by_face.at(order[i].second);
+                std::printf(" (%d,%d: %.3f; %.3f; %d of %d; %.4f; %.4f)", order[i].second.first, order[i].second.second,
+                            all > 0.0 ? l.r_weight / all : 0.0, l.weight > 0.0 ? l.r_weight / l.weight : 0.0,
+                            l.positive, l.field_law, l.weight > 0.0 ? l.receiver / l.weight : 0.0,
+                            l.weight > 0.0 ? l.beam / l.weight : 0.0);
+            }
+            std::printf("\n");
+        }
+        if (keys.count("faces")) {
+            // The ray share on the out-entries of the faces asked for (faces=C:F,C:F).
+            const std::string& list = keys.at("faces");
+            std::size_t pos = 0;
+            while (pos < list.size()) {
+                const std::size_t comma = list.find(',', pos);
+                int fc = -1, ff = -1;
+                if (std::sscanf(list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos).c_str(),
+                                "%d:%d", &fc, &ff) == 2) {
+                    const auto it = by_face.find({fc, ff});
+                    if (it == by_face.end()) {
+                        std::printf("RAY SHARE on the out-entries of (%d,%d): none has an exit after a field-law event\n", fc, ff);
+                    } else {
+                        const Landed& l = it->second;
+                        std::printf("RAY SHARE on the out-entries of (%d,%d): flux-weighted mean r %.4f, r > 0 on %d of %d, mean receiver s2 %.4f, "
+                                    "mean beam u2 %.4f\n", fc, ff, l.weight > 0.0 ? l.r_weight / l.weight : 0.0, l.positive,
+                                    l.field_law, l.weight > 0.0 ? l.receiver / l.weight : 0.0,
+                                    l.weight > 0.0 ? l.beam / l.weight : 0.0);
+                    }
+                }
+                pos = comma == std::string::npos ? list.size() : comma + 1;
+            }
+        }
     }
 
     Row ra, rb, rc, rd_out, rd_in, rt_out, rt_in;
@@ -907,6 +1016,91 @@ int main(int argc, char** argv) {
         }
         return out;
     };
+    // receivers=C:F;C:F: for the in-face, what the cell does with the light that lands in it (its
+    // pooled spread s2, by piece) and the out-entries that hand light to it (the hand-over's rows),
+    // with each sender's beam (n_eff, u2), the spread the rule was given for it, A and r.
+    if (keys.count("receivers")) {
+        for (const auto& [tc, tf] : faces_of("receivers")) {
+            if (tc < 0 || static_cast<std::size_t>(tc) >= ops.built.size()) {
+                continue;
+            }
+            const CellEntries& ce = scene.cell_entries[static_cast<std::size_t>(tc)];
+            std::vector<char> in_face(entries, 0);
+            std::map<int, std::pair<Real, Real>> by_piece;
+            for (int e = 0; e < ce.in_count(); ++e) {
+                const EntryRef ref = ce.in_ref[static_cast<std::size_t>(e)];
+                if (ce.pieces[static_cast<std::size_t>(ref.piece)].face != tf) {
+                    continue;
+                }
+                in_face[static_cast<std::size_t>(num.in_global[static_cast<std::size_t>(tc)][static_cast<std::size_t>(e)])] = 1;
+                if (ops.built[static_cast<std::size_t>(tc)]) {
+                    by_piece[ref.piece] = {ops.built[static_cast<std::size_t>(tc)]->in_spread[static_cast<std::size_t>(e)],
+                                           ops.built[static_cast<std::size_t>(tc)]->in_spread_noise[static_cast<std::size_t>(e)]};
+                }
+            }
+            std::printf("RECEIVERS in-face (%d,%d): the cell's own s2 by piece (s2 / noise):", tc, tf);
+            for (const auto& [piece, v] : by_piece) {
+                std::printf(" (%d: %.4f / %.4f)", piece, v.first, v.second);
+            }
+            std::printf("\n");
+            struct Sender {
+                std::size_t entry;
+                Real weight, n_eff, u2, s2, a, r;
+            };
+            std::map<std::size_t, Sender> senders;
+            const Triplets& H = scene.handover;
+            for (std::size_t i = 0; i < H.vals.size(); ++i) {
+                if (!in_face[static_cast<std::size_t>(H.rows[i])]) {
+                    continue;
+                }
+                const std::size_t o = static_cast<std::size_t>(H.cols[i]);
+                Sender& snd = senders[o];
+                snd.entry = o;
+                snd.weight += H.vals[i];
+            }
+            Real wsum = 0.0, rsum = 0.0, asum = 0.0;
+            int positive = 0, a_over_one = 0, u_pos = 0, s_pos = 0;
+            for (auto& [o, snd] : senders) {
+                const std::size_t cell = static_cast<std::size_t>(num.cell_of[o]);
+                const std::size_t local = static_cast<std::size_t>(num.local_of[o]);
+                if (cell >= ops.built.size() || !ops.built[cell]) {
+                    continue;
+                }
+                const BeamStat& b = ops.built[cell]->beam[local];
+                snd.n_eff = b.n_eff;
+                snd.u2 = b.spread;
+                snd.s2 = ops.spread[o];
+                snd.a = b.spread > 0.0 && snd.s2 > 0.0 ? b.n_eff * b.spread * snd.s2 : 0.0;
+                snd.r = ops.share[o];
+                wsum += 1.0;
+                rsum += snd.r;
+                asum += snd.a;
+                positive += snd.r > 0.0 ? 1 : 0;
+                a_over_one += snd.a > 1.0 ? 1 : 0;
+                u_pos += snd.u2 > 0.0 ? 1 : 0;
+                s_pos += snd.s2 > 0.0 ? 1 : 0;
+            }
+            std::vector<Sender> list;
+            for (const auto& [o, snd] : senders) {
+                list.push_back(snd);
+            }
+            std::sort(list.begin(), list.end(), [](const Sender& a, const Sender& b) { return a.a > b.a; });
+            std::printf("  %zu out-entries hand light to it (from cells with a builder: %.0f); u2 > 0 on %d, s2 > 0 on %d, A > 1 on %d, r > 0 on %d; "
+                        "mean r %.4f, mean A %.3f; the largest A (sender cell,face; n_eff, u2, s2, A, r):",
+                        senders.size(), wsum, u_pos, s_pos, a_over_one, positive, wsum > 0.0 ? rsum / wsum : 0.0,
+                        wsum > 0.0 ? asum / wsum : 0.0);
+            for (std::size_t i = 0; i < list.size() && i < 6; ++i) {
+                const std::size_t o = list[i].entry;
+                const EntryRef ref = scene.cell_entries[static_cast<std::size_t>(num.cell_of[o])]
+                                         .out_ref[static_cast<std::size_t>(num.local_of[o])];
+                std::printf(" (%d,%d: %.0f, %.4f, %.4f, %.2f, %.3f)", num.cell_of[o],
+                            scene.cell_entries[static_cast<std::size_t>(num.cell_of[o])]
+                                .pieces[static_cast<std::size_t>(ref.piece)].face,
+                            list[i].n_eff, list[i].u2, list[i].s2, list[i].a, list[i].r);
+            }
+            std::printf("\n");
+        }
+    }
     if (keys.count("sources")) {
         for (const auto& [tc, tf] : faces_of("sources")) {
             std::vector<char> target(entries, 0);

@@ -43,7 +43,7 @@ namespace bolt {
         bool cut_at_exit = false;
         // How a line that leaves a cell after a field-law event is shared (ray_share; the
         // beam: the relation's lines of one stage in an out-entry).
-        ShareSetting share = ShareSetting::BALANCED;
+        ShareSetting share = ShareSetting::NEEDED;
     };
 
     // Where the flux of each in-entry went (by global entry; zero on out-entries), a channel

@@ -29,8 +29,18 @@ namespace bolt {
         // numbering); null where `express` made the part (the cell states no losses).
         std::vector<std::shared_ptr<const FieldLosses>> losses;
         // By cell given: what the builder made of it (its exits, handed on to the entry
-        // relation, and its out-entries' ray shares); null where `express` made the part.
+        // relation, and its out-entries' beams); null where `express` made the part.
         std::vector<std::shared_ptr<const BuiltFieldPart>> built;
+        // By global entry: on an out-entry, the unevenness s2 of what receives the light that
+        // leaves by it, inside the entry (the neighbour's in-entry by the hand-over, weighted
+        // by what lands there; the empty space's table where the part is exposed; 0 where the
+        // neighbour states none: a cell made by `express`); on an in-entry, the same
+        // quantity of the cell's own builder (0 where `express` made the part).
+        std::vector<Real> spread;
+        // By global out-entry (0 on in-entries): the ray share r of a line that leaves by it
+        // after a field-law event, from the cell's beam there and `spread` (ray_share); for a
+        // cell the builder did not make, ray_share with no beam.
+        std::vector<Real> share;
         // The framework's builder: cells it built, cells that took a built part from
         // the cache, lines it walked (misses only).
         long builds = 0, cache_hits = 0, lines = 0;
@@ -72,12 +82,6 @@ namespace bolt {
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
                                 const FieldBuildCounts& counts,
                                 const StorageMode& mode = StorageMode{});
-
-    // By global entry (0 on in-entries): the ray share of a line that leaves a cell by that
-    // out-entry after a field-law event, for the cell's own lines (the builder's beams,
-    // BuiltFieldPart::ray_share); for a cell the builder did not make, ray_share with no beam.
-    std::vector<Real> out_entry_shares(const Operators& ops, const AssembledScene& scene,
-                                       ShareSetting setting);
 
     // The storage formats an `apply` takes, as bits of a mask (BlockFormat's order).
     constexpr unsigned FORMAT_SPARSE = 1u, FORMAT_LOW_RANK = 2u, FORMAT_DENSE = 4u,

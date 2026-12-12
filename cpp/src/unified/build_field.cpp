@@ -358,6 +358,10 @@ namespace bolt {
         const int n_pieces = static_cast<int>(entries.pieces.size());
         const int K = cell.geometry.K;
         const std::vector<int> rank = ranks(entries);
+        const SubCells sub(cell.geometry, entries);
+        // The outcome classes of a line: no exit (0), an exit with no field-law event (1: a
+        // pass or a ray line), and the face it leaves by after a field-law event (2 + face).
+        const int classes = 2 + static_cast<int>(cell.geometry.faces.size());
         BuiltFieldPart built;
         built.losses.absorbed.assign(static_cast<std::size_t>(n_in), {});
         built.losses.cut = built.losses.absorbed;
@@ -365,6 +369,8 @@ namespace bolt {
         built.rays.assign(static_cast<std::size_t>(n_in), 0);
         built.answers.assign(static_cast<std::size_t>(n_in), 0);
         built.column_se.assign(static_cast<std::size_t>(n_in), Colour{});
+        built.in_spread.assign(static_cast<std::size_t>(n_in), 0.0);
+        built.in_spread_noise.assign(static_cast<std::size_t>(n_in), 0.0);
         // By in-entry: the exits of its lines.
         std::vector<std::vector<BuiltExit>> exits_of(static_cast<std::size_t>(n_in));
         long total_rays = 0, total_answers = 0, total_events = 0, total_draws = 0;
@@ -382,6 +388,8 @@ namespace bolt {
                 std::vector<FanTriangle> fan;
                 const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
                 const EntryGroup group = entries.in_group[static_cast<std::size_t>(p)];
+                // The piece's lines by the sub-cell they start in and their outcome class.
+                std::vector<Real> table(static_cast<std::size_t>(SUB_CELLS) * classes, 0.0);
                 for (int k = 0; k < K * K; ++k) {
                     const int e = group.first + k;
                     const std::uint64_t stream =
@@ -428,7 +436,26 @@ namespace bolt {
                                 line.weight = {each, each, each};
                                 line.key = mix64(stream ^ ray);
                                 const Colour before = fate.landed;
+                                const std::size_t first_exit = fate.exits.size();
                                 walk(cell.rays, locator, line, counts.max_events, fate);
+                                {
+                                    // The line's outcome: its heaviest exit.
+                                    int outcome = 0;
+                                    Real heaviest = 0.0;
+                                    for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
+                                        const Real w = largest(fate.exits[x].weight);
+                                        if (outcome == 0 || w > heaviest) {
+                                            heaviest = w;
+                                            outcome = fate.exits[x].field_law
+                                                          ? 2 + fate.exits[x].face
+                                                          : 1;
+                                        }
+                                    }
+                                    table[static_cast<std::size_t>(sub.of(false, e, line.st,
+                                                                          line.direction)) *
+                                              classes +
+                                          outcome] += 1.0;
+                                }
                                 const Colour x = fate.landed - before;
                                 for (int ch = 0; ch < 3; ++ch) {
                                     sxx[ch] += x[ch] * x[ch];
@@ -464,44 +491,71 @@ namespace bolt {
                     total_events += fate.events;
                     total_draws += fate.draws;
                 }
+                Real noise = 0.0;
+                const Real spread = table_effect(table, classes, true, &noise);
+                for (int k = 0; k < K * K; ++k) {
+                    built.in_spread[static_cast<std::size_t>(group.first + k)] = spread;
+                    built.in_spread_noise[static_cast<std::size_t>(group.first + k)] = noise;
+                }
             }
         }
         built.total_rays = total_rays;
         built.total_answers = total_answers;
         built.total_events = total_events;
         built.total_line_draws = total_draws;
-        // The ray share of each out-entry: the beam of the lines of all in-entries that leave
-        // by it after a field-law event.
+        // The beam of each out-entry: the lines of all in-entries that leave by it after a
+        // field-law event.
         {
-            const SubCells sub(cell.geometry, entries);
             std::vector<BeamCount> beam(static_cast<std::size_t>(n_out));
-            for (const std::vector<BuiltExit>& list : exits_of) {
-                for (const BuiltExit& x : list) {
+            built.exit_start.assign(1, 0);
+            for (int e = 0; e < n_in; ++e) {
+                const std::size_t ce = static_cast<std::size_t>(e);
+                for (const BuiltExit& x : exits_of[ce]) {
                     if (x.field_law) {
                         beam[static_cast<std::size_t>(x.out)].add(
                             sub.of(true, x.out, x.st, x.direction),
                             (x.weight.x + x.weight.y + x.weight.z) / 3.0);
                     }
                 }
+                built.exits.insert(built.exits.end(), exits_of[ce].begin(), exits_of[ce].end());
+                built.exit_start.push_back(static_cast<int>(built.exits.size()));
+                std::vector<BuiltExit>().swap(exits_of[ce]);
             }
-            built.ray_share.resize(static_cast<std::size_t>(n_out));
+            built.beam.resize(static_cast<std::size_t>(n_out));
             for (int o = 0; o < n_out; ++o) {
-                built.ray_share[static_cast<std::size_t>(o)] =
-                    ray_share(counts.share, true, &beam[static_cast<std::size_t>(o)]);
+                built.beam[static_cast<std::size_t>(o)] =
+                    beam_stat(beam[static_cast<std::size_t>(o)], sub.measure(true, o));
             }
         }
-        // The two blocks: the ray part of every exit (KEPT, first) and the field part (MIXED).
+        built.part = make_field_part(built, entries, built_shares(built, counts.share, {}));
+        return built;
+    }
+
+    std::vector<Real> built_shares(const BuiltFieldPart& built, ShareSetting setting,
+                                   const std::vector<Real>& receiver) {
+        std::vector<Real> share(built.beam.size());
+        for (std::size_t o = 0; o < share.size(); ++o) {
+            share[o] = ray_share(setting, true, &built.beam[o],
+                                 o < receiver.size() ? receiver[o] : 0.0);
+        }
+        return share;
+    }
+
+    FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,
+                              const std::vector<Real>& share) {
+        const int n_in = entries.in_count(), n_out = entries.out_count();
+        const int n_pieces = static_cast<int>(entries.pieces.size());
         std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
             mixed_rows(static_cast<std::size_t>(n_in));
         std::vector<std::vector<Colour>> kept_vals(static_cast<std::size_t>(n_in)),
             mixed_vals(static_cast<std::size_t>(n_in));
         {
             Column kept(n_out), mixed(n_out);
-            built.exit_start.assign(1, 0);
             for (int e = 0; e < n_in; ++e) {
                 const std::size_t ce = static_cast<std::size_t>(e);
-                for (const BuiltExit& x : exits_of[ce]) {
-                    const Real r = x.field_law ? built.ray_share[static_cast<std::size_t>(x.out)] : 1.0;
+                for (int k = built.exit_start[ce]; k < built.exit_start[ce + 1]; ++k) {
+                    const BuiltExit& x = built.exits[static_cast<std::size_t>(k)];
+                    const Real r = x.field_law ? share[static_cast<std::size_t>(x.out)] : 1.0;
                     if (r > 0.0) {
                         kept.add(x.out, r * x.weight);
                     }
@@ -511,9 +565,6 @@ namespace bolt {
                 }
                 kept.take(kept_rows[ce], kept_vals[ce]);
                 mixed.take(mixed_rows[ce], mixed_vals[ce]);
-                built.exits.insert(built.exits.end(), exits_of[ce].begin(), exits_of[ce].end());
-                built.exit_start.push_back(static_cast<int>(built.exits.size()));
-                std::vector<BuiltExit>().swap(exits_of[ce]);
             }
         }
         std::vector<int> group_of_column(static_cast<std::size_t>(n_in));
@@ -544,9 +595,10 @@ namespace bolt {
                 make_sparse_block(rows, cols, vals, group_of_column, n_pieces);
             return block;
         };
-        built.part.blocks.push_back(block_of(kept_rows, kept_vals, Arrival::KEPT));
-        built.part.blocks.push_back(block_of(mixed_rows, mixed_vals, Arrival::MIXED));
-        return built;
+        FieldPart part;
+        part.blocks.push_back(block_of(kept_rows, kept_vals, Arrival::KEPT));
+        part.blocks.push_back(block_of(mixed_rows, mixed_vals, Arrival::MIXED));
+        return part;
     }
 
     bool FieldKey::operator==(const FieldKey& other) const {
