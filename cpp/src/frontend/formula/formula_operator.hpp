@@ -27,7 +27,7 @@ namespace bolt {
     namespace detail {
 
         // What the callback after the solve needs of the tables: S_x and S_z (without B) over
-        // the arriving states, the patches' areas, and for the lamp's deposit the diagonal of B.
+        // the arriving states, the patches' areas, the albedo B holds (the declared measure's) and the side's own mean albedo (what a deposit is divided by).
         struct ArrivalTables {
             int arriving = 0, leaving = 0, in_count = 0;
             std::vector<int> sx_row, sx_col, sz_row, sz_col;
