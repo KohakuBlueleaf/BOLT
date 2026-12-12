@@ -39,10 +39,13 @@ namespace bolt {
         // The lamp end's light maps, in the order it made them (the k-th map of a cell is its
         // k-th declared pencil's); empty: none, every source is connected to.
         std::vector<ReadLightMap> light_maps;
-        // The field's term of the predicted error (frame/predicted.hpp): the solution of the
-        // same solve with T D-hat as its source, read through the same rows as the picture;
-        // null: not made, the term is not estimated. It must outlive the read.
-        const FieldSolution* predicted = nullptr;
+        // The predicted bias (frame/predicted.hpp), read through the same rows as the picture: `bias`
+        // is e-bar (predicted_bias_view), `share` the curvature s (predicted_share_view),
+        // `no_estimate` by unknown the entries and unknowns with no estimate. Null: not made. They
+        // must outlive the read.
+        const FieldSolution* bias = nullptr;
+        const FieldSolution* share = nullptr;
+        const std::vector<char>* no_estimate = nullptr;
     };
 
 }  // namespace bolt

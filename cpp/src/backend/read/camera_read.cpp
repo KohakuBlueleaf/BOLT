@@ -134,9 +134,10 @@ namespace bolt {
         out.delta.assign(cells, 0.0);
         out.span.assign(cells, 0.0);
         if (reader.has_predicted()) {
-            out.field.assign(cells, 0.0);
+            out.bias.assign(cells, 0.0);
+            out.share.assign(cells, 0.0);
+            out.noest.assign(static_cast<std::size_t>(camera.width * camera.height), 0.0);
         }
-        out.predicted.assign(cells, 0.0);
         out.path.assign(static_cast<std::size_t>(n), 0);
         out.cell.assign(static_cast<std::size_t>(n), -1);
         const int sub = lattice * lattice;
@@ -148,7 +149,8 @@ namespace bolt {
             for (int p = 0; p < n; ++p) {
                 const int i = p % camera.width, j = p / camera.width;
                 std::vector<Colour> by_rep(static_cast<std::size_t>(reps), Colour{});
-                Colour delta{}, span{}, field{};
+                Colour delta{}, span{}, bias{}, share{};
+                long noest = 0;
                 bool random = false;
                 const long lookups = local.lookup_events, fallbacks = local.fallback_events,
                            faces = local.table_reads, walked = local.walked_from_camera;
@@ -169,7 +171,9 @@ namespace bolt {
                         by_rep[0] = by_rep[0] + v0;
                         delta = delta + t0.delta;
                         span = span + t0.span;
-                        field = field + t0.field;
+                        bias = bias + t0.bias;
+                        share = share + t0.share;
+                        noest += t0.noest;
                         random = random || t0.random;
                         for (int r = 1; r < reps; ++r) {
                             if (t0.random) {
@@ -206,10 +210,10 @@ namespace bolt {
                     out.error[k] = se;
                     out.delta[k] = inv * delta[ch];
                     out.span[k] = inv * span[ch];
-                    if (!out.field.empty()) {
-                        out.field[k] = inv * field[ch];
+                    if (!out.bias.empty()) {
+                        out.bias[k] = inv * bias[ch];
+                        out.share[k] = inv * share[ch];
                     }
-                    out.predicted[k] = out.span[k] + (out.field.empty() ? Real(0) : out.field[k]) + 3.0 * se;
                 }
                 std::uint8_t bits = 0;
                 bits |= local.lookup_events > lookups ? LookupPicture::LOOKUP : 0;
@@ -218,6 +222,9 @@ namespace bolt {
                 bits |= local.walked_from_camera > walked ? LookupPicture::WALKED : 0;
                 bits |= random ? LookupPicture::RANDOM : 0;
                 out.path[static_cast<std::size_t>(p)] = bits;
+                if (!out.noest.empty()) {
+                    out.noest[static_cast<std::size_t>(p)] = static_cast<Real>(noest);
+                }
             }
 #pragma omp critical
             {

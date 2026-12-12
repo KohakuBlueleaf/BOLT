@@ -1788,11 +1788,11 @@ The default is the read by look-up (7.1); the earlier read is kept whole as **th
 fallback and the comparison)**, below it. A camera event whose answer has no row (a cell that gives
 rays only) is read by lines, and the output says which cells were read by which path.
 
-**The predicted error, beside every picture.** The error of a picture is the terms of 8.2 seen; the read
-gives, per pixel, the size each is predicted to have (formulation 9.4), and a picture is right when its
-difference from the reference lies inside their sum.
+**The predicted error, beside every picture.** The error of a picture is the terms of 8.2 seen: a fixed bias
+(the field's) plus the random deviation of the lines that are drawn, so a range. The read gives, per pixel, the
+centre (a signed bias) and, with the runs of a configuration, the width; the test is statistical (formulation 9.4).
 
-- **(a) the read's own term**, from the look-up's reconstruction, a FIRST-ORDER ESTIMATE and not a bound. For
+- **(a) the reconstruction's own term** (an image), from the look-up's reconstruction, a FIRST-ORDER ESTIMATE and not a bound. For
   an in-entry `j` of the row (weight `w_j`) the reading line of the entry is reconstructed over the entries
   `s` around it (convex weights `c_s`, 7.1): `delta = sum_j w_j (sum_s c_s v_s - v_j)` (signed, with `v` the
   radiance times the entry's own measure: the reconstructed read less the read of one value an entry) and
@@ -1801,24 +1801,37 @@ difference from the reference lies inside their sum.
   and `span` is the row's total weight times half the range of the values it combines. `span` is the term
   reported (the size of what the one-value read can differ from the continuous field by, at first order);
   it assumes nothing of the sign.
-- **(b) the drawn lines' term**: the standard error of the pixel's mean over `reps` repetitions, each with
+- **The drawn lines' width in one run**: the standard error of the pixel's mean over `reps` repetitions, each with
   other keys, of the parts made by lines with a random number (a connection's lattice, the draws of a chain,
   the reader lines of an event with no row; `read=lines`: the samples' standard error). A pixel none of whose
   parts is drawn has 0.
-- **(c) the field's term carried to the pixels (PRED)**: a stage once after the loop (`predicted_error`,
-  `backend/frame/predicted.hpp`) takes `D-hat_e = measure_e (D_pos(e) + D_dir(e))` (the first-order estimates of 6.2,
-  as the flux an out-entry cannot hold), hands it over (`X D-hat`, laid on the in-entries) and calls the solve's own
-  entry with that right-hand side: `e-bar = (I - T)^-1 T D-hat`, `theta = 1`. The read reads `e-bar` through the same
-  rows and the same reads as the picture (an in-entry's `xu`, an out-entry's `u`; a cell's products are made by its own
-  callbacks from the in-field `X e-bar` plus the laid `X D-hat`). A private unknown has no estimate: its `D-hat` is 0, and
-  the output names the count. D_pos is the LARGEST difference to a neighbour, so `D-hat` over-estimates the mean absolute
-  deviation of a linearly varying light by up to a factor 4.
+- **The fixed bias (formulation 9.4, (CURV), (PRED)), a signed value by pixel.** The error of a picture is a FIXED bias (what
+  the bins cannot hold) plus the RANDOM deviation of the lines that are drawn: a centre and a width. The centre comes from a stage
+  once after the loop (`predicted_error`, `backend/frame/predicted.hpp`): the curvature `s_E = nu(E)/12 x the sum over E's four axes
+  of h_E^2 x the second difference of the solved radiance` (two position axes over the neighbouring pieces of the same part, the
+  assembly's neighbours, the piece's own extent along the axis as `h`; two direction axes over the neighbouring squares of the same
+  piece), on the in-entries from `in_field`, on the out-entries from `u` (for the reads of a cell's out-field), on a cell's private
+  unknowns from its named product `neighbours` (for each private unknown and axis: the lower and the upper neighbour and the
+  spacing; none given: 0 and named); then `e-bar = (I - T)^-1 s` by the solve's own entry called with `s` as its source (on the
+  in-entries through the cells' operators, and on the private unknowns), so that `e-bar` is that solve's `in_field` and the cells'
+  callbacks make their products from `e-bar` alone. An entry that has not both neighbours along an axis gives no term for that axis
+  and is counted; an entry with no axis at all, and a private unknown with no `neighbours`, have NO estimate and the pixels whose rows
+  hold them are marked. By pixel, through the same rows as the picture: `bias = W e-bar / nu` is the centre of a read of one value an
+  entry, `read_share = W s / nu` the read's own share; for a read through the reconstruction the centre is `bias - read_share`, and
+  `read_share` stays beside it as the size of what the reconstruction has to hold. (a), the reconstruction's own first-order
+  difference, stays an image and is no longer part of a range.
+- **The width and the test (9.4, (Z)).** The width is the standard deviation, by pixel, of R runs of one configuration with different
+  `batch=` keys (the lamp's lines, the lattices' shifts, the pixel's samples); the reference has its batches and its standard error.
+  `read_stats` takes the R pictures, the reference and the predicted centre and gives by pixel `z = (m - r - bias) / sqrt(v/R + sigma_r^2)`
+  and `z0` without the bias, and for the configuration the shares of pixels with `|z|` below 1, 2 and 3 beside Student's of R - 1 degrees
+  of freedom (for all pixels, for those marked as having no estimate, and for the others), the slope and the correlation of `m - r`
+  against the bias, and the measured mean squared bias (the mean of `(m - r)^2` less the mean variance of `m - r`) beside the mean of the
+  predicted bias squared. The in-run `error` of one picture (`reps` repetitions) is that run's own width only.
 
-The output names the classes it does NOT estimate: the quadrature of the tables (the builder's and the lamp end's
-lines), a kind's inner projection, the line-carried light that turned after a mirror or a refraction (`map` and `connect`
-take the lamps' direct light; `deposit` has it), and the reference's own noise. With a reference the program
-writes the signed difference, its size over `(a) + (c) + 3` standard errors of the difference ((b) and the
-reference's), and the share of pixels inside.
+The output names the classes it does NOT estimate: a jump of the light inside an entry (a shadow's edge across a piece), an entry
+with no neighbour along an axis, a private unknown with no `neighbours`, the line-carried light that turned after a mirror or a
+refraction (`map` and `connect` take the lamps' direct light; `deposit` has it). With a reference the program writes the signed
+difference.
 
 ### The read by lines (the fallback)
 
@@ -1963,9 +1976,9 @@ read (`backend/read/`) sees a cell only as a unified cell: it never reads a tria
 an albedo, never asks what kind a cell is and never refuses a legal operator. It is given
 the assembly (the global numbering, each cell's entries) and the solve's solution (`u`,
 `xu`, `d_pos`, `d_dir` by entry, the cells' products), after `prepare_operators` has bound
-every cell to the assembly's entries. `xu` holds MIXED light only (6.6: light that has taken a
-field-law line), never light that has stayed a ray; its radiance at an in-entry is its flux
-over the measure.
+every cell to the assembly's entries. `xu` holds the FIELD-carried light only (formulation 9.1: light
+that a cell's answer has written in a row), never light that is still carried by lines; its radiance
+at an in-entry is its flux over the measure.
 
 A pixel is one sample of the following, the mean of its samples (each with its own keyed
 shift of every lattice) and the standard error of that mean.
@@ -1980,8 +1993,8 @@ shift of every lattice) and the standard error of that mean.
   of the straight segment through every cell it crosses (the product of their `transmit`),
   over the density in the source's measure; (iii) each of its `n` ray lines goes on as a
   camera line (the sharp chain: weight by the draw, not connected, a new event of its own
-  later); (iv) its field part: the lattice of `g x g` draws of the field-law line
-  `line(h, n, u)`, `u` shifted by a keyed offset, each a **reader line**: connected where the
+  later); (iv) the part of its response that its answer writes no row for: the lattice of `g x g` draws of
+  the response drawn as one line by the cell's own law, `line(h, n, u)`, `u` shifted by a keyed offset, each a **reader line**: connected where the
   event has a kernel, weight by the draw, standing for `1/g^2` of the event (a draw of weight
   0 is not carried). **The work along one path is bounded by its length.** A lattice is drawn
   only at an event met by a CAMERA line, and a camera line is the camera's own line and the

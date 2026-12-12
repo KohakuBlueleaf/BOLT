@@ -5,7 +5,7 @@
 // A pixel is the mean of its lines. The parts of a line made by lines with a random number (a
 // connection's lattice, the draws of a chain, the reader lines of an event with no row) are
 // repeated `reps` times with other keys, and the standard error of the pixel's mean over those
-// repetitions is the second term of the predicted size.
+// repetitions is a single run's own width (the statistics of 9.4 use batches of runs).
 #pragma once
 
 #include <cstdint>
@@ -23,10 +23,12 @@ namespace bolt {
         // random number), the signed first-order estimate `delta` of what the reconstruction
         // changes in the look-ups (the reconstructed read less the read of one value an entry),
         // `span` the weights times the largest difference of the neighbouring values the
-        // look-ups combine (not negative, a first-order estimate and not a bound), `field` the
-        // field's term (c) (the predicted error of the field read through the same rows; empty
-        // when the read was not given it), and the predicted size span + field + 3 error.
-        std::vector<Real> mean, error, delta, span, field, predicted;
+        // look-ups combine (not negative, a first-order estimate and not a bound); `bias` the
+        // predicted bias of the field (9.4, (PRED)) for a read of one value an entry: e-bar read
+        // through the same rows, signed; `share` the read's own share W s / nu, beside it (the
+        // centre of a reconstructed read is bias - share); both empty when the read was not given
+        // them. `noest` the entries and unknowns of the pixel's rows with no estimate (a count).
+        std::vector<Real> mean, error, delta, span, bias, share, noest;
         // Per pixel, the paths its lines took (a bit each).
         static constexpr std::uint8_t LOOKUP = 1, LINES = 2, FACES = 4, WALKED = 8, RANDOM = 16;
         std::vector<std::uint8_t> path;

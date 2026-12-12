@@ -257,7 +257,7 @@ namespace bolt {
     // largest difference of the neighbouring values the row combines (for the unknowns of a
     // product or a private set: the half range of the values the row combines).
     Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a,
-                                     const FieldSolution& sol) const {
+                                     const FieldSolution& sol, bool one_value) const {
         RowRead out;
         const EntryNumbering& num = in_.scene->numbering;
         const std::size_t c = static_cast<std::size_t>(cell);
@@ -273,7 +273,11 @@ namespace bolt {
                 case SetKind::PRODUCT: {
                     const std::string& name =
                         product_names_[c][static_cast<std::size_t>(u.set.index)];
-                    value = sol.products[c].at(name)[static_cast<std::size_t>(u.index)];
+                    const auto found = sol.products[c].find(name);
+                    if (found == sol.products[c].end()) {
+                        continue;
+                    }
+                    value = found->second[static_cast<std::size_t>(u.index)];
                     if (name == ARRIVAL_FIELD) {
                         const auto twin = sol.products[c].find(ARRIVAL_LINES);
                         if (twin != sol.products[c].end()) {
@@ -284,18 +288,31 @@ namespace bolt {
                     }
                     break;
                 }
-                case SetKind::PRIVATE:
-                    value = sol.u[static_cast<std::size_t>(
-                        num.private_first[c][static_cast<std::size_t>(u.set.index)] + u.index)];
+                case SetKind::PRIVATE: {
+                    const std::size_t g = static_cast<std::size_t>(
+                        num.private_first[c][static_cast<std::size_t>(u.set.index)] + u.index);
+                    value = sol.u[g];
+                    out.noest += in_.no_estimate != nullptr && (*in_.no_estimate)[g] ? 1 : 0;
                     break;
-                case SetKind::OUT:
-                    out.field = out.field +
-                                it.weight * sol.u[static_cast<std::size_t>(
-                                                num.out_global[c][static_cast<std::size_t>(u.index)])];
+                }
+                case SetKind::OUT: {
+                    const std::size_t g = static_cast<std::size_t>(
+                        num.out_global[c][static_cast<std::size_t>(u.index)]);
+                    out.field = out.field + it.weight * sol.u[g];
+                    out.noest += in_.no_estimate != nullptr && (*in_.no_estimate)[g] ? 1 : 0;
                     continue;
+                }
                 case SetKind::IN: {
                     const std::size_t j = static_cast<std::size_t>(u.index);
                     const Colour one = sol.xu[static_cast<std::size_t>(num.in_global[c][j])];
+                    out.noest += in_.no_estimate != nullptr &&
+                                         (*in_.no_estimate)[static_cast<std::size_t>(num.in_global[c][j])]
+                                     ? 1
+                                     : 0;
+                    if (one_value) {
+                        out.field = out.field + it.weight * one;
+                        continue;
+                    }
                     const Real nu = en.in_measure[j];
                     Vec2 st, sq;
                     recon_[c]->reading_line(u.index, a.point, &st, &sq);
@@ -336,15 +353,24 @@ namespace bolt {
     // field's term (c) is the same read of the predicted error.
     Colour Reader::face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
                              LookupTally* tally) const {
-        if (in_.predicted != nullptr && tally != nullptr) {
-            tally->field = tally->field +
-                           face_value(*in_.predicted, cell, face, st, w_out, scale, nullptr);
+        if (in_.bias != nullptr && in_.share != nullptr && tally != nullptr) {
+            tally->bias = tally->bias +
+                          face_value(*in_.bias, cell, face, st, w_out, scale, nullptr, true);
+            tally->share = tally->share +
+                           face_value(*in_.share, cell, face, st, w_out, scale, nullptr, true);
+            const int local = locators_[static_cast<std::size_t>(cell)]->find(face, st, w_out);
+            if (local >= 0 && in_.no_estimate != nullptr &&
+                (*in_.no_estimate)[static_cast<std::size_t>(
+                    in_.scene->numbering.out_global[static_cast<std::size_t>(cell)]
+                                                   [static_cast<std::size_t>(local)])]) {
+                tally->noest += 1;
+            }
         }
         return face_value(*in_.solution, cell, face, st, w_out, scale, tally);
     }
 
     Colour Reader::face_value(const FieldSolution& sol, int cell, int face, Vec2 st, Vec3 w_out,
-                              Colour scale, LookupTally* tally) const {
+                              Colour scale, LookupTally* tally, bool one_value) const {
         const std::size_t c = static_cast<std::size_t>(cell);
         const int local = locators_[c]->find(face, st, w_out);
         if (local < 0) {
@@ -352,6 +378,9 @@ namespace bolt {
         }
         const CellEntries& en = in_.scene->cell_entries[c];
         const Colour one = radiance(sol.u, cell, false, local);
+        if (one_value) {
+            return scale * one;
+        }
         std::vector<Reconstruction::Term> terms;
         recon_[c]->weights(false, en.out_ref[static_cast<std::size_t>(local)].piece, st,
                            recon_[c]->square_point(face, w_out), &terms);
@@ -487,10 +516,11 @@ namespace bolt {
                             bump(st.face_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
                         } else {
                             L = L + p.share * (p.weight * radiance(in_.solution->u, cell, false, local));
-                            if (in_.predicted != nullptr && r.tally != nullptr && !bare) {
-                                r.tally->field =
-                                    r.tally->field +
-                                    p.share * (p.weight * radiance(in_.predicted->u, cell, false, local));
+                            if (in_.bias != nullptr && in_.share != nullptr && r.tally != nullptr && !bare) {
+                                r.tally->bias = r.tally->bias +
+                                                p.share * (p.weight * radiance(in_.bias->u, cell, false, local));
+                                r.tally->share = r.tally->share +
+                                                 p.share * (p.weight * radiance(in_.share->u, cell, false, local));
                             }
                         }
                         st.table_reads += 1;
@@ -549,11 +579,14 @@ namespace bolt {
                                             p.lref)) {
                                 L = L + p.share * (p.weight * radiance(in_.solution->xu, cell, true,
                                                                        local));
-                                if (in_.predicted != nullptr && r.tally != nullptr && !bare) {
-                                    r.tally->field =
-                                        r.tally->field +
-                                        p.share * (p.weight * radiance(in_.predicted->xu, cell,
-                                                                       true, local));
+                                if (in_.bias != nullptr && in_.share != nullptr && r.tally != nullptr && !bare) {
+                                    r.tally->bias = r.tally->bias +
+                                                    p.share * (p.weight * radiance(in_.bias->xu, cell, true, local));
+                                    r.tally->share = r.tally->share +
+                                                     p.share * (p.weight * radiance(in_.share->xu, cell, true, local));
+                                    if (in_.no_estimate != nullptr && (*in_.no_estimate)[g]) {
+                                        r.tally->noest += 1;
+                                    }
                                 }
                                 st.reads += 1;
                                 // The field holds mixed light only: the never-mixed light
@@ -637,9 +670,14 @@ namespace bolt {
             RowRead rr;
             if (lookup_event) {
                 rr = read_row(lookup_row, cell, a, *in_.solution);
-                if (in_.predicted != nullptr && r.tally != nullptr) {
-                    r.tally->field = r.tally->field +
-                                     p.share * read_row(lookup_row, cell, a, *in_.predicted).field;
+                if (r.tally != nullptr) {
+                    r.tally->noest += rr.noest;
+                    if (in_.bias != nullptr && in_.share != nullptr) {
+                        r.tally->bias = r.tally->bias +
+                                        p.share * read_row(lookup_row, cell, a, *in_.bias, true).field;
+                        r.tally->share = r.tally->share +
+                                         p.share * read_row(lookup_row, cell, a, *in_.share, true).field;
+                    }
                 }
             } else if (r.lookup && camera_event) {
                 st.fallback_events += 1;
@@ -929,7 +967,9 @@ namespace bolt {
         out.error.assign(static_cast<std::size_t>(3 * n), 0.0);
         out.sumsq.assign(static_cast<std::size_t>(3 * n), 0.0);
         if (reader.has_predicted()) {
-            out.field.assign(static_cast<std::size_t>(3 * n), 0.0);
+            out.bias.assign(static_cast<std::size_t>(3 * n), 0.0);
+            out.share.assign(static_cast<std::size_t>(3 * n), 0.0);
+            out.noest.assign(static_cast<std::size_t>(n), 0.0);
         }
 #pragma omp parallel
         {
@@ -944,6 +984,9 @@ namespace bolt {
                     sum = sum + c;
                     sq = sq + c * c;
                 }
+                if (!out.noest.empty()) {
+                    out.noest[static_cast<std::size_t>(p)] = static_cast<Real>(tally.noest);
+                }
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;
                     const Real var =
@@ -952,8 +995,9 @@ namespace bolt {
                                     : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
                     out.sumsq[static_cast<std::size_t>(3 * p + ch)] = sq[ch];
-                    if (!out.field.empty()) {
-                        out.field[static_cast<std::size_t>(3 * p + ch)] = tally.field[ch] / samples;
+                    if (!out.bias.empty()) {
+                        out.bias[static_cast<std::size_t>(3 * p + ch)] = tally.bias[ch] / samples;
+                        out.share[static_cast<std::size_t>(3 * p + ch)] = tally.share[ch] / samples;
                     }
                     out.error[static_cast<std::size_t>(3 * p + ch)] =
                         std::sqrt(var / samples);

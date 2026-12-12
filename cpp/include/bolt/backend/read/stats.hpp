@@ -109,9 +109,11 @@ namespace bolt {
     // estimates.
     struct LookupTally {
         Colour delta{}, span{};
-        // The field's term (c): the predicted error e-bar read through the same rows (not
-        // negative: e-bar is a solve of a not negative source).
-        Colour field{};
+        // The predicted bias of the field (9.4, (PRED)) for a read of one value an entry: e-bar read
+        // through the same rows; `share` the read's own share W s / nu; and the number of entries
+        // and unknowns of the rows that have no estimate.
+        Colour bias{}, share{};
+        long noest = 0;
         bool random = false;
     };
 

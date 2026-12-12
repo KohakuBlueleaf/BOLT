@@ -22,7 +22,7 @@
 //   batch=B          read=lines: the run's keyed shifts are batch B's; the picture is written
 //                    with its sample count and per-pixel sums of squares (read_combine averages
 //                    the batches into one reference with its standard error by pixel)
-//   pred=1|0         the field's term (c) of the predicted error: a second solve once after the
+//   pred=1|0         the predicted bias of the field ((CURV), (PRED)): a second solve once after the
 //                    loop (default 1; not made when nothing is solved)
 //   ref=BASE         a reference picture BASE.npy and BASE_error.npy of the same size
 //   field_sources=1  a source that has both forms is laid in its field form (no lamp line is
@@ -80,30 +80,6 @@ namespace {
         return is_kit ? kit_scene_by_name(name, width, height) : scene_by_name(name, width, height);
     }
 
-    Real mean3(const std::vector<Real>& v, std::size_t pixel) {
-        return (v[3 * pixel] + v[3 * pixel + 1] + v[3 * pixel + 2]) / 3.0;
-    }
-
-    // An 8-bit picture of one value a pixel: blue (negative) white (zero) red (positive) over
-    // [-range, range], or black to white over [0, range].
-    void write_ppm(const std::string& path, int width, int height, const std::vector<Real>& v,
-                   Real range, bool signed_scale) {
-        std::ofstream out(path, std::ios::binary);
-        out << "P6\n" << width << " " << height << "\n255\n";
-        for (const Real x : v) {
-            const Real t = std::clamp<Real>(x / range, signed_scale ? -1.0 : 0.0, 1.0);
-            unsigned char px[3];
-            if (signed_scale) {
-                const Real a = std::fabs(t);
-                px[0] = static_cast<unsigned char>(255.0 * (t > 0 ? 1.0 : 1.0 - a));
-                px[1] = static_cast<unsigned char>(255.0 * (1.0 - a));
-                px[2] = static_cast<unsigned char>(255.0 * (t > 0 ? 1.0 - a : 1.0));
-            } else {
-                px[0] = px[1] = px[2] = static_cast<unsigned char>(255.0 * t);
-            }
-            out.write(reinterpret_cast<const char*>(px), 3);
-        }
-    }
 
 }  // namespace
 
@@ -298,26 +274,23 @@ int main(int argc, char** argv) {
     const PredictedError* predicted_error = solved && frame->products.has(product::PREDICTED_ERROR)
                                                 ? &frame->products.get<PredictedError>(product::PREDICTED_ERROR)
                                                 : nullptr;
+    FieldSolution bias_view, share_view;
     if (predicted_error != nullptr) {
-        inputs.predicted = &predicted_error->solution;
-        std::printf("predicted error (the field's term): D-hat on %ld out-entries (%ld held as not readable by "
-                    "the differences), summing to %.4e (by position %.4e, by direction %.4e); e-bar (the same solve, %d rounds) sums to %.4e; "
-                    "%ld out-entries jump (D_pos at least half their radiance: an edge, a shadow, a corner) and hold %.3f of D-hat; NOT estimated (0): %ld private unknowns of the cells' own\n",
-                    predicted_error->estimated, predicted_error->unreadable, predicted_error->d_hat_sum, predicted_error->d_pos_sum, predicted_error->d_dir_sum,
-                    predicted_error->solution.rounds, predicted_error->e_bar_sum,
-                    predicted_error->jump_entries, static_cast<double>(predicted_error->jump_share),
-                    predicted_error->private_unknowns);
-        std::vector<std::pair<Real, std::size_t>> by_cell;
-        for (std::size_t c = 0; c < predicted_error->d_hat_by_cell.size(); ++c) {
-            by_cell.push_back({predicted_error->d_hat_by_cell[c], c});
-        }
-        std::sort(by_cell.rbegin(), by_cell.rend());
-        std::printf("  D-hat by cell (share of its sum):");
-        for (std::size_t k = 0; k < std::min<std::size_t>(by_cell.size(), 5); ++k) {
-            std::printf(" cell %zu %.3f;", by_cell[k].second,
-                        static_cast<double>(by_cell[k].first / std::max<Real>(predicted_error->d_hat_sum, 1e-300)));
-        }
-        std::printf("\n");
+        bias_view = predicted_bias_view(*predicted_error);
+        share_view = predicted_share_view(*predicted_error);
+        inputs.bias = &bias_view;
+        inputs.share = &share_view;
+        inputs.no_estimate = &predicted_error->no_estimate;
+        std::printf("predicted bias (9.4, (CURV), (PRED)): curvature s on %ld in-entries (%ld with some axis that "
+                    "has not both neighbours: counted, no term for that axis; %ld with NO axis estimated) and %ld "
+                    "out-entries (%ld; %ld); "
+                    "%ld private unknowns, %ld with NO estimate (0; the cell gives no `neighbours`); sum |s| %.4e (in-entries: by position %.4e, by direction %.4e); "
+                    "e-bar = (I-T)^-1 s by the solve's own entry (%d rounds) sums to %.4e\n",
+                    predicted_error->in_entries, predicted_error->in_partial, predicted_error->in_missing,
+                    predicted_error->out_entries, predicted_error->out_partial, predicted_error->out_missing, predicted_error->private_unknowns,
+                    predicted_error->private_missing, predicted_error->s_sum, predicted_error->s_position_sum,
+                    predicted_error->s_direction_sum,
+                    predicted_error->solution.rounds, predicted_error->e_bar_sum);
     }
     ReadOptions options;
     options.e = e;
@@ -340,24 +313,22 @@ int main(int argc, char** argv) {
         return c < region_count ? scene->regions[c].name : std::string("empty space");
     };
 
-    // The terms of the predicted error and the classes the read does not estimate (named,
-    // whatever the picture).
-    std::printf("predicted error, per pixel, beside the picture, three terms and their sum (a)+(c)+3(b): "
-                "(a) the read's own term, a first-order ESTIMATE and not a bound: for the row a pixel "
-                "reads, `span` is the row's weights times the largest difference between the neighbouring "
-                "values the row combines (the reconstruction's entries; for a product's or a private "
-                "unknown's row the half range of the values it combines), `delta` the row's weights times "
-                "the reconstructed read less the read of one value an entry (signed); (b) the drawn lines' "
-                "term, the standard error of the pixel's mean over %d repetitions of the parts made by "
-                "lines with a random number (connections' lattices, chains' draws, reader lines); (c) the "
-                "field's term carried to the pixels, (PRED): e-bar = (I - T)^-1 T D-hat, D-hat the "
-                "differences an entry cannot hold, read through the same rows. NOT estimated: the quadrature "
-                "of the tables (the builder's and the lamp end's lines), the inner projection of a kind "
-                "(its patches), the line-carried light that turned after a mirror or a refraction "
-                "(arrival=map and connect take the direct light of the lamps only), D-hat of a private "
-                "unknown, and the reference's own noise.\n", reps);
+    // What is predicted and what is not (named, whatever the picture).
+    std::printf("predicted error, per pixel, beside the picture: the error is a FIXED bias (the field's: what the "
+                "bins cannot hold) plus the RANDOM deviation of the lines that are drawn, a centre and a width. "
+                "`bias` (signed) is the centre for a read of one value an entry: e-bar = (I-T)^-1 s read through "
+                "the same rows as the picture, s the curvature of the solved radiance (nu/12 x h^2 x the second "
+                "difference over neighbouring pieces and squares); `share` is the read's own share W s / nu (for a "
+                "reconstructed read the centre is bias - share); `noest` counts the entries and unknowns of the "
+                "pixel's rows with no estimate. (a) `span`/`delta` stay as images: the reconstruction's "
+                "first-order difference (an estimate, not a bound). The width is NOT in this run: it is the "
+                "standard deviation of R runs with `batch=` (read_stats), and the test is (Z). In-run `error` is "
+                "the standard error over %d repetitions of the parts made by lines. NOT estimated: a jump of the "
+                "light inside an entry (a shadow's edge across a piece), an entry with no neighbour along an axis, "
+                "a private unknown with no `neighbours`, the line-carried light that turned after a mirror or a "
+                "refraction (arrival=map and connect take the lamps' direct light only).\n", reps);
 
-    std::vector<Real> mean, error, predicted, span, delta, field, sumsq;
+    std::vector<Real> mean, error, span, delta, bias, read_share, noest, sumsq;
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
     t0 = Clock::now();
@@ -368,10 +339,11 @@ int main(int argc, char** argv) {
                                           cammap == "lines" ? PencilMode::LINES : PencilMode::RASTER);
         mean = pic.mean;
         error = pic.error;
-        predicted = pic.predicted;
         span = pic.span;
         delta = pic.delta;
-        field = pic.field;
+        bias = pic.bias;
+        read_share = pic.share;
+        noest = pic.noest;
         path = pic.path;
         first_cell = pic.cell;
         stats = pic.stats;
@@ -405,11 +377,9 @@ int main(int argc, char** argv) {
         sumsq = pic.sumsq;
         span.assign(mean.size(), 0.0);
         delta.assign(mean.size(), 0.0);
-        field = pic.field;
-        predicted.assign(mean.size(), 0.0);
-        for (std::size_t k = 0; k < mean.size(); ++k) {
-            predicted[k] = 3.0 * error[k] + (field.empty() ? Real(0) : field[k]);
-        }
+        bias = pic.bias;
+        read_share = pic.share;
+        noest = pic.noest;
         stats = pic.stats;
         lines = static_cast<long>(width) * height * samples;
     }
@@ -451,18 +421,26 @@ int main(int argc, char** argv) {
         }
     }
 
-    // The files.
+    // The files. `_bias` is the centre for a read of one value an entry; `_centre` the centre of
+    // this run's read (bias, less the share where the read is reconstructed).
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
+    const std::vector<std::size_t> shape2{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
     write_picture(base, width, height, mean);
     write_npy(base + "_error.npy", error, shape);
-    if (field.empty()) {
-        field.assign(mean.size(), 0.0);
-    }
-    write_picture(base + "_predicted", width, height, predicted);
     write_picture(base + "_a", width, height, span);
-    write_picture(base + "_b", width, height, error);
-    write_picture(base + "_c", width, height, field);
     write_npy(base + "_delta.npy", delta, shape);
+    std::vector<Real> centre;
+    if (!bias.empty()) {
+        centre = bias;
+        const bool reconstructed = lookup && recon;
+        for (std::size_t k = 0; k < centre.size(); ++k) {
+            centre[k] = bias[k] - (reconstructed ? read_share[k] : Real(0.0));
+        }
+        write_npy(base + "_bias.npy", bias, shape);
+        write_npy(base + "_share.npy", read_share, shape);
+        write_npy(base + "_centre.npy", centre, shape);
+        write_npy(base + "_noest.npy", noest, shape2);
+    }
     if (!sumsq.empty()) {
         write_npy(base + "_sumsq.npy", sumsq, shape);
         std::ofstream(base + "_samples.txt") << samples << "\n";
@@ -472,24 +450,35 @@ int main(int argc, char** argv) {
         for (std::size_t p = 0; p < bits.size(); ++p) {
             bits[p] = path[p];
         }
-        write_npy(base + "_path.npy", bits, {static_cast<std::size_t>(height), static_cast<std::size_t>(width)});
+        write_npy(base + "_path.npy", bits, shape2);
     }
     const auto average = [&](const std::vector<Real>& v) {
         Real t = 0.0;
         for (const Real x : v) {
             t += x;
         }
-        return t / static_cast<Real>(v.size());
+        return v.empty() ? Real(0.0) : t / static_cast<Real>(v.size());
     };
-    const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error),
-               mean_c = average(field);
-    std::printf("picture: mean pixel %.6f -> %s.npy; predicted terms (means over the picture): (a) %.3e "
-                "(signed delta %+.3e), (b) %.3e, (c) %.3e\n",
-                mean_all, base.c_str(), mean_a, average(delta), mean_b, mean_c);
+    const auto average_abs = [&](const std::vector<Real>& v) {
+        Real t = 0.0;
+        for (const Real x : v) {
+            t += std::fabs(x);
+        }
+        return v.empty() ? Real(0.0) : t / static_cast<Real>(v.size());
+    };
+    long noest_pixels = 0;
+    for (const Real x : noest) {
+        noest_pixels += x > 0.0 ? 1 : 0;
+    }
+    const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
+    std::printf("picture: mean pixel %.6f -> %s.npy; (a) the reconstruction's difference: mean span %.3e (signed "
+                "delta %+.3e); in-run width (b) %.3e; predicted bias: mean |centre| %.3e, mean |share| %.3e; "
+                "pixels whose rows hold an entry with no estimate: %ld of %ld\n",
+                mean_all, base.c_str(), mean_a, average(delta), mean_b, average_abs(centre), average_abs(read_share),
+                noest_pixels, pixels);
 
-    // Against a reference: the signed difference, and its size over the predicted bound
-    // (a) + (c) + 3 sqrt((b)^2 + the reference's own standard error^2).
-    Real mean_abs = -1.0, inside_share = -1.0;
+    // Against a reference (one run: the statistics of 9.4 need R runs, read_stats).
+    Real mean_abs = -1.0, mean_diff = 0.0, mean_resid = 0.0;
     if (keys.count("ref")) {
         const std::vector<Real> ref = read_npy_f8(keys["ref"] + ".npy");
         const std::vector<Real> ref_error = read_npy_f8(keys["ref"] + "_error.npy");
@@ -498,76 +487,37 @@ int main(int argc, char** argv) {
                          keys["ref"].c_str(), ref.size(), mean.size());
             return 2;
         }
-        std::vector<Real> diff(mean.size()), z(static_cast<std::size_t>(pixels)),
-            dpix(static_cast<std::size_t>(pixels)), bound(static_cast<std::size_t>(pixels));
-        long inside = 0, outside_a = 0, outside_b = 0, outside_c = 0;
-        Real ref_mean = 0.0, abs_sum = 0.0;
-        for (std::size_t p = 0; p < static_cast<std::size_t>(pixels); ++p) {
-            const Real d = mean3(mean, p) - mean3(ref, p);
-            const Real a_p = mean3(span, p), c_p = mean3(field, p);
-            const Real se = std::sqrt(std::pow(mean3(error, p), 2) + std::pow(mean3(ref_error, p), 2));
-            bound[p] = a_p + c_p + 3.0 * se;
-            for (int ch = 0; ch < 3; ++ch) {
-                diff[3 * p + ch] = mean[3 * p + ch] - ref[3 * p + ch];
-                abs_sum += std::fabs(diff[3 * p + ch]);
-            }
-            dpix[p] = d;
-            z[p] = bound[p] > 0.0 ? d / bound[p] : (d == 0.0 ? Real(0.0) : Real(INFINITY));
-            ref_mean += mean3(ref, p);
-            inside += std::fabs(z[p]) <= 1.0 ? 1 : 0;
-            if (std::fabs(z[p]) > 1.0) {
-                const Real big = std::max(std::max(a_p, c_p), static_cast<Real>(3.0) * se);
-                (big == a_p ? outside_a : big == c_p ? outside_c : outside_b) += 1;
-            }
+        std::vector<Real> diff(mean.size());
+        Real abs_sum = 0.0, sum = 0.0, resid = 0.0;
+        for (std::size_t k = 0; k < mean.size(); ++k) {
+            diff[k] = mean[k] - ref[k];
+            abs_sum += std::fabs(diff[k]);
+            sum += diff[k];
+            resid += diff[k] - (centre.empty() ? Real(0.0) : centre[k]);
         }
-        ref_mean /= static_cast<Real>(pixels);
-        mean_abs = abs_sum / static_cast<Real>(3 * pixels);
-        inside_share = static_cast<Real>(inside) / static_cast<Real>(pixels);
+        mean_abs = abs_sum / static_cast<Real>(mean.size());
+        mean_diff = sum / static_cast<Real>(mean.size());
+        mean_resid = resid / static_cast<Real>(mean.size());
         write_npy(base + "_diff.npy", diff, shape);
-        write_npy(base + "_bound.npy", bound, {static_cast<std::size_t>(height), static_cast<std::size_t>(width)});
-        write_npy(base + "_ratio.npy", z, {static_cast<std::size_t>(height), static_cast<std::size_t>(width)});
-        write_ppm(base + "_diff.ppm", width, height, dpix, 0.25 * ref_mean, true);
-        write_ppm(base + "_ratio.ppm", width, height, z, 3.0, true);
         const PictureComparison c = compare_pictures({width, height, mean, error},
                                                      {width, height, ref, ref_error}, 8);
         std::printf("against the reference %s: mean deviation %+.3e (%+.2f se; %+.3f %% of the mean %.5f), "
-                    "mean |difference| %.3e; pixels with |difference| <= (a) + (c) + 3 se of the "
-                    "difference: %ld of %ld (%.1f %%); of the %ld outside, the largest term is (a) in "
-                    "%ld, (b) with the reference's noise in %ld, (c) in %ld; blocks of 8 x 8 beyond 3 se: "
+                    "mean |difference| %.3e, mean (difference - centre) %+.3e; blocks of 8 x 8 beyond 3 se: "
                     "%d of %d\n",
-                    keys["ref"].c_str(), c.deviation, c.z, 100.0 * c.relative, c.truth_mean, mean_abs, inside,
-                    pixels, 100.0 * inside_share, pixels - inside, outside_a, outside_b, outside_c,
-                    c.beyond3, c.blocks);
-        // The pixels far outside the prediction, with their term and cell.
-        std::vector<std::size_t> order(static_cast<std::size_t>(pixels));
-        for (std::size_t p = 0; p < order.size(); ++p) {
-            order[p] = p;
-        }
-        std::sort(order.begin(), order.end(),
-                  [&](std::size_t a, std::size_t b) { return std::fabs(z[a]) > std::fabs(z[b]); });
-        for (std::size_t k = 0; k < std::min<std::size_t>(order.size(), 8); ++k) {
-            const std::size_t p = order[k];
-            if (!(std::fabs(z[p]) > 3.0)) {
-                break;
-            }
-            const int cell = lookup && first_cell[p] >= 0 ? first_cell[p] : -1;
-            std::printf("  outside: pixel (%zu, %zu) difference %+.3e = %+.1f x the bound (a) %.2e, (b) %.2e, "
-                        "(c) %.2e, reference noise %.2e), first meets cell %d (%s), path bits %d\n",
-                        p % static_cast<std::size_t>(width), p / static_cast<std::size_t>(width), dpix[p],
-                        z[p], mean3(span, p), mean3(error, p), mean3(field, p), mean3(ref_error, p), cell,
-                        cell >= 0 ? cell_name(static_cast<std::size_t>(cell)).c_str() : "-",
-                        lookup ? path[p] : 0);
-        }
+                    keys["ref"].c_str(), c.deviation, c.z, 100.0 * c.relative, c.truth_mean, mean_abs,
+                    mean_resid, c.beyond3, c.blocks);
     }
     // The one line of the run.
     std::printf("SUMMARY scene=%s read=%s arrival=%s recon=%d size=%dx%d lat=%d reps=%d n=%d K=%d lp=%d ld=%d "
                 "lamp=%ld lampd=%d share=%s batch=%ld frame_s=%.1f read_s=%.1f lines=%ld row_entries=%ld "
-                "mean=%.5f a=%.3e b=%.3e c=%.3e",
+                "mean=%.5f span=%.3e width=%.3e abs_centre=%.3e abs_share=%.3e noest_pixels=%ld",
                 name.c_str(), read.c_str(), lookup ? arrival.c_str() : "-", recon ? 1 : 0, width, height, lat,
                 reps, n, K, lp, ld, lamp_lines, lamp_d, share_name.c_str(), batch, frame_seconds, read_seconds,
-                lines, stats.row_entries, mean_all, mean_a, mean_b, mean_c);
-    if (inside_share >= 0.0) {
-        std::printf(" ref=%s mean_abs_diff=%.3e inside=%.4f", keys["ref"].c_str(), mean_abs, inside_share);
+                lines, stats.row_entries, mean_all, mean_a, mean_b, average_abs(centre), average_abs(read_share),
+                noest_pixels);
+    if (mean_abs >= 0.0) {
+        std::printf(" ref=%s mean_abs_diff=%.3e mean_diff=%+.3e mean_diff_less_centre=%+.3e", keys["ref"].c_str(),
+                    mean_abs, mean_diff, mean_resid);
     }
     std::printf("\n");
     if (solved && key("cost", 0) != 0) {
