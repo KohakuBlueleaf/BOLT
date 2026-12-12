@@ -29,6 +29,8 @@ A scene comes with its regions: cutting a found scene into cells is not part of 
 
 ## The toy scenes
 
+(`cpp/src/scene/toy/`: the scenes by family, `toy_expected.cpp` the closed forms, `toy_measured.cpp` the measure, `toy_registry.cpp` the names.)
+
 `cpp/include/bolt/scene/toy_scenes.hpp`: hand-made scenes of a few surfaces whose right answer is known in
 closed form. Each is run like any other scene (by `read_scene` and `read_bench`; no check program) and
 carries its closed form: the expected values are written where the scene is made and printed by the bench
@@ -46,6 +48,16 @@ carries its closed form: the expected values are written where the scene is made
 | `toy_occluders_none`, `_slits`, `_overlap`, `_small_lamp` | the lit part of an area lamp seen through plates | the irradiance fraction: the lamp's area weighted by `h^2 / (h^2 + d^2)^2` over the lit part, over the same over the whole lamp (midpoint quadrature) |
 | `toy_fog_slab`, `toy_fog_sheet` | a medium that only absorbs between a camera and an emitting wall, with a closed glass slab or a thin glass sheet in the path | straight transmission `exp(-sigma (D - L))` with the slab, `exp(-sigma D)` with the sheet |
 | `toy_black_channel` | no channel is read as known where an albedo is zero | the wall's radiance is exactly `(0, 0.6, 0.6)`, the patch's exactly `0.5` in each channel |
+
+## How two regions share a face
+
+A face that two regions share is one number, written by one expression on both sides (the rule at the head of
+`cpp/src/scene/kit/kit.hpp`). A region's bound is the number a scene wrote (the `lo` and `hi` of a solid or a slab,
+the `c - r` and `c + r` of a ball), not a corner read back from a mesh; an object's margin is added to it once;
+where two regions are meant to touch, the scene writes the shared coordinate once, as a variable, and gives it to
+both. The scenes of `scenes.hpp` write each region by `box_region(lo, hi)` and share their coordinates by the same
+numbers; the kit's rows of balls, the shelves of the reading room, the armchair and its side table, and the fog's
+plane in `point_fog` use the edge variables of the kit.
 
 ## glTF
 
