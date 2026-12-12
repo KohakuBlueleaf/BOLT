@@ -2912,7 +2912,7 @@ read by the reader (1.2), so that what the reader fills is what the scene holds:
 of alphaMode MASK in front of a ball, its texture an ellipse with a vein and alpha 0 outside),
 opacity_pane (a BLEND pane, alpha 0.4, in front of the trio), coat_ball (a red base under a
 coat of factor 1, a blue base under a coat whose factor is a checker texture), normal_plate (a
-plate with a normal map of tiles and a TANGENT attribute, and a second without tangents). The goal's four complex scenes (`scene/kit/kit_reading_room.cpp`, `kit_arcade.cpp`, `kit_workshop.cpp`, `kit_props.cpp`: the shapes are this
+plate with a normal map of tiles and a TANGENT attribute, and a second without tangents). The goal's four complex scenes (`scene/kit/complex/kit_reading_room.cpp`, `kit_arcade.cpp`, `kit_workshop.cpp`, `scene/kit/kit_props.cpp`: the shapes are this
 repository's own, written from the sizes and profiles of the kit's descriptions, the textures its
 own patterns with the kit's colours and scales; a textured material's picture is divided by its
 largest value a channel and the base colour factor is that value, so that the albedo bound is the

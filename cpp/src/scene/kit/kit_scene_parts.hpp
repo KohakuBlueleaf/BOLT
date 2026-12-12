@@ -13,7 +13,7 @@
 #include "bolt/scene/gltf.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "kit.hpp"
-#include "kit_complex.hpp"
+#include "complex/kit_complex.hpp"
 #include "kit_gltf.hpp"
 
 namespace bolt {

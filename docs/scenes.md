@@ -14,7 +14,7 @@ code's own comments):
   family a file, found by name in `scene_registry.cpp`): `room`, `box`,
   `sphere`, the lamp, mirror, glass and rough-surface scenes, `grid_K`, `furnace`;
 - the scene kit (`cpp/src/scene/kit/`: `kit_material_scenes.cpp`, `kit_cell_scenes.cpp`, `kit_glass_contact_scenes.cpp`,
-  `kit_lamp_scenes.cpp`, `kit_blog_scenes.cpp`, `kit_reading_room.cpp`, `kit_arcade.cpp`, `kit_workshop.cpp`; the names are
+  `kit_lamp_scenes.cpp`, `kit_blog_scenes.cpp`, and in `complex/` `kit_reading_room.cpp`, `kit_arcade.cpp`, `kit_workshop.cpp`; the names are
   in `kit_names.cpp`): the stage with its diffuse trio, the
   materials, the cell scenes, the touching contents, the lamps without geometry, and `reading_room`, `arcade`,
   `workshop`;
