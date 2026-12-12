@@ -38,6 +38,10 @@ namespace bolt {
     // pixels whose line lands within a small window of the point (at least the pixel's own footprint), and a flux,
     // a centroid and a mean squared distance on a lit face are sums over the pixels that see the face, each pixel's
     // irradiance pi L / rho times the area of the face it covers. An unknown name throws std::invalid_argument.
-    std::vector<Real> toy_measured(const std::string& name, const Camera& camera, const std::vector<Real>& rgb);
+    std::vector<Real> toy_measured(const std::string& name, const Camera& camera, const std::vector<Real>& rgb,
+                                   std::vector<std::string>* notes = nullptr);
+    // (`notes`, when given, is filled one string a line: empty, or why the line is n/a. A pixel counts only where
+    // its whole footprint lies on the face the line is measured on, and a pixel wider than the window is no measure
+    // of the point: a window that no pixel can fill is n/a with the footprint and the window in the note.)
 
 }  // namespace bolt

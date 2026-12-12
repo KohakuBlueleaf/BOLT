@@ -77,15 +77,16 @@ namespace bolt::setup {
             return;
         }
         const std::vector<ToyExpected> expected = toy_expected(name);
-        const std::vector<Real> measured = toy_measured(name, camera, rgb);
+        std::vector<std::string> notes;
+        const std::vector<Real> measured = toy_measured(name, camera, rgb, &notes);
         double worst = -1.0;
         std::string worst_at = "(none measured)";
         double lower = 0.0;
         for (std::size_t k = 0; k < expected.size(); ++k) {
             const double e = static_cast<double>(expected[k].value), m = static_cast<double>(measured[k]);
             if (!std::isfinite(m)) {
-                std::printf("  measured %s = n/a (the picture does not give it)  expected %.6g\n",
-                            expected[k].label.c_str(), e);
+                std::printf("  measured %s = n/a (%s)  expected %.6g\n", expected[k].label.c_str(),
+                            notes[k].empty() ? "the picture does not give it" : notes[k].c_str(), e);
                 continue;
             }
             double diff = e != 0.0 ? (m - e) / std::fabs(e) : m - e;

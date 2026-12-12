@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <string>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -201,7 +203,9 @@ namespace bolt {
                    k.diffuse({CORNER_B[0], CORNER_B[1], CORNER_B[2]}));
             k.slab("layer", {-20.0, 0.0, -2.3}, {20.0, CORNER_H, -2.2}, lambert(k, {0.1, 0.1, 0.8}, {0.0, 0.0, 0.4}));
             k.scene.directionals.push_back({{0.0, 0.0, -1.0}, {CORNER_E, CORNER_E, CORNER_E}, 0.0});
-            k.camera({0.0, 1.5, 3.0}, {0.0, 0.3, -2.0}, 45.0, w, h);
+            // From above and in front, looking steeply down at the corner so that a pixel's footprint on the floor
+            // is a centimetre (the floor's z from -1.95 to 0 is in view, the wall above it).
+            k.camera({0.0, 5.0, 1.5}, {0.0, 0.0, -1.0}, 40.0, w, h);
             return k.scene;
         }
 
@@ -534,6 +538,10 @@ namespace bolt {
             const std::vector<Real>& rgb;
             int axis;
             Real value;
+            // The face the plane's measure is of: its extent in the plane's two other axes (u the axis (axis + 1)
+            // % 3, v the axis (axis + 2) % 3). A pixel counts only where its whole footprint lies INSIDE it: a
+            // pixel whose line meets the plane outside the face (or only partly inside) sees something else.
+            Real lo_u, hi_u, lo_v, hi_v;
 
             // The point where the line of the image point (fi, fj) meets the plane; false when it does not
             // (parallel, or behind the eye).
@@ -552,23 +560,33 @@ namespace bolt {
             }
 
             // What a pixel covers on the plane: its centre, the area (the parallelogram of the corners (i, j),
-            // (i + 1, j), (i, j + 1)) and the extent along each axis; false when any of them misses the plane.
+            // (i + 1, j), (i, j + 1)) and the bounding box of its four corners in (u, v); false when a corner or
+            // the centre misses the plane or lies outside the face.
             struct Cover {
                 Vec3 centre;
                 Real area = 0.0;
-                Vec3 extent;
+                Real u_lo = 0.0, u_hi = 0.0, v_lo = 0.0, v_hi = 0.0;
             };
             bool cover(int i, int j, Cover* out) const {
-                Vec3 c, p00, p10, p01;
-                if (!meet(i + 0.5, j + 0.5, &c) || !meet(i, j, &p00) || !meet(i + 1.0, j, &p10) ||
-                    !meet(i, j + 1.0, &p01)) {
+                const int au = (axis + 1) % 3, av = (axis + 2) % 3;
+                Vec3 c, p[4];
+                if (!meet(i + 0.5, j + 0.5, &c) || !meet(i, j, &p[0]) || !meet(i + 1.0, j, &p[1]) ||
+                    !meet(i + 1.0, j + 1.0, &p[2]) || !meet(i, j + 1.0, &p[3])) {
                     return false;
                 }
-                const Vec3 a = p10 - p00, b = p01 - p00;
+                out->u_lo = out->v_lo = std::numeric_limits<Real>::max();
+                out->u_hi = out->v_hi = std::numeric_limits<Real>::lowest();
+                for (const Vec3& q : p) {
+                    out->u_lo = std::min(out->u_lo, q[au]);
+                    out->u_hi = std::max(out->u_hi, q[au]);
+                    out->v_lo = std::min(out->v_lo, q[av]);
+                    out->v_hi = std::max(out->v_hi, q[av]);
+                }
+                if (out->u_lo < lo_u || out->u_hi > hi_u || out->v_lo < lo_v || out->v_hi > hi_v) {
+                    return false;
+                }
                 out->centre = c;
-                out->area = length(cross(a, b));
-                out->extent = {std::fabs(a.x) + std::fabs(b.x), std::fabs(a.y) + std::fabs(b.y),
-                               std::fabs(a.z) + std::fabs(b.z)};
+                out->area = length(cross(p[1] - p[0], p[3] - p[0]));
                 return true;
             }
 
@@ -578,35 +596,65 @@ namespace bolt {
                 return c >= 0 ? rgb[k + static_cast<std::size_t>(c)] : (rgb[k] + rgb[k + 1] + rgb[k + 2]) / 3.0;
             }
 
-            // The mean of the pixels whose centre lands within (wu, wv) of (u0, v0) in the plane's two other axes
-            // (u the axis (axis + 1) % 3, v the axis (axis + 2) % 3), the window at least half the pixel's own
-            // footprint wide; NaN when no pixel lands there.
-            Real window(Real u0, Real v0, Real wu, Real wv, int c) const {
-                const int au = (axis + 1) % 3, av = (axis + 2) % 3;
-                double sum = 0.0;
-                long n = 0;
+            // The measure at the point (u0, v0) of the face over the window of half widths (wu, wv): the mean of
+            // the pixels on the face, each weighted by the share of its footprint (the bounding box of its four
+            // corners) that lies inside the window. A pixel whose footprint is wider than the window (in u or in
+            // v) is not a measure of the point and is left out; when no pixel is left the value is NaN and `why`
+            // says why (no pixel of the face reaches the window; or the pixels that reach it are all wider).
+            Real window(Real u0, Real v0, Real wu, Real wv, int c, std::string* why = nullptr) const {
+                double sum = 0.0, weight = 0.0;
+                long reaching = 0, wide = 0;
+                Real widest_u = 0.0, widest_v = 0.0;
                 for (int j = 0; j < cam.height; ++j) {
                     for (int i = 0; i < cam.width; ++i) {
                         Cover cv;
                         if (!cover(i, j, &cv)) {
                             continue;
                         }
-                        if (std::fabs(cv.centre[au] - u0) <= std::max<Real>(wu, 0.5 * cv.extent[au]) &&
-                            std::fabs(cv.centre[av] - v0) <= std::max<Real>(wv, 0.5 * cv.extent[av])) {
-                            sum += pixel(i, j, c);
-                            ++n;
+                        const Real ou = std::min(cv.u_hi, u0 + wu) - std::max(cv.u_lo, u0 - wu);
+                        const Real ov = std::min(cv.v_hi, v0 + wv) - std::max(cv.v_lo, v0 - wv);
+                        if (!(ou > 0.0) || !(ov > 0.0)) {
+                            continue;
                         }
+                        ++reaching;
+                        const Real fu = cv.u_hi - cv.u_lo, fv = cv.v_hi - cv.v_lo;
+                        if (fu > 2.0 * wu || fv > 2.0 * wv) {
+                            ++wide;
+                            widest_u = std::max(widest_u, fu);
+                            widest_v = std::max(widest_v, fv);
+                            continue;
+                        }
+                        const double share = static_cast<double>(ou) * ov / (static_cast<double>(fu) * fv);
+                        sum += share * pixel(i, j, c);
+                        weight += share;
                     }
                 }
-                return n > 0 ? static_cast<Real>(sum / n) : std::numeric_limits<Real>::quiet_NaN();
+                if (weight > 0.0) {
+                    return static_cast<Real>(sum / weight);
+                }
+                if (why) {
+                    char text[200];
+                    if (wide > 0) {
+                        std::snprintf(text, sizeof text,
+                                      "the %ld pixels that reach the window are wider than it (footprint up to %.3g x %.3g "
+                                      "against the window %.3g x %.3g)",
+                                      wide, static_cast<double>(widest_u), static_cast<double>(widest_v),
+                                      static_cast<double>(2.0 * wu), static_cast<double>(2.0 * wv));
+                    } else {
+                        std::snprintf(text, sizeof text, "no pixel lying wholly on the face reaches the window (%ld did)",
+                                      reaching);
+                    }
+                    *why = text;
+                }
+                return std::numeric_limits<Real>::quiet_NaN();
             }
 
-            // The moments of the light a lit face of albedo rho received: the sums over the pixels that see the
-            // face (the centre inside [lo, hi] in the plane's two axes) of E = pi L / rho times the area.
+            // The moments of the light a lit face of albedo rho received: the sums over the pixels that lie on
+            // the face of E = pi L / rho times the area each covers (only the face's own pixels).
             struct Moments {
                 Real flux = 0.0, reflected = 0.0, centroid_u = 0.0, centroid_v = 0.0, spread = 0.0;
             };
-            Moments moments(Real rho, Real lo_u, Real hi_u, Real lo_v, Real hi_v, Real axis_u, Real axis_v) const {
+            Moments moments(Real rho, Real axis_u, Real axis_v) const {
                 const int au = (axis + 1) % 3, av = (axis + 2) % 3;
                 double flux = 0.0, reflected = 0.0, mu = 0.0, mv = 0.0, spread = 0.0;
                 for (int j = 0; j < cam.height; ++j) {
@@ -616,9 +664,6 @@ namespace bolt {
                             continue;
                         }
                         const Real u = cv.centre[au], v = cv.centre[av];
-                        if (u < lo_u || u > hi_u || v < lo_v || v > hi_v) {
-                            continue;
-                        }
                         const double radiance = pixel(i, j, -1);
                         const double e = PI * radiance / rho * cv.area;
                         flux += e;
@@ -643,12 +688,22 @@ namespace bolt {
 
     }  // namespace
 
-    std::vector<Real> toy_measured(const std::string& name, const Camera& cam, const std::vector<Real>& rgb) {
+    std::vector<Real> toy_measured(const std::string& name, const Camera& cam, const std::vector<Real>& rgb,
+                                   std::vector<std::string>* notes) {
         if (rgb.size() != static_cast<std::size_t>(cam.width) * cam.height * 3) {
             throw std::invalid_argument("toy_measured: the picture is not the camera's size");
         }
         std::vector<Real> out;
+        std::vector<std::string> why;  // one note a line: "" or the reason the line is n/a
         const Real nan = NOT_MEASURED;
+        // A window measure: the value, and its reason into the notes when it is n/a.
+        const auto measure = [&](const PlaneView& view, Real u0, Real v0, Real wu, Real wv, int c) {
+            std::string reason;
+            const Real v = view.window(u0, v0, wu, wv, c, &reason);
+            out.push_back(v);
+            why.push_back(reason);
+            return v;
+        };
         if (name == "toy_uniform") {
             double sum = 0.0;
             for (const Real v : rgb) {
@@ -656,69 +711,83 @@ namespace bolt {
             }
             out.push_back(static_cast<Real>(sum / static_cast<double>(rgb.size())));
         } else if (name == "toy_ramp") {
-            const PlaneView floor{cam, rgb, 1, 0.0};
+            const PlaneView floor{cam, rgb, 1, 0.0, -0.5, 0.5, 0.0, 1.0};  // the strip: u = z, v = x
             for (const Real x : {0.25, 0.5, 0.75}) {
-                out.push_back(floor.window(0.0, x, 0.2, 0.02, -1));  // u = z, v = x
+                measure(floor, 0.0, x, 0.2, 0.02, -1);
             }
         } else if (name == "toy_narrow_beam") {
-            const PlaneView floor{cam, rgb, 1, 0.0};  // u = z, v = x
-            const PlaneView::Moments m = floor.moments(BEAM_RHO, -1.0, 1.0, -1.0, 1.0, 0.0, 0.0);
+            const PlaneView floor{cam, rgb, 1, 0.0, -1.0, 1.0, -1.0, 1.0};  // u = z, v = x
+            const PlaneView::Moments m = floor.moments(BEAM_RHO, 0.0, 0.0);
             out.push_back(m.flux);
             out.push_back(m.reflected);
             out.push_back(m.centroid_v);  // x
             out.push_back(m.centroid_u);  // z
             out.push_back(m.spread);
         } else if (name == "toy_identity_10") {
-            const PlaneView wall{cam, rgb, 2, 3.0};  // u = x, v = y
-            const PlaneView::Moments m = wall.moments(0.5, -1.0, 1.0, 0.0, 2.0, 0.0, 1.0);
+            const PlaneView wall{cam, rgb, 2, 3.0, -1.0, 1.0, 0.0, 2.0};  // u = x, v = y
+            const PlaneView::Moments m = wall.moments(0.5, 0.0, 1.0);
             out.push_back(m.flux);
             out.push_back(m.centroid_u);
             out.push_back(m.centroid_v);
             out.push_back(m.spread);
         } else if (name == "toy_corner_layers") {
-            const PlaneView floor{cam, rgb, 1, 0.0};  // u = z, v = x
+            const PlaneView floor{cam, rgb, 1, 0.0, -2.0, 2.0, -CORNER_W, CORNER_W};  // u = z, v = x
             for (const Real s : {0.05, 0.5, 2.0}) {
                 for (int c = 0; c < 3; ++c) {
-                    const Real v = floor.window(-2.0 + s, 0.0, 0.1 * s, 0.3, c);
-                    out.push_back(v);  // the lower end's line
-                    out.push_back(v);  // the upper end's line: one measurement between the two
+                    const Real v = measure(floor, -2.0 + s, 0.0, std::max<Real>(0.1 * s, 0.01), 0.3, c);
+                    out.push_back(v);  // the upper end's line: one measurement between the two ends
+                    why.push_back(why.back());
                 }
             }
         } else if (name == "toy_two_sheets") {
-            const PlaneView floor{cam, rgb, 1, 0.0};
-            const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1) / FLOOR_RHO;
+            const PlaneView floor{cam, rgb, 1, 0.0, -3.0, 3.0, -3.0, 3.0};
+            std::string reason;
+            const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1, &reason) / FLOOR_RHO;
             const Real e0 = rectangle_irradiance(SHEET_LAMP_L, SHEET_LAMP_HALF, SHEET_LAMP_HALF, SHEET_LAMP_H);
             out.push_back(e / e0);  // the measured irradiance over the unobstructed closed form
             out.push_back(nan);     // the unobstructed lamp is not in this picture
             out.push_back(e);
+            why.push_back(reason);
+            why.push_back("the unobstructed lamp is not in this picture");
+            why.push_back(reason);
         } else if (name == "toy_two_sheets_mirror") {
-            const PlaneView floor{cam, rgb, 1, 0.0};
-            const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1) / FLOOR_RHO;
+            const PlaneView floor{cam, rgb, 1, 0.0, -3.0, 3.0, -3.0, 3.0};
+            std::string reason;
+            const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1, &reason) / FLOOR_RHO;
             out.push_back(e / (mirror_irradiance() / (sheet_coefficient() * sheet_coefficient())));
             out.push_back(e);
+            why.push_back(reason);
+            why.push_back(reason);
         } else if (name.rfind("toy_occluders_", 0) == 0) {
             const OccluderSetup s = occluder_setup(name.substr(14));
-            const PlaneView floor{cam, rgb, 1, 0.0};  // u = z, v = x
+            const PlaneView floor{cam, rgb, 1, 0.0, -3.0, 3.0, -3.0, 3.0};  // u = z, v = x
             const Real window_x = s.half < 0.1 ? 0.002 : 0.02;
             for (const Real x : s.points) {
-                const Real e = PI * floor.window(0.0, x, 0.05, window_x, -1) / FLOOR_RHO;
+                std::string reason;
+                const Real e = PI * floor.window(0.0, x, 0.05, window_x, -1, &reason) / FLOOR_RHO;
                 out.push_back(e / (OCCLUDER_LAMP_L * weight_integral(s, x, -s.half, s.half)));
                 out.push_back(nan);  // the area fraction is not a thing a picture gives
+                why.push_back(reason);
+                why.push_back("the area fraction is not a thing a picture gives");
             }
         } else if (name == "toy_fog_slab" || name == "toy_fog_sheet") {
-            const PlaneView wall{cam, rgb, 0, FOG_D};  // u = y, v = z
-            const Real v = wall.window(0.0, 0.0, 0.1, 0.1, -1);
-            out.push_back(v);
-            out.push_back(v);
+            const PlaneView wall{cam, rgb, 0, FOG_D, -0.6, 0.6, -0.6, 0.6};  // u = y, v = z
+            measure(wall, 0.0, 0.0, 0.1, 0.1, -1);
+            out.push_back(out.back());
+            why.push_back(why.back());
         } else if (name == "toy_black_channel") {
-            const PlaneView wall{cam, rgb, 2, 0.0};      // u = x, v = y
-            const PlaneView patch{cam, rgb, 2, 0.002};   // the emitting quad
+            const PlaneView wall{cam, rgb, 2, 0.0, -1.0, 1.0, 0.0, 2.0};     // u = x, v = y
+            const PlaneView patch{cam, rgb, 2, 0.002, 0.2, 0.6, 0.5, 1.0};   // the emitting quad
             for (int c = 0; c < 3; ++c) {
-                out.push_back(wall.window(-0.5, 1.0, 0.05, 0.05, c));
+                measure(wall, -0.5, 1.0, 0.05, 0.05, c);
             }
-            out.push_back(patch.window(0.4, 0.75, 0.05, 0.05, -1));
+            measure(patch, 0.4, 0.75, 0.05, 0.05, -1);
         } else {
             throw std::invalid_argument("unknown toy scene '" + name + "'");
+        }
+        why.resize(out.size());
+        if (notes) {
+            *notes = why;
         }
         if (out.size() != toy_expected(name).size()) {
             throw std::logic_error("toy_measured: " + name + " measures " + std::to_string(out.size()) +
