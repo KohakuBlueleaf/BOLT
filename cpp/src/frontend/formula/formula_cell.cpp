@@ -372,7 +372,13 @@ namespace bolt {
             // events of continued lines; the lamp is the solve's initial value) and what the entry
             // relation landed (the light that arrives by lines, in no right-hand side). The solved field
             // holds all the light, so the read takes nothing beside this at an event it reads from the
-            // field: no map, no connection, no deposit product. A channel with albedo 0 has 0 arrival.
+            // field: no map, no connection, no deposit product. A side's OWN EMISSION is light that
+            // LEAVES it, never arrival: with the lamp as the initial value an emitting uniform side has
+            // its emission in the right-hand side of its own unknown, and the cell's own emission vector
+            // (`made->source`, L_e pi area) is taken off before the division, so that what is left is
+            // what light laid by lines, each once, and no emission. A channel with albedo 0 has 0
+            // arrival.
+            const std::vector<SourceVector>& own_emission = state->made->source;
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
             const std::span<const Colour>& landed = v.relation_landed.at(0);
             for (int a = 0; a < t.arriving; ++a) {
@@ -387,7 +393,12 @@ namespace bolt {
                 // leaving directions: its rows are LEAVING light, the product `leaving_landed` below.
                 if (t.uniform[static_cast<std::size_t>(a)] != 0) {
                     const std::size_t l = static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)]);
-                    const Colour laid = rhs[l] + landed[l];
+                    Colour laid = rhs[l] + landed[l];
+                    for (const SourceVector& sv : own_emission) {
+                        if (sv.set.kind == SetKind::PRIVATE && sv.set.index == 0 && l < sv.values.size()) {
+                            laid = laid - sv.values[l];
+                        }
+                    }
                     const Colour rho = t.rho[static_cast<std::size_t>(a)];
                     f = f + Colour{rho.x > 0.0 ? inv_area * laid.x / rho.x : Real(0.0),
                                    rho.y > 0.0 ? inv_area * laid.y / rho.y : Real(0.0),
