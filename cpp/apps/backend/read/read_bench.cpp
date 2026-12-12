@@ -251,6 +251,13 @@ int main(int argc, char** argv) {
     keys.erase("ref");
     keys.erase("list");
     keys.erase("box");
+    // The keys of read_scene that only print or compare have no output in the bench: refused, not ignored.
+    for (const char* none : {"compare", "diag", "cost"}) {
+        if (keys.count(none)) {
+            std::fprintf(stderr, "the key %s is read_scene's output: the bench has none\n", none);
+            return 2;
+        }
+    }
     if (positional.size() != 3 || !has_ref || !has_list) {
         print_usage(stderr, argv[0], arguments, make_read_keys(keys).table);
         return 2;

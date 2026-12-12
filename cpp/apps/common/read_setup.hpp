@@ -79,6 +79,11 @@ namespace bolt::setup {
 
     inline std::string text_of(long v) { return std::to_string(v); }
 
+    // The word of a gather form (the key gform), in the order of the enumeration.
+    inline const char* gather_form_name(GatherForm f) {
+        return f == GatherForm::SHARE ? "share" : f == GatherForm::LEVELS ? "levels" : f == GatherForm::LINES ? "lines" : "point";
+    }
+
     inline std::string text_of_real(Real v) {
         char buffer[32];
         std::snprintf(buffer, sizeof buffer, "%g", static_cast<double>(v));
@@ -101,12 +106,12 @@ namespace bolt::setup {
             {"push", 'i', lookup_read ? text_of(reader.push) : "0",
              "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
             {"gather", 'w', "raster",
-             "raster | lines: how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference)"},
-            {"gform", 'w', "point",
+             "raster | lines (this default, raster, is the programs' own; ReadOptions' own is lines, the reference): how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference)"},
+            {"gform", 'w', gather_form_name(reader.gather_form),
              "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0)"},
-            {"gdetect", 'w', "map", "map | value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum)"},
+            {"gdetect", 'w', reader.gather_detect == GatherDetect::VALUE ? "value" : "map", "map | value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum)"},
             {"gm", 'i', text_of(reader.gather_m), "the form lines: gm x gm regular lines inside a cut node"},
-            {"dform", 'w', "ramp", "point | ramp | share | march | lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup)"},
+            {"dform", 'w', direct_form_name(reader.direct.form), "point | ramp | share | march | lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup)"},
             {"dm", 'i', text_of(DirectOptions{}.lines), "the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms)"},
             {"gk", 'i', text_of(reader.gather_k), "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
@@ -334,6 +339,31 @@ namespace bolt::setup {
         if ((rk.word("handon") != "none" && rk.word("handon") != "bound" && rk.word("handon") != "point") ||
             (rk.word("deposit") != "footprint" && rk.word("deposit") != "hit" && rk.word("deposit") != "weights")) {
             std::fprintf(err, "handon is none, bound or point; deposit footprint, hit or weights\n");
+            return false;
+        }
+        // The integer keys that divide or size something have their range: a key below its least is refused.
+        struct Range {
+            const char* name;
+            long least, most;
+        };
+        static const Range ranges[] = {
+            {"gk", 1, 1000000}, {"gr", 0, 1000000}, {"push", 0, 1000}, {"nodes", 0, 1000000}, {"patch", 1, 1000000},
+            {"edge", 0, 1}, {"recon", 0, 2}, {"lat", 1, 1000}, {"reps", 1, 1000000}, {"arrangement", 0, 1},
+            {"compare", 0, 1}, {"g", 1, 1000}, {"gd", 1, 1000}, {"samples", 1, 1000000000}, {"skyd", 0, 1000000},
+            {"lp", 1, 1000}, {"ld", 1, 1000}, {"lu", 1, 1000}, {"ep", 0, 1000}, {"order", 0, 100}, {"tent", 0, 1},
+            {"n", 1, 1000}, {"K", 1, 1000}, {"hm", 1, 1000}, {"lamp", 0, 1000000000000}, {"lampd", 1, 1000000},
+            {"rounds", 1, 1000000}, {"events", 0, 1000000}, {"steps", 0, 100000000}, {"edepth", 0, 1000},
+            {"ejoin", 0, 10000}, {"emax", 1, 1000}, {"diag", 0, 1}, {"cost", 0, 1}};
+        for (const Range& r : ranges) {
+            const long v = rk.key(r.name);
+            if (v < r.least || v > r.most) {
+                std::fprintf(err, "the key %s is from %ld to %ld: %ld is not\n", r.name, r.least, r.most, v);
+                return false;
+            }
+        }
+        if (rk.word("sources") == "rays" && rk.key("arrangement") != 0) {
+            std::fprintf(err, "sources=rays is the comparison setting of the cut scenes: it does not apply to a "
+                              "hand-written arrangement (arrangement=1)\n");
             return false;
         }
         if (rk.word("sources") != "split" && rk.word("sources") != "rays") {
@@ -607,10 +637,8 @@ namespace bolt::setup {
         inputs.patch_split = static_cast<int>(rk.key("patch"));
         inputs.solution = solved ? &rf.frame->solution() : &rf.empty_solution;
         if (solved) {
-            for (const SourceCarrier c :
-                 rf.frame->products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS)) {
-                inputs.source_in_field.push_back(c == SourceCarrier::FIELD ? 1 : 0);
-            }
+            // (The read no longer looks at the sources' carriers: every source with `toward` is taken at a pushed
+            // event whatever form its light enters the solve by, so ReadInputs::source_in_field is not filled.)
             if (rf.frame->products.has(product::LIGHT_MAPS)) {
                 for (const LampSide::LightMap& l :
                      rf.frame->products.get<std::vector<LampSide::LightMap>>(product::LIGHT_MAPS)) {

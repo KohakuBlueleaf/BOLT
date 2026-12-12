@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
     }
 
 
-    std::vector<Real> mean, error, span, delta, sumsq, part_value, part_carried, part_rows;
+    std::vector<Real> mean, error, span, delta, sumsq, part_value, part_carried;
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
     long long camera_raster_points = 0;
@@ -193,7 +193,6 @@ int main(int argc, char** argv) {
         span = pic.span;
         part_value = pic.value;
         part_carried = pic.carried;
-        part_rows = pic.row_sum;
         delta = pic.delta;
         path = pic.path;
         first_cell = pic.cell;
