@@ -248,7 +248,7 @@ namespace bolt {
         Callback arrival;
         arrival.when = CallbackWhen::AFTER_SOLVE;
         arrival.takes = {CallbackTakes::IN_FIELD, CallbackTakes::PRIVATE_SOLUTIONS,
-                         CallbackTakes::RIGHT_HAND_SIDES};
+                         CallbackTakes::RIGHT_HAND_SIDES, CallbackTakes::RELATION_LANDED};
         arrival.products = {"arrival_field", "arrival_lines", "arrival_lines_given", "neighbours"};
         arrival.run = [state](CellVectors& v) {
             if (!state->made || !state->patches) {
@@ -262,6 +262,7 @@ namespace bolt {
             std::vector<Colour> by_lines(static_cast<std::size_t>(t.arriving)),
                 given_lines(static_cast<std::size_t>(t.arriving));
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
+            const std::span<const Colour>& landed = v.relation_landed.at(0);
             for (int a = 0; a < t.arriving; ++a) {
                 const Real inv_area = 1.0 / t.area[static_cast<std::size_t>(a)];
                 Colour& f = field[static_cast<std::size_t>(a)];
@@ -275,6 +276,19 @@ namespace bolt {
                 const Colour b = rhs[static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)])];
                 const Colour rho = t.albedo[static_cast<std::size_t>(a)];
                 const bool given = t.uniform[static_cast<std::size_t>(a)] != 0;
+                // The entry relation lands lines on the same unknown by the same row (the answer's
+                // own, AFTER the response: its weight holds the albedo): light of the field's own
+                // operator (the second term of (ELIM)) that arrives by lines, in no right-hand side
+                // and in neither S_x x nor S_z z: it is FIELD-carried arrival (formulation 9.3, the
+                // line-carried arrival is the sources' own, however it is read), divided by the
+                // albedo like the lamp end's deposit. A channel with albedo 0 has 0 arrival; a side
+                // of squares has no arrival recoverable from a flux on its leaving directions.
+                if (given) {
+                    const Colour l = landed[static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)])];
+                    f = f + Colour{rho.x > 0.0 ? inv_area * l.x / rho.x : Real(0.0),
+                                   rho.y > 0.0 ? inv_area * l.y / rho.y : Real(0.0),
+                                   rho.z > 0.0 ? inv_area * l.z / rho.z : Real(0.0)};
+                }
                 given_lines[static_cast<std::size_t>(a)] = given ? Colour{1.0, 1.0, 1.0} : Colour{};
                 by_lines[static_cast<std::size_t>(a)] =
                     given ? Colour{rho.x > 0.0 ? inv_area * b.x / rho.x : Real(0.0),

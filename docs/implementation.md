@@ -838,8 +838,9 @@ line can reach it at all (a point light cannot); the emission a line meets is `a
 **Callbacks.** A map from a name to a private item of the cell. Each declares when it runs
 (once before the solve or once after it; what a cell does inside the solve's loop is a block
 of its field part applied by the cell, a split of its operator, never a callback), what it takes (the
-cell's out-field, in-field, private solutions, right-hand sides) and which named products it
-makes; the read looks products up by name. The back end calls by the declaration and knows
+cell's out-field, in-field, private solutions, right-hand sides, and after the solve the flux the entry
+relation landed on the cell's private unknowns, `RELATION_LANDED`: light a line wrote there, which is in
+the private solution and in no right-hand side) and which named products it makes; the read looks products up by name. The back end calls by the declaration and knows
 no content. `express` above is one of them.
 
 **Declaration.** Which parts the cell gives: both, the field only, or the rays only; one
@@ -1402,8 +1403,10 @@ and nothing of what a cell is made of.
 - **Callbacks.** BEFORE_SOLVE callbacks run once before the loop, given what exists then
   (only the right-hand sides `b` of their private sets: a callback that takes another
   vector before the solve is refused), AFTER_SOLVE once after it, given what they declared
-  (the cell's out-field `u`, in-field `in_field`, private solutions, right-hand sides).
-  Serially, cells in order, items by name; each product the callback declared must be made
+  (the cell's out-field `u`, in-field `in_field`, private solutions, right-hand sides, and the flux
+  the relation landed on the private unknowns, `RELATION_LANDED`: G applied once after the loop to the
+  solved `xu`, only the values of G on private unknowns, no pass of the loop; the landing of the laid-in
+  light is already in the right-hand side). Serially, cells in order, items by name; each product the callback declared must be made
   (else the solve throws) and is stored by cell and name.
 - **The ledger** (`FieldLedger`): put in `sum S + sum laid_in`; taken out in the cells made
   by the builder, by the builder's own losses applied to the cell's input (in-field plus
@@ -1728,6 +1731,13 @@ and `relation_from_kept_blocks` makes the relation that holds exactly the chosen
 blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blocks:
 
     u_out = (MIXED blocks and private blocks) x + G x_in + S ,        x = H u .
+
+The light G lands on a private unknown of the solved field is in the private solution and in no
+vector a cell's callback takes besides `RELATION_LANDED`: the frame gives it to the callbacks that declare
+it (the flux landed on each private unknown, G applied to the solved `xu`). A kind whose private unknowns
+are its patches' leaving light (5.5) takes it into the FIELD-carried arrival of the patch (the light of the
+field's own operator that arrives by lines: 9.3; the line's row is written after the response, so the
+arrival is that flux over the albedo, as the lamp end's deposit is for the line-carried arrival).
 
 - **Which cells**: a vector by cell: every cell with a region and a ray part (the lines of a cell
   are its own split). The empty space is outside the relation because it declares `R2 = 0` (its

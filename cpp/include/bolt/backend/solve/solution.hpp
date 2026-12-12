@@ -56,6 +56,13 @@ namespace bolt {
         // By global entry, radiances (6.2): the first difference in position and the
         // distance in direction of the light an entry holds; empty until made.
         std::vector<Colour> d_pos, d_dir;
+        // By unknown, only when a callback takes RELATION_LANDED and the relation has a value on a
+        // private unknown: the flux G lands on each private unknown from the solved xu (the part of
+        // the solved light that G put there and no right-hand side holds; the landing of the
+        // laid-in light is in the right-hand side); empty otherwise.
+        std::vector<Colour> relation_landed;
+        // The multiply-adds of making it, once after the loop: the values of G on private unknowns.
+        OpCount relation_landed_count = 0;
         // By cell: the named products its callbacks made.
         std::vector<std::map<std::string, std::vector<Colour>>> products;
         FieldLedger ledger;

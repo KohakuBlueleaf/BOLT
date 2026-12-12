@@ -92,6 +92,12 @@ namespace bolt {
     void apply_relation(const EntryRelation& relation, const std::vector<Colour>& x,
                         std::vector<Colour>& y);
 
+    // y += G x on the private unknowns only (the unknowns from `entries` on): what G lands on the
+    // cells' private unknowns from x; the other places of y are not written. Returns the number
+    // of values applied.
+    long apply_relation_private(const EntryRelation& relation, const std::vector<Colour>& x,
+                                std::vector<Colour>& y);
+
     // y += C x: the rays' crossings of the relation (by global entry) of the in-field x.
     void apply_crossings(const EntryRelation& relation, const std::vector<Colour>& x,
                          std::vector<Colour>& y);

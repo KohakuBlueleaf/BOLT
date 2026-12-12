@@ -26,7 +26,11 @@ namespace bolt {
         OUT_FIELD,
         IN_FIELD,
         PRIVATE_SOLUTIONS,
-        RIGHT_HAND_SIDES
+        RIGHT_HAND_SIDES,
+        // After the solve: by private set, the flux the entry relation landed on each of its
+        // unknowns from the solved in-field (G applied to it): light a line wrote there that
+        // is in the solution `z` and in no right-hand side.
+        RELATION_LANDED
     };
 
     // A view of the cell's vectors for one callback: what it declared it takes is
@@ -35,8 +39,11 @@ namespace bolt {
     struct CellVectors {
         // The cell's out-field and in-field, by entry.
         std::span<const Colour> out_field, in_field;
-        // By private set: its solution and its right-hand side.
+        // By private set: its solution and its right-hand side, and (RELATION_LANDED) the flux
+        // the relation landed on it.
         std::vector<std::span<const Colour>> private_solutions, right_hand_sides;
+        // By private set: the flux the entry relation landed on each unknown (RELATION_LANDED).
+        std::vector<std::span<const Colour>> relation_landed;
         // The named products of the cell: a vector of colours a name.
         std::map<std::string, std::vector<Colour>>* products = nullptr;
     };

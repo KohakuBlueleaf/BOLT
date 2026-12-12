@@ -73,6 +73,27 @@ namespace bolt {
         }
     }
 
+    long apply_relation_private(const EntryRelation& r, const std::vector<Colour>& x,
+                                std::vector<Colour>& y) {
+        if (x.size() < static_cast<std::size_t>(r.entries) ||
+            y.size() < static_cast<std::size_t>(r.unknowns)) {
+            throw std::invalid_argument("apply_relation_private: x has fewer places than entries "
+                                        "or y fewer than unknowns");
+        }
+        long values = 0;
+        for (int o = r.entries; o < r.unknowns; ++o) {
+            Colour sum{};
+            for (int k = r.col_start[static_cast<std::size_t>(o)];
+                 k < r.col_start[static_cast<std::size_t>(o) + 1]; ++k) {
+                sum = sum + r.col_weight[static_cast<std::size_t>(k)] *
+                                x[static_cast<std::size_t>(r.col_in[static_cast<std::size_t>(k)])];
+                ++values;
+            }
+            y[static_cast<std::size_t>(o)] = y[static_cast<std::size_t>(o)] + sum;
+        }
+        return values;
+    }
+
     void apply_crossings(const EntryRelation& r, const std::vector<Colour>& x,
                          std::vector<Colour>& y) {
         if (r.cross_start.empty()) {

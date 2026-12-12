@@ -30,13 +30,14 @@ namespace bolt {
 
         // The cell's vectors one callback is given, by what it declared it takes.
         struct Gathered {
-            std::vector<Colour> out_field, in_field;
+            std::vector<Colour> out_field, in_field, no_landing;
         };
 
         void run_callbacks(CallbackWhen when, const std::vector<UnifiedCell>& cells,
                            const Operators& ops, const EntryNumbering& num, const std::vector<Colour>& u,
                            const std::vector<Colour>& in_field,
-                           const std::vector<Colour>& rhs, FieldSolution& out) {
+                           const std::vector<Colour>& rhs, const std::vector<Colour>& landed,
+                           FieldSolution& out) {
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 for (const auto& [name, item] : cells[c].callbacks.items) {
                     if (item.when != when) {
@@ -81,6 +82,14 @@ namespace bolt {
                             break;
                         case CallbackTakes::RIGHT_HAND_SIDES:
                             v.right_hand_sides = set_spans(rhs);
+                            break;
+                        case CallbackTakes::RELATION_LANDED:
+                            // Where the relation has no value on a private unknown nothing
+                            // landed: zeros.
+                            if (landed.empty()) {
+                                g.no_landing.assign(u.size(), Colour{});
+                            }
+                            v.relation_landed = set_spans(landed.empty() ? g.no_landing : landed);
                             break;
                         }
                     }
@@ -164,7 +173,7 @@ namespace bolt {
                 b[k] = b[k] + deposit[k];
             }
         }
-        run_callbacks(CallbackWhen::BEFORE_SOLVE, cells, ops, num, {}, {}, b, fs);
+        run_callbacks(CallbackWhen::BEFORE_SOLVE, cells, ops, num, {}, {}, b, {}, fs);
 
         // The coarse level.
         const BlockCost h_cost = transport_cost(transport);
@@ -329,7 +338,23 @@ namespace bolt {
                          l.sink - l.lost_in_transport - l.lost_by_lines;
         }
 
-        run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b, fs);
+        // What the relation landed on the private unknowns from the solved light, made once for the
+        // callbacks that take it (a pass over G's values on private unknowns, no pass of the loop).
+        bool wants_landed = false;
+        for (const UnifiedCell& cell : cells) {
+            for (const auto& [name, item] : cell.callbacks.items) {
+                for (const CallbackTakes t : item.takes) {
+                    wants_landed = wants_landed || t == CallbackTakes::RELATION_LANDED;
+                }
+            }
+        }
+        if (wants_landed && relation && relation->unknowns > relation->entries) {
+            fs.relation_landed.assign(N, Colour{});
+            fs.relation_landed_count =
+                static_cast<OpCount>(apply_relation_private(*relation, fs.xu, fs.relation_landed));
+        }
+        run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b,
+                      fs.relation_landed, fs);
         return fs;
     }
 
