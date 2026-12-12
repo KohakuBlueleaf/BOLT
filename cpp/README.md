@@ -70,7 +70,7 @@ line says what the folder holds, from its headers.
 | `backend/frame` | the back end's frame and its one entry: unified cells to the solved field, each other operation a stage once before or once after the loop; the registry of named products, the cost by stage, the deferred correction |
 | `backend/pencil` | a pencil of regular lines (the camera's, a light's) and its visibility map, by lines and by raster of the lent triangles, and the look-up in it |
 | `pathtracer` | the reference path tracer: the control (path tracing over all surfaces), the traced estimator through the cells, the light particles and their count by entry, the stored reference of a scene, the caustic's truth |
-| `apps/common` | what the programs share: the launcher (`--dtype`); the read programs' keys (`read_keys.hpp`: the key table, the parsing and the refusals) and frame (`read_frame.hpp`: the scene cut into cells, solved once, the read's inputs and options); the toy scenes' expected lines (`toy_expected.hpp`); the stage log (`progress.hpp`); the `cam=` key (`camera_key.hpp`) |
+| `apps/common` | what the programs share: the launcher (`--dtype`); the reader of the arguments (`arguments.hpp`: the order of a command line, and every argument a program does not take refused); the read programs' keys (`read_keys.hpp`: the key table, the parsing and the refusals) and frame (`read_frame.hpp`: the scene cut into cells, solved once, the read's inputs and options); the toy scenes' expected lines (`toy_expected.hpp`); the stage log (`progress.hpp`); the `cam=` key (`camera_key.hpp`) |
 
 A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
 module, one a stage, `checks/<path>/` its checks, one program an identity (`checks/common/` and
@@ -147,7 +147,9 @@ The programs are in the build folder, `cpp/out/build/`.
 Every program is built for both real types as `NAME.fp64` and `NAME.fp32`, and `NAME` is a
 launcher: `NAME --dtype=fp64|fp32 ...` (default `fp64`) runs the one asked for. `--numerics=FILE` (the first argument of the program, after
 the launcher has taken `--dtype`) sets thresholds; `configs/numerics_fp32.txt` at the repository
-root is an example to start from in single precision.
+root is an example to start from in single precision. The order is `NAME [--dtype=...] [--numerics=FILE]
+POSITIONAL ... [key=value ...]`; an argument a program does not take (an option out of its place, an unknown key,
+a positional argument too many) is refused with one sentence, never ignored (`apps/common/arguments.hpp`).
 
 Outputs go under `cpp/out/`, which is not tracked.
 
@@ -160,7 +162,7 @@ end, solves the field with the back end, and writes the picture. From the root o
     cmake --build cpp/out/build --target read_scene -j 8
     cpp/out/build/read_scene room 160 90
 
-The usage is `read_scene [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]`; with no argument
+The usage is `read_scene [--dtype=fp64|fp32] [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]`; with no argument
 it prints the usage and the whole key table below. `SCENE` is a scene name (next section) or the
 path of a glTF file (`.gltf` or `.glb`, with a `.regions` file of the same name beside it);
 `WIDTH` and `HEIGHT` are the picture's size in pixels. The program says when each stage begins

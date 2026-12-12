@@ -21,7 +21,8 @@ that is checked without looking at a picture. Speed is whatever that costs.
    by name: no such literal stands in the code or in a check. Every threshold has one
    written default, the same under every type. The user chooses the type with
    `--dtype=fp64|fp32` (default `fp64`) and any threshold with `--numerics=FILE` (lines
-   `name = value`) at start-up; nothing is rescaled for the user. A product's header
+   `name = value`) at start-up, in the order `--dtype=`, `--numerics=`, the positional arguments, the keys; an
+   argument a program does not take is refused with one sentence, never ignored; nothing is rescaled for the user. A product's header
    records the type and the values that made it. Statistical bounds (a number of standard
    errors) and counts are not of this list. Colour is three independent channels.
 2. **No length is a parameter.** Bins are given as counts; tolerances are relative to the
