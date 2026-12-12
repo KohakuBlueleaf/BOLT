@@ -39,9 +39,9 @@ namespace bolt {
         int sheet_material(Kit& k, Real cover) {
             Material m;
             m.rho = {0.0, 0.0, 0.0};
-            m.gltf = true;
-            m.metallic = 0.0;
-            m.roughness = 1.0;
+            // A plain Lambert surface of albedo 0, NOT a glTF metallic-roughness one: that model has a dielectric
+            // specular lobe (F0 = 0.04) that a base colour of 0 does not remove, and the sheets then reflect the
+            // lamp's image to P (see the mirror scene).
             m.opacity.mode = AlphaMode::BLEND;
             m.opacity.factor = cover;
             k.scene.materials.push_back(m);
@@ -250,20 +250,96 @@ namespace bolt {
         // rho_m 0.375^2 L A cos(t_P) cos(t_L) / r^2, A = 0.3^2, r^2 = 4^2 + 1, cos t = 4 / r (the small-lamp
         // value: its relative error is of the order (0.3 / r)^2). The lamp on the floor gives P no light
         // otherwise (both are on the floor: grazing).
-        // WHAT THE PIXEL AT P HOLDS. With sheets of base colour 0.3 the lamp (facing up, 0.8 under the lower sheet)
-        // lit the sheets' undersides and they lit P: the cell-free path tracer gave 0.01467 at all depths against the
-        // mirror path's 0.00252, so the picture held 5.8 times the "direct" line. The sheets now have base colour 0:
-        // nothing but the mirror path reaches P first. What is left is the floor's light going up to the mirror and
-        // back (floor -> mirror -> floor, through the sheets twice more): at most rho_f rho_m c^2 E1max, E1max the
-        // largest irradiance the mirror's image gives the floor (under the image, r^2 = 16, cos = 1: rho_m c^2 L A / 16),
-        // c^2 = 0.375^2. The expected value is therefore a BAND: the mirror path alone, and with that bound added.
+        // WHAT THE PIXEL AT P HOLDS (settled by the cell-free path tracer by depth, 8 batches of 16384 samples a
+        // depth, and by the scene's variants with and without each sheet). The scene has a lamp, a mirror, a floor
+        // and two sheets that only cover. Every path to P: (1) lamp -> mirror -> P, through each sheet twice;
+        // (2) lamp -> mirror -> floor point y -> mirror -> P, and the same with k trips floor -> mirror -> floor
+        // (the floor's albedo 0.5 and the mirror's 0.9 each trip): the series below. Nothing else carries light: the
+        // sheets absorb what they cover, the lamp faces up and gives the floor no direct light (grazing), P is not in
+        // view of the lamp. The series is closed by quadrature: with T(y, x) the product of (1 - cover) over the
+        // sheets that each of the two legs of the path y -> M -> x crosses INSIDE the sheet's 1.5 half side (a floor
+        // point beyond about 1.9 misses it: the transmission is not a constant 0.375^2),
+        //   E_1(x) = rho_m L int_lamp K(z, x) T(z, x) dA_z,   K(y, x) = 16 / (16 + |x - y|^2)^2
+        //             (the mirror's image is 4 away: cos cos / r^2 = 16 / r^4),
+        //   E_{k+1}(x) = (rho_f rho_m / pi) int_floor E_k(y) K(y, x) T(y, x) dA_y,   E(P) = sum_k E_k(P),
+        // which gives 0.0025188 for the first term (the small-lamp formula with the constant c^2: 0.0025225), 0.000133 for the second,
+        // 0.0000113 the third, ... and 0.002665 in all, 5.8 % over the first. (A first version of this scene had
+        // sheets of glTF material with base colour 0; the pixel then held 0.0032 (+20 %) at depth 2 because the
+        // glTF dielectric's specular lobe reflected the lamp's image in the sheets to P: with a sheet only a the
+        // excess was 7 %, with b only 14 %, with none 2 % (noise); the sheets are now plain black Lambert surfaces.)
         constexpr Real MIRROR_RHO = 0.9, MIRROR_LAMP_HALF = 0.15;
-        // The bound of the second order (floor -> mirror -> floor), as the comment above derives it.
-        Real mirror_second_order_bound() {
-            const Real c2 = sheet_coefficient() * sheet_coefficient();
-            const Real A = 4.0 * MIRROR_LAMP_HALF * MIRROR_LAMP_HALF;
-            const Real e1_max = MIRROR_RHO * c2 * SHEET_LAMP_L * A / 16.0;
-            return FLOOR_RHO * MIRROR_RHO * c2 * e1_max;
+        // The series of the comment above: {the first term E_1(P), the sum over the trips}. A midpoint quadrature
+        // (the floor in cells of 0.15, the lamp 20 x 20; the sum moves by under 0.01 % at 0.10), made once.
+        struct MirrorSeries {
+            double first, total;
+        };
+        const MirrorSeries& mirror_series() {
+            static const MirrorSeries series = [] {
+                const double rm = MIRROR_RHO, rf = FLOOR_RHO, half = 1.5;
+                const auto inside = [&](double x, double z) { return std::fabs(x) <= half && std::fabs(z) <= half; };
+                // The transmission of the path y -> M -> x through the two sheets (each leg crosses each).
+                const auto transmission = [&](double yx, double yz, double xx, double xz) {
+                    const double mx = 0.5 * (yx + xx), mz = 0.5 * (yz + xz);
+                    double t = 1.0;
+                    const double heights[2] = {SHEET_Y_A, SHEET_Y_B}, covers[2] = {SHEET_COVER_A, SHEET_COVER_B};
+                    for (int s = 0; s < 2; ++s) {
+                        const double f = heights[s] / 2.0;
+                        t *= inside(yx + f * (mx - yx), yz + f * (mz - yz)) ? 1.0 - covers[s] : 1.0;
+                        t *= inside(xx + f * (mx - xx), xz + f * (mz - xz)) ? 1.0 - covers[s] : 1.0;
+                    }
+                    return t;
+                };
+                const auto kernel = [](double dx, double dz) {
+                    const double r = 16.0 + dx * dx + dz * dz;
+                    return 16.0 / (r * r);
+                };
+                const double g = 0.15;
+                const int n = static_cast<int>(std::lround(6.0 / g));
+                std::vector<double> ys(static_cast<std::size_t>(n) * n), yz(ys.size());
+                for (int i = 0; i < n; ++i) {
+                    for (int j = 0; j < n; ++j) {
+                        ys[static_cast<std::size_t>(i) * n + j] = -3.0 + g * (i + 0.5);
+                        yz[static_cast<std::size_t>(i) * n + j] = -3.0 + g * (j + 0.5);
+                    }
+                }
+                const int m = 20;
+                const double side = 2.0 * MIRROR_LAMP_HALF / m, area = side * side;
+                const auto e1 = [&](double x, double z) {
+                    double sum = 0.0;
+                    for (int a = 0; a < m; ++a) {
+                        for (int b = 0; b < m; ++b) {
+                            const double lx = 1.0 - MIRROR_LAMP_HALF + side * (a + 0.5);
+                            const double lz = -MIRROR_LAMP_HALF + side * (b + 0.5);
+                            sum += kernel(x - lx, z - lz) * transmission(lx, lz, x, z) * area;
+                        }
+                    }
+                    return rm * SHEET_LAMP_L * sum;
+                };
+                std::vector<double> e(ys.size());
+                for (std::size_t k = 0; k < e.size(); ++k) {
+                    e[k] = e1(ys[k], yz[k]);
+                }
+                MirrorSeries out{e1(0.0, 0.0), 0.0};
+                out.total = out.first;
+                for (int trip = 2; trip <= 8; ++trip) {
+                    double at_p = 0.0;
+                    std::vector<double> next(e.size());
+                    for (std::size_t x = 0; x < e.size(); ++x) {
+                        double sum = 0.0;
+                        for (std::size_t y = 0; y < e.size(); ++y) {
+                            sum += e[y] * kernel(ys[y] - ys[x], yz[y] - yz[x]) * transmission(ys[y], yz[y], ys[x], yz[x]);
+                        }
+                        next[x] = rf * rm / PI * sum * g * g;
+                    }
+                    for (std::size_t y = 0; y < e.size(); ++y) {
+                        at_p += e[y] * kernel(ys[y], yz[y]) * transmission(ys[y], yz[y], 0.0, 0.0);
+                    }
+                    out.total += rf * rm / PI * at_p * g * g;
+                    e = next;
+                }
+                return out;
+            }();
+            return series;
         }
         Real mirror_irradiance() {
             const Real r2 = 4.0 * 4.0 + 1.0, c = 4.0 / std::sqrt(r2);
@@ -524,15 +600,14 @@ namespace bolt {
             out.push_back({"direct irradiance at P, unobstructed", E0, "rectangle formula"});
             out.push_back({"direct irradiance at P", sheet_coefficient() * E0, "0.375 E0"});
         } else if (name == "toy_two_sheets_mirror") {
-            const Real c2 = sheet_coefficient() * sheet_coefficient();
-            const Real e = mirror_irradiance(), bound = mirror_second_order_bound();
-            out.push_back({"direct coefficient of the path (lower end)", c2, "0.375^2", 1});
-            out.push_back({"direct coefficient of the path (upper end)", c2 * (e + bound) / e,
-                           "0.375^2 and the floor -> mirror -> floor bound", 2});
-            out.push_back({"irradiance at P by the mirror (lower end)", e,
-                           "rho_m 0.375^2 L A cos cos / r^2 (small lamp): the mirror path alone", 1});
-            out.push_back({"irradiance at P by the mirror (upper end)", e + bound,
-                           "the mirror path and the bound rho_f rho_m c^2 E1max of floor -> mirror -> floor", 2});
+            const MirrorSeries& series = mirror_series();
+            const Real no_sheets = mirror_irradiance() / (sheet_coefficient() * sheet_coefficient());
+            out.push_back({"coefficient of the light at P over the mirror's, no sheets", static_cast<Real>(series.total) / no_sheets,
+                           "the series of all trips (1.058 times the first term) over the small-lamp value with no sheets"});
+            out.push_back({"irradiance at P, all trips", static_cast<Real>(series.total),
+                           "lamp -> mirror -> P and k trips floor -> mirror -> floor, by quadrature with the sheets' exact crossings"});
+            out.push_back({"irradiance at P, the mirror path alone (lamp -> mirror -> P)", static_cast<Real>(series.first),
+                           "the first term: a picture holds all trips, so this line is n/a"});
         } else if (name.rfind("toy_occluders_", 0) == 0) {
             const OccluderSetup s = occluder_setup(name.substr(14));
             for (const Real x : s.points) {
@@ -793,14 +868,12 @@ namespace bolt {
             const PlaneView floor{cam, rgb, 1, 0.0, -3.0, 3.0, -3.0, 3.0};
             std::string reason;
             const Real e = PI * floor.window(0.0, 0.0, 0.05, 0.05, -1, &reason) / FLOOR_RHO;
-            const Real coefficient = e / (mirror_irradiance() / (sheet_coefficient() * sheet_coefficient()));
-            out.push_back(coefficient);  // lower end's line, upper end's line: one measurement between the ends
-            out.push_back(coefficient);
+            out.push_back(e / (mirror_irradiance() / (sheet_coefficient() * sheet_coefficient())));
             out.push_back(e);
-            out.push_back(e);
-            for (int k = 0; k < 4; ++k) {
-                why.push_back(reason);
-            }
+            out.push_back(nan);
+            why.push_back(reason);
+            why.push_back(reason);
+            why.push_back("the picture holds all trips, not the first term alone");
         } else if (name.rfind("toy_occluders_", 0) == 0) {
             const OccluderSetup s = occluder_setup(name.substr(14));
             const PlaneView floor{cam, rgb, 1, 0.0, -3.0, 3.0, -3.0, 3.0};  // u = z, v = x
