@@ -132,6 +132,13 @@ namespace {
         return std::chrono::duration<Real>(Clock::now() - t0).count();
     }
 
+    // The quotient num / den where den is positive; 0 where it is not (zero, or nothing was counted). A printed ratio
+    // of a count to a measured size is undefined where the size is zero: it says 0, in every real type (a floor
+    // such as max(1e-300, den) is 0 as a float, and a quotient by it then 0/0 or a huge number).
+    Real quotient(Real num, Real den) {
+        return den > 0.0 ? num / den : Real(0);
+    }
+
     Real mean3(Colour c) {
         return (c.x + c.y + c.z) / 3.0;
     }
@@ -960,11 +967,10 @@ static int run(int argc, char** argv) {
     }
     std::printf("tally: %d batches x %ld particles, %.1f s; %ld segments (answers of the cells), %.3f M segments a second a thread (%d threads at most work: a batch is followed by one thread)\n",
                 batches, particles, tally_seconds, tally.ledger.steps,
-                tally.ledger.steps / std::max<Real>(1e-9, tally_seconds) / std::min(batches, omp_get_max_threads()) / 1e6,
+                quotient(tally.ledger.steps, tally_seconds) / std::min(batches, omp_get_max_threads()) / 1e6,
                 std::min(batches, omp_get_max_threads()));
     const Real power = mean3(lamp_ledger.emitted);
-    const Real hit_scale = static_cast<Real>(batches) * static_cast<Real>(particles) /
-                           std::max<Real>(1e-300, power);
+    const Real hit_scale = quotient(static_cast<Real>(batches) * static_cast<Real>(particles), power);
 
     // Entry vectors (the channels' mean: the three channels are the same particles).
     std::vector<Real> after(entries), after_err(entries), first(entries), first_err(entries),
@@ -1939,7 +1945,7 @@ static int run(int argc, char** argv) {
         }
         std::printf("\nTHE LOOP'S HALF (u_out against F'(solved in-field) + S, computed here with the same G): "
                     "sum |residual| / sum |u| = %.3e, largest |residual| %.3e (largest u %.3e)\n",
-                    rnum / std::max<Real>(1e-300, rden), rmax,
+                    quotient(rnum, rden), rmax,
                     *std::max_element(u.begin(), u.end()));
 
         // The difference of the in-fluxes, by entry.
@@ -2072,7 +2078,7 @@ static int run(int argc, char** argv) {
                     d += mean3(D[static_cast<std::size_t>(e)]);
                 }
                 std::printf(" (%d,%d: %+.3e / %.3e, %+.1f err: %+.3f %%)", sb.cell, sb.face, d,
-                            b_after[in_faces[i]], d / std::max<Real>(1e-300, b_after_err[in_faces[i]]),
+                            b_after[in_faces[i]], quotient(d, b_after_err[in_faces[i]]),
                             100.0 * face_landing[i][k] / tally_out);
             }
             std::printf("\n");

@@ -12,7 +12,7 @@
 // Usage: furnace_faces [--numerics=FILE] SCENE [key=value ...]
 // Keys: n, K (the cells' bins), hm, s (the assembly's lattices), batches, particles (the
 // tally: batches and particles a batch), events, steps (the walks' cuts), clear (1: the
-// transmitting materials are made lossless: base colour 1 less 1e-9, no volume), fog (1: a box
+// transmitting materials are made lossless: base colour 1 less LOSSLESS_LESS, no volume), fog (1: a box
 // of lossless fog in the middle of the room, 2: also a box of emitting surfaces inside its
 // region; g the medium's mean cosine in hundredths), top (the faces listed).
 #include <algorithm>
@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -42,6 +43,17 @@
 using namespace bolt;
 
 namespace {
+
+    // The thresholds of this program: each guards a rounding of the real type in use, so each is at least a few
+    // units of the last place of 1 (ULPS) whatever the type.
+    constexpr Real ULPS = 8 * std::numeric_limits<Real>::epsilon();
+    // A "lossless" albedo is 1 less this: the scene refuses an albedo of 1 itself (the walk would never be cut).
+    constexpr Real LOSSLESS_LESS = std::max(Real(1e-9), ULPS);
+    // A triangle's centroid lies strictly inside a region when it is farther than this share of the region's scale
+    // from every face.
+    constexpr Real STRICT_INSIDE = std::max(Real(1e-6), ULPS);
+    // The half sides x and y of a region are equal when they differ by less than this share of x.
+    constexpr Real EQUAL_SIDES = std::max(Real(1e-9), ULPS);
 
     Real mean3(Colour c) {
         return (c.x + c.y + c.z) / 3.0;
@@ -84,7 +96,7 @@ int main(int argc, char** argv) {
     if (clear) {
         for (Material& m : scene.materials) {
             if (m.transmission > 0.0) {
-                m.rho = {1.0 - 1e-9, 1.0 - 1e-9, 1.0 - 1e-9};
+                m.rho = {1.0 - LOSSLESS_LESS, 1.0 - LOSSLESS_LESS, 1.0 - LOSSLESS_LESS};
                 m.attenuation = {};
             }
         }
@@ -102,8 +114,9 @@ int main(int argc, char** argv) {
     if (fog > 0) {
         // A box of fog in the middle of the room (the region holds the medium; with fog 2 also a
         // box of emitting surfaces inside it, so that the cell holds triangles and a medium).
-        // Albedo 1 less 1e-9: the medium loses nothing, so the furnace's field stays constant.
-        Vec3 lo{1e30, 1e30, 1e30}, hi{-1e30, -1e30, -1e30};
+        // Albedo 1 less LOSSLESS_LESS: the medium loses nothing, so the furnace's field stays constant.
+        constexpr Real LARGEST = std::numeric_limits<Real>::max();
+        Vec3 lo{LARGEST, LARGEST, LARGEST}, hi{-LARGEST, -LARGEST, -LARGEST};
         for (const Region& r : scene.regions) {
             for (int f = 0; f < r.face_count(); ++f) {
                 for (const Vec3& p : r.polygon(f)) {
@@ -119,7 +132,7 @@ int main(int argc, char** argv) {
         Medium m;
         m.region = index;
         m.extinction = 2.0 / (2.0 * half.x);
-        m.albedo = {1.0 - 1e-9, 1.0 - 1e-9, 1.0 - 1e-9};
+        m.albedo = {1.0 - LOSSLESS_LESS, 1.0 - LOSSLESS_LESS, 1.0 - LOSSLESS_LESS};
         m.g = 0.01 * key("g", 30);
         scene.media.push_back(m);
         if (fog > 1) {
@@ -171,7 +184,7 @@ int main(int argc, char** argv) {
             const Vec3 centroid = (1.0 / 3.0) * (t.p[0] + t.p[1] + t.p[2]);
             for (std::size_t r = 0; r < scene.regions.size() && r < holds_glass.size(); ++r) {
                 if (region_contains_strictly(scene.regions[r], centroid,
-                                             1e-6 * region_scale(scene.regions[r]))) {
+                                             STRICT_INSIDE * region_scale(scene.regions[r]))) {
                     holds_glass[r] = 1;
                 }
             }
@@ -320,7 +333,7 @@ int main(int argc, char** argv) {
         };
         for (std::size_t r = 0; r < scene.regions.size() && r < holds_glass.size(); ++r) {
             const Region& reg = scene.regions[r];
-            if (!holds_glass[r] || !(std::abs(reg.half.x - reg.half.y) < 1e-9)) {
+            if (!holds_glass[r] || !(std::abs(reg.half.x - reg.half.y) < EQUAL_SIDES * reg.half.x)) {
                 continue;
             }
             const Real radius = reg.half.x;

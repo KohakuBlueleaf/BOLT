@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -301,8 +302,8 @@ namespace {
 
     struct Record {
         long crossings = 0, direct_crossings = 0;
-        Real flux = 0.0, direct_flux = 0.0, smallest = 1.0e30, largest = 0.0;
-        Real direct_smallest = 1.0e30, direct_largest = 0.0;
+        Real flux = 0.0, direct_flux = 0.0, smallest = std::numeric_limits<Real>::max(), largest = 0.0;
+        Real direct_smallest = std::numeric_limits<Real>::max(), direct_largest = 0.0;
         std::vector<Real> all;
     };
 
@@ -448,7 +449,7 @@ namespace {
                         t.direct_largest);
             // The crossings' flux in quanta: the shares of the crossings and of the
             // flux in each band (a bright lamp's particles are many quanta each).
-            const Real edges[6] = {0.5, 1.0, 2.0, 10.0, 100.0, 1.0e30};
+            const Real edges[6] = {0.5, 1.0, 2.0, 10.0, 100.0, std::numeric_limits<Real>::max()};
             long count[6] = {0, 0, 0, 0, 0, 0};
             Real mass[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
             for (const Real v : t.all) {

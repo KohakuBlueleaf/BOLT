@@ -50,6 +50,12 @@ namespace {
 
     constexpr Accum PI_VALUE = 3.14159265358979323846;
 
+    // The thresholds of the continued fraction below (both in Accum, double): a term whose size is under
+    // LENTZ_TINY is taken as LENTZ_TINY so that nothing is divided by zero, and the fraction has converged
+    // when a factor of it differs from 1 by under LENTZ_CONVERGED, a few units of the last place of a double.
+    constexpr Accum LENTZ_TINY = 1e-300;
+    constexpr Accum LENTZ_CONVERGED = 1e-15;
+
     // The regularised incomplete beta function I_x(a, b) by the continued fraction (modified
     // Lentz).
     Accum incomplete_beta(Accum a, Accum b, Accum x) {
@@ -62,7 +68,7 @@ namespace {
         const Accum ln_front = std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) + a * std::log(x) +
                                 b * std::log1p(-x);
         const auto fraction = [&](Accum aa, Accum bb, Accum xx) {
-            const Accum tiny = 1e-300;
+            const Accum tiny = LENTZ_TINY;
             Accum c = 1.0, d = 1.0 - (aa + bb) * xx / (aa + 1.0);
             d = std::fabs(d) < tiny ? 1.0 / tiny : 1.0 / d;
             Accum h = d;
@@ -81,7 +87,7 @@ namespace {
                 c = std::fabs(c) < tiny ? tiny : c;
                 const Accum delta = d * c;
                 h *= delta;
-                if (std::fabs(delta - 1.0) < 1e-15) {
+                if (std::fabs(delta - 1.0) < LENTZ_CONVERGED) {
                     break;
                 }
             }

@@ -1,5 +1,5 @@
 // The scenes of solve_truth (apps/backend/lamp/solve_truth.cpp): how a scene becomes the
-// unified cells the program runs. A kind's worker adds its scenes HERE, one entry in
+// unified cells the program runs. A kind adds its scenes HERE, one entry in
 // extra_scenes(): a name and a function from the run's counts to the cells (the cells in
 // the order the carrier takes them, the empty space where the scene has one, bound later by
 // the frame). The scene's lamp is whatever the cells' sources are.
@@ -40,7 +40,7 @@ namespace solve_truth {
 
     using SceneMaker = std::function<MadeScene(const SceneCounts&)>;
 
-    // The scenes a kind's worker adds, by name. The program tries these first, then the names
+    // The scenes a kind adds, by name. The program tries these first, then the names
     // of scene/scenes.hpp and of the kit (the triangle kind), then, with arrangement=1, the
     // hand-written arrangements. Example (one line):
     //   {"my_room", [](const SceneCounts& c) { MadeScene m; m.cells = my_cells(c.n, c.K); return m; }},
