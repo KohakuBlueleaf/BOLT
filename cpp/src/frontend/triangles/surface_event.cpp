@@ -480,22 +480,37 @@ namespace bolt {
         bool surface_lobe(const MetSurface& s, const Handle& handle, int i, const std::vector<Vec2>& us,
                           Colour* budget, std::vector<Colour>* raw) {
             const LineLayout& L = s.layout;
-            if (L.coat || (L.straight && i == L.straight_index)) {
+            if (L.straight && i == L.straight_index) {
                 return false;
             }
+            const Vec3 wo = -1.0 * s.along;
+            const Real cos_o = dot(wo, s.law.m);
+            // The clear coat (13.6): its lobe has the flux k E_c(mu_o) (E_c the lobe's albedo for factor 1,
+            // the tables' 0.04 A1 + 0.96 A5, at most 1), and the base under it keeps at most the share
+            // 1 - k E_c(mu_o) of what it would carry alone (the attenuation 1 - k max(E_c(mu_o), E_c(mu_i))
+            // is at most that): the budgets add to at most k E + (1 - k E) R <= 1, R the base's albedo.
+            const Real coat_flux = L.coat && cos_o > 0.0 ? s.coat.factor * coat_lobe_albedo(s.coat.roughness, cos_o) : Real(0.0);
+            if (L.coat && i == L.coat_index) {
+                *budget = Colour{s.cover * coat_flux, s.cover * coat_flux, s.cover * coat_flux};
+                raw->resize(us.size());
+                for (std::size_t k = 0; k < us.size(); ++k) {
+                    const LawSample draw = coat_lobe_sample(s.coat, s.law, wo, us[k]);
+                    (*raw)[k] = s.cover * draw.weight;
+                }
+                return true;
+            }
             const bool field_line = i == L.n;
+            const Real under = L.coat ? Real(1.0) - coat_flux : Real(1.0);
             int which = -1;  // the base line the lobe is
             switch (s.kind) {
                 case SurfaceKind::LAMBERT:
                     // The cosine draw of weight rho: the lobe's flux is the surface's coverage times rho.
-                    *budget = s.cover * s.material.rho;
+                    *budget = (s.cover * under) * s.material.rho;
                     which = L.base;
                     break;
                 case SurfaceKind::ROUGH: {
-                    const Vec3 wo = -1.0 * s.along;
-                    const Real cos_o = dot(wo, s.law.m);
                     const RoughBudgets b = cos_o > 0.0 ? rough_budgets(s.material, cos_o) : RoughBudgets{};
-                    *budget = s.cover * (field_line ? b.diffuse : b.reflected);
+                    *budget = (s.cover * under) * (field_line ? b.diffuse : b.reflected);
                     which = field_line ? L.base : i;
                     break;
                 }
@@ -504,7 +519,12 @@ namespace bolt {
             }
             raw->resize(us.size());
             for (std::size_t k = 0; k < us.size(); ++k) {
-                (*raw)[k] = s.cover * own_line(s, handle, which, us[k]).weight;
+                const LineDraw d = own_line(s, handle, which, us[k]);
+                Real scale = s.cover;
+                if (L.coat && dot(d.direction, s.law.m) > 0.0) {
+                    scale *= coat_attenuation(s.coat, cos_o, dot(d.direction, s.law.m));
+                }
+                (*raw)[k] = scale * d.weight;
             }
             return true;
         }
