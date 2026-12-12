@@ -94,7 +94,7 @@ namespace bolt {
             const int wall = lambert(k, {UNIFORM_RHO, UNIFORM_RHO, UNIFORM_RHO}, {UNIFORM_E, UNIFORM_E, UNIFORM_E});
             const Real t = 0.1;
             k.slab("floor", {-1 - t, -t, -1 - t}, {1 + t, 0.0, 1 + t}, wall);
-            k.slab("ceiling", {-1 - t, 2.0, -1 - t}, {1 + t, 2.0 + t, 1 + t}, wall);
+            k.slab("ceiling", {-1 - t, 2.0, -1 - t}, {1 + t, Real(2.0) + t, 1 + t}, wall);
             k.slab("back", {-1 - t, 0.0, -1 - t}, {1 + t, 2.0, -1.0}, wall);
             k.slab("front", {-1 - t, 0.0, 1.0}, {1 + t, 2.0, 1 + t}, wall);
             k.slab("left", {-1 - t, 0.0, -1.0}, {-1.0, 2.0, 1.0}, wall);
@@ -448,7 +448,7 @@ namespace bolt {
                            "e / (1 - rho): the furnace"});
         } else if (name == "toy_ramp") {
             for (const Real x : {0.25, 0.5, 0.75}) {
-                out.push_back({"radiance at x = " + std::to_string(x).substr(0, 4), 0.99 * x * RAMP_E / PI,
+                out.push_back({"radiance at x = " + std::to_string(x).substr(0, 4), Real(0.99 * x * RAMP_E / PI),
                                "0.99 x E / pi (the texture is linear in x)"});
             }
         } else if (name == "toy_narrow_beam") {
@@ -475,7 +475,7 @@ namespace bolt {
                                    "rho_F L_B F(s), F = [atan(W / s) - (s / q) atan(W / q)] / pi, q = sqrt(s^2 + H^2), the finite wall; the layer behind must add nothing",
                                    1});
                     out.push_back({"floor radiance, all bounces (upper end), " + at,
-                                   first / (1.0 - CORNER_B[c] * CORNER_FLOOR / 4.0),
+                                   Real(first / (1.0 - CORNER_B[c] * CORNER_FLOOR / 4.0)),
                                    "first bounce / (1 - rho_B rho_F / 4): the wall and the floor each see the other in "
                                    "at most half their hemisphere",
                                    2});
@@ -591,8 +591,8 @@ namespace bolt {
                         if (!cover(i, j, &cv)) {
                             continue;
                         }
-                        if (std::fabs(cv.centre[au] - u0) <= std::max(wu, 0.5 * cv.extent[au]) &&
-                            std::fabs(cv.centre[av] - v0) <= std::max(wv, 0.5 * cv.extent[av])) {
+                        if (std::fabs(cv.centre[au] - u0) <= std::max<Real>(wu, 0.5 * cv.extent[au]) &&
+                            std::fabs(cv.centre[av] - v0) <= std::max<Real>(wv, 0.5 * cv.extent[av])) {
                             sum += pixel(i, j, c);
                             ++n;
                         }

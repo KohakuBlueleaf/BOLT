@@ -305,7 +305,7 @@ namespace bolt {
                         // The exact moment of the node's domain.
                         const Vec3 moment{band * (std::sin(phi1) - std::sin(phi0)),
                                           band * (std::cos(phi0) - std::cos(phi1)),
-                                          (phi1 - phi0) * 0.5 * (z_top * z_top - z_bottom * z_bottom)};
+                                          (phi1 - phi0) * static_cast<Real>(0.5) * (z_top * z_top - z_bottom * z_bottom)};
                         const Real size = length(moment);
                         SourcePencil p;
                         p.shape = SourcePencil::Shape::PARALLEL;
