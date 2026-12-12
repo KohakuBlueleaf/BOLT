@@ -21,12 +21,15 @@
 #include "bolt/earlier/read/caustic.hpp"
 #include "bolt/earlier/read/control.hpp"
 #include "bolt/earlier/read/world.hpp"
-#include "bolt/scene/scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
+#include "../../common/camera_key.hpp"
 
 using namespace bolt;
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    const std::string camera_key = take_camera_key(argc, argv);
+
     if (argc != 6) {
         std::fprintf(stderr,
                      "usage: %s [--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES "
@@ -34,7 +37,10 @@ static int run(int argc, char** argv) {
                      argv[0]);
         return 2;
     }
-    const Scene scene = scene_by_name(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    Scene scene = load_scene(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    if (!camera_key.empty()) {
+        apply_camera_key(scene, camera_key, std::atoi(argv[2]), std::atoi(argv[3]));
+    }
     const int samples = std::atoi(argv[4]);
     const long particles = std::atol(argv[5]);
     const auto t0 = std::chrono::steady_clock::now();

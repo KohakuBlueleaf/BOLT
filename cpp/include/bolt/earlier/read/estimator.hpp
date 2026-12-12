@@ -434,11 +434,14 @@ namespace bolt {
     };
 
     // `pixels_done` (if given) counts the pixels whose samples are all taken, for a
-    // reader on another thread.
+    // reader on another thread. `first_sample` is the number of the first sample (the
+    // samples' keys are first_sample .. first_sample + samples - 1): batches of one picture
+    // with other first samples are independent and add up.
     template <class Tracer>
     Rendering render(const Tracer& tr, const Camera& cam, int samples,
                      Direct direct = Direct::NEXT_EVENT, int cut_events = 0,
-                     Count count = Count::ALL, std::atomic<long>* pixels_done = nullptr) {
+                     Count count = Count::ALL, std::atomic<long>* pixels_done = nullptr,
+                     int first_sample = 0) {
         Rendering out;
         out.width = cam.width;
         out.height = cam.height;
@@ -454,7 +457,7 @@ namespace bolt {
                 const int i = p % cam.width, j = p / cam.width;
                 Colour sum{}, sq{};
                 for (int s = 0; s < samples; ++s) {
-                    const Colour c = estimate_path(tr, cam, i, j, s, local, direct,
+                    const Colour c = estimate_path(tr, cam, i, j, first_sample + s, local, direct,
                                                    cut_events, count);
                     sum = sum + c;
                     sq = sq + c * c;

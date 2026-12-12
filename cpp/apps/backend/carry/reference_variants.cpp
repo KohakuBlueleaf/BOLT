@@ -21,6 +21,7 @@
 #include "bolt/frontend/triangles/make_cells.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
+#include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
 using namespace bolt;
@@ -62,8 +63,8 @@ static int run(int argc, char** argv) {
             }
             scene.triangles = kept;
         } else {
-            std::fprintf(stderr, "unknown scene: %s\n", name.c_str());
-            return 2;
+            // Any other name: the scene of that name (an unknown one throws with the known names).
+            scene = load_scene(name, w, h);
         }
         const World world(scene, make_cells(scene, own_scene(scene)));
         guard::reset();

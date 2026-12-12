@@ -9,7 +9,8 @@
 #include <cstdlib>
 
 #include "bolt/earlier/read/control.hpp"
-#include "bolt/scene/scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
+#include "../../common/camera_key.hpp"
 
 using namespace bolt;
 
@@ -41,11 +42,15 @@ namespace {
 }  // namespace
 
 static int run(int argc, char** argv) {
+    const std::string camera_key = take_camera_key(argc, argv);
     if (argc != 5) {
         std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT SAMPLES\n", argv[0]);
         return 2;
     }
-    const Scene scene = scene_by_name(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    Scene scene = load_scene(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    if (!camera_key.empty()) {
+        apply_camera_key(scene, camera_key, std::atoi(argv[2]), std::atoi(argv[3]));
+    }
     const int samples = std::atoi(argv[4]);
     const ControlTracer control(scene);
     const Counting counting{control};
@@ -65,10 +70,5 @@ static int run(int argc, char** argv) {
 // A scene the path tracer refuses (what it does not read, a rule of the scene's data) ends the
 // program with the sentence and the status 2.
 int main(int argc, char** argv) {
-    try {
-        return run(argc, argv);
-    } catch (const std::invalid_argument& e) {
-        std::fprintf(stderr, "%s\n", e.what());
-        return 2;
-    }
+    return guarded_main(run, argc, argv);
 }

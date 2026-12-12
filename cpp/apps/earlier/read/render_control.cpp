@@ -7,13 +7,21 @@
 // several machines stack into the picture. While it renders it prints a line every
 // SECONDS (30 if not given) to its output: the samples done of the total, the rate over
 // the last interval and over the whole run, and the expected end (the whole run's rate
-// held), so that a long run's end can be told.
+// held), so that a long run's end can be told. SCENE is any name (the scenes', the kit's, the toys') or
+// a glTF path; `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera as read_scene's key does.
+// A BATCH of a reference: --batch=BASE (the picture's files BASE.npy (the mean), BASE_sumsq.npy (a
+// channel's sum of squares of the samples) and BASE_samples.txt, the batch format read_combine adds up)
+// and --first-sample=N (the number of the first sample: batches with other first samples are
+// independent); the progress line also gives the pixel-samples a second.
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <vector>
 #include <ctime>
 #include <string>
 #include <thread>
@@ -21,7 +29,8 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/io/npy.hpp"
 #include "bolt/earlier/read/control.hpp"
-#include "bolt/scene/scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
+#include "../../common/camera_key.hpp"
 
 using namespace bolt;
 
@@ -78,14 +87,21 @@ static int run(int argc, char** argv) {
     // --progress=SECONDS is taken out of the arguments (30 s if not given).
     Real every = 30.0;
     int kept = 1;
+    std::string batch_base;
+    int first_sample = 0;
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "--progress=", 11) == 0) {
             every = std::atof(argv[i] + 11);
+        } else if (std::strncmp(argv[i], "--batch=", 8) == 0) {
+            batch_base = argv[i] + 8;
+        } else if (std::strncmp(argv[i], "--first-sample=", 15) == 0) {
+            first_sample = std::atoi(argv[i] + 15);
         } else {
             argv[kept++] = argv[i];
         }
     }
     argc = kept;
+    const std::string camera_key = take_camera_key(argc, argv);
     if ((argc != 5 && argc != 7) || !(every > 0.0)) {
         std::fprintf(stderr,
                      "usage: %s [--numerics=FILE] [--progress=SECONDS] SCENE WIDTH "
@@ -93,7 +109,10 @@ static int run(int argc, char** argv) {
                      argv[0]);
         return 2;
     }
-    Scene scene = scene_by_name(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    Scene scene = load_scene(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    if (!camera_key.empty()) {
+        apply_camera_key(scene, camera_key, std::atoi(argv[2]), std::atoi(argv[3]));
+    }
     std::string rows;
     if (argc == 7) {
         const int r0 = std::atoi(argv[5]), r1 = std::atoi(argv[6]);
@@ -123,7 +142,7 @@ static int run(int argc, char** argv) {
     std::thread reporter(report_progress, std::cref(done), std::cref(finished), pixels,
                          samples, every);
     const Rendering r = render(tracer, scene.camera, samples, Direct::NEXT_EVENT, 0,
-                               Count::ALL, &done);
+                               Count::ALL, &done, first_sample);
     finished.store(true);
     reporter.join();
     const Real secs =
@@ -133,11 +152,34 @@ static int run(int argc, char** argv) {
         mean += v;
     }
     mean /= static_cast<Real>(r.mean.size());
+    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3};
+    if (!batch_base.empty()) {
+        // The batch's files: the mean, the sum of the squares of the samples (from the mean and the
+        // standard error of the mean: sq = n m^2 + n (n - 1) e^2) and the count, as read_combine reads them.
+        std::vector<Real> sumsq(r.mean.size());
+        const Real n = static_cast<Real>(samples);
+        for (std::size_t k = 0; k < sumsq.size(); ++k) {
+            sumsq[k] = n * r.mean[k] * r.mean[k] + n * (n - 1.0) * r.error[k] * r.error[k];
+        }
+        write_npy(batch_base + ".npy", r.mean, shape);
+        write_npy(batch_base + "_sumsq.npy", sumsq, shape);
+        std::ofstream(batch_base + "_samples.txt") << samples << "\n";
+        Real m = 0.0, e = 0.0;
+        for (std::size_t k = 0; k < r.mean.size(); ++k) {
+            m += r.mean[k];
+            e += r.error[k];
+        }
+        std::printf("batch %s: %d samples from sample %d; %.1f s, %.4g pixel-samples a second; mean %.6g, mean standard error "
+                    "by pixel %.4g of it (a sample: %.4g)\n",
+                    batch_base.c_str(), samples, first_sample, secs, static_cast<Real>(pixels) * samples / secs,
+                    m / static_cast<Real>(r.mean.size()), m > 0.0 ? e / m : 0.0,
+                    m > 0.0 ? e / m * std::sqrt(static_cast<Real>(samples)) : 0.0);
+        return 0;
+    }
     const std::string base =
         std::string(BOLT_OUT_DIR) + "/" + scene.name + "_control" + rows;
     write_picture(base, r.width, r.height, r.mean);
-    write_npy(base + "_error.npy", r.error,
-              {static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3});
+    write_npy(base + "_error.npy", r.error, shape);
     std::printf(
         "control %s %dx%d %d spp: mean pixel %.6f  cut weight per path %.3e  "
         "%.1f s  -> %s.ppm\n",
@@ -151,7 +193,8 @@ static int run(int argc, char** argv) {
 int main(int argc, char** argv) {
     try {
         return run(argc, argv);
-    } catch (const std::invalid_argument& e) {
+    } catch (const std::exception& e) {
+        std::fflush(stdout);
         std::fprintf(stderr, "%s\n", e.what());
         return 2;
     }

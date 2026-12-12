@@ -12,7 +12,8 @@
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/earlier/read/world.hpp"
-#include "bolt/scene/scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
+#include "../../common/camera_key.hpp"
 
 using namespace bolt;
 
@@ -51,14 +52,19 @@ namespace {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    const std::string camera_key = take_camera_key(argc, argv);
+
     if (argc != 5) {
         std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT SAMPLES\n", argv[0]);
         return 2;
     }
     auto t = Clock::now();
-    const Scene scene = scene_by_name(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    Scene scene = load_scene(argv[1], std::atoi(argv[2]), std::atoi(argv[3]));
+    if (!camera_key.empty()) {
+        apply_camera_key(scene, camera_key, std::atoi(argv[2]), std::atoi(argv[3]));
+    }
     std::printf("read the scene   %8.2f s  (%zu triangles, %zu regions)\n", since(t),
                 scene.triangles.size(), scene.regions.size());
     t = Clock::now();
@@ -83,4 +89,8 @@ int main(int argc, char** argv) {
                 secs, segments, segments / secs, tests / segments,
                 static_cast<double>(guard::inside()));
     return r.width > 0 ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    return guarded_main(run, argc, argv);
 }

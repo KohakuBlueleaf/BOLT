@@ -4,16 +4,12 @@
 #include <stdexcept>
 
 #include "bolt/scene/kit_scenes.hpp"
+#include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 
 namespace bolt {
 
     namespace {
-
-        bool ends_with(const std::string& s, const std::string& tail) {
-            return s.size() >= tail.size() &&
-                   s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-        }
 
     // The scene a hand-written arrangement stands for.
     Scene twin_scene(const std::string& name) {
@@ -87,10 +83,7 @@ namespace bolt {
         if (name.rfind("arr:", 0) == 0) {
             return twin_scene(name.substr(4));
         }
-        const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
-                            ends_with(name, ".gltf") || ends_with(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, 16, 9) : scene_by_name(name, 16, 9);
+        return load_scene(name, 16, 9);
     }
 
     std::vector<std::string> reference_scene_names() {

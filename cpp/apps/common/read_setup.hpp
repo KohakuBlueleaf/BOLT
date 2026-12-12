@@ -32,6 +32,7 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/kit_scenes.hpp"
+#include "camera_key.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/scene/toy_scenes.hpp"
@@ -516,24 +517,7 @@ namespace bolt::setup {
         } else {
             Scene loaded = load_scene(name, width, height);
             if (keys.count("cam")) {
-                // cam=ex,ey,ez,tx,ty,tz,fov[,v]: the eye, the target and the field of view in degrees (horizontal;
-                // with a last `v` the vertical one) of a camera of our own (the world's y up), for a file with none.
-                double v[7] = {0, 0, 0, 0, 0, 0, 60};
-                char tail = 'h';
-                std::sscanf(keys.at("cam").c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%c", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
-                            &v[6], &tail);
-                Camera cam;
-                cam.eye = {static_cast<Real>(v[0]), static_cast<Real>(v[1]), static_cast<Real>(v[2])};
-                cam.forward = normalize(Vec3{static_cast<Real>(v[3] - v[0]), static_cast<Real>(v[4] - v[1]),
-                                             static_cast<Real>(v[5] - v[2])});
-                cam.right = normalize(cross(cam.forward, Vec3{0.0, 1.0, 0.0}));
-                cam.up = cross(cam.right, cam.forward);
-                const Real t = std::tan(0.5 * v[6] * 3.14159265358979323846 / 180.0);
-                cam.width = width;
-                cam.height = height;
-                cam.tan_half_x = tail == 'v' ? t * width / height : t;
-                cam.tan_half_y = cam.tan_half_x * height / width;
-                loaded.camera = cam;
+                apply_camera_key(loaded, keys.at("cam"), width, height);
             }
             scene = std::make_shared<const Scene>(std::move(loaded));
             events = events > 0 ? events : walk_cut(largest_albedo(*scene));
