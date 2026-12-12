@@ -492,7 +492,7 @@ namespace bolt {
                 if (p.leaves || !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h)) {
                     // A line that has left every region is the empty space's: its ray
                     // part is asked (start INSIDE); with no empty space the line ends.
-                    if (empty_ >= 0) {
+                    if (empty_ >= 0 && carrier_.cell(empty_).rays.present()) {
                         const UnifiedCell& em = carrier_.cell(empty_);
                         Line out;
                         out.start = Line::Start::INSIDE;
@@ -860,6 +860,15 @@ namespace bolt {
                     r.lookup && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
                 took_maps = maps;
                 Dp = connect_lattice(maps);
+                // A source taken by a lattice of connections (no map) gives the pixel a keyed random part,
+                // which the repetitions measure; where every source has its map the part is exact.
+                if (r.tally != nullptr && !bare) {
+                    for (const int s : connector_.sources()) {
+                        if (!(maps && lights_.mapped(s))) {
+                            r.tally->random = true;
+                        }
+                    }
+                }
                 if (maps) {
                     Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st);
                     st.arrival_map += 1;
@@ -1576,7 +1585,8 @@ namespace bolt {
         // The light of a node whose line leaves the scene: the environment's radiance toward the node where
         // no source term takes that source (a source with no `toward`), else nothing.
         escape_.assign(field_->nodes().size(), Colour{});
-        if (empty_ >= 0 && carrier_.cell(empty_).source.present() && !carrier_.cell(empty_).source.toward) {
+        if (empty_ >= 0 && carrier_.cell(empty_).rays.present() && carrier_.cell(empty_).source.present() &&
+            !carrier_.cell(empty_).source.toward) {
             const UnifiedCell& em = carrier_.cell(empty_);
             for (std::size_t k = 0; k < escape_.size(); ++k) {
                 const Vec3 d = field_->nodes()[k].direction;

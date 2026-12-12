@@ -193,7 +193,7 @@ namespace bolt {
                             // A line that has left every region is the empty space's:
                             // its ray part is asked (start INSIDE); with no empty
                             // space in the arrangement the line ends.
-                            if (empty_ >= 0) {
+                            if (empty_ >= 0 && carrier_.cell(empty_).rays.present()) {
                                 const UnifiedCell& e = carrier_.cell(empty_);
                                 Line out;
                                 out.start = Line::Start::INSIDE;
