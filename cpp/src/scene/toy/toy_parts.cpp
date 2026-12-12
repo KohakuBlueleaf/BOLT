@@ -79,17 +79,17 @@ namespace bolt {
         Real weight_integral(const OccluderSetup& s, Real xP, Real u0, Real u1) {
             const int N = 400;
             const int nu = std::max(16, static_cast<int>(std::lround(N * (u1 - u0) / (2.0 * s.half))));
-            double sum = 0.0;
+            Real sum = 0.0;
             for (int i = 0; i < nu; ++i) {
-                const double u = u0 + (u1 - u0) * (i + 0.5) / nu;
+                const Real u = u0 + (u1 - u0) * (i + 0.5) / nu;
                 for (int j = 0; j < N; ++j) {
-                    const double v = -s.half + 2.0 * s.half * (j + 0.5) / N;
-                    const double d2 = (u - xP) * (u - xP) + v * v;
-                    const double r2 = OCCLUDER_LAMP_H * OCCLUDER_LAMP_H + d2;
+                    const Real v = -s.half + 2.0 * s.half * (j + 0.5) / N;
+                    const Real d2 = (u - xP) * (u - xP) + v * v;
+                    const Real r2 = OCCLUDER_LAMP_H * OCCLUDER_LAMP_H + d2;
                     sum += OCCLUDER_LAMP_H * OCCLUDER_LAMP_H / (r2 * r2) * (u1 - u0) / nu;
                 }
             }
-            return static_cast<Real>(sum * 2.0 * s.half / N);
+            return sum * 2.0 * s.half / N;
         }
 
     }  // namespace toy_detail

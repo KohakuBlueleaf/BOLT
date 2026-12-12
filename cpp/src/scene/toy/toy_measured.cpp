@@ -33,11 +33,11 @@ namespace bolt {
             return v;
         };
         if (name == "toy_uniform") {
-            double sum = 0.0;
+            Real sum = 0.0;
             for (const Real v : rgb) {
                 sum += v;
             }
-            out.push_back(static_cast<Real>(sum / static_cast<double>(rgb.size())));
+            out.push_back(sum / static_cast<Real>(rgb.size()));
         } else if (name == "toy_ramp") {
             const PlaneView floor{cam, rgb, 1, 0.0, -0.5, 0.5, 0.0, 1.0};  // the strip: u = z, v = x
             for (const Real x : {0.25, 0.5, 0.75}) {

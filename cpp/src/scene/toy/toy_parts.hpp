@@ -286,7 +286,7 @@ namespace bolt {
             // v) is not a measure of the point and is left out; when no pixel is left the value is NaN and `why`
             // says why (no pixel of the face reaches the window; or the pixels that reach it are all wider).
             Real window(Real u0, Real v0, Real wu, Real wv, int c, std::string* why = nullptr) const {
-                double sum = 0.0, weight = 0.0;
+                Real sum = 0.0, weight = 0.0;
                 long reaching = 0, wide = 0;
                 Real widest_u = 0.0, widest_v = 0.0;
                 for (int j = 0; j < cam.height; ++j) {
@@ -308,7 +308,7 @@ namespace bolt {
                             widest_v = std::max(widest_v, fv);
                             continue;
                         }
-                        const double share = static_cast<double>(ou) * ov / (static_cast<double>(fu) * fv);
+                        const Real share = static_cast<Real>(ou) * ov / (static_cast<Real>(fu) * fv);
                         sum += share * pixel(i, j, c);
                         weight += share;
                     }
@@ -322,8 +322,8 @@ namespace bolt {
                         std::snprintf(text, sizeof text,
                                       "the %ld pixels that reach the window are wider than it (footprint up to %.3g x %.3g "
                                       "against the window %.3g x %.3g)",
-                                      wide, static_cast<double>(widest_u), static_cast<double>(widest_v),
-                                      static_cast<double>(2.0 * wu), static_cast<double>(2.0 * wv));
+                                      wide, static_cast<Real>(widest_u), static_cast<Real>(widest_v),
+                                      static_cast<Real>(2.0 * wu), static_cast<Real>(2.0 * wv));
                     } else {
                         std::snprintf(text, sizeof text, "no pixel lying wholly on the face reaches the window (%ld did)",
                                       reaching);
@@ -340,7 +340,7 @@ namespace bolt {
             };
             Moments moments(Real rho, Real axis_u, Real axis_v) const {
                 const int au = (axis + 1) % 3, av = (axis + 2) % 3;
-                double flux = 0.0, reflected = 0.0, mu = 0.0, mv = 0.0, spread = 0.0;
+                Real flux = 0.0, reflected = 0.0, mu = 0.0, mv = 0.0, spread = 0.0;
                 for (int j = 0; j < cam.height; ++j) {
                     for (int i = 0; i < cam.width; ++i) {
                         Cover cv;
@@ -348,8 +348,8 @@ namespace bolt {
                             continue;
                         }
                         const Real u = cv.centre[au], v = cv.centre[av];
-                        const double radiance = pixel(i, j, -1);
-                        const double e = PI * radiance / rho * cv.area;
+                        const Real radiance = pixel(i, j, -1);
+                        const Real e = PI * radiance / rho * cv.area;
                         flux += e;
                         reflected += PI * radiance * cv.area;
                         mu += e * u;

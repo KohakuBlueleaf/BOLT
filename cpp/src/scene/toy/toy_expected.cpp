@@ -43,32 +43,32 @@ namespace bolt {
         // The series of the comment above: {the first term E_1(P), the sum over the trips}. A midpoint quadrature
         // (the floor in cells of 0.15, the lamp 20 x 20; the sum moves by under 0.01 % at 0.10), made once.
         struct MirrorSeries {
-            double first, total;
+            Real first, total;
         };
 
         const MirrorSeries& mirror_series() {
             static const MirrorSeries series = [] {
-                const double rm = MIRROR_RHO, rf = FLOOR_RHO, half = 1.5;
-                const auto inside = [&](double x, double z) { return std::fabs(x) <= half && std::fabs(z) <= half; };
+                const Real rm = MIRROR_RHO, rf = FLOOR_RHO, half = 1.5;
+                const auto inside = [&](Real x, Real z) { return std::fabs(x) <= half && std::fabs(z) <= half; };
                 // The transmission of the path y -> M -> x through the two sheets (each leg crosses each).
-                const auto transmission = [&](double yx, double yz, double xx, double xz) {
-                    const double mx = 0.5 * (yx + xx), mz = 0.5 * (yz + xz);
-                    double t = 1.0;
-                    const double heights[2] = {SHEET_Y_A, SHEET_Y_B}, covers[2] = {SHEET_COVER_A, SHEET_COVER_B};
+                const auto transmission = [&](Real yx, Real yz, Real xx, Real xz) {
+                    const Real mx = 0.5 * (yx + xx), mz = 0.5 * (yz + xz);
+                    Real t = 1.0;
+                    const Real heights[2] = {SHEET_Y_A, SHEET_Y_B}, covers[2] = {SHEET_COVER_A, SHEET_COVER_B};
                     for (int s = 0; s < 2; ++s) {
-                        const double f = heights[s] / 2.0;
+                        const Real f = heights[s] / 2.0;
                         t *= inside(yx + f * (mx - yx), yz + f * (mz - yz)) ? 1.0 - covers[s] : 1.0;
                         t *= inside(xx + f * (mx - xx), xz + f * (mz - xz)) ? 1.0 - covers[s] : 1.0;
                     }
                     return t;
                 };
-                const auto kernel = [](double dx, double dz) {
-                    const double r = 16.0 + dx * dx + dz * dz;
+                const auto kernel = [](Real dx, Real dz) {
+                    const Real r = 16.0 + dx * dx + dz * dz;
                     return 16.0 / (r * r);
                 };
-                const double g = 0.15;
+                const Real g = 0.15;
                 const int n = static_cast<int>(std::lround(6.0 / g));
-                std::vector<double> ys(static_cast<std::size_t>(n) * n), yz(ys.size());
+                std::vector<Real> ys(static_cast<std::size_t>(n) * n), yz(ys.size());
                 for (int i = 0; i < n; ++i) {
                     for (int j = 0; j < n; ++j) {
                         ys[static_cast<std::size_t>(i) * n + j] = -3.0 + g * (i + 0.5);
@@ -76,29 +76,29 @@ namespace bolt {
                     }
                 }
                 const int m = 20;
-                const double side = 2.0 * MIRROR_LAMP_HALF / m, area = side * side;
-                const auto e1 = [&](double x, double z) {
-                    double sum = 0.0;
+                const Real side = 2.0 * MIRROR_LAMP_HALF / m, area = side * side;
+                const auto e1 = [&](Real x, Real z) {
+                    Real sum = 0.0;
                     for (int a = 0; a < m; ++a) {
                         for (int b = 0; b < m; ++b) {
-                            const double lx = 1.0 - MIRROR_LAMP_HALF + side * (a + 0.5);
-                            const double lz = -MIRROR_LAMP_HALF + side * (b + 0.5);
+                            const Real lx = 1.0 - MIRROR_LAMP_HALF + side * (a + 0.5);
+                            const Real lz = -MIRROR_LAMP_HALF + side * (b + 0.5);
                             sum += kernel(x - lx, z - lz) * transmission(lx, lz, x, z) * area;
                         }
                     }
                     return rm * SHEET_LAMP_L * sum;
                 };
-                std::vector<double> e(ys.size());
+                std::vector<Real> e(ys.size());
                 for (std::size_t k = 0; k < e.size(); ++k) {
                     e[k] = e1(ys[k], yz[k]);
                 }
                 MirrorSeries out{e1(0.0, 0.0), 0.0};
                 out.total = out.first;
                 for (int trip = 2; trip <= 8; ++trip) {
-                    double at_p = 0.0;
-                    std::vector<double> next(e.size());
+                    Real at_p = 0.0;
+                    std::vector<Real> next(e.size());
                     for (std::size_t x = 0; x < e.size(); ++x) {
-                        double sum = 0.0;
+                        Real sum = 0.0;
                         for (std::size_t y = 0; y < e.size(); ++y) {
                             sum += e[y] * kernel(ys[y] - ys[x], yz[y] - yz[x]) * transmission(ys[y], yz[y], ys[x], yz[x]);
                         }
@@ -207,11 +207,11 @@ namespace bolt {
         } else if (name == "toy_two_sheets_mirror") {
             const MirrorSeries& series = mirror_series();
             const Real no_sheets = mirror_irradiance() / (sheet_coefficient() * sheet_coefficient());
-            out.push_back({"coefficient of the light at P over the mirror's, no sheets", static_cast<Real>(series.total) / no_sheets,
+            out.push_back({"coefficient of the light at P over the mirror's, no sheets", series.total / no_sheets,
                            "the series of all trips (1.058 times the first term) over the small-lamp value with no sheets"});
-            out.push_back({"irradiance at P, all trips", static_cast<Real>(series.total),
+            out.push_back({"irradiance at P, all trips", series.total,
                            "lamp -> mirror -> P and k trips floor -> mirror -> floor, by quadrature with the sheets' exact crossings"});
-            out.push_back({"irradiance at P, the mirror path alone (lamp -> mirror -> P)", static_cast<Real>(series.first),
+            out.push_back({"irradiance at P, the mirror path alone (lamp -> mirror -> P)", series.first,
                            "the first term: a picture holds all trips, so this line is n/a"});
         } else if (name.rfind("toy_occluders_", 0) == 0) {
             const OccluderSetup s = occluder_setup(name.substr(14));
