@@ -6,10 +6,11 @@
 // at its first exit from that cell. A_F = M_FF + M_FR (I - M_RR)^-1 M_RF; G is the part of
 // the second term that starts at an in-entry of the field.
 //
-//   G[global out-entry <- global in-entry]: of the flux that enters by that in-entry
-//   (uniform in its bin, the builder's measure), the share that leaves the entry's cell
-//   unmixed, travels by lines and first leaves a cell as field by that out-entry (anywhere
-//   in the scene).
+//   G[global unknown <- global in-entry]: of the flux that enters by that in-entry
+//   (uniform in its bin, the builder's measure), the share that leaves the entry's cell as
+//   lines and first is written in a row by a cell onto that unknown (anywhere in the scene).
+//   The unknown is any unknown of the field (formulation 9.1): an out-entry, or a private
+//   unknown of the cell whose row wrote it, as the lamp end's right-hand side takes such rows.
 //
 // It is made ONCE BEFORE THE LOOP (by the lamp side's lines, or from the cells' own KEPT
 // blocks: relation_from_kept_blocks) and applied IN THE LOOP in place of the KEPT blocks of
@@ -32,19 +33,23 @@ namespace bolt {
 
     // One value of G.
     struct RelationValue {
+        // `in`: a global in-entry; `out`: the global unknown written (an entry or a private one).
         int in = 0, out = 0;
         Colour weight{};
     };
 
     struct EntryRelation {
-        // The number of global entries (in and out together: the assembly's numbering).
-        int entries = 0;
+        // The number of global entries (in and out together: the assembly's numbering), and
+        // the number of unknowns of the field (the entries, then the cells' private unknowns).
+        int entries = 0, unknowns = 0;
         // Sparse rows by global in-entry (CSR: `row_start` has entries + 1 places): the
-        // out-entries it lands on and the weights, a channel each.
+        // unknowns it lands on (`row_out`: an entry or a private unknown) and the weights, a
+        // channel each.
         std::vector<int> row_start, row_out;
         std::vector<Colour> row_weight;
-        // The same by global out-entry (CSR; made with the rows by make_relation): the
-        // in-entries it receives from; what apply gathers by, in parallel.
+        // The same by global unknown (CSR, `col_start` has unknowns + 1 places; made with the
+        // rows by make_relation): the in-entries it receives from; what apply gathers by, in
+        // parallel.
         std::vector<int> col_start, col_in;
         std::vector<Colour> col_weight;
         // By global entry (zero on out-entries): `kept`, the share of the in-entry's flux
@@ -73,16 +78,17 @@ namespace bolt {
         }
     };
 
-    // The relation of `values` (in and out are global entries; several values of one pair
-    // are kept as given), with `kept` and `lost` by global entry and the cells chosen.
-    // Throws std::invalid_argument for an entry out of range or vectors of another size.
-    EntryRelation make_relation(int entries, const std::vector<RelationValue>& values,
+    // The relation of `values` (`in` is a global entry, `out` any global unknown, below
+    // `unknowns`; several values of one pair are kept as given), with `kept` and `lost` by
+    // global entry and the cells chosen. Throws std::invalid_argument for an index out of
+    // range or vectors of another size.
+    EntryRelation make_relation(int entries, int unknowns, const std::vector<RelationValue>& values,
                                 std::vector<Colour> kept, std::vector<Colour> lost,
                                 std::vector<char> by_lines, const RelationMaking& made);
 
-    // y += G x by unknown: for every global out-entry the sum over its in-entries of
-    // weight x[in]; x and y have at least `entries` places. Parallel over out-entries (each
-    // y place is written by one thread).
+    // y += G x by unknown: for every global unknown the sum over its in-entries of
+    // weight x[in]; x has at least `entries` places and y at least `unknowns`. Parallel over
+    // the unknowns (each y place is written by one thread).
     void apply_relation(const EntryRelation& relation, const std::vector<Colour>& x,
                         std::vector<Colour>& y);
 

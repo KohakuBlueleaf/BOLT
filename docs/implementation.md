@@ -1531,9 +1531,14 @@ cell with a region and a ray part (5.1; the frame's `KEPT_CELLS`): `G` is the re
 term. The other realisation, the cell's own KEPT block (that light binned in its bins at its own
 exit), is the cell's own split `R2 = 0` and holds for a cell with no ray part:
 
-    G[global out-entry <- global in-entry] : of the flux that enters by that in-entry (uniform in
-    its bin, the builder's measure), the share that leaves the entry's cell as lines and first
-    leaves a cell as field by that out-entry (anywhere in the scene);
+    G[global unknown <- global in-entry] : of the flux that enters by that in-entry (uniform in
+    its bin, the builder's measure), the share that leaves the entry's cell as lines and is first
+    written in a row by a cell onto that unknown (anywhere in the scene);
+
+the target is ANY unknown of the field (formulation 9.1: a cell's answer writes its row on the
+field's unknowns): that out-entry or that private unknown, as the lamp end's right-hand side takes
+such rows. In the coarse level a value that lands on a private unknown is left out of the
+restriction, as the blocks to a private set are.
 
 with, by in-entry, `kept` (the share that leaves its cell as lines) and `lost` (of that, what never
 lands: absorbed on the way, sent to the sink, cut): `kept` is the row's sum plus `lost`. `G` is made

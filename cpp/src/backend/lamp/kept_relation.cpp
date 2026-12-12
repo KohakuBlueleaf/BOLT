@@ -303,7 +303,8 @@ namespace bolt {
         if (ledger) {
             *ledger = std::move(local);
         }
-        return make_relation(entries, values, std::move(kept), std::move(lost), by_lines, made);
+        return make_relation(entries, num.unknown_count, values, std::move(kept), std::move(lost),
+                             by_lines, made);
     }
 
     namespace {
@@ -613,7 +614,8 @@ namespace bolt {
             *ledger = std::move(local);
         }
         EntryRelation relation =
-            make_relation(num.entry_count, values, std::move(kept), std::move(lost), by_lines, made);
+            make_relation(num.entry_count, num.unknown_count, values, std::move(kept),
+                          std::move(lost), by_lines, made);
         relation.cross_start = std::move(cross_start);
         relation.cross_entry = std::move(cross_entry);
         relation.cross_weight = std::move(cross_weight);

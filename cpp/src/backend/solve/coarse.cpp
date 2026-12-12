@@ -214,12 +214,16 @@ namespace bolt {
                 }
             }
         }
-        // G's rows: each value lands on an out-entry, from an in-entry.
+        // G's rows: each value lands on an out-entry, from an in-entry; a value that lands on a
+        // private unknown ends on no out-entry and is left out, as the blocks to a private set are.
         if (relation) {
             for (int in = 0; in < relation->entries; ++in) {
                 for (int k = relation->row_start[static_cast<std::size_t>(in)];
                      k < relation->row_start[static_cast<std::size_t>(in) + 1]; ++k) {
                     const int out = relation->row_out[static_cast<std::size_t>(k)];
+                    if (out >= nE) {
+                        continue;
+                    }
                     bucket[static_cast<std::size_t>(block_of_entry_[static_cast<std::size_t>(out)])]
                         .push_back({in, relation->row_weight[static_cast<std::size_t>(k)]});
                     products += 1;

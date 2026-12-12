@@ -131,6 +131,7 @@ namespace bolt {
             throw std::invalid_argument("solve: max_rounds must be given (at least 1)");
         }
         if (relation && (relation->entries != num.entry_count ||
+                         relation->unknowns != num.unknown_count ||
                          relation->by_lines.size() != cells.size())) {
             throw std::invalid_argument("solve: the relation is not of this scene");
         }
