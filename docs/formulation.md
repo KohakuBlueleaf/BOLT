@@ -575,3 +575,19 @@ The pixel is \(\langle\psi,y^{\ast}\rangle\) with \(y^{\ast}=u_R+u_F\). The read
 - \(FHu_R\): the same row reads the LINE-carried arrival, in the line form: a regular source's visibility map, the deposit the lamp end already made kept by where it arrived, or a connection from the camera's side. These are quadratures of one integral.
 Every arrival is in exactly one carrier, so the last two terms have no gap and no double count. This replaces the classes by the number of smoothing events of (ACCT).
 The look-up errs by (COV) with the row's weights in the place of \(k\): the covariance, inside each entry, of the reader's weights with the light. Reading through a reconstruction, a convex combination of the values of neighbouring entries of one part (non-negative weights that sum to one, in position and in direction), keeps a constant a constant and never reads above the largest value; it changes the representation term of the read only.
+
+**9.4 What the error is predicted to be [argument; the identity is exact].**
+An artifact of a picture is a term of 8.2 seen; each term has a predicted size, and a picture is right when its difference from the reference lies inside the sum of them.
+
+*The field's term, carried to the pixels.* By (ONE) the error of the field obeys the solve's own equation with a source: \(e=P_h\mathcal A_Fe-P_h\mathcal A_F\,r\), \(r=(I-P_h)u_F^{\ast}\) the part of the light an entry cannot hold. By (COV), with \(T\) the discrete operator and \(\theta_{oE}=\sup_E\vert k(o\leftarrow\cdot)-\bar k_E\vert/\bar k_E\) the relative unevenness of the receiving response inside \(E\):
+
+**(PRED)** \[ \bigl\vert(P_h\mathcal A_Fr)(o)\bigr\vert\le\sum_ET_{oE}\,\theta_{oE}\,D_E,\qquad D_E=\int_E\vert u_F^{\ast}-\bar u_E\vert\,d\nu,\qquad \bar e=(I-T)^{-1}\,T\,\hat D \]
+
+\(\hat D\) is the estimate of \(D_E\) the solved values give (the differences of neighbouring entries in position and of the lights an entry is made of in direction). \(\bar e\), the same solve with \(T\hat D\) as its source, is the predicted size of the field's error by unknown, taken with \(\theta=1\) (a response between zero and twice its mean inside an entry; content finer than an entry has \(\theta>1\) and is named where it occurs). Read through the same rows as the picture, \(\bar e\) is the predicted size of this term by pixel.
+
+*How the terms change.*
+- **Bins.** In an entry of size \(h\) where light and response are both smooth, each varies by \(O(h)\), so the entry's covariance is \(O(h^{2})\) of its flux and the field's term falls as \(h^{2}\): four times smaller at half the size. Where a jump of the light and a jump of the response lie in the SAME entries (a shadow's edge along the silhouette of what receives it), those entries hold \(O(1)\cdot O(1)\) and are a share \(O(h)\) of the face: first order, two times smaller at half the size. Where only one of the two jumps, the term stays second order. The same holds in direction with the size of a square. The read's own term follows the same rule with the row's weights in the place of the response.
+- **Lines that are drawn** (a stochastic part: a source's lines, a chain's samples): the standard error, falling as \(N^{-1/2}\); it has no outline of a bin.
+- **Regular lines of a table** (the quadrature): each value is the measure of a set counted by a lattice; its error is bounded by the lattice's cells that the set's boundary crosses, falls as the lines grow and has no sign in the mean of many values; no rate is claimed beyond the bound.
+- **A kind's inner projection** ((REL)): the same covariance on the kind's own patches; it follows the rule of the bins with the patch's size.
+What is OUTSIDE the sum of these predictions, or does not change with the bins and the lines as above, is a fault of the code.
