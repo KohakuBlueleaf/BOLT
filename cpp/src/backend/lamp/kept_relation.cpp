@@ -326,10 +326,16 @@ namespace bolt {
 
     }  // namespace
 
-    EntryRelation exit_relation(const Carrier& carrier, const AssembledScene& scene,
-                                const Operators& ops, const std::vector<char>& by_lines,
-                                const KeptCounts& counts, KeptLedger* ledger,
-                                const Channels* given_channels) {
+    namespace {
+
+    // One pass of the relation by ONE walk. `event_table` (null: none) gives the share of an event with
+    // a row; with `pilot` (by origin: its arriving bundles) the pass records them for make_event_shares.
+    EntryRelation exit_relation_pass(const Carrier& carrier, const AssembledScene& scene,
+                                     const Operators& ops, const std::vector<char>& by_lines,
+                                     const KeptCounts& counts, KeptLedger* ledger,
+                                     const Channels* given_channels,
+                                     const lamp_detail::EventShares* event_table,
+                                     std::vector<std::vector<lamp_detail::EventRecord>>* pilot) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1 || counts.max_steps < 1) {
             throw std::invalid_argument(
                 "exit relation: l_p, l_d, max_events and max_steps are counts of 1 or more");
@@ -403,6 +409,8 @@ namespace bolt {
         lc.max_steps = counts.max_steps;
         lc.sequence_length = 0;
         lc.stream = counts.stream;
+        lc.event_depth = counts.event_depth;
+        lc.event_share = counts.event_share >= 0.0 ? counts.event_share : 0.0;
 
         // By origin: G's row (the field parts landed), the crossings, the ray part that left
         // the origin's cell, its fate, and the records of the stage now being made.
@@ -526,6 +534,7 @@ namespace bolt {
         {
             lamp_detail::Follower follower(carrier, scene, locators, channels, lc);
             follower.enable_kept(false);
+            follower.set_event_shares(event_table);
             std::vector<lamp_detail::ExitRecord> local;
             follower.record_exits(&local);
             for (int cell_index = 0; cell_index < carrier.count(); ++cell_index) {
@@ -541,6 +550,9 @@ namespace bolt {
                     const std::size_t w = static_cast<std::size_t>(wi);
                     try {
                         const Origin& o = origins[w];
+                        if (pilot != nullptr) {
+                            follower.record_events(&(*pilot)[w], o.global);
+                        }
                         const BuiltFieldPart* built = ops.built[static_cast<std::size_t>(o.cell)].get();
                         if (o.set >= 0) {
                             // A private unknown's leaving lines: an event in its cell is dropped (the
@@ -697,6 +709,9 @@ namespace bolt {
                             continue;
                         }
                         try {
+                            if (pilot != nullptr) {
+                                follower.record_events(&(*pilot)[w], origins[w].global);
+                            }
                             const Real constant = ray_share(counts.share, true, nullptr, 0.0);
                             for (std::size_t i = from; i < to; ++i) {
                                 const lamp_detail::ExitRecord& rec = shared_beams ? all[i] : own[i];
@@ -818,6 +833,46 @@ namespace bolt {
             }
         }
         return relation;
+    }
+
+    }  // namespace
+
+    EntryRelation exit_relation(const Carrier& carrier, const AssembledScene& scene,
+                                const Operators& ops, const std::vector<char>& by_lines,
+                                const KeptCounts& counts, KeptLedger* ledger,
+                                const Channels* given_channels) {
+        // The event shares by need (the definition's block "rays in, rays and field out" at an event
+        // with a row, by the one function ray_share): a pilot pass of the relation's own lines records,
+        // by origin in-entry, the bundle that lands on each patch's bin; make_event_shares turns the
+        // bundles into e per cell and piece; the pass that makes the relation then shares by it.
+        // `event_share` >= 0 forces a constant (comparison only); ALL_FIELD gives 0, ALL_RAYS 1.
+        std::unique_ptr<Channels> own_channels;
+        if (!given_channels) {
+            own_channels = std::make_unique<Channels>(carrier, scene);
+        }
+        const Channels* channels = given_channels ? given_channels : own_channels.get();
+        lamp_detail::EventShares table;
+        if (counts.event_share >= 0.0) {
+            table.forced = counts.event_share;
+        } else if (counts.share == ShareSetting::NEEDED) {
+            // The pass's origins are numbered from 0 (in-entries, then the leaving private unknowns), at most
+            // one for each unknown: the pilot is indexed by that number.
+            std::vector<std::vector<lamp_detail::EventRecord>> by_origin(
+                static_cast<std::size_t>(scene.numbering.unknown_count) + 1);
+            (void)exit_relation_pass(carrier, scene, ops, by_lines, counts, nullptr, channels, nullptr, &by_origin);
+            std::vector<lamp_detail::EventRecord> pooled;
+            for (std::vector<lamp_detail::EventRecord>& v : by_origin) {
+                for (lamp_detail::EventRecord& r : v) {
+                    pooled.push_back(std::move(r));
+                }
+            }
+            const std::vector<std::unique_ptr<SubCells>> sub = lamp_detail::make_sub_cells(carrier, scene);
+            table = lamp_detail::make_event_shares(carrier, scene, pooled, counts.share, sub, &ops.spread);
+        } else {
+            const std::vector<std::unique_ptr<SubCells>> none;
+            table = lamp_detail::make_event_shares(carrier, scene, {}, counts.share, none, nullptr);
+        }
+        return exit_relation_pass(carrier, scene, ops, by_lines, counts, ledger, channels, &table, nullptr);
     }
 
 }  // namespace bolt

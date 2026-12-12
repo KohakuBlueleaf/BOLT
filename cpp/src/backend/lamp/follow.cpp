@@ -1550,6 +1550,11 @@ namespace bolt {
                                     rows.restore(event_r);
                                     ledger_.event_restored = ledger_.event_restored + event_taken;
                                     ledger_.s_rows = ledger_.s_rows + event_taken;
+                                    // The restored weight is the field's after all: it lands where the
+                                    // rest of the row did (the landing was booked before the restore).
+                                    if (!p.mixed) {
+                                        land(p, event_taken);
+                                    }
                                 }
                                 // The lines of an event (6.5): a particle of the tally, and a
                                 // line that was not the heaviest of an event of its chain, takes

@@ -44,6 +44,12 @@ namespace bolt {
         // How a line that leaves a cell after a field-law event is shared (ray_share; the
         // beam: the relation's lines of one stage in an out-entry).
         ShareSetting share = ShareSetting::NEEDED;
+        // An event with a row (a relation line that lays its row on a patch) is field and rays at once
+        // by need: its share e comes from a pilot pass of the relation's own lines (the arriving
+        // bundle of each origin in-entry over the patch's bin: make_event_shares); `event_share` >= 0
+        // is a FORCED constant for comparison only (-1: by need). `event_depth` bounds the chain.
+        Real event_share = -1.0;
+        int event_depth = 1;
     };
 
     // (exit_relation: by global UNKNOWN, an in-entry's or a private unknown's; kept_relation: by entry.)
