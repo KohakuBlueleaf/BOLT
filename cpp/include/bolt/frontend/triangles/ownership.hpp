@@ -22,7 +22,10 @@ namespace bolt {
         // The plane the parent lies in: triangles of one plane share the number.
         int plane = -1;
         // The face of the region the piece lies in, looking out of it, or -1; its
-        // corners in that face's two coordinates.
+        // corners in that face's two coordinates. The piece's `frame` and corner order
+        // always agree (its front is the side its counter-clockwise normal looks out of):
+        // the back of a two-sided surface that lies in a face is a piece of its own, its
+        // corners 1 and 2 swapped, one-sided.
         int face = -1;
         std::array<Vec2, 3> st{};
         Real area = 0.0;
@@ -43,8 +46,9 @@ namespace bolt {
     void refuse_invalid(const Scene& scene);
 
     // The pieces of every triangle in every region, by exact clipping with the region's
-    // planes. Throws std::runtime_error for a two-sided surface lying in a face's
-    // plane.
+    // planes. A two-sided surface lying in a face's plane is two one-sided surfaces: the
+    // cell each side looks out of owns that side (a piece whose corners are turned over
+    // where it is the back), after the clipping to the region.
     Ownership own_scene(const Scene& scene);
 
     // The plane number of every triangle: triangles whose corners lie in one plane (to

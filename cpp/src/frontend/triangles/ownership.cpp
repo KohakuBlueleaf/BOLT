@@ -222,21 +222,31 @@ namespace bolt {
         own.dropped_area.assign(n, 0.0);
         for (std::size_t i = 0; i < n; ++i) {
             const Triangle& tri = s.triangles[i];
-            const Frame frame = triangle_frame(tri.p);
+            const Frame front = triangle_frame(tri.p);
             own.area[i] = triangle_area(tri.p);
             for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
                 const Region& r = s.regions[ri];
                 const Real tol = plane_tol(r, tri.p);
                 const int face = face_holding(r, tri.p, tol);
-                if (face >= 0 && dot(frame.m, r.face(face).normal) < 0.0) {
-                    continue;  // it looks into r: it belongs to the cell across the
-                               // face
+                // A surface in a face's plane belongs to the cell its front looks out of; a
+                // two-sided one is two one-sided surfaces, its back the one that belongs to
+                // the cell its front looks into: for r, the side that looks out of r.
+                bool flipped = false;
+                if (face >= 0 && dot(front.m, r.face(face).normal) < 0.0) {
+                    if (!tri.two_sided) {
+                        continue;  // it looks into r: it belongs to the cell across the
+                                   // face
+                    }
+                    flipped = true;
                 }
-                if (face >= 0 && tri.two_sided) {
-                    throw std::runtime_error(
-                        "a two-sided surface lies in a face's plane");
-                }
-                std::vector<Vec3> poly(tri.p.begin(), tri.p.end());
+                // The side r owns: the triangle as it is, or turned over (corners 1 and 2
+                // swapped: its normal is then the face's outward one).
+                const std::array<Vec3, 3> side =
+                    flipped ? std::array<Vec3, 3>{tri.p[0], tri.p[2], tri.p[1]} : tri.p;
+                const Frame frame = flipped ? triangle_frame(side) : front;
+                // The test against the region is made after the clipping to it: a surface in
+                // the extended plane of a face that lies outside the region owns nothing here.
+                std::vector<Vec3> poly(side.begin(), side.end());
                 bool cut = false;
                 for (int f = 0; f < r.face_count() && poly.size() >= 3; ++f) {
                     if (f != face) {
@@ -248,7 +258,7 @@ namespace bolt {
                 }
                 std::vector<std::array<Vec3, 3>> parts;
                 if (!cut) {
-                    parts.push_back(tri.p);
+                    parts.push_back(side);
                 } else {
                     for (std::size_t k = 1; k + 1 < poly.size(); ++k) {
                         parts.push_back({poly[0], poly[k], poly[k + 1]});
@@ -265,7 +275,9 @@ namespace bolt {
                     pc.p = part;
                     pc.frame = frame;
                     pc.material = tri.material;
-                    pc.two_sided = tri.two_sided;
+                    // A two-sided surface in a face is one-sided here (the side that looks
+                    // out of r); anywhere else both sides are the cell's.
+                    pc.two_sided = tri.two_sided && face < 0;
                     pc.mesh = tri.mesh;
                     pc.plane = plane[i];
                     pc.face = face;
@@ -322,7 +334,8 @@ namespace bolt {
             if (on_count != 1 || face != on_face) {
                 return -1;
             }
-            if (dot(frame.m, r.face(face).normal) > 0.0) {
+            // Its front looks out of r, or it is two-sided and its back does.
+            if (dot(frame.m, r.face(face).normal) > 0.0 || tri.two_sided) {
                 ++count;
                 *owner = static_cast<int>(ri);
             }
