@@ -33,6 +33,7 @@
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "bolt/scene/toy_scenes.hpp"
 
 namespace bolt::setup {
 
@@ -40,6 +41,27 @@ namespace bolt::setup {
 
     inline Real seconds_since(Clock::time_point t0) {
         return std::chrono::duration<Real>(Clock::now() - t0).count();
+    }
+
+    // Every stage of a program says it begins: one line, flushed, with the seconds since the program's first line,
+    // so that a run that dies is placed (docs/implementation.md 9).
+    inline void say_begin(const char* what) {
+        static const Clock::time_point start = Clock::now();
+        std::printf("[%7.1f s] begin: %s\n", seconds_since(start), what);
+        std::fflush(stdout);
+    }
+
+    // The closed forms of a toy scene (toy_scenes.hpp), printed as the expected values; nothing for another scene.
+    inline void print_toy_expected(const std::string& name) {
+        const std::vector<std::string> toy = toy_scene_names();
+        if (std::find(toy.begin(), toy.end(), name) == toy.end()) {
+            return;
+        }
+        std::printf("expected (closed form of %s):\n", name.c_str());
+        for (const ToyExpected& e : toy_expected(name)) {
+            std::printf("  expected %s = %.6g   [%s]\n", e.label.c_str(), static_cast<double>(e.value), e.meaning.c_str());
+        }
+        std::fflush(stdout);
     }
 
     inline bool ends_with(const std::string& s, const std::string& tail) {
@@ -115,8 +137,10 @@ namespace bolt::setup {
             {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
             {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
+            {"handon", 'w', "none",
+             "none | bound | point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law)"},
             {"deposit", 'w', "footprint",
-             "hit | footprint | weights: where the light a line carries is put on the patches of a uniform side (hit: the patch it hits; footprint: split among the patches by the overlap of the line's beam; weights: the reconstruction's weights, a second basis, to compare)"},
+             "footprint | hit | weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison)"},
             {"sources", 'w', "split",
              "split | rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot)"},
             {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
@@ -182,6 +206,10 @@ namespace bolt::setup {
     inline const char* const DEAD_WITH_LOOKUP[] = {"samples"};
 
     inline Scene load_scene(const std::string& name, int width, int height) {
+        const std::vector<std::string> toy = toy_scene_names();
+        if (std::find(toy.begin(), toy.end(), name) != toy.end()) {
+            return toy_scene_by_name(name, width, height);
+        }
         const std::vector<std::string> kit = kit_scene_names();
         const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
                             ends_with(name, ".gltf") || ends_with(name, ".glb");
@@ -244,8 +272,8 @@ namespace bolt::setup {
     // frame. Every other key of the table is a read's, and can differ between two reads of one frame (a key a
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
-        static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "sources",
-                                            "order", "tent", "deposit", "n", "K", "hm", "lamp", "lampd", "rounds",
+        static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "sources", "handon", "deposit",
+                                            "order", "tent", "n", "K", "hm", "lamp", "lampd", "rounds",
                                             "events", "steps", "stream", "eshare", "edepth", "ejoin", "emax", "arrangement",
                                             "share", "batch", "diag", "cost", "compare"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
@@ -303,16 +331,17 @@ namespace bolt::setup {
             std::fprintf(err, "dform is point, ramp, share, march or lines; dm 1 or more\n");
             return false;
         }
+        if ((rk.word("handon") != "none" && rk.word("handon") != "bound" && rk.word("handon") != "point") ||
+            (rk.word("deposit") != "footprint" && rk.word("deposit") != "hit" && rk.word("deposit") != "weights")) {
+            std::fprintf(err, "handon is none, bound or point; deposit footprint, hit or weights\n");
+            return false;
+        }
         if (rk.word("sources") != "split" && rk.word("sources") != "rays") {
             std::fprintf(err, "sources is split or rays\n");
             return false;
         }
         if (rk.word("kind") != "formula" && rk.word("kind") != "lines") {
             std::fprintf(err, "kind is formula or lines\n");
-            return false;
-        }
-        if (rk.word("deposit") != "hit" && rk.word("deposit") != "footprint" && rk.word("deposit") != "weights") {
-            std::fprintf(err, "deposit is hit, footprint or weights\n");
             return false;
         }
         // A key with no effect in the chosen read is refused, not accepted and ignored.
@@ -388,6 +417,7 @@ namespace bolt::setup {
         // The cells: a scene of the kit or of scenes.hpp cut by the front end, or (arrangement=1)
         // a hand-written arrangement of the unified cells (handmade/arrangements.hpp: a cell with a
         // row on a product, a cell that gives the field only, ...).
+        say_begin("the scene: load and cut into cells");
         auto t0 = Clock::now();
         const bool arrangement = key("arrangement") != 0;
         std::shared_ptr<const Scene>& scene = rf.scene;
@@ -443,11 +473,14 @@ namespace bolt::setup {
             kind.lattice.l_u = static_cast<int>(key("lu"));
             kind.lattice.emitter_points = static_cast<int>(key("ep"));
             kind.sources_as_rays = rays;
+            // The deposit of the formula kind's lines (FormulaCounts::deposit): the setting by its names.
+            using DepositSetting = decltype(kind.lattice.deposit);
+            const std::string deposit = word("deposit");
+            kind.lattice.deposit = deposit == "hit"       ? DepositSetting::HIT
+                                   : deposit == "weights" ? DepositSetting::WEIGHTS
+                                                          : DepositSetting::FOOTPRINT;
             kind.lattice.order = static_cast<int>(key("order"));
             kind.lattice.direction_tent = key("tent") != 0;
-            kind.lattice.deposit = word("deposit") == "hit"       ? FormulaCounts::Deposit::HIT
-                                   : word("deposit") == "weights" ? FormulaCounts::Deposit::WEIGHTS
-                                                                  : FormulaCounts::Deposit::FOOTPRINT;
             UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
             std::string kinds;
             for (const std::string& k : unified.kinds) {
@@ -461,6 +494,7 @@ namespace bolt::setup {
         const std::string effective = rk.effective(events, steps, stream);
         std::printf("counts: %s\n", effective.c_str());
         if (scene) {
+            print_toy_expected(name);
             std::printf("scene %s: %zu regions, %zu triangles, %zu materials, loaded %.1f s\n",
                         scene->name.c_str(), scene->regions.size(), scene->triangles.size(),
                         scene->materials.size(), seconds_since(t0));
@@ -496,11 +530,16 @@ namespace bolt::setup {
             fc.builder.max_events = events;
             fc.builder.stream = stream;
             fc.builder.share = share;
+            // The hand-on of the exits, one setting for the builder and the solve (the solve reads the builder's).
+            const std::string handon = word("handon");
+            fc.builder.hand_on = handon == "bound" ? HandOn::BOUND : handon == "point" ? HandOn::POINT_READER : HandOn::NONE;
+            fc.on_begin = [](const std::string& stage) { say_begin(("the frame's stage " + stage).c_str()); };
             fc.solve.max_rounds = rounds;
             fc.order = static_cast<int>(key("order"));
             fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
             fc.emitter.max_points = static_cast<int>(key("emax"));
             fc.emitter.pilot = rays;
+            say_begin("the frame: assembly, builder, the stages, the loop");
             std::vector<Stage> stages = standard_stages(lamp);
             frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
             if (frame->emitter_report.pieces > 0) {
@@ -520,7 +559,8 @@ namespace bolt::setup {
             // Path tracing by the cells: the assembly (the entries the cells are bound to) and the binding the
             // frame does (a cell with a region and no ray part, or that gives the field part only, has the
             // framework's table ray part on its entries); no builder runs: nothing is made to be thrown away.
-            assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
+            say_begin("e = 0: assembly and binding (no builder, no solve)");
+        assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 UnifiedCell& cell = cells[c];
                 if (cell.geometry.has_region() &&

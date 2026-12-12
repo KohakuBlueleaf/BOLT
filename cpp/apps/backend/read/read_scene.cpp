@@ -62,6 +62,7 @@ int main(int argc, char** argv) {
             positional.push_back(argv[k]);
         }
     }
+    say_begin("read_scene: the keys");
     const ReadKeys rk = make_read_keys(keys);
     if (positional.size() != 3) {
         print_usage(stderr, argv[0], "SCENE WIDTH HEIGHT", rk.table);
@@ -106,8 +107,10 @@ int main(int argc, char** argv) {
         (keys.count("batch") ? "_b" + std::to_string(batch) : "");
 
     // The frame (docs/implementation.md 7): built once from the keys, in place.
+    say_begin("read_scene: the frame");
     ReadFrame rf;
     build_read_frame(rf, name, width, height, rk);
+    say_begin("read_scene: the reader's inputs and options");
     const CarryCamera& camera = rf.camera;
     const bool solved = rf.solved;
     const std::unique_ptr<FrameResult>& frame = rf.frame;
@@ -176,10 +179,12 @@ int main(int argc, char** argv) {
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
     long long camera_raster_points = 0;
+    say_begin("the read: the gather's build");
     auto t0 = Clock::now();
     reader.build_gather(camera);
     ReadStats stats;
     long lines = 0, repeated = 0;
+    say_begin("the read: the picture");
     if (lookup) {
         LookupPicture pic = lookup_render(reader, carrier, camera, lat, reps,
                                           cammap == "lines" ? PencilMode::LINES : PencilMode::RASTER);
@@ -305,6 +310,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    say_begin("the files");
     // The files.
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
     const std::vector<std::size_t> shape2{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
@@ -344,6 +350,7 @@ int main(int argc, char** argv) {
     // through the empty space, every connection and the maps' look-ups resolved by a line, SPACE (the gather's
     // build: once a frame) apart from PIXEL (the pixels' walks); `combined` adds the classes as counts (segments +
     // geometric operations + multiply-adds).
+    say_begin("the cost of the picture, by class");
     ReadCost read_cost;
     read_cost.stats = stats;
     read_cost.built = reader.gather_stats();

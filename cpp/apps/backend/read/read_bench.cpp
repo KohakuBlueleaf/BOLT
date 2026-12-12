@@ -129,9 +129,11 @@ namespace {
     Made make_read(const ReadFrame& rf, const ReadKeys& sk, int width, int height) {
         const ReadInputs inputs = make_read_inputs(rf, sk, false);
         const ReadOptions options = make_read_options(rf, sk);
+        say_begin("a read: the reader and the gather's build");
         const auto t0 = std::chrono::steady_clock::now();
         Reader reader(rf.carrier(), inputs, options);
         reader.build_gather(rf.camera);
+        say_begin("a read: the picture");
         const LookupPicture pic =
             lookup_render(reader, rf.carrier(), rf.camera, static_cast<int>(sk.key("lat")),
                           static_cast<int>(sk.key("reps")),
@@ -227,6 +229,7 @@ namespace {
 
 int main(int argc, char** argv) {
     numerics_from_args(argc, argv);
+    say_begin("read_bench: the keys and the settings");
     const char* arguments = "SCENE WIDTH HEIGHT ref=SETTING list='SETTING;SETTING;...' [box=x0,y0,x1,y1]";
     std::vector<std::string> positional;
     std::map<std::string, std::string> keys;
@@ -324,12 +327,14 @@ int main(int argc, char** argv) {
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
 
     // The one frame.
+    say_begin("read_bench: the one frame");
     ReadFrame rf;
     build_read_frame(rf, name, width, height, base);
     std::printf("bench: one frame (%.1f s), %zu settings, region %d,%d,%d,%d of %d x %d; reference: %s\n",
                 rf.frame_seconds, settings.size(), box.x0, box.y0, box.x1, box.y1, width, height, ref_text.c_str());
 
     // The reference first.
+    say_begin("read_bench: the reference read");
     const Made ref = make_read(rf, ref_keys, width, height);
     write_npy(files + "_ref.npy", ref.mean, shape);
     std::printf("reference read: %.1f s; segments SPACE %lld PIXEL %lld\n", ref.seconds, ref.segments_space,
@@ -357,6 +362,8 @@ int main(int argc, char** argv) {
     row("ref", zero, ref, ref_text);
 
     for (std::size_t s = 0; s < settings.size(); ++s) {
+        say_begin(("read_bench: setting " + std::to_string(s + 1) + " of " + std::to_string(settings.size()) + ": " +
+                   settings[s]).c_str());
         const Made made = make_read(rf, setting_keys_list[s], width, height);
         const std::string number = std::to_string(s + 1);
         std::vector<Real> diff(made.mean.size());
@@ -370,6 +377,8 @@ int main(int argc, char** argv) {
                     setting_keys_list[s].effective(rf.events, rf.steps, rf.stream).c_str());
     }
 
+    say_begin("read_bench: the table");
+    print_toy_expected(name);
     // The table: printed and written. Errors are on the sum of the channels in the region; the costs are the
     // read's SPACE and PIXEL counts (docs/implementation.md 6, the read's rows), the gather's build in SPACE.
     std::printf("TABLE of the error against cost (region %d,%d,%d,%d; reference %s)\n", box.x0, box.y0, box.x1, box.y1,
