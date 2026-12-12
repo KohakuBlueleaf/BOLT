@@ -59,6 +59,19 @@ namespace bolt {
                     }
                 }
             }
+            // A scattering neither makes nor loses light: every column sums to one exactly (the
+            // squares' quadrature of the phase function is not exact near a square's horizon).
+            for (std::size_t k = 0; k < n; ++k) {
+                Real column = 0.0;
+                for (std::size_t kp = 0; kp < n; ++kp) {
+                    column += F[kp][k];
+                }
+                if (column > 0.0) {
+                    for (std::size_t kp = 0; kp < n; ++kp) {
+                        F[kp][k] /= column;
+                    }
+                }
+            }
             return F;
         }
 
@@ -67,6 +80,16 @@ namespace bolt {
             for (std::size_t k = 0; k < direction_.size(); ++k) {
                 for (std::size_t t = 0; t < direction_[k].size(); ++t) {
                     out[k] += weight_[k][t] * phase(dot(d, direction_[k][t]), g);
+                }
+            }
+            // The shares of one scattering sum to one exactly (as scatter_matrix's columns).
+            Real total = 0.0;
+            for (const Real v : out) {
+                total += v;
+            }
+            if (total > 0.0) {
+                for (Real& v : out) {
+                    v /= total;
                 }
             }
             return out;

@@ -86,7 +86,14 @@ namespace bolt {
             const Patch& patch = patches.patch(p);
             const int K = static_cast<int>(std::lround(std::sqrt(static_cast<Real>(patches.square_count()))));
             const int square = l - patches.leaving_first(p);
-            out.weight = 1.0 / static_cast<Real>(std::max(1, n));
+            // The lattice is whole: positions x side^2 lines of equal weight; a line beyond it (n
+            // not a whole lattice) carries nothing, so no stratum is taken twice.
+            const int whole = lat.positions * per;
+            if (i >= whole) {
+                out.weight = 0.0;
+                return out;
+            }
+            out.weight = 1.0 / static_cast<Real>(whole);
             if (patch.box) {
                 out.box = true;
                 if (patch.samples.empty()) {

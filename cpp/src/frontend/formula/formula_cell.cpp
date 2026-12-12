@@ -497,18 +497,25 @@ namespace bolt {
             const Piece& pc = st.pieces[static_cast<std::size_t>(piece)];
             int entry_piece = -1;
             if (pc.face >= 0) {
+                // The entry the line is in at the face: an in-entry when it enters the cell there,
+                // an out-entry when it comes from inside (the locator says which numbering).
+                bool leaves = false;
                 const int in = st.locator->find(
                     pc.face, st.lines.geometry.faces[static_cast<std::size_t>(pc.face)].coords(a.point),
-                    line.direction);
-                entry_piece = in >= 0 ? st.entries->in_ref[static_cast<std::size_t>(in)].piece : -1;
+                    line.direction, &leaves);
+                entry_piece = in < 0 ? -1
+                              : leaves ? st.entries->out_ref[static_cast<std::size_t>(in)].piece
+                                       : st.entries->in_ref[static_cast<std::size_t>(in)].piece;
             }
             const int side = a.visibility.side;
             const int p = patches.find(piece, side, a.point, entry_piece);
             const int n = a.lines;
-            a.handle.lines = n;
             if (p < 0) {
+                // No patch holds the point: the answer is the base's own, with the base's lines and
+                // their numbering (the handle names no split: `line` gives the base's line i).
                 return a;
             }
+            a.handle.lines = n;
             const Colour rho = base_colour(
                 *st.scene, pc.triangle,
                 detail::barycentric(st.scene->triangles[static_cast<std::size_t>(pc.triangle)].p,
@@ -682,7 +689,10 @@ namespace bolt {
             }
             const int n = h.lines;
             if (n < 0) {
-                return base.line(h, i, u);
+                // The base's own line, carrying what the cell's content did to the line on the way.
+                LineDraw d = base.line(h, i, u);
+                d.weight = h.carried * d.weight;
+                return d;
             }
             const detail::LawSplit split = detail::split_law(base, h, n);
             const int nb = static_cast<int>(split.branches.size());
