@@ -609,7 +609,6 @@ int main(int argc, char** argv) {
         choice.sources_as_rays = sources_rays;
         choice.lattice = {lp, ld, static_cast<int>(key("lu", FormulaCounts().l_u))};
         choice.lattice.emitter_points = static_cast<int>(key("ep", choice.lattice.emitter_points));
-        choice.lattice.emitters_in_field = key("efield", 0) != 0;
         choice.lattice.order = static_cast<int>(key("order", 2));
         choice.lattice.direction_tent = key("tent", 1) != 0;
         UnifiedScene unified = unified_scene(scene, n, K, {}, choice);

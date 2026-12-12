@@ -61,10 +61,6 @@ namespace bolt {
         // This is the least count: the back end sets the count of a piece from the blocker its
         // own pilot raster sees (backend/lamp/emitter_points.hpp), the piece keeping a generator of
         // its points (`Source::emitter_groups`).
-        // The cheap setting: the emitters are carried by the field (the cell asks the FIELD carrier
-        // for them: no line, no pencil; direct shadows at the patches' resolution) instead of by
-        // their pencils.
-        bool emitters_in_field = false;
         // The first-moment correction (formulation 9.2, 5.5): 0 none (the first-order kind: one
         // number an element, kept to compare), else the cell keeps the first moments of its tables
         // and gives the correction as sources (named products `correction_private` and

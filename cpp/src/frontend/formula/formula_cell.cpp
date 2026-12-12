@@ -948,10 +948,11 @@ namespace bolt {
         // The emitters of the region are the `e` of the kind's equation (EXT-SYS) where every
         // surface that emits is a uniform side (the field form holds the whole source). They are
         // carried by regular PENCILS (a source is regular pencils wherever it can declare them):
-        // each emitting piece a lattice of HEMISPHERE pencils about its normal with the cosine law. The
-        // argument `emitters_in_field` asks that their light be laid by the field form instead (the
-        // cheap setting).
-        // Any other emitter is carried by its lines.
+        // each emitting piece a lattice of HEMISPHERE pencils about its normal with the cosine law, the
+        // groups and the least count ALWAYS declared (the read's maps are one pencil a face bin of the
+        // lamp, whichever way the lamp's light enters the solve); the field vectors (`express_source`)
+        // and the ray form (`emit`) stay beside them, and the declaration states no preference for
+        // either. Any other emitter is carried by its lines.
         if (emits) {
             bool all_uniform = true;
             for (const Piece& pc : state->pieces) {
@@ -961,9 +962,7 @@ namespace bolt {
                         *scene, m, scene->triangles[static_cast<std::size_t>(pc.triangle)]);
                 }
             }
-            if (all_uniform && counts.emitters_in_field) {
-                cell.declaration.source = SourceAsks::FIELD;
-            } else if (all_uniform && counts.emitter_points >= 1) {
+            if (all_uniform && counts.emitter_points >= 1) {
                 // Every emitter of the cell is a pencil's: there is no part of the source that is not a
                 // pencil (`emit_rest` empty, `rest_power` 0). `emit` stays the whole of the same
                 // emitters' lines (the base cell's), for the back end that does not take pencils.
