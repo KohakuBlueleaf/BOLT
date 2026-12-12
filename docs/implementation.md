@@ -719,7 +719,12 @@ them for all such cells at once); the source has an analytic description; the re
 event has an analytic description; the cell is empty (its operator is geometry alone: the
 table of section 4); private unknowns stay in the solve; the source has a field part; the
 cell is a source only. Every stage that uses a short cut has an identity that it equals the
-general path, and runs the general path where the flag is absent.
+general path, and runs the general path where the flag is absent. `PASSES_UNCHANGED` says that a line the cell
+does not meet leaves it with its weight and direction as they entered (a straight pass that is the identity):
+a pencil's map may cross such a cell that lends its triangles without asking it; a cell without the flag
+(a medium fills the region, a cell with a formula of its own, a cell that lends nothing) is a MEETING AT ITS FACE:
+the map meets the line where it enters the cell's region, the line is resumed there and the cell answers it
+(its pass, its weight, its crossings).
 
 **A unified cell is legal** when its operator is linear, non-negative, creates no light
 (every column of the field part with the losses sums to at most 1) and is reciprocal, all
@@ -1423,20 +1428,17 @@ cell is made of.
   faces' polygons rasterised into the lattice (the same edge functions and tie rule), the entry the walk's
   `find` gives at the crossing's face coordinates. The two agree entry by entry except where a lattice
   point lies on an edge of a face (counted in the hand-in).
-  What the map does not know is the weight a straight pass takes off a line on the way to its
-  first meeting (an absorbing pane): the option is for scenes whose cells pass what they do
-  not meet. The key of an answer is the line's and the cell's (not the number of cells the
+  The map is valid across cells that lend their triangles and pass unchanged what they do not meet
+  (`PASSES_UNCHANGED`, 5.1): every other cell on a line's way (a medium, a formula, a cell that lends
+  nothing) is a MEETING AT ITS FACE, met where the line enters its region (a TURNED hit at that
+  distance, in the raster as in the lines map), and the line is resumed there as a line, the cell
+  answering it with its pass, its weight and its crossings. The key of an answer is the line's and the cell's (not the number of cells the
   line passed), so a line resumed at its first cell draws the numbers the walk would draw
   there. The lines of the other sources keep their number: the shares of `lines` are by the
   power of every source whose lines are lines, a pencil's cell included.
-  *What the unified type lacks*: a source does not say that its lines are a pencil. It needs
-  a declaration (a declared short cut with its ability flag): for each pencil of the source its
-  shape (origin or direction), the cone, the angular law, the strength, the scene's sphere for
-  a parallel one, and which of the cell's lines it replaces (the empty space's `emit` draws
-  its sources' lines by the power's cumulative share, and the lamp end cannot tell which are
-  which). Until the type has it the description is given to the lamp end (`PencilDescription`
-  of `lamp_pencil.hpp`, in the back end's own words: no kind in it), and a pencil must cover
-  the cell's whole source.
+  A source declares its pencils (`Source::pencils`: the shape, the law, the strength, the scene's sphere
+  for a parallel one) and draws the lines of the rest of its source with `emit_rest`; pencils given to the lamp
+  end (`LampPencil`) cover their cell's whole source.
 - **A line is never mixed until it takes a field-law line.** The carrier takes it from cell
   to cell by the cells' answers: a PASS (free or turning: a mirror, a pane) goes on into the
   next cell with the answer's weight, a weight lost on the way booked absorbed; an EVENT's ray
@@ -1985,7 +1987,7 @@ What lets the map say "not sure" is that the raster keeps more than the line of 
 
 *Else UNSURE*, by reason: `silhouette` (the point's own surface is cut in the cell, or by plane: a plane is crossed and no triangle covers the cell), `other surface` (another surface may stand between), `overflow` (more planes or surfaces than the cell keeps), `fold` (the own surface is met more than once), `no key` (the point's triangle is not given or is not a lent one), `unlent` (the segment crosses the region of a cell that holds content and does not lend: the map carries their list, and the segment is tested against their regions), uncovered (no view holds the point), `no cells` (a map by lines knows the lines of the lattice points, not the cells between them).
 
-*What it assumes:* a cell of the kind that lends answers a line with the first of its lent triangles it meets (what `LENDS_TRIANGLES` states: the identity of the two realisations, above, and the table below check it); that triangles which share an edge share the two corners exactly (a mesh clipped by the regions' planes has its clip points computed apart, so its pieces do not match across a clip and the clip is a boundary: more UNSURE, never a wrong answer); and that no lent triangle is exactly edge-on to the origin (none occurred; such a triangle is skipped by the raster and its neighbours' edges are cut). A feature thinner than the lattice is no longer a way to be wrong: a rod between the lines of the lattice still overlaps a cell and makes it `other surface`, `silhouette` or `overflow`. There is no tolerance (an earlier form compared the distance with a bound derived from the lattice's spacing and the slope of the surface met, and disagreed with the general path at 0.3 to 4 percent of the points).
+*What it assumes:* a cell of the kind that lends answers a line with the first of its lent triangles it meets (what `LENDS_TRIANGLES` states: the identity of the two realisations, above, and the table below check it); that triangles which share an edge share the two corners exactly (a mesh clipped by the regions' planes has its clip points computed apart, so its pieces do not match across a clip and the clip is a boundary: more UNSURE, never a wrong answer); and that a lent triangle edge-on to the origin has zero projected area from it: the lines that meet it are a null set of the lattice's lines (A5), so the raster skips it and its neighbours' edges are cut. A feature thinner than the lattice is no longer a way to be wrong: a rod between the lines of the lattice still overlaps a cell and makes it `other surface`, `silhouette` or `overflow`. There is no tolerance (an earlier form compared the distance with a bound derived from the lattice's spacing and the slope of the surface met, and disagreed with the general path at 0.3 to 4 percent of the points).
 
 Measured (`pencil_light`; `check_pencil_map` runs the same on 40 000 points sampled on the surfaces of `steps`, `slit`, `two_boxes`, `room` with the glass ball and a sphere of 36 000 triangles, and on 20 000 of `rough_row`, at cube sizes 32, 64, 128: 0 wrong sure answers and 0 wrong exact answers in all 18 rows): the camera's first hits of each scene, asked of the map of a light's pencil at three sizes (`n x n` a view; the point light's cube six views; a point the spot does not reach is not asked). "Wrong sure" are SEEN or HIDDEN answers that differ from the general path's, "wrong exact" the look-up with its resolve against the general path. The share resolved by a line is given as it is by the surface rule and, in brackets, as it was by the plane rule alone (the previous table). Over the 45 rows both are 0.
 

@@ -197,10 +197,14 @@ namespace bolt {
 
     // The map of a pencil through the cells of `carrier`, by the mode asked; the counts
     // are added to *counts (may be null).
-    // `crossings`: also the faces the lines cross before their first meeting (the crossing
-    // lists above), by the realisation's own means (the walk's record; the faces' raster).
+    // `lamp_end`: the map for the lamp end, whose lines are resumed where they meet. Then the
+    // faces the lines cross before their first meeting are also made (the crossing lists above),
+    // by the realisation's own means (the walk's record; the faces' raster), and a cell that is
+    // a MEETING AT ITS FACE (meets_at_face) is met where the line enters its region: the hit is
+    // TURNED at that distance, the line is resumed there and the cell answers it itself (its
+    // pass, its weight, its crossings). Both realisations do the same.
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool crossings = false);
+                       PencilCounts* counts, bool lamp_end = false);
 
     // The first meeting of one world line (start o, unit direction d) by lines: the
     // carrier's walk through the cells, from the cell `start_cell` that holds o (-1:
@@ -209,18 +213,24 @@ namespace bolt {
     // `crossings`, when given, gets the faces the walk entered and left on the way.
     PencilHit meet_by_lines(const Carrier& carrier, Vec3 o, Vec3 d, int start_cell,
                             std::uint64_t key, PencilCounts* counts,
-                            std::vector<PencilCrossing>* crossings = nullptr);
+                            std::vector<PencilCrossing>* crossings = nullptr,
+                            bool faces_meet = false);
 
     // The meeting of the line with ONE cell alone: the cell's answer to the line from
     // where the line enters its region (or from o when o lies in it), the distance
     // measured from o; NONE when the line does not meet the cell's region or passes
     // through it. `inside` says that o lies in the cell's region.
     PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d,
-                           bool inside, PencilCounts* counts);
+                           bool inside, PencilCounts* counts, bool faces_meet = false);
 
     // Whether a cell lends its triangles (the raster takes them) and whether it holds
     // content that has to be answered by lines (a region and no loan).
     bool lends_triangles(const UnifiedCell& cell);
     bool holds_unlent_content(const UnifiedCell& cell);
+
+    // Whether the cell is a meeting at its face for a map made for the lamp end: it has a
+    // region and is not empty, and it does not both lend its triangles and pass unchanged
+    // what it does not meet (Ability::PASSES_UNCHANGED).
+    bool meets_at_face(const UnifiedCell& cell);
 
 }  // namespace bolt

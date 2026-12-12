@@ -561,6 +561,7 @@ namespace bolt {
         // ahead of the origin, whichever way it is crossed.
         void faces_of_view(const Carrier& carrier, const PencilView& v, std::size_t w,
                            PencilMap* map, PencilCounts* counts) {
+            // Only the cells a line crosses unasked: those that are no meeting at their face.
             struct FaceTriangle {
                 Flat flat;
                 bool flip = false;
@@ -569,7 +570,7 @@ namespace bolt {
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
                 if (!cell.geometry.has_region() || !cell.rays.present() ||
-                    cell.declaration.gives == Gives::FIELD_ONLY ||
+                    cell.declaration.gives == Gives::FIELD_ONLY || meets_at_face(cell) ||
                     !region_meets_view(cell, v)) {
                     continue;
                 }
@@ -694,7 +695,7 @@ namespace bolt {
     }  // namespace
 
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts, bool crossings) {
+                            PencilCounts* counts, bool lamp_end) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::RASTER;
@@ -705,10 +706,14 @@ namespace bolt {
         std::vector<int> unlent;
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
-            if (holds_unlent_content(cell)) {
+            // For the lamp end a cell that is a meeting at its face is met at its region's entry
+            // (below), whatever it lends; else the cells that hold content and do not lend are
+            // answered by lines.
+            if (lamp_end ? meets_at_face(cell) : holds_unlent_content(cell)) {
                 unlent.push_back(c);
             }
-            if (!lends_triangles(cell) || !cell.geometry.has_region()) {
+            if (!lends_triangles(cell) || !cell.geometry.has_region() ||
+                (lamp_end && meets_at_face(cell))) {
                 continue;
             }
             for (const LentTriangle& lt : cell.abilities.triangles) {
@@ -750,7 +755,7 @@ namespace bolt {
             }
             rasterise_view(v, flat, active, adjacency, &map.hits[w], &map.cells[w],
                            &map.component[w], &total);
-            if (crossings) {
+            if (lamp_end) {
                 map.crossing_first.emplace_back();
                 map.crossing_list.emplace_back();
                 faces_of_view(carrier, v, w, &map, &total);
@@ -777,7 +782,7 @@ namespace bolt {
                     PencilHit& best = map.hits[w][static_cast<std::size_t>(p)];
                     for (const int c : unlent) {
                         const PencilHit h =
-                            meet_in_cell(carrier, c, o, d, c == holder, &local);
+                            meet_in_cell(carrier, c, o, d, c == holder, &local, lamp_end);
                         if (h.kind != PencilHit::Kind::NONE &&
                             h.distance < best.distance) {
                             best = h;

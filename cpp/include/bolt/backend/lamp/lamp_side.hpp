@@ -56,8 +56,8 @@ namespace bolt {
     // `pilot_fraction` of the lines the rule gives; the last one is the result when it
     // already has them). `lines` > 0 is an explicit count and holds as given.
     //
-    // `lines_a_entry` is the builder's lines of an in-entry (builder_lines_a_column: what the
-    // builder drew, never a formula of its counts). The first segments of a source's pencils
+    // `lines_a_entry` is the lines of an in-entry of the cells' field parts (declared_lines_a_entry:
+    // what each cell declares, the builder's own count for the cells it built). The first segments of a source's pencils
     // (a source's own declared `pencils`: point, spot and directional lights) are the map's by
     // default (RASTER), their lattice the count's: about `lines` x the pencil's share of the
     // power lattice points; the cell draws lines only for the rest of its source.
@@ -209,9 +209,13 @@ namespace bolt {
         }
     };
 
-    // The lines of a builder's in-entry (its column) as the builder drew them: the mean over the
-    // columns of the cells it built (the parts `Operators::built`), rounded; 1 if it built none.
-    int builder_lines_a_column(const std::vector<std::shared_ptr<const BuiltFieldPart>>& built);
+    // The lines an entry of the cells' field parts was made with, as the cells declare it: over
+    // the in-entries of the cells with a region, the lines of a cell the framework's builder built
+    // (its own count of each column, `built[cell]`, the parts of Operators::built) and the
+    // `declaration.costs.lines_a_entry` of a cell that made its own (0: it does not say and is
+    // not counted); the mean, rounded; 1 if no cell says.
+    int declared_lines_a_entry(const Carrier& carrier, const AssembledScene& scene,
+                               const std::vector<std::shared_ptr<const BuiltFieldPart>>& built);
 
     struct LampSide {
         // By unknown (the assembly's numbering): the flux the lamp side puts on the

@@ -20,6 +20,11 @@ namespace bolt {
         int max_row_entries = 0;
         // The most lines of an event; 0 when not declared.
         int max_event_lines = 0;
+        // The lines an entry of its field part was made with, for a cell that makes its own
+        // (`express`) by lines or says how exact it is by a count of them; 0 when it does not
+        // say (a cell the framework's builder builds: the builder's own count of the column is
+        // used). The lamp end's count of lines a lit entry takes it.
+        int lines_a_entry = 0;
     };
 
     struct Declaration {

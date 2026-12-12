@@ -29,6 +29,12 @@ namespace bolt {
         SOURCE_FIELD,
         // The cell is a source only.
         SOURCE_ONLY,
+        // A line the cell does not meet leaves its region as it entered: its weight and
+        // direction unchanged, nothing taken off it, no crossing but its two faces (a pass
+        // that is the identity where the cell is not met). A stage may then cross the cell
+        // without asking it (the pencil's map across cells that lend); without the flag the
+        // cell is a MEETING AT ITS FACE and answers the line itself.
+        PASSES_UNCHANGED,
     };
 
     // A triangle lent for visibility, in the cell's frame.

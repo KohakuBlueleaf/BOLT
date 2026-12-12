@@ -623,8 +623,10 @@ namespace bolt {
 
         void Follower::cross_first(const PencilCrossing* from, const PencilCrossing* to,
                                    int hit_cell, Real limit, Vec3 direction, Colour weight) {
-            const Real allowed = limit + numerics().pencil_distance_round *
-                                             std::max<Real>(1.0, std::min(limit, Real(1e300)));
+            // The faces at the distance the line enters the cell it was resumed in (the
+            // neighbour's face it leaves by) differ by rounding relative to that distance, the
+            // line's own length scale; there is no length in the scene's units.
+            const Real allowed = limit * (1.0 + numerics().pencil_distance_round);
             for (const PencilCrossing* c = from; c != to; ++c) {
                 if (c->cell == hit_cell || c->distance > allowed) {
                     continue;

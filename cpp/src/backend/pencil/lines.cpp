@@ -92,6 +92,11 @@ namespace bolt {
         return cell.abilities.has(Ability::LENDS_TRIANGLES);
     }
 
+    bool meets_at_face(const UnifiedCell& cell) {
+        return cell.geometry.has_region() && !cell.abilities.has(Ability::EMPTY) &&
+               !(lends_triangles(cell) && cell.abilities.has(Ability::PASSES_UNCHANGED));
+    }
+
     bool holds_unlent_content(const UnifiedCell& cell) {
         return cell.geometry.has_region() && !lends_triangles(cell) &&
                !cell.abilities.has(Ability::EMPTY);
@@ -99,7 +104,7 @@ namespace bolt {
 
     PencilHit meet_by_lines(const Carrier& carrier, Vec3 o, Vec3 d, int start_cell,
                             std::uint64_t key, PencilCounts* counts,
-                            std::vector<PencilCrossing>* crossings) {
+                            std::vector<PencilCrossing>* crossings, bool faces_meet) {
         Discard row;
         enum class At { EMPTY, ENTER, INSIDE };
         At at = start_cell >= 0 ? At::INSIDE : At::EMPTY;
@@ -130,6 +135,13 @@ namespace bolt {
             PencilHit hit;
             if (!c.rays.present()) {
                 hit.kind = PencilHit::Kind::ABSORBED;
+                hit.cell = cell;
+                hit.distance = dot(point - o, d);
+                return hit;
+            }
+            if (faces_meet && meets_at_face(c)) {
+                // A meeting at its face: the line is resumed here and the cell answers it.
+                hit.kind = PencilHit::Kind::TURNED;
                 hit.cell = cell;
                 hit.distance = dot(point - o, d);
                 return hit;
@@ -167,7 +179,7 @@ namespace bolt {
     }
 
     PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d,
-                           bool inside, PencilCounts* counts) {
+                           bool inside, PencilCounts* counts, bool faces_meet) {
         const UnifiedCell& c = carrier.cell(cell);
         const Vec3 ol = c.placement.to_local(o), dl = c.placement.to_local_direction(d);
         // The part of the line inside the region, by its planes: it enters at t_in (the
@@ -202,6 +214,12 @@ namespace bolt {
             hit.distance = std::max<Real>(0.0, t_in);
             return hit;
         }
+        if (faces_meet && meets_at_face(c)) {
+            hit.kind = PencilHit::Kind::TURNED;
+            hit.cell = cell;
+            hit.distance = std::max<Real>(0.0, t_in);
+            return hit;
+        }
         Discard row;
         Line line = line_of(c, d, 0);
         Vec3 entry = o;
@@ -223,7 +241,7 @@ namespace bolt {
     }
 
     PencilMap map_by_lines(const Carrier& carrier, const Pencil& pencil,
-                           PencilCounts* counts, bool crossings) {
+                           PencilCounts* counts, bool lamp_end) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::LINES;
@@ -238,7 +256,7 @@ namespace bolt {
         for (std::size_t w = 0; w < pencil.views.size(); ++w) {
             const PencilView& v = pencil.views[w];
             const int n = v.width * v.height;
-            if (crossings) {
+            if (lamp_end) {
                 walked[w].resize(static_cast<std::size_t>(n));
             }
 #pragma omp parallel
@@ -255,14 +273,14 @@ namespace bolt {
                         mix64(static_cast<std::uint64_t>(p) ^ mix64(w + 1));
                     map.hits[w][static_cast<std::size_t>(p)] = meet_by_lines(
                         carrier, o, d, start, key, &local,
-                        crossings ? &walked[w][static_cast<std::size_t>(p)] : nullptr);
+                        lamp_end ? &walked[w][static_cast<std::size_t>(p)] : nullptr, lamp_end);
                     local.lattice_points += 1;
                 }
 #pragma omp critical
                 total.add(local);
             }
         }
-        if (crossings) {
+        if (lamp_end) {
             for (std::size_t w = 0; w < pencil.views.size(); ++w) {
                 std::vector<int> first{0};
                 std::vector<PencilCrossing> list;
@@ -281,12 +299,12 @@ namespace bolt {
     }
 
     PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool crossings) {
+                       PencilCounts* counts, bool lamp_end) {
         PencilMap map = mode == PencilMode::LINES
-                            ? map_by_lines(carrier, pencil, counts, crossings)
-                            : map_by_raster(carrier, pencil, counts, crossings);
+                            ? map_by_lines(carrier, pencil, counts, lamp_end)
+                            : map_by_raster(carrier, pencil, counts, lamp_end);
         for (int c = 0; c < carrier.count(); ++c) {
-            if (holds_unlent_content(carrier.cell(c))) {
+            if (lamp_end ? meets_at_face(carrier.cell(c)) : holds_unlent_content(carrier.cell(c))) {
                 map.unlent_cells.push_back(c);
             }
         }

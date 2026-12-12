@@ -539,6 +539,18 @@ namespace bolt {
             return k.scene;
         }
 
+        // The point light's stage with a box of fog on the floor under it (optical thickness 1
+        // across it, albedo .9): the light's lines cross a medium before they meet a surface.
+        Scene point_fog(int w, int h) {
+            Kit k("point_fog");
+            stage(k, true, false);
+            trio(k);
+            k.fog("fog", {-0.5, 0.0, -0.3}, {0.5, 1.4, 0.7}, 1.0, {0.9, 0.9, 0.9}, 0.0);
+            k.scene.points.push_back({vec(0.0, 2.2, 0.3), {8.0, 7.6, 7.04}});
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
         // A room (the stage's walls) whose left wall is cut into slabs around a window
         // (z in (-0.6, 0.6), y in (0.8, 1.9)), the sun outside travelling in +x, down and
         // a little back: irradiance 3 x (1 .95 .88), an angular half size of 0.02 rad.
@@ -1030,7 +1042,7 @@ namespace bolt {
                 "contact_plate", "contact_plate_lifted", "gs_block", "gs_plate", "gs_block_lifted",
                 "gs_block_lifted2", "gs_block_lifted3", "gs_glass_stack", "gs_glass_beside",
                 "gs_glass_by_box", "gs_mirror_cell", "gs_glass_wall", "gs_ball_near",
-                "blog_spheres", "blog_phen_spheres", "point_room", "spot_room", "sun_room", "sky_room", "opacity_leaf",
+                "blog_spheres", "blog_phen_spheres", "point_room", "point_fog", "spot_room", "sun_room", "sky_room", "opacity_leaf",
                 "opacity_pane", "coat_ball", "normal_plate", "reading_room", "arcade",
                 "workshop", "blog_contract_room",
                 "touch_glass_g0", "touch_glass_g3", "touch_glass_g5", "touch_emit_g0", "touch_emit_g3", "touch_emit_g5", "touch_mask_g0", "touch_mask_g3", "touch_mask_g5",
@@ -1091,6 +1103,7 @@ namespace bolt {
         if (name == "workshop") return kit_workshop(width, height);
         if (name == "normal_plate") return normal_plate(width, height);
         if (name == "point_room") return point_room(width, height);
+        if (name == "point_fog") return point_fog(width, height);
         if (name == "spot_room") return spot_room(width, height);
         if (name == "sun_room") return sun_room(width, height);
         if (name == "sky_room") return sky_room(width, height);

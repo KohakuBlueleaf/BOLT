@@ -668,7 +668,7 @@ int main(int argc, char** argv) {
     // The lamp end and the solve again with another stream: the scatter of the model itself.
     LampCounts lamp2 = lamp;
     if (lamp2.lines == 0 && lamp2.lines_a_entry < 1) {
-        lamp2.lines_a_entry = builder_lines_a_column(ops.built);
+        lamp2.lines_a_entry = declared_lines_a_entry(carrier, scene, ops.built);
     }
     lamp2.stream = stream + 77;
     const LampSide side2 = lamp_side(carrier, scene, lamp2, {}, nullptr, &ops.spread, &ops.fine);

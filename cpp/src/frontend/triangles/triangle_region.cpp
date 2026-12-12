@@ -273,6 +273,11 @@ namespace bolt {
         c.geometry = p->content.geometry();
 
         c.abilities.set(Ability::LENDS_TRIANGLES);
+        // A line the cell does not meet passes unchanged unless a medium fills the region (it
+        // takes weight off the line and scatters it): then the cell is a meeting at its face.
+        if (!p->medium) {
+            c.abilities.set(Ability::PASSES_UNCHANGED);
+        }
         for (std::size_t i = 0; i < p->content.pieces().size(); ++i) {
             const Piece& pc = p->content.pieces()[i];
             c.abilities.triangles.push_back(

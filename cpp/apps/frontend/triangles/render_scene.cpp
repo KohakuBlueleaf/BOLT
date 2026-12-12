@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
         t0 = std::chrono::steady_clock::now();
         LampCounts lc;
         lc.lines = lamp_lines;
-        lc.lines_a_entry = builder_lines_a_column(ops.built);
+        lc.lines_a_entry = declared_lines_a_entry(carrier, assembled, ops.built);
         lc.direction_side = lamp_d;
         lc.max_events = events;
         lc.max_steps = steps;

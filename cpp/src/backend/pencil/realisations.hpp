@@ -8,11 +8,11 @@ namespace bolt {
 
     // The map by the carrier's walk of every lattice line (lines.cpp).
     PencilMap map_by_lines(const Carrier& carrier, const Pencil& pencil,
-                           PencilCounts* counts, bool crossings);
+                           PencilCounts* counts, bool lamp_end);
 
     // The map by the rasterisation of the lent triangles, the cells that do not lend
     // answered by lines and merged (raster.cpp).
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts, bool crossings);
+                            PencilCounts* counts, bool lamp_end);
 
 }  // namespace bolt

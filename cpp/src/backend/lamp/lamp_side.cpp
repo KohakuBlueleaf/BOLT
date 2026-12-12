@@ -50,17 +50,25 @@ namespace bolt {
         channel.add(o.channel);
     }
 
-    int builder_lines_a_column(const std::vector<std::shared_ptr<const BuiltFieldPart>>& built) {
-        long lines = 0, columns = 0;
-        for (const auto& b : built) {
-            if (b) {
-                lines += b->total_rays;
-                columns += static_cast<long>(b->rays.size());
+    int declared_lines_a_entry(const Carrier& carrier, const AssembledScene& scene,
+                               const std::vector<std::shared_ptr<const BuiltFieldPart>>& built) {
+        double lines = 0.0, columns = 0.0;
+        for (int c = 0; c < carrier.count(); ++c) {
+            const UnifiedCell& cell = carrier.cell(c);
+            if (!cell.geometry.has_region()) {
+                continue;
+            }
+            const std::size_t k = static_cast<std::size_t>(c);
+            if (k < built.size() && built[k]) {
+                lines += static_cast<double>(built[k]->total_rays);
+                columns += static_cast<double>(built[k]->rays.size());
+            } else if (cell.declaration.costs.lines_a_entry > 0 && k < scene.cell_entries.size()) {
+                const double in = static_cast<double>(scene.cell_entries[k].in_count());
+                lines += static_cast<double>(cell.declaration.costs.lines_a_entry) * in;
+                columns += in;
             }
         }
-        return columns > 0 ? std::max(1, static_cast<int>(std::lround(
-                                          static_cast<double>(lines) / static_cast<double>(columns))))
-                           : 1;
+        return columns > 0.0 ? std::max(1, static_cast<int>(std::lround(lines / columns))) : 1;
     }
 
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, bool field_for_both) {

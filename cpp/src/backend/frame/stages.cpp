@@ -36,7 +36,7 @@ namespace bolt {
                         StageContext& ctx, StageCost& cost) {
             LampCounts used = counts;
             if (used.lines == 0 && used.lines_a_entry < 1) {
-                used.lines_a_entry = builder_lines_a_column(ctx.ops.built);
+                used.lines_a_entry = declared_lines_a_entry(ctx.carrier, ctx.scene, ctx.ops.built);
             }
             LampSide side = lamp_side(ctx.carrier, ctx.scene, used, pencils,
                                       &ctx.products.get<Channels>(product::CHANNELS),
