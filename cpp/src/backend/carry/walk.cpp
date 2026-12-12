@@ -17,6 +17,8 @@ namespace bolt {
         emitted = emitted + o.emitted;
         cut = cut + o.cut;
         left = left + o.left;
+        unresolved = unresolved + o.unresolved;
+        unresolved_lines += o.unresolved_lines;
         paths += o.paths;
         events += o.events;
         steps += o.steps;
@@ -274,6 +276,15 @@ namespace bolt {
                     const Answer a = c.rays.answer(line, row);
                     switch (a.kind) {
                         case Answer::Kind::ENDED:
+                            // What a cell ended by its work budget is its own entry.
+                            if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 ||
+                                a.unresolved.z > 0.0) {
+                                ledger->unresolved = ledger->unresolved + a.unresolved;
+                                ledger->unresolved_lines += 1;
+                                ledger->absorbed =
+                                    ledger->absorbed + (p.weight - a.unresolved);
+                                return L;
+                            }
                             ledger->absorbed = ledger->absorbed + p.weight;
                             return L;
                         case Answer::Kind::EMIT:

@@ -633,6 +633,10 @@ namespace bolt {
             switch (a.kind) {
                 case Answer::Kind::ENDED:
                     read_segment_row();
+                    if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
+                        // Ended by the cell's work budget (a line trapped in glass): counted.
+                        st.unresolved_lines += 1;
+                    }
                     return L;
                 case Answer::Kind::EMIT:
                     read_segment_row();

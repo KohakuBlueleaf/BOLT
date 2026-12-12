@@ -238,12 +238,12 @@ int main(int argc, char** argv) {
     std::printf("read %dx%d, %d spp: %.1f s; camera events %ld, lattice lines %ld, line events "
                 "%ld, steps %ld (+ %ld for the reader's own light), reads %ld, refused %ld "
                 "(%.1f %% of %ld candidates), unreadable %ld, connections %ld (blocked %ld), "
-                "cut by weight %ld by count %ld\n",
+                "cut by weight %ld by count %ld, unresolved (ended by a cell's work budget) %ld\n",
                 width, height, samples, seconds_since(t0), st.camera_events,
                 st.lattice_lines, st.reader_events, st.steps, st.bare_steps, st.reads,
                 st.refused, candidates > 0 ? 100.0 * st.refused / candidates : 0.0,
                 candidates, st.unreadable, st.connections, st.blocked, st.cut_by_weight,
-                st.cut_by_count);
+                st.cut_by_count, st.unresolved_lines);
 
     if (st.refused > 0) {
         // The refusals by the cell of the entry (cell: by D_dir alone / by D_pos), the largest.

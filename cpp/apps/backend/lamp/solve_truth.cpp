@@ -2056,6 +2056,8 @@ int main(int argc, char** argv) {
     p("sink", lamp_ledger.sink);
     p("+ absorbed", lamp_ledger.absorbed);
     p("+ cut", lamp_ledger.cut);
+    p("+ unresolved", lamp_ledger.unresolved);
+    std::printf(" (%ld lines ended by a cell's work budget)", lamp_ledger.unresolved_lines);
     p("+ lost", lamp_ledger.lost);
     p("+ S rows", lamp_ledger.s_rows);
     p("+ S exits", lamp_ledger.s_exits);

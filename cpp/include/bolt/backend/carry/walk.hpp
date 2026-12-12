@@ -56,13 +56,17 @@ namespace bolt {
     // the scene.
     struct Ledger {
         Colour in{}, absorbed{}, emitted{}, cut{}, left{};
+        // The weight of lines a cell ended by its work budget (a line trapped in glass:
+        // Answer::unresolved): neither absorbed nor cut nor lost; and how many lines.
+        Colour unresolved{};
+        long unresolved_lines = 0;
         long paths = 0, events = 0, steps = 0;
         // Connections made, and those blocked (transmittance 0).
         long connections = 0, blocked = 0;
         // Paths cut by weight, and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
 
-        Colour out() const { return absorbed + emitted + cut + left; }
+        Colour out() const { return absorbed + emitted + cut + left + unresolved; }
         void add(const Ledger& other);
     };
 

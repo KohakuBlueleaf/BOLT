@@ -42,6 +42,9 @@ namespace bolt {
         std::vector<Real> tail_light;
         // Paths cut by weight and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
+        // Camera lines (and gather lines) a cell ended by its work budget (a line trapped in
+        // glass, Answer::unresolved), counted: they read nothing beyond their end.
+        long unresolved_lines = 0;
         // The read by look-up (7.1): events of camera lines whose answer had a row and were read
         // by it (and the entries of those rows), events with no row that took the read by lines,
         // by the carrier of the line-carried arrival (the lamp end's maps looked up, the
@@ -123,6 +126,7 @@ namespace bolt {
             empty_stretches += o.empty_stretches;
             cut_by_weight += o.cut_by_weight;
             cut_by_count += o.cut_by_count;
+            unresolved_lines += o.unresolved_lines;
             lookup_events += o.lookup_events;
             fallback_events += o.fallback_events;
             row_entries += o.row_entries;

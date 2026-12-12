@@ -130,6 +130,10 @@ namespace bolt {
         Colour event_given{}, event_restored{};
         // Weight of a chain cut by its weight or by a count.
         Colour cut{};
+        // The weight of lines a cell ended by its work budget (a line trapped in glass,
+        // Answer::unresolved): neither absorbed nor cut nor lost; and how many lines.
+        Colour unresolved{};
+        long unresolved_lines = 0;
         // Weight that fell on no piece (of a cell with no ray part, or at an exit):
         // blocked by the cell's own content, or held by none by rounding.
         Colour lost{};
@@ -170,7 +174,7 @@ namespace bolt {
         ChannelCounts channel;
 
         Colour s_power() const { return s_field + s_rows + s_exits; }
-        Colour out() const { return sink + absorbed + cut + lost + s_power() + laid_in; }
+        Colour out() const { return sink + absorbed + cut + unresolved + lost + s_power() + laid_in; }
         void add(const LampLedger& other);
         // Only the work of another lamp end (its lines, answers, draws), not its power.
         void add_work(const LampLedger& other);

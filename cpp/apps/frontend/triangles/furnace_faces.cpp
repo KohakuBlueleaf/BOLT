@@ -226,11 +226,12 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     const ParticleTally tally = particle_tally(carrier, assembled, counts, blocks);
     std::printf("tally: %.1f s; ledger: emitted %.6g = sink %.4g + absorbed %.6g + cut %.3g + "
-                "lost %.3g\n",
+                "lost %.3g + unresolved %.3g (%ld lines)\n",
                 std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count(),
                 mean3(tally.ledger.emitted), mean3(tally.ledger.sink),
                 mean3(tally.ledger.absorbed), mean3(tally.ledger.cut),
-                mean3(tally.ledger.lost));
+                mean3(tally.ledger.lost), mean3(tally.ledger.unresolved),
+                tally.ledger.unresolved_lines);
 
     // The flux across each face against its measure (the furnace's value), a channel each
     // but reported in the mean; z in the tally's standard errors.

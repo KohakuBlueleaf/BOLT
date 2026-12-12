@@ -29,6 +29,8 @@ namespace bolt {
         event_given = event_given + o.event_given;
         event_restored = event_restored + o.event_restored;
         cut = cut + o.cut;
+        unresolved = unresolved + o.unresolved;
+        unresolved_lines += o.unresolved_lines;
         lost = lost + o.lost;
         s_field = s_field + o.s_field;
         s_rows = s_rows + o.s_rows;

@@ -78,8 +78,9 @@ int main(int argc, char** argv) {
         (l.left.x + l.left.y + l.left.z) / (3.0 * l.paths));
     std::printf(
         "paths %ld, events %ld, steps %ld, connections %ld (blocked %ld), cut by "
-        "weight %ld, by count %ld\n",
+        "weight %ld, by count %ld, unresolved (a cell's work budget) %ld lines, %.6g flux\n",
         l.paths, l.events, l.steps, l.connections, l.blocked, l.cut_by_weight,
-        l.cut_by_count);
+        l.cut_by_count, l.unresolved_lines,
+        (l.unresolved.x + l.unresolved.y + l.unresolved.z) / 3.0);
     return 0;
 }

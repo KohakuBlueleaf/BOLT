@@ -1374,6 +1374,17 @@ namespace bolt {
                     const Answer a = c.rays.answer(line, rows);
                     switch (a.kind) {
                         case Answer::Kind::ENDED:
+                            if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 ||
+                                a.unresolved.z > 0.0) {
+                                // Ended by the cell's work budget (a line trapped in glass).
+                                ledger_.unresolved = ledger_.unresolved + a.unresolved;
+                                ledger_.unresolved_lines += 1;
+                                ledger_.absorbed =
+                                    ledger_.absorbed + (p.weight - a.unresolved);
+                                break;
+                            }
+                            ledger_.absorbed = ledger_.absorbed + p.weight;
+                            break;
                         case Answer::Kind::EMIT:
                             ledger_.absorbed = ledger_.absorbed + p.weight;
                             break;
