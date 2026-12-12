@@ -61,8 +61,7 @@ namespace bolt {
                 const auto t0 = std::chrono::steady_clock::now();
                 entries = std::make_shared<const CellEntries>(given);
                 auto set = std::make_shared<detail::PatchSet>(*scene, pieces, world_origin,
-                                                              lines.geometry, *entries, medium,
-                                                              counts.order > 0 && counts.spread_tables);
+                                                              lines.geometry, *entries, medium);
                 const detail::Tau tau = detail::compute_tau(lines, *scene, world_origin, *set, pieces,
                                                             *entries, counts);
                 made = std::make_shared<detail::Operator>(detail::form_operator(tau, *set, *entries));
@@ -106,6 +105,14 @@ namespace bolt {
                 l.ex_values += made->ex;
                 l.ez_values += made->ez;
                 l.stored_values += made->stored;
+                l.balance_sweeps = std::max(l.balance_sweeps, tau.balance_sweeps);
+                l.balance_weighted = std::max<double>(l.balance_weighted, tau.balance_residual_weighted);
+                l.balance_before = std::max<double>(l.balance_before, tau.balance_residual_before);
+                l.balance_after = std::max<double>(l.balance_after, tau.balance_residual);
+                l.balance_min = std::min<double>(l.balance_min, tau.balance_factor_min);
+                l.balance_max = std::max<double>(l.balance_max, tau.balance_factor_max);
+                l.balance_unscaled_entries += tau.balance_unscaled_entries;
+                l.balance_unscaled_states += tau.balance_unscaled_states;
                 l.mass_branches += tau.mass_branches;
                 l.mass_wide += tau.mass_wide;
                 l.mass_narrow += tau.mass_narrow;
@@ -549,22 +556,18 @@ namespace bolt {
             // by the line's own key, so that neighbouring pixels do not share one set of directions:
             // grain, not copies); the wide ones are the field's, read and written through the
             // bilinear tent over the squares.
-            const detail::LawSplit split = detail::split_law(base, a.handle, n);
-            const std::uint32_t narrow =
-                detail::narrow_lines(base, a.handle, split, st.counts.l_u, st.lines.geometry.K);
-            a.handle.narrow = narrow;
+            std::uint32_t narrow = 0;
             int narrow_lines = 0;
-            for (const int t : split.density) {
-                narrow_lines += t < 32 && ((narrow >> t) & 1u) != 0 ? 1 : 0;
-            }
+            const detail::Response response = detail::respond_by_scale(
+                base, a.handle, n, st.counts.l_u, st.lines.geometry.K, nullptr, &narrow, &narrow_lines);
+            a.handle.narrow = narrow;
             if (narrow != 0) {
                 const std::uint64_t key = flight_key(line, a.point);
                 a.handle.shift = {keyed_uniform(key, 0, 0, PURPOSE_LATTICE_U),
                                   keyed_uniform(key, 0, 0, PURPOSE_LATTICE_V)};
             }
-            const detail::Response response =
-                detail::respond(base, a.handle, n, st.counts.l_u, nullptr, narrow);
-            a.lines = static_cast<int>(split.branches.size()) + narrow_lines * st.counts.l_u * st.counts.l_u;
+            a.lines = static_cast<int>(detail::split_law(base, a.handle, n).branches.size()) +
+                      narrow_lines * st.counts.l_u * st.counts.l_u;
             a.handle.lattice = narrow_lines * st.counts.l_u * st.counts.l_u;
             const Real unit = static_cast<Real>(patches.square_count()) / PI;
             std::vector<std::pair<int, Real>> support;
@@ -589,14 +592,30 @@ namespace bolt {
                 const Colour weight = d.weight * carried;
                 std::vector<std::pair<int, Real>> states;
                 if (light) {
-                    patches.tent(q, d.direction, true, &states);
+                    if (st.counts.direction_tent) {
+                        patches.tent(q, d.direction, true, &states);
+                    } else {
+                        states.clear();
+                        const int l = patches.leaving_state(q, d.direction);
+                        if (l >= 0) {
+                            states.push_back({l, 1.0});
+                        }
+                    }
                     for (const auto& [l, tw] : states) {
                         row.add({{SetKind::PRIVATE, 0}, l}, tw * weight);
                     }
                 } else {
                     patches.reconstruction(q, a.point, &support);
                     for (const auto& [r, w] : support) {
-                        patches.tent(r, d.direction, false, &states);
+                        if (st.counts.direction_tent) {
+                            patches.tent(r, d.direction, false, &states);
+                        } else {
+                            states.clear();
+                            const int s0 = patches.arriving_state(r, d.direction);
+                            if (s0 >= 0) {
+                                states.push_back({s0, 1.0});
+                            }
+                        }
                         for (const auto& [s, tw] : states) {
                             row.add({{SetKind::PRODUCT, st.product_field}, s},
                                     (w * tw * (patches.patch(r).uniform ? Real(1.0 / PI) : unit)) * weight);

@@ -54,6 +54,12 @@ namespace bolt {
         Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
                          long* drawn = nullptr, std::uint32_t narrow = 0);
 
+        // The same response with the split by scale decided from its own draws (no draw twice):
+        // the lines of the response are classed by `narrow_lines`' rule and `*narrow` takes the
+        // bits. The draws, and so the response, are those of `respond` after `narrow_lines`.
+        Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
+                                  int K, long* drawn, std::uint32_t* narrow, int* narrow_count);
+
     }  // namespace detail
 
 }  // namespace bolt

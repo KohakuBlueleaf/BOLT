@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
         kind.lattice.emitter_points = static_cast<int>(key("ep", kind.lattice.emitter_points));
         kind.lattice.emitters_in_field = key("efield", 0) != 0;
         kind.lattice.order = static_cast<int>(key("order", 2));
-        kind.lattice.spread_tables = key("spread", 0) != 0;
+        kind.lattice.direction_tent = key("tent", 1) != 0;
         UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
         std::string kinds;
         for (const std::string& k : unified.kinds) {

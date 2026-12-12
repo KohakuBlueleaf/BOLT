@@ -90,6 +90,50 @@ namespace bolt {
             return r;
         }
 
+        Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
+                                  int K, long* drawn, std::uint32_t* narrow, int* narrow_count) {
+            const LawSplit split = split_law(rays, handle, lines, drawn);
+            Response r;
+            if (drawn != nullptr) {
+                *drawn += static_cast<long>(split.branches.size()) +
+                          static_cast<long>(split.density.size()) * lattice * lattice;
+            }
+            for (const int i : split.branches) {
+                const LineDraw d = rays.line(handle, i, {0.5, 0.5});
+                if (positive(d.weight)) {
+                    r.branches.push_back({d.direction, d.weight});
+                }
+            }
+            const Real each = 1.0 / (static_cast<Real>(lattice) * lattice);
+            const Real square = PI / static_cast<Real>(K * K);
+            std::uint32_t mask = 0;
+            int count = 0;
+            std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
+            for (const int i : split.density) {
+                Real peak = 0.0;
+                for (int k = 0; k < lattice * lattice; ++k) {
+                    draws[static_cast<std::size_t>(k)] =
+                        rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
+                    peak = std::max(peak, draws[static_cast<std::size_t>(k)].density);
+                }
+                const bool is_narrow = peak > 0.0 && 1.0 / peak < square && i < 32;
+                if (is_narrow) {
+                    mask |= std::uint32_t(1) << i;
+                    ++count;
+                }
+                for (const LineDraw& d : draws) {
+                    if (positive(d.weight)) {
+                        (is_narrow ? r.narrow : r.density).push_back({d.direction, each * d.weight});
+                    }
+                }
+            }
+            *narrow = mask;
+            if (narrow_count != nullptr) {
+                *narrow_count = count;
+            }
+            return r;
+        }
+
     }  // namespace detail
 
 }  // namespace bolt

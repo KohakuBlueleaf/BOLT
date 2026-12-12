@@ -555,7 +555,7 @@ int main(int argc, char** argv) {
         choice.lattice.emitter_points = static_cast<int>(key("ep", choice.lattice.emitter_points));
         choice.lattice.emitters_in_field = key("efield", 0) != 0;
         choice.lattice.order = static_cast<int>(key("order", 2));
-        choice.lattice.spread_tables = key("spread", 0) != 0;
+        choice.lattice.direction_tent = key("tent", 1) != 0;
         UnifiedScene unified = unified_scene(scene, n, K, {}, choice);
         for (std::size_t r = 0; r < unified.kinds.size(); ++r) {
             std::printf("region %zu: %s\n", r, unified.kinds[r].c_str());
@@ -633,6 +633,9 @@ int main(int argc, char** argv) {
                     fl.cells > 0 ? fl.measure_gap_sum / static_cast<double>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
         std::printf("formula moments: %ld first-moment values kept; largest energy residual of an element's moments %.3e\n",
                     fl.moment_values, fl.moment_residual);
+        std::printf("formula balance: the most sweeps a cell took %d, the largest row residual against the exact measure %.3e before and %.3e after (weighted by the measure %.3e), factors %.4f to %.4f, elements with no line: %ld entries, %ld patch states\n",
+                    fl.balance_sweeps, fl.balance_before, fl.balance_after, fl.balance_weighted, fl.balance_min, fl.balance_max,
+                    fl.balance_unscaled_entries, fl.balance_unscaled_states);
         std::printf("formula response: mass by part (arrival-weighted): branches %.6g, wide density %.6g, narrow density %.6g, sum %.6g\n",
                     fl.mass_branches, fl.mass_wide, fl.mass_narrow,
                     fl.mass_branches + fl.mass_wide + fl.mass_narrow);

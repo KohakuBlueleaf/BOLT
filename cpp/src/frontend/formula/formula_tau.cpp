@@ -30,6 +30,10 @@ namespace bolt {
             // The moments of an element are held to the energy residual only above this share of
             // its measure (below it they are rounding about a single place).
             constexpr Real MOMENT_FLOOR = 1e-9;
+            // The balance of the tables is done when every row sum is within this of its exact
+            // measure, or after this many sweeps.
+            constexpr Real BALANCE_TOLERANCE = 1e-12;
+            constexpr int BALANCE_SWEEPS = 300;
 
             struct Position2 {
                 Vec2 st;
@@ -296,7 +300,7 @@ namespace bolt {
             };
 
             // The segment from `a` to `b` with the weight w: G[b, a] and the reverse's.
-            const auto add_gap_base = [&](Collector& c, const End& a, const End& b, Real w, const Ends& ends) {
+            const auto add_gap = [&](Collector& c, const End& a, const End& b, Real w, const Ends& ends) {
                 if (a.kind == Kind::SINK && b.kind == Kind::SINK) {
                     return;
                 }
@@ -315,54 +319,6 @@ namespace bolt {
                 const int destination_back =
                     a.kind == Kind::IN ? nA + reverse_out(a.index) : patches.arriving_of(a.index);
                 c.triples.push_back({reverse_source(b), destination_back, w, mb});
-            };
-
-            // In the basis of the read (PatchSet::spread): a segment that ends on a uniform side at a
-            // point gives its weight to the patches by the nodal functions phi_r there, at the
-            // end that is a leaving state and at the end that is an arriving state alike (the
-            // reverse end then has the same weights: the tables stay reciprocal); a column still
-            // sums to its measure (the weights add to one).
-            const bool linear = patches.linear();
-            const auto add_gap = [&](Collector& c, const End& a, const End& b, Real w, const Ends& ends) {
-                if (!linear) {
-                    add_gap_base(c, a, b, w, ends);
-                    return;
-                }
-                thread_local std::vector<std::pair<int, Real>> la, lb;
-                bool spread_a = false, spread_b = false;
-                if (a.kind == Kind::LEAVE && ends.a_real) {
-                    const int p = patches.patch_of_leaving(a.index);
-                    if (patches.patch(p).uniform && !patches.patch(p).box) {
-                        patches.spread(p, ends.pa, &la);
-                        spread_a = true;
-                    }
-                }
-                if (b.kind == Kind::ARRIVE && ends.b_real) {
-                    const int p = patches.patch_of_arriving(b.index);
-                    if (patches.patch(p).uniform && !patches.patch(p).box) {
-                        patches.spread(p, ends.pb, &lb);
-                        spread_b = true;
-                    }
-                }
-                if (!spread_a && !spread_b) {
-                    add_gap_base(c, a, b, w, ends);
-                    return;
-                }
-                if (!spread_a) {
-                    la.assign(1, {-1, 1.0});
-                }
-                if (!spread_b) {
-                    lb.assign(1, {-1, 1.0});
-                }
-                const long before = c.segments;
-                for (const auto& [ra, wa] : la) {
-                    const End aa = spread_a ? End{Kind::LEAVE, patches.leaving_first(ra)} : a;
-                    for (const auto& [rb, wb] : lb) {
-                        const End bb = spread_b ? End{Kind::ARRIVE, patches.arriving_first(rb)} : b;
-                        add_gap_base(c, aa, bb, w * wa * wb, ends);
-                    }
-                }
-                c.segments = before + 1;
             };
 
             // The medium (9.5): along a gap of length L in free space from `a` to `b`, the flights
@@ -446,7 +402,7 @@ namespace bolt {
                 return std::abs(out->distance - expected) <=
                        numerics().pencil_distance_round * expected;
             };
-            const auto arrival_base = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
+            const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
                                           Vec3 travel, Vec3 other, Real w, const Line* entering,
                                           const Answer* known, bool from_entry) {
                 c.arrivals += 1;
@@ -470,10 +426,9 @@ namespace bolt {
                 // light comes from an in-entry (the relation carries them), so B_x holds the wide
                 // density only; light from inside the cell has no lines that start there, so B_z
                 // holds the whole response.
-                const LawSplit sp = split_law(lines.rays, ans.handle, ans.lines, &c.law_draws);
-                const std::uint32_t narrow =
-                    narrow_lines(lines.rays, ans.handle, sp, counts.l_u, K, &c.law_draws);
-                const Response r = respond(lines.rays, ans.handle, ans.lines, counts.l_u, &c.law_draws, narrow);
+                std::uint32_t narrow = 0;
+                const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
+                                                    &c.law_draws, &narrow, nullptr);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
                 for (const std::vector<LawLine>* set : {&r.branches, &r.density, &r.narrow}) {
                     const bool density = set == &r.density;
@@ -501,23 +456,6 @@ namespace bolt {
                         }
                     }
                 }
-            };
-
-            // The arrival, spread over the nodes of the read's basis where the tables are made in it.
-            const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
-                                     Vec3 travel, Vec3 other, Real w, const Line* entering,
-                                     const Answer* known, bool from_entry) {
-                if (linear && patches.patch(patch).uniform && !patches.patch(patch).box) {
-                    thread_local std::vector<std::pair<int, Real>> nodes;
-                    patches.spread(patch, point, &nodes);
-                    for (const auto& [r, wr] : nodes) {
-                        arrival_base(c, patches.arriving_first(r), r, piece, side, point, travel, other,
-                                     w * wr, entering, known, from_entry);
-                    }
-                    return;
-                }
-                arrival_base(c, a, patch, piece, side, point, travel, other, w, entering, known,
-                             from_entry);
             };
 
 #pragma omp parallel for schedule(dynamic, 4)
@@ -789,6 +727,124 @@ namespace bolt {
                     col.out_mom.push_back(mom);
                 }
                 k = m;
+            }
+            // THE BALANCE. The tables are measures of pairs of elements made by a quadrature (the
+            // lines' weights between two elements: in-entries, patch states, boxes); every element
+            // has an EXACT total, an in-entry's measure, a patch's pi times its area (a side of
+            // squares: its states' shares, a box's collisions). A line's weight is the same at both
+            // its ends, so the pair table is symmetric, and ONE positive factor an element,
+            // G'[a, b] = s_a G[a, b] s_b (the sink's weight s_a times its own), makes every row sum
+            // to the element's exact measure: the symmetric scaling, by sweeps of
+            // s_a <- s_a sqrt(exact_a / row_a) until the largest relative residual is rounding.
+            // The tables stay exactly reciprocal (G' is symmetric), every column sums to its
+            // measure exactly (energy), and an element's arrival no longer carries the lattice's
+            // count error of its own measure; no line is added. The moments take the same factors.
+            {
+                const int nodes = nin + nL;
+                std::vector<Real> exact(static_cast<std::size_t>(nodes), 0.0);
+                for (int i = 0; i < nin; ++i) {
+                    exact[static_cast<std::size_t>(i)] = entries.in_measure[static_cast<std::size_t>(i)];
+                }
+                for (int l = 0; l < nL; ++l) {
+                    exact[static_cast<std::size_t>(nin + l)] = patches.state_measure(l);
+                }
+                const auto node_of = [&](int d) { return d < nA ? nin + patches.leaving_of(d) : reverse_in(d - nA); };
+                std::vector<Real> scale(static_cast<std::size_t>(nodes), 1.0), row(static_cast<std::size_t>(nodes), 0.0);
+                const auto rows = [&]() {
+                    Real worst = 0.0;
+                    for (int s = 0; s < nodes; ++s) {
+                        const Column& col = column_of(s);
+                        Real r = sink[static_cast<std::size_t>(s)];
+                        for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                            r += col.arrive_tau[k] * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
+                        }
+                        for (std::size_t k = 0; k < col.out.size(); ++k) {
+                            r += col.out_tau[k] * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
+                        }
+                        r *= scale[static_cast<std::size_t>(s)];
+                        row[static_cast<std::size_t>(s)] = r;
+                        if (r > 0.0 && exact[static_cast<std::size_t>(s)] > 0.0) {
+                            worst = std::max(worst, std::abs(r / exact[static_cast<std::size_t>(s)] - 1.0));
+                        }
+                    }
+                    return worst;
+                };
+                tau.balance_residual_before = rows();
+                Real worst = tau.balance_residual_before;
+                int sweeps = 0;
+                while (worst > BALANCE_TOLERANCE && sweeps < BALANCE_SWEEPS) {
+                    // A sweep sets each factor in turn (the others as they stand) to the one that
+                    // makes its own row exact, taken half way in the logarithm (the damping that
+                    // keeps the symmetric scaling from oscillating).
+                    for (int s = 0; s < nodes; ++s) {
+                        const Column& col = column_of(s);
+                        const Real e = exact[static_cast<std::size_t>(s)];
+                        if (!(e > 0.0) || !(row[static_cast<std::size_t>(s)] > 0.0)) {
+                            continue;
+                        }
+                        Real r = sink[static_cast<std::size_t>(s)];
+                        for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                            r += col.arrive_tau[k] * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
+                        }
+                        for (std::size_t k = 0; k < col.out.size(); ++k) {
+                            r += col.out_tau[k] * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
+                        }
+                        if (r > 0.0) {
+                            scale[static_cast<std::size_t>(s)] =
+                                std::sqrt(scale[static_cast<std::size_t>(s)] * e / r);
+                        }
+                    }
+                    worst = rows();
+                    ++sweeps;
+                }
+                tau.balance_sweeps = sweeps;
+                tau.balance_residual = worst;
+                {
+                    // The residual weighted by the measure: sum |row - exact| over sum exact.
+                    Real off = 0.0, total = 0.0;
+                    for (int s = 0; s < nodes; ++s) {
+                        off += std::abs(row[static_cast<std::size_t>(s)] - exact[static_cast<std::size_t>(s)]);
+                        total += exact[static_cast<std::size_t>(s)];
+                    }
+                    tau.balance_residual_weighted = total > 0.0 ? off / total : 0.0;
+                }
+                Real lo = 1.0, hi = 1.0;
+                for (int s = 0; s < nodes; ++s) {
+                    const Real r = row[static_cast<std::size_t>(s)];
+                    if (r > 0.0 && exact[static_cast<std::size_t>(s)] > 0.0) {
+                        lo = std::min(lo, scale[static_cast<std::size_t>(s)]);
+                        hi = std::max(hi, scale[static_cast<std::size_t>(s)]);
+                    } else if (exact[static_cast<std::size_t>(s)] > 0.0) {
+                        (s < nin ? tau.balance_unscaled_entries : tau.balance_unscaled_states) += 1;
+                    }
+                }
+                tau.balance_factor_min = lo;
+                tau.balance_factor_max = hi;
+                for (int s = 0; s < nodes; ++s) {
+                    Column& col = column_of(s);
+                    const Real ss = scale[static_cast<std::size_t>(s)];
+                    col.nu = 0.0;
+                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        const Real f = ss * scale[static_cast<std::size_t>(node_of(col.arrive[k]))];
+                        col.arrive_tau[k] *= f;
+                        for (Real& q : col.arrive_mom[k]) {
+                            q *= f;
+                        }
+                        col.nu += col.arrive_tau[k];
+                    }
+                    for (std::size_t k = 0; k < col.out.size(); ++k) {
+                        const Real f = ss * scale[static_cast<std::size_t>(node_of(col.out[k] + nA))];
+                        col.out_tau[k] *= f;
+                        for (Real& q : col.out_mom[k]) {
+                            q *= f;
+                        }
+                        col.nu += col.out_tau[k];
+                    }
+                    sink[static_cast<std::size_t>(s)] *= ss;
+                    for (Real& q : sink_mom[static_cast<std::size_t>(s)]) {
+                        q *= ss;
+                    }
+                }
             }
             for (int s = 0; s < nin + nL; ++s) {
                 Column& col = column_of(s);

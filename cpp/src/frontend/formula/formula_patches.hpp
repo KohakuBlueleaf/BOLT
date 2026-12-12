@@ -49,10 +49,6 @@ namespace bolt {
             // The face it lies in (a surface lying in a face), else -1.
             int face = -1;
             Real area = 0.0;
-            // The area its flux stands for: `area` for the patch as an indicator function, the
-            // integral of its nodal function phi_r where the tables are made in the basis of the
-            // read (PatchSet::spread): the sum over the patches of a surface is its area.
-            Real flux_area = 0.0;
             // The patch's own frame: m the area-weighted mean of its fragments' normals on its
             // side, t1 and t2 the tangents the pieces' own frames give; its K x K direction
             // squares are the squares of this frame.
@@ -97,16 +93,8 @@ namespace bolt {
             // boxes, which follow the surface patches in the numbering.
             PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
                      const CellGeometry& geometry, const CellEntries& entries,
-                     const Medium* medium = nullptr, bool linear = false);
+                     const Medium* medium = nullptr);
 
-            // Whether the tables are made in the basis of the read (the partition of unity phi_r of
-            // the reconstruction in the place of the patches' indicator functions, 5.5): a line that
-            // meets a uniform side at x gives its weight to the patches by phi_r(x), at both ends.
-            bool linear() const { return spread_; }
-            // The patches a point of patch `p` gives its weight to and the weights (non-negative,
-            // summing to one): the reconstruction's, when `linear` and every patch of it is a
-            // uniform surface side, else the patch alone.
-            void spread(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
 
             // The medium: its extinction (0 for none) and the box that holds a point (-1: none).
             Real sigma() const { return sigma_; }
@@ -126,6 +114,11 @@ namespace bolt {
             // emitter), as a patch of it is.
             static bool uniform_surface(const Scene& scene, const Material& material,
                                         const Triangle& triangle);
+
+            // The exact measure of the state of leaving unknown `l`: pi times the area for a uniform
+            // side, its share of it for a square of the side's K x K, the collisions' measure of a
+            // box (its share of it for one of its 2 K x K squares).
+            Real state_measure(int l) const;
 
             int count() const { return static_cast<int>(patches_.size()); }
             const Patch& patch(int p) const { return patches_[static_cast<std::size_t>(p)]; }
@@ -228,7 +221,6 @@ namespace bolt {
         private:
             int state_of(int p, Vec3 away, const std::vector<int>& first) const;
             int K_ = 1;
-            bool spread_ = false;
             Real sigma_ = 0.0, medium_g_ = 0.0;
             Colour medium_albedo_{};
             std::unordered_map<std::string, int> box_by_signs_;

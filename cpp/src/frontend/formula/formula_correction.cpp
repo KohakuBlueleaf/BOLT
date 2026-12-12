@@ -196,7 +196,7 @@ namespace bolt {
                 const int states = P.uniform ? 1 : K * K;
                 for (int s = 0; s < states; ++s) {
                     const int l = patches.leaving_first(p) + s;
-                    nu_l_[static_cast<std::size_t>(l)] = PI * P.flux_area / (P.uniform ? 1.0 : static_cast<Real>(K * K));
+                    nu_l_[static_cast<std::size_t>(l)] = PI * P.area / (P.uniform ? 1.0 : static_cast<Real>(K * K));
                     std::array<Stencil, 4>& st = l_stencil_[static_cast<std::size_t>(l)];
                     // The product's axes 0, 1 (position) and 3, 4 (direction) are the stencils' 0, 1, 2, 3.
                     for (int slot = 0; slot < 4; ++slot) {

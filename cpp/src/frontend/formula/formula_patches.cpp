@@ -19,9 +19,6 @@ namespace bolt {
             // A direction of the neighbours' spread whose eigenvalue is below this share of the
             // largest carries no slope (the neighbours lie along one line).
             constexpr Real SLOPE_EIGENVALUE_FLOOR = 1e-3;
-            // The points a side of a fan triangle of a fragment is cut into where the area a
-            // nodal function stands for is integrated.
-            constexpr int EFFECT_POINTS = 6;
 
             std::string key_of(int piece, const std::vector<char>& signs) {
                 std::string s(reinterpret_cast<const char*>(&piece), sizeof(int));
@@ -61,9 +58,8 @@ namespace bolt {
 
         PatchSet::PatchSet(const Scene& scene, const std::vector<Piece>& pieces,
                            Vec3 world_origin, const CellGeometry& geometry,
-                           const CellEntries& entries, const Medium* medium, bool linear)
+                           const CellEntries& entries, const Medium* medium)
             : pieces_(&pieces) {
-            spread_ = linear;
             geometry_ = &geometry;
             const int K = geometry.K;
             Real scale = 0.0;
@@ -535,49 +531,6 @@ namespace bolt {
                     }
                 }
             }
-            // The area each node's flux stands for: the integral of its nodal function over the
-            // surface (each fragment's area at its centroid), so that they add to the surface's area.
-            for (Patch& p : patches_) {
-                p.flux_area = spread_ && !p.box ? 0.0 : p.area;
-            }
-            if (spread_) {
-                // (a regular lattice of EFFECT_POINTS^2 points in each triangle of the fragment's
-                // fan: the nodal functions vary on the patches' own scale, one point would not do)
-                std::vector<std::pair<int, Real>> nodes;
-                for (const Fragment& f : fragments_) {
-                    for (std::size_t t = 1; t + 1 < f.poly.size(); ++t) {
-                        const Vec3 a = f.poly[0], b = f.poly[t], c = f.poly[t + 1];
-                        const Real part = 0.5 * length(cross(b - a, c - a)) /
-                                          static_cast<Real>(EFFECT_POINTS * EFFECT_POINTS);
-                        for (int j = 0; j < EFFECT_POINTS; ++j) {
-                            for (int i = 0; i < EFFECT_POINTS; ++i) {
-                                // The centres of the EFFECT_POINTS^2 congruent triangles of the
-                                // triangle's edge subdivision: the upright ones then the inverted.
-                                for (int kind = 0; kind < 2; ++kind) {
-                                    if (kind == 1 && i + j + 1 >= EFFECT_POINTS) {
-                                        break;
-                                    }
-                                    if (kind == 0 && i + j >= EFFECT_POINTS) {
-                                        break;
-                                    }
-                                    const Real u = (i + (kind == 0 ? 1.0 / 3.0 : 2.0 / 3.0)) / EFFECT_POINTS;
-                                    const Real v = (j + (kind == 0 ? 1.0 / 3.0 : 2.0 / 3.0)) / EFFECT_POINTS;
-                                    const Vec3 x = a + u * (b - a) + v * (c - a);
-                                    for (const int q : f.patch) {
-                                        if (q < 0) {
-                                            continue;
-                                        }
-                                        spread(q, x, &nodes);
-                                        for (const auto& [r, w] : nodes) {
-                                            patches_[static_cast<std::size_t>(r)].flux_area += part * w;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             for (const Patch& p : patches_) {
                 leaving_first_.push_back(leaving_count_);
                 arriving_first_.push_back(arriving_count_);
@@ -953,20 +906,12 @@ namespace bolt {
             }
         }
 
-        void PatchSet::spread(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const {
-            const Patch& P = patches_[static_cast<std::size_t>(p)];
-            if (!spread_ || P.box || !P.uniform) {
-                out->assign(1, {p, 1.0});
-                return;
+        Real PatchSet::state_measure(int l) const {
+            const Patch& P = patches_[static_cast<std::size_t>(patch_of_leaving(l))];
+            if (P.box) {
+                return P.uniform ? P.area : P.area / static_cast<Real>(2 * K_ * K_);
             }
-            reconstruction(p, point, out);
-            for (const auto& [r, w] : *out) {
-                const Patch& Q = patches_[static_cast<std::size_t>(r)];
-                if (Q.box || !Q.uniform) {
-                    out->assign(1, {p, 1.0});
-                    return;
-                }
-            }
+            return PI * P.area / (P.uniform ? 1.0 : static_cast<Real>(K_ * K_));
         }
 
         void PatchSet::reconstruction_nodes(int p, Vec3 point, std::vector<Node>* out) const {

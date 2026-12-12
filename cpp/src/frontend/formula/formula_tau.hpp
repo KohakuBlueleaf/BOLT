@@ -81,6 +81,14 @@ namespace bolt {
             // narrow density (lines), summed over the arrivals the law was asked at; their sum is the
             // law's mass at them.
             Real mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
+            // The balance of the tables (formula_tau.cpp): the sweeps, the largest relative
+            // residual of a row sum against the element's exact measure before and after, the
+            // factors' range, and the elements with no line at all (no row to scale).
+            int balance_sweeps = 0;
+            Real balance_residual_weighted = 0.0;
+            Real balance_residual_before = 0.0, balance_residual = 0.0, balance_factor_min = 1.0,
+                 balance_factor_max = 1.0;
+            long balance_unscaled_entries = 0, balance_unscaled_states = 0;
         };
 
         // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`

@@ -63,11 +63,9 @@ namespace bolt {
         // `correction_out`) for the frame to solve again `order` times (the frame's own count, the
         // same key of the programs); its arrival products then hold the correction.
         int order = 0;
-        // The tables made in the basis of the read (5.5 H): a line that meets a uniform side gives
-        // its weight to the patches by the nodal functions, at both ends. Off by default: measured
-        // on `room` it scatters the patches' lines count (the ratio of a patch's measure to its
-        // area) by nine percent instead of none, and the picture's error rises (5.5 H).
-        bool spread_tables = false;
+        // The wide density part is read and written through the bilinear tent over the squares
+        // (5.5 I); false: one square a direction (the first-order read, to compare).
+        bool direction_tent = true;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a
@@ -110,6 +108,13 @@ namespace bolt {
         long moment_values = 0;
         // The response's mass by part (branches, wide density, narrow density).
         double mass_branches = 0.0, mass_wide = 0.0, mass_narrow = 0.0;
+        // The balance of the tables: the most sweeps a cell took, the largest relative residual of
+        // a row against its exact measure before and after, the factors' range and the elements with
+        // no line (entries, patch states).
+        int balance_sweeps = 0;
+        double balance_weighted = 0.0;
+        double balance_before = 0.0, balance_after = 0.0, balance_min = 1.0, balance_max = 1.0;
+        long balance_unscaled_entries = 0, balance_unscaled_states = 0;
         double moment_residual = 0.0;
         double seconds = 0.0;
         double measure_gap_max = 0.0, measure_gap_sum = 0.0;
