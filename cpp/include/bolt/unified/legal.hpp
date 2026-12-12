@@ -28,8 +28,11 @@ namespace bolt {
         FieldBuildCounts build;
         // The relative tolerance the cell's LOW_RANK blocks were truncated at (0:
         // none). The rows non-negative, reciprocity and both parts are held to rounding
-        // plus this (measured: the most negative value stays below it); the column sums
-        // are not: a converted block has the SPARSE block's column sums.
+        // plus this: a truncated block differs from the non-negative block it was cut from
+        // in every value by at most the norm of what was cut, tolerance times the block's
+        // norm, so its most negative value is above minus that (divided by 1 - tolerance
+        // after the column sums are restored); the column sums are not: a converted block has
+        // the SPARSE block's column sums.
         Real storage_tolerance = 0.0;
         // The number of standard errors a sampled quantity may stand from its truth.
         Real standard_errors = 0.0;

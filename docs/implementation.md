@@ -365,6 +365,17 @@ whatever their sizes; the interface gives them.
 measure is `nu = area x mu` (BIN). The unknown of an entry is its flux, the integral of the
 radiance over it; its mean radiance is flux / nu.
 
+**The entry of a point and a direction** is found in the pieces of the point's grid cell by
+rule 0.4 (`find_entry`). Where rounding left the point on no piece, the nearest piece is taken
+when the point lies outside it by at most `entry_settle` of a grid cell's side (relative to
+the grid cell, in the face's own coordinates), and the settling is reported. The square of
+a direction is found without trigonometry beyond a series for the arctangent (error below 2e-7
+of the disc radius) when the direction's square coordinate lies farther than the series' switch
+(`ATAN_CLEAR_OF_BOUNDARY` in `interface/locate.cpp`, 1e-5, in units of a square's side, above
+the series' error in those units, 1.3e-7 K) from every boundary between squares; nearer, the
+exact route decides, and a direction within `square_boundary` of a square's side of a boundary
+is shared equally by the squares that meet there (A3).
+
 ### 3.1 The frame of a face
 
 A face of a region has its own two axes (1.1; for a box: the region's two axes that span it, in
@@ -393,82 +404,132 @@ the exposed part or back: they are different parts.
 
 The empty space's operator is free passage (`M_0 = E_x`): light leaving an exposed part of one
 region travels in a straight line and enters the first exposed part of another region it
-meets, or goes to the sink. In entries this is a table `G[in-entry <- out-entry]` and a column
-`sink[out-entry]`, with, for every out-entry, `sum_in G + sink = 1` exactly (TAU).
+meets, or goes to the sink. In entries this is a table `G[in-entry <- out-entry]` and two
+columns of the out-entry, `sink` (the share that meets nothing) and `lost` (the share that
+lands on a receiving face where it has no entry: a shared part, a blocked set, a dropped
+piece, or a rounding sliver below; nothing from the empty space can land there, so `lost` is
+rounding, reported and never added anywhere). For every out-entry
+`sum_in G + sink + lost = 1` to rounding (TAU).
 
-It is computed by geometry, without a line:
-- A direction square is covered by a `q x q` rule of directions `d`, each weighted by its own
-  exact share of the square's projected solid angle (the concentric map makes them equal).
-- For one out-entry's position piece `P` and one direction `d`: `P` is partitioned, exactly,
-  into the sub-polygons whose parallel projection along `d` first meets each front-facing
-  exposed piece of the other regions (the nearest along `d` wins; a blocked set and a shared
-  part receive nothing: a ray that would land there is inside matter or inside a touching
-  region and cannot occur from the empty space), and the rest, which meets nothing.
-- The area of each sub-polygon over the area of `P`, times the direction's weight, is added to
-  `G` at the receiving position piece, divided among the direction squares of the RECEIVING
-  face's frame by the share of the direction's own sub-square that lies in each: an `s x s`
-  rule of sub-directions over the sub-square that `d` stands for, each taken to its square in
-  the receiving frame (`s = 8`; `s = 1` is the centre alone). The rest goes to `sink`.
-  The landing is the centre's; only the square is taken finer, so no further projection is
-  made. Why: between two faces that are not parallel the map from the sending square to the
-  receiving one is curved (one receiving coordinate is the sending cosine), the receiving
-  squares' boundaries cut the sub-squares along curves, and a sub-square counted whole into
-  the square of its centre moves weight between the squares of a receiving piece by an amount
-  that depends only on `q K` and the square: the same on every such pair of faces, so it does
-  not average out (at `K = 4`, `q = 16`: +3.9 % on the corner squares, -1.9 % on the edge
-  ones). Between parallel faces, and at `K = 2`, the sub-squares map onto squares and `s`
-  changes nothing.
-- Near the rim of the direction disc one direction does not stand for its sub-square. The
+It is the quadrature of (TAU) for free passage, computed by geometry without a line. The
+class of its error is the quadrature's (8.2): the table is exact where the share of an
+out-piece that lands on a receiving piece is exact, and what it adds is the finite number of
+directions by which a direction square is covered.
+
+- **The partition along one direction is exact.** For one out-entry's position piece `P` and
+  one direction `d`: `P` is partitioned, exactly, into the sub-polygons whose parallel
+  projection along `d` first meets each front-facing exposed piece of the other regions (the
+  nearest along `d` wins; a blocked set and a shared part receive nothing: a ray that would
+  land there is inside matter or inside a touching region and cannot occur from the empty
+  space), and the rest, which meets nothing. The order of two receiving planes along `d` can
+  change only across the line where they meet; a sub-polygon crossed by such a line is cut
+  along it before the nearer is chosen, so the partition does not depend on a sorting of
+  whole faces. The area of each sub-polygon over the area of `P` is the share of `P` that
+  lands on the receiving piece it falls on.
+- **The faces are found once an out-entry.** The bundle of an out-entry (its piece by its
+  direction square) can meet only the faces of its reach (6.8: a superset by geometry, the
+  faces whose box of vectors from the piece meets the cone over the square's directions and
+  that some direction of the square looks against; widened by `channel_pad`, so a face is
+  kept when rounding doubts it). It is made once for the out-entry; the partition of every
+  node of the out-entry tests those faces only. It is the cone test of the channels' reach
+  without its blockers (a superset of it), so the table's support and the channels' lists are
+  one relation in two uses.
+- **A node is one direction standing for a part of the square.** The directions of a square
+  are measured by their projected solid angle, which the concentric map makes the area of
+  the square's own coordinates. A node is a part of the square (a rectangle of its own
+  coordinates cut by a band of `rho = max(|a|, |b|)`, `a, b` the disc coordinates of the
+  square's quadrant; an L of at most two rectangles), its weight the part's share of the
+  square, and its direction the part's mean `d_n = sqrt(1 - rho^2)` at the azimuth of the
+  part's centroid. The table is `G[e <- o] = sum over the nodes of o of weight x (the
+  node's landed share on the piece of e) x (the share of the node's part that falls in the
+  square of e)`, and the column of `sink` and `lost` the same sum of the nodes' shares.
+- **The bound that decides the nodes.** The error of a node is bounded by how far the
+  landing moves across its part, in units of the receiving piece. Let `x` be the out-piece's
+  centroid, `F` the face the line from `x` along the node's direction `d_0` first enters,
+  and `e_1, e_2` the directions at the two ends of a coordinate of the part (across `rho`:
+  the band's inner and outer edge at the node's azimuth; across the other coordinate: the two
+  edges of the part's box at the node's `rho`). If the lines from `x` along `e_1` and `e_2`
+  first enter `F` too (or the three meet no face), then
+  `m = |t_1 e_1 - t_2 e_2| / sqrt(A)`, where `t_i e_i` is the point where the line along
+  `e_i` meets the plane of `F` and `A` the area of the receiving piece the line along `d_0`
+  meets (the face's own grid cell when it meets none, a part that takes no light); otherwise
+  `m = infinity`: the landing has no bound. The no-bound cases are one case of the rule: an
+  edge direction that does not reach the plane of `F` (the rim's outer edge lies IN the
+  sending plane, so a parallel receiver is never reached by it and the lines run out along
+  the plane as `d_n` goes to 0), and a silhouette between the centre's landing and an edge's
+  (an edge direction whose line enters another face, or none: the edge of a wall against the
+  sky).
+  A node with `m <= c` is exact to that order: every direction of its part lands within
+  `c sqrt(A)` of the node's landing, and shifting a landed fragment by `delta` changes its
+  overlap with a convex receiving piece by at most `delta` times the piece's perimeter, so a
+  value of the node errs by at most its weight times `c sqrt(A) x perimeter / area(P)`, which
+  is `4 c A / area(P)` of the weight for a piece that is nearly a square; the first order
+  cancels where the landing is linear in the direction (the node stands at the part's mean),
+  and the second order remains. A node with `m > c` is **divided**, in the coordinate or the
+  coordinates in which its `m` is above `c`, into `ceil(m / c)` parts (a ratio within
+  `strata_count_tie` of an integer above it counts as that integer) or, where `m` is
+  infinite, into two; each part is a node and is tested in its turn. `c` is the one quality
+  parameter of the table (the program's argument, `c = 1/4`: across a node the landing moves
+  by at most a quarter of a piece; `c = 0`: no division, one node a square, the comparison's).
+  So a sender beside its receiver has one node, and a far or grazing one has what its landing
+  needs: the nodes follow the values.
+- **Across `rho` the parts are equal in `d_n`.** Near the rim of the direction disc the
   landing of a piece moves with the direction's component along the sending face's normal,
-  `d_n = sqrt(1 - rho^2)`, which has a square-root branch at the rim: over the outermost
-  sub-square `d_n` runs from 0 to about `2 / sqrt(q K)`, and on a face perpendicular to the
-  sender its landing is a band from the shared edge outwards, with more light farther out;
-  the centre lays the whole band at one distance, the row of pieces by the edge loses and
-  the next gains (measured at `q K = 64`, `n = 8`: -0.7 % and +0.3 %; at `n = 16`: -2 %; a
-  function of `q K` alone that changes sign as it shrinks). So a sub-square is divided ACROSS
-  `d_n` into `t` strata equal in `d_n`, each with its exact share of the sub-square's
-  projected solid angle and its node at its own mean `d_n` (the centre's azimuth), and each
-  is landed. Every sub-square of every square is tested, no ring count: the ones away from
-  the rim move little and stay the centre sample (a cut to the three outermost rings left
-  the fourth, whose landing moves by more than `c` of a piece, undivided: on `steps` the
-  model's rows at `q = 4` were 0.00083 against 0.00031 with every sub-square tested, at
-  `q = 8` 0.00039 against 0.00006). `t` is the sample's own:
-  `t = ceil(m / c)`, at most 16, where `m` is how far the landing of the piece's centroid
-  moves between the sub-square's inner and outer edges, over the square root of the area of
-  the receiving piece (the largest over the pieces the centre's landing finds), and
-  `c = 1/4`: across one stratum the landing moves by at most a quarter of a piece. Where an
-  edge direction of the sub-square does not reach the plane of a receiver of the centre's
-  landing, the landing has no bound: `m` is infinite and the sample is divided to the cap
-  (16). This is the outermost ring's usual case: its outer edge lies IN the sending plane,
-  so a receiver parallel to the sender is never reached by it, the lines of the sub-square
-  run out along the plane as `d_n` goes to 0, and beside the receiver's edge they land on
-  other faces (on a face of a room across from a small box, 19 to 33 % of the lines of
-  such a sub-square land on faces the centre does not reach; leaving the sample undivided
-  over-fed the parallel face by 3 to 4 % and starved the faces beside it, falling with `q`
-  alone). The same holds where the sub-square's lines cross the silhouette of the receivers: if
-  the line from the piece's centroid along the centre direction meets a face and the line
-  along an edge direction meets none (the edge of a wall against the sky), or the reverse,
-  `m` is infinite too (in a corner room open to the sky, the floor's lines that skim the
-  wall's top edge went to the sink 0.9 % too often and the walls were 4 % under-fed at
-  `q = 4`). A sample with `m <= c` is not divided:
-  it stays the centre sample, so the undivided samples, and the whole table with the rule
-  switched off, are the earlier table to the bit. With `s = 1` a stratum is attributed at
-  its rectangle's centre. A sender close to the receiving face,
-  a far receiver and a fine `q K` get few strata, finer pieces more: the cut follows what it
-  is for. (Halving a sub-square in the square's own coordinate does not do this: each outer
-  half keeps the branch; and a cut wherever the landing merely moves far, without the
-  branch, spends projections on a scatter whose mean is 0.)
-The table has two identities. The columns: `sum_in G + sink = 1` for every out-entry, exact by
-construction. The rows: light of one radiance leaving every out-entry of a closed scene
-arrives as that radiance on every in-entry,
+  `d_n = sqrt(1 - rho^2)`, which has a square-root branch at the rim: a part cut in half in
+  the square's own coordinate keeps the branch in its outer half, and the outermost part's
+  `d_n` runs from 0 to a width that falls only as the square root of the part's size. So a
+  part is divided across `rho` into parts equal in `d_n`, each with its exact share of the
+  part's measure and its node at its own mean `d_n`; the other coordinate (the azimuth) has
+  no branch and is divided in the square's own coordinate, into parts of equal measure.
+  (A cut wherever the landing merely moves far, without the branch, spends nodes on a
+  scatter whose mean is 0.)
+- **The cap.** A part is never divided finer than `NODE_CAP = 16` parts of its square along
+  each of `x`, `y` and `d_n` (a count; `empty/table.cpp`): a node at the cap whose `m` is
+  above `c` is left, and its error is bounded by its own weight (it may put its whole weight
+  on one receiver that a finer node would split). The table counts those nodes and their
+  weight (`at_cap`, `cap_weight`): the bound of the table's error as a whole is the sum of
+  the first order bounds above over the nodes that met `c` and of those weights over the
+  nodes at the cap. The square is cut at the lines `a = 0` and `b = 0` first: the concentric
+  map is defined by quadrant and a node lies in one.
+- **The second factor: which receiving square.** The landing of a node is the node's own
+  direction's; the squares of the receiving face's frame its light falls in are found by an
+  `s x s` rule of sub-directions over each rectangle of the node's part (`s = 8`; `s = 1` is
+  the rectangle's centre), each looked up in the receiving frame with no further projection,
+  and the node's share on a receiving piece divided among the squares by the share of the
+  sub-directions that fall in each. Why: between two faces that are not parallel the map from
+  the sending square to the receiving one is curved (one receiving coordinate is the sending
+  cosine), so the receiving squares' boundaries cut the part along curves, and the part put
+  whole into the square of its node's direction would move weight between the squares of a
+  receiving piece by an amount that depends only on the part's size and the square: the same
+  on every such pair of faces, so it does not average out. The rule errs only at the lookup
+  cells that a boundary cuts, by at most their weight. Between parallel faces the part maps onto
+  squares and `s` changes nothing.
+
+The table has two identities. The columns: `sum_in G + sink + lost = 1` for every out-entry,
+exact by construction (the nodes' weights sum to 1 and each node's shares sum to 1 with its
+`lost`). The rows: light of one radiance leaving every out-entry of a closed scene arrives as
+that radiance on every in-entry,
 `sum over out-entries o of G[e <- o] x measure(o) = measure(e)` (measure: the piece's area
-times its square's projected solid angle); the exact table has it exactly, the rule has it to
-the rule's order: the mean of the deviation over the entries of one receiving square, and
-over the pieces of one row from a face's edge, are the checks (they are what a biased rule
-shows); the scatter of single entries falls with `q`.
-The order of two receiving planes along `d` can change only across the line where they meet;
-a sub-polygon crossed by such a line is cut along it before the nearer is chosen, so the
-partition does not depend on a sorting of whole faces.
+times its square's projected solid angle); the exact table has it exactly (it is the
+reciprocity of free passage), the rule has it to the quadrature's order: the deviation of a
+row is the sum of the errors of the columns that feed it, each bounded as above, and it has
+no sign that a biased rule would give it where the first order cancels (the mean of the
+deviation over the entries of one receiving square, and over the pieces of one row from a
+face's edge, are what a biased rule would show); the scatter of single entries is the nodes'
+own and falls with `c`.
+
+**The guards of the table**, each a named threshold of `core/numerics.hpp` that says relative
+to what it guards: a landed fragment whose share of the out-piece is below
+`landing_fragment_sliver` is a rounding sliver of a shadow's edge (its share stays in `lost`);
+a fragment whose overlap with a receiving piece is below `landing_touch_overlap` of the
+smaller of the two touches it along an edge (it stays in `lost`); the regions' boxes used to
+cull a line are widened by `receiver_tree_pad` of their size, so a cull never decides a
+receiver; a direction whose cosine with a plane's normal is within `strata_plane_reach` of 0
+(absolute, a cosine) runs along the plane and does not reach it, and a line in the plane is
+inside its half-space unless it lies outside by more than that fraction of its distance; a
+ratio `m / c` within `strata_count_tie` (relative) above an integer counts as that integer, so
+that rounding decides no count; the reach of a bundle is widened by `channel_pad` of the
+sizes of its boxes (6.8).
 
 The lamp needs no method of its own: an emitter's light is its cell's source on its own
 out-entries (section 5), and its first landing on the other cells is this table applied to it.
@@ -635,7 +696,7 @@ format), `column_of` and `columns_of` (a column as rows and values), `triplets_o
 `summed_table` (the triplets, whatever the format), and `cost_of` (stored values and
 multiply-adds, counted); `legal()` reads blocks through them and holds a LOW_RANK block to its
 tolerance (`LegalOptions::storage_tolerance`, for the rows that compare values: the most
-negative value is measured to stay below it). A LOW_RANK block never changes a column's sum:
+negative value is bounded by it, below). A LOW_RANK block never changes a column's sum:
 after the truncation every column of a pair is brought back to the original column's sum, a
 channel at a time, by a factor on the right factor's row of that column (the rank and the
 stored count are unchanged), and a pair one of whose columns the truncation did not represent
@@ -645,7 +706,14 @@ the size of the error and would amplify the cancelling parts of the truncated co
 column by column and channel by channel, the SPARSE block's sum to rounding: energy is
 never made (nor lost) by the mode. What the truncation may still do is move light between the
 out-entries of one pair of groups, by at most the tolerance of the pair's norm, and leave a
-slightly negative value (measured). The mode is a property of storage: it changes no operator
+value below 0. How far below is bounded: the block `X` it was cut from is non-negative, and a
+truncation at the tolerance `tau` cuts off at most `tau` of the block's norm, so every value
+of the truncated block differs from the true one by at most that cut (an entry is not larger
+than the norm of its block); hence the most negative value is not below `-tau |X|`, and not
+below `-tau |X| / (1 - tau)` after the column sums are restored (the restoring factor of a
+column is at most `1 / (1 - tau)`, a column whose truncation errs by more than `tau` of its
+norm being kept exact). That bound, tolerance times the block's norm, is what `legal()` allows
+the rows that compare values. The mode is a property of storage: it changes no operator
 but by that, which is what the evidence measures (the apply's error falls with the tolerance).
 
 **The ray part.** What the operator does to one line, as four callables.
@@ -1105,9 +1173,11 @@ round stays one application of `T`.
 - **The block's size is set by the counts, once a scene:** the factorisation of `A_c` costs
   `n_c^3 / 3` a channel and the loop it serves costs its rounds times the products of `T`;
   `b` is the smallest power of two for which the factorisation's count is not above eight
-  applications of `T` (the loop it leaves). A coarse level may never cost more than the
-  rounds it saves: with one unknown a piece on a scene of 5,237 pieces the set-up was twenty
-  times the whole plain solve.
+  applications of `T` (the loop it leaves; `COARSE_FACTOR_APPLICATIONS` in `solve/coarse.cpp`).
+  The coarse level is a cost and no part of the answer: the solution is the fixed point of
+  the plain round whatever coarse space is used, so `b` and the eight only say what the level
+  may cost against the rounds it saves, and a level that costs more than the rounds it
+  saves is a loss and no error.
 - **Once, when the operators are made:** the coarse rows `R T` (sparse) and the coarse matrix
   `A_c = I - (R T) P`, factored (dense, a channel). `R T` is made as `(R F) H`: the rows of
   `F` are summed into their blocks first, then multiplied by `H`; made as `R (F H)` the
@@ -1595,10 +1665,9 @@ is the list of the (cell, face) the lines of the bundle can enter next:
   the bundle meets that no blocker hides (below). A bundle whose cone meets no face is the sink.
 
 The empty space's table (4) holds the same relation for the field (which in-entries an
-out-entry reaches); its support is a SAMPLE of the list (it is taken at a `q x q` rule of
-directions, so a face seen only through a gap thinner than the rule is missing from it: a
-look-up built on it chose a wrong cell for 17 lines in a million). The list is the whole of the
-relation, by geometry, and the table's support is contained in it: the field's cell-to-cell
+out-entry reaches); its support is a SAMPLE of the list (it is taken at the nodes of the
+quadrature, so a face seen only through a gap thinner than a node's part is missing from it).
+The list is the whole of the relation, by geometry, and the table's support is contained in it: the field's cell-to-cell
 relation and the rays' are ONE relation in two uses.
 
 **The reach of a bundle** (a superset of the faces some line of the bundle meets first; the

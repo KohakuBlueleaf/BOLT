@@ -83,8 +83,16 @@ namespace bolt {
             return upper ? PI / 4.0 - series : series;
         }
 
-        // The square of the disc point (x, y) when it lies farther than 1e-5 (in units of a
-        // square) from every boundary between squares, with no trigonometry beyond atan_near
+        // The series' switch: a point is named by atan_near only when its square coordinate lies
+        // farther than this, in units of a square's side, from every boundary between squares;
+        // nearer, the exact route decides. The series errs by under 2e-7 of the radius, so its
+        // square coordinate errs by under 1.3e-7 K squares (K the cell's count), below this for
+        // every K up to 78. To become a Numerics member when the checks are opened again:
+        // src/backend/interface/locate.cpp, 1e-5.
+        constexpr Real ATAN_CLEAR_OF_BOUNDARY = 1e-5;
+
+        // The square of the disc point (x, y) when it lies farther than ATAN_CLEAR_OF_BOUNDARY
+        // from every boundary between squares, with no trigonometry beyond atan_near
         // (squares_holding's common case: the exact route decides the rest); -1 otherwise.
         int square_far_from_boundaries(Real x, Real y, int K) {
             const Real ax = std::fabs(x), ay = std::fabs(y);
@@ -103,7 +111,8 @@ namespace bolt {
                 a = x >= 0.0 ? minor : -minor;
             }
             const Real ua = 0.5 * (a + 1.0) * K, vb = 0.5 * (b + 1.0) * K;
-            if (std::fabs(ua - std::round(ua)) <= 1e-5 || std::fabs(vb - std::round(vb)) <= 1e-5) {
+            if (std::fabs(ua - std::round(ua)) <= ATAN_CLEAR_OF_BOUNDARY ||
+                std::fabs(vb - std::round(vb)) <= ATAN_CLEAR_OF_BOUNDARY) {
                 return -1;
             }
             return interval_of(0.5 * (a + 1.0), K) + K * interval_of(0.5 * (b + 1.0), K);

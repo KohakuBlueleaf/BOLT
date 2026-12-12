@@ -134,6 +134,17 @@ namespace bolt {
         return out;
     }
 
+    namespace {
+
+        // The factorisation of the coarse matrix (n_c^3 / 3 a channel) may cost at most this
+        // many applications of T: the coarse level is a cost, never a part of the answer (the
+        // solution is the fixed point of the plain round, whatever coarse space is used), so the
+        // block size is set by what the level may cost against the loop it serves. A count.
+        // To become a Numerics member when the checks are opened again: src/backend/solve/coarse.cpp, 8.
+        constexpr Real COARSE_FACTOR_APPLICATIONS = 8.0;
+
+    }  // namespace
+
     int coarse_block_size(const AssembledScene& scene, Real apply_values, int* unknowns) {
         const Interface& itf = scene.faces;
         int largest = 1;
@@ -144,7 +155,7 @@ namespace bolt {
             int nc = 0;
             coarse_blocks(scene, b, &nc);
             const Real factor = static_cast<Real>(nc) * nc * nc / 3.0;
-            if (factor <= 8.0 * apply_values) {
+            if (factor <= COARSE_FACTOR_APPLICATIONS * apply_values) {
                 *unknowns = nc;
                 return b;
             }
