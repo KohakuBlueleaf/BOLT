@@ -173,8 +173,7 @@ namespace bolt {
         // the ledger's counts (pilot_lines).
         LampSide lamp_side_by_rule(const Carrier& carrier, const AssembledScene& scene,
                                    const LampCounts& counts, const std::vector<LampPencil>& pencils,
-                                   const Channels* channels, const std::vector<Real>* receiver,
-                                   const std::vector<Real>* fine) {
+                                   const Channels* channels) {
             // The channels once for every lamp end of the rule.
             std::unique_ptr<Channels> own_channels;
             if (!channels) {
@@ -193,7 +192,7 @@ namespace bolt {
                 // triangle map is not made for a pilot: it costs the same whatever the lattice).
                 c.pencil_first = counts.pencil_first == PencilFirst::RASTER ? PencilFirst::LINES
                                                                             : counts.pencil_first;
-                LampSide side = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
+                LampSide side = lamp_side(carrier, scene, c, pencils, channels);
                 const RuleNumbers r = rule_numbers(side, n);
                 const auto finish = [&](LampSide& made, long asked) {
                     made.ledger.add_work(work);
@@ -221,7 +220,7 @@ namespace bolt {
                         pilots += side.ledger.lines;
                         c.lines = static_cast<long>(std::ceil(want));
                         c.pencil_first = counts.pencil_first;
-                        LampSide made = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
+                        LampSide made = lamp_side(carrier, scene, c, pencils, channels);
                         finish(made, c.lines);
                         return made;
                     }
@@ -237,10 +236,9 @@ namespace bolt {
 
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
                        const LampCounts& counts, const std::vector<LampPencil>& pencils,
-                       const Channels* given_channels, const std::vector<Real>* receiver,
-                       const std::vector<Real>* fine) {
+                       const Channels* given_channels) {
         if (counts.lines == 0 && counts.lines_a_entry >= 1 && counts.direction_side >= 1) {
-            return lamp_side_by_rule(carrier, scene, counts, pencils, given_channels, receiver, fine);
+            return lamp_side_by_rule(carrier, scene, counts, pencils, given_channels);
         }
         if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 ||
             counts.max_steps < 1 || counts.sequence_length < 0) {
@@ -260,7 +258,6 @@ namespace bolt {
         out.S.assign(unknowns, Colour{});
         out.laid_in.assign(unknowns, Colour{});
         out.crossings.assign(unknowns, Colour{});
-        out.shares.setting = counts.share;
 
         // A source in the FIELD carrier: its field form is its light, added at once, in the
         // cells' order; its lines are not drawn.
@@ -485,46 +482,13 @@ namespace bolt {
         if (!error.empty()) {
             throw std::invalid_argument(error);
         }
-        // The stages (6.6): every stopped line is shared by ray_share, the beam one source's
-        // lines of the stage in an out-entry: (1 - r) w is laid on the out-entry (S), r w goes
-        // on as the line to its next exit after a field-law event, the next stage.
-        const std::vector<std::unique_ptr<SubCells>> sub =
-            counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
-                                                   : std::vector<std::unique_ptr<SubCells>>{};
-        // The landing rule (5.2): where an exit line lands one step on, and the fine content there.
-        std::unique_ptr<Lander> landing;
-        if (counts.share == ShareSetting::NEEDED && fine) {
-            bool any = false;
-            for (const Real f : *fine) {
-                any = any || f > 0.0;
-            }
-            if (any) {
-                landing = std::make_unique<Lander>(carrier, scene, channels);
-            }
-        }
-        for (int stage = 0; !records.empty(); ++stage) {
-            std::vector<int> key(records.size());
+        // The stages (6.6): every stopped line is split by ray_share: (1 - r) w is laid on the
+        // out-entry (S), r w goes on as the line to its next exit after a field-law event, the
+        // next stage.
+        const Real r = ray_share(counts.share, true);
+        while (!records.empty()) {
             for (std::size_t i = 0; i < records.size(); ++i) {
-                key[i] = records[i].p.source;
-            }
-            std::vector<Real> r =
-                lamp_detail::stage_shares(records, key, counts.share, sub, receiver, &out.shares.r, stage);
-            if (landing) {
-                // The line goes on whole by the fine content of the in-entry it lands on:
-                // r_line = f + (1 - f) r.
-                const long records_n = static_cast<long>(records.size());
-#pragma omp parallel for schedule(static)
-                for (long i = 0; i < records_n; ++i) {
-                    const lamp_detail::ExitRecord& x = records[static_cast<std::size_t>(i)];
-                    const int in = landing->in_entry(x.p.cell, x.face, x.st, x.p.point, x.p.direction, x.p.key);
-                    if (in >= 0) {
-                        const Real f = (*fine)[static_cast<std::size_t>(in)];
-                        r[static_cast<std::size_t>(i)] = f + (1.0 - f) * r[static_cast<std::size_t>(i)];
-                    }
-                }
-            }
-            for (std::size_t i = 0; i < records.size(); ++i) {
-                const Colour field = (1.0 - r[i]) * records[i].p.weight;
+                const Colour field = (1.0 - r) * records[i].p.weight;
                 const std::size_t g = static_cast<std::size_t>(records[i].out);
                 out.S[g] = out.S[g] + field;
                 out.ledger.s_exits = out.ledger.s_exits + field;
@@ -543,8 +507,7 @@ namespace bolt {
                         const long end = std::min(n, (block + 1) * lamp_detail::BLOCK_LINES);
                         for (long i = block * lamp_detail::BLOCK_LINES; i < end; ++i) {
                             follower.follow_exit(records[static_cast<std::size_t>(i)],
-                                                 r[static_cast<std::size_t>(i)] *
-                                                     records[static_cast<std::size_t>(i)].p.weight);
+                                                 r * records[static_cast<std::size_t>(i)].p.weight);
                         }
                     } catch (const std::exception& e) {
 #pragma omp critical(lamp_side_error)

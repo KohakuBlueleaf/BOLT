@@ -1,7 +1,6 @@
 #include "follow.hpp"
 
 #include <algorithm>
-#include <unordered_map>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -29,108 +28,6 @@ namespace bolt {
             }
 
         }  // namespace
-
-        std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier,
-                                                              const AssembledScene& scene) {
-            std::vector<std::unique_ptr<SubCells>> out(static_cast<std::size_t>(carrier.count()));
-#pragma omp parallel for schedule(dynamic, 1)
-            for (int c = 0; c < carrier.count(); ++c) {
-                const UnifiedCell& cell = carrier.cell(c);
-                if (cell.geometry.has_region()) {
-                    out[static_cast<std::size_t>(c)] = std::make_unique<SubCells>(
-                        cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
-                }
-            }
-            return out;
-        }
-
-        std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
-                                       const std::vector<int>& beam_key, ShareSetting setting,
-                                       const std::vector<std::unique_ptr<SubCells>>& sub,
-                                       const std::vector<Real>* receiver,
-                                       std::map<std::array<int, 4>, Real>* table, int stage) {
-            std::vector<Real> r(records.size(), ray_share(setting, true, nullptr, 0.0));
-            if (setting != ShareSetting::NEEDED) {
-                return r;
-            }
-            struct Beam {
-                BeamCount count;
-                SubShares measure{};
-                int cell = 0, piece = 0;
-            };
-            // By (key, out-entry) and, pooled over the entries of one piece by position quarter, by
-            // (key, cell, piece).
-            // The beam: (key, in-face, out-entry) in one word (out-entry 32 bits, in-face 8, key 24).
-            const auto pair_key = [](int key, int in_face, int out) {
-                return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(key)) << 40) |
-                       (static_cast<std::uint64_t>(static_cast<std::uint32_t>(in_face) & 0xFFu) << 32) |
-                       static_cast<std::uint64_t>(static_cast<std::uint32_t>(out));
-            };
-            const auto piece_key = [](int key, int in_face, int cell, int piece) {
-                std::uint64_t h = static_cast<std::uint64_t>(static_cast<std::uint32_t>(key));
-                h = h * 0x9E3779B97F4A7C15ULL + static_cast<std::uint64_t>(static_cast<std::uint32_t>(in_face));
-                h = h * 0x9E3779B97F4A7C15ULL + static_cast<std::uint64_t>(static_cast<std::uint32_t>(cell));
-                return h * 0x9E3779B97F4A7C15ULL + static_cast<std::uint64_t>(static_cast<std::uint32_t>(piece));
-            };
-            struct Pool {
-                BinCount count;
-                std::vector<Real> measure;
-            };
-            std::unordered_map<std::uint64_t, Beam> beams;
-            std::unordered_map<std::uint64_t, Pool> pieces;
-            beams.reserve(records.size() / 8 + 16);
-            // Pass 1: the pooled sums by (key, in-face, piece), for the grids' sides.
-            std::unordered_map<std::uint64_t, std::array<Real, 2>> sums;
-            for (std::size_t i = 0; i < records.size(); ++i) {
-                const ExitRecord& x = records[i];
-                const Colour w = x.p.weight;
-                const SubCells& cells = *sub[static_cast<std::size_t>(x.p.cell)];
-                const Real weight = (w.x + w.y + w.z) / 3.0;
-                std::array<Real, 2>& sq = sums[piece_key(beam_key[i], x.in_face, x.p.cell, cells.piece_of(true, x.out_local))];
-                sq[0] += weight;
-                sq[1] += weight * weight;
-            }
-            for (std::size_t i = 0; i < records.size(); ++i) {
-                const ExitRecord& x = records[i];
-                const Colour w = x.p.weight;
-                const SubCells& cells = *sub[static_cast<std::size_t>(x.p.cell)];
-                Beam& beam = beams[pair_key(beam_key[i], x.in_face, x.out)];
-                if (beam.count.sum == 0.0 && beam.count.square == 0.0) {
-                    beam.measure = cells.measure(true, x.out_local);
-                    beam.cell = x.p.cell;
-                    beam.piece = cells.piece_of(true, x.out_local);
-                }
-                const int at = cells.of(true, x.out_local, x.st, x.local_direction);
-                const Real weight = (w.x + w.y + w.z) / 3.0;
-                beam.count.add(at, weight);
-                const std::uint64_t pk = piece_key(beam_key[i], x.in_face, beam.cell, beam.piece);
-                Pool& pool = pieces[pk];
-                const std::array<Real, 2>& sq = sums.at(pk);
-                const PieceGrid& grid = cells.grid(beam.piece, grid_side(sq[0] * sq[0] / sq[1], 1));
-                if (pool.count.bin.empty()) {
-                    pool.count = BinCount(grid.side * grid.side);
-                    pool.measure = grid.measure;
-                }
-                pool.count.add(grid.cell(Vec2{x.st}), weight);
-            }
-            std::unordered_map<std::uint64_t, Real> share;
-            share.reserve(beams.size());
-            for (const auto& [id, beam] : beams) {
-                const int key = static_cast<int>(id >> 40), in_face = static_cast<int>((id >> 32) & 0xFFu),
-                          out = static_cast<int>(id & 0xFFFFFFFFULL);
-                const Pool& pool = pieces.at(piece_key(key, in_face, beam.cell, beam.piece));
-                const BeamStat stat = beam_stat(beam.count, beam.measure, pool.count, pool.measure);
-                share[id] = ray_share(setting, true, &stat,
-                                      receiver ? (*receiver)[static_cast<std::size_t>(out)] : 0.0);
-                if (table) {
-                    (*table)[{key, stage, out, in_face}] = share[id];
-                }
-            }
-            for (std::size_t i = 0; i < records.size(); ++i) {
-                r[i] = share[pair_key(beam_key[i], records[i].in_face, records[i].out)];
-            }
-            return r;
-        }
 
         bool field_form(const UnifiedCell& cell) {
             return cell.abilities.has(Ability::SOURCE_FIELD) && !cell.source.field.empty();
@@ -533,32 +430,12 @@ namespace bolt {
             p.held = false;
             p.visit_mixed = false;
             p.first_visit = false;
-            p.stage += 1;
             cross(record.out, weight);
             leave(&p, record.face, record.st);
             run(p);
         }
 
-        Real Follower::landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
-                                    std::uint64_t key) const {
-            if (!landing_ || !fine_) {
-                return 0.0;
-            }
-            const int in = landing_->in_entry(cell, face, st, point, direction, key);
-            return in < 0 ? Real(0.0) : (*fine_)[static_cast<std::size_t>(in)];
-        }
-
-        int Follower::in_face_of(const Packet& p) const {
-            const std::size_t cell = static_cast<std::size_t>(p.cell);
-            if (p.in_entry < 0) {
-                return static_cast<int>(carrier_.cell(p.cell).geometry.faces.size());
-            }
-            const CellEntries& e = scene_.cell_entries[cell];
-            const int local = scene_.numbering.local_of[static_cast<std::size_t>(p.in_entry)];
-            return e.pieces[static_cast<std::size_t>(e.in_ref[static_cast<std::size_t>(local)].piece)].face;
-        }
-
-        ExitRecord Follower::built_exit(int cell, const BuiltExit& x, int in_face) const {
+        ExitRecord Follower::built_exit(int cell, const BuiltExit& x) const {
             const UnifiedCell& c = carrier_.cell(cell);
             ExitRecord r;
             r.p.at = Packet::At::LEAVE;
@@ -577,7 +454,6 @@ namespace bolt {
             r.out = scene_.numbering.out_global[static_cast<std::size_t>(cell)]
                                                [static_cast<std::size_t>(x.out)];
             r.local_direction = x.direction;
-            r.in_face = in_face;
             return r;
         }
 
@@ -834,26 +710,10 @@ namespace bolt {
                                                                        [static_cast<std::size_t>(out)];
                                 Real f = p.field_share, first = 0.0;
                                 if (p.visit_mixed) {
-                                    const int in_face = in_face_of(p);
-                                    const Real rc = out >= 0 && cell_share_
-                                                        ? cell_share_->at(p.cell, out, in_face)
-                                                        : ray_share(setting_, true, nullptr, 0.0);
-                                    Real rl = 0.0;
-                                    if (p.lamp_part > 0.0) {
-                                        rl = g >= 0 && lamp_share_ ? lamp_share_->at(p.source, p.stage, g, in_face)
-                                                                   : ray_share(setting_, true, nullptr, 0.0);
-                                        p.stage += 1;
-                                    }
-                                    // The landing rule: the line goes on whole by the fine content of the
-                                    // in-entry it lands on, f_land + (1 - f_land) r.
-                                    const Real land = landing_ ? landing_fine(p.cell, a.face, a.st,
-                                                                              c.placement.to_world(a.point), d, p.key)
-                                                               : Real(0.0);
-                                    rl = land + (1.0 - land) * rl;
-                                    const Real rc_eff = land + (1.0 - land) * rc;
-                                    first = (1.0 - rl) * p.lamp_part;
-                                    f = first + (1.0 - rc_eff) * (1.0 - p.lamp_part);
-                                    p.lamp_part *= rl;
+                                    const Real r = ray_share(setting_, true);
+                                    first = (1.0 - r) * p.lamp_part;
+                                    f = first + (1.0 - r) * (1.0 - p.lamp_part);
+                                    p.lamp_part *= r;
                                 } else if (chosen_ && static_cast<std::size_t>(p.cell) < chosen_->size() &&
                                            (*chosen_)[static_cast<std::size_t>(p.cell)]) {
                                     f = 0.0;
@@ -891,7 +751,6 @@ namespace bolt {
                                     r.out_local = out;
                                     r.out = g;
                                     r.local_direction = a.direction;
-                                    r.in_face = in_face_of(p);
                                     records_->push_back(std::move(r));
                                     break;
                                 }

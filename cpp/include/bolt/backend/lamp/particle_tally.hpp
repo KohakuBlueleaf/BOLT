@@ -42,17 +42,9 @@ namespace bolt {
         // state of a particle, FIELD or RAY, below.
         std::vector<char> by_lines;
         // The label of a particle at an exit after a field-law event (ray_share, as the stages
-        // that carry the light take it): the setting; by global out-entry the ray share of the
-        // cell's own lines there (Operators::share; empty: the setting's
-        // share with no beam); the lamp end's shares (by source, stage and out-entry) for the
-        // part of the particle that is still the lamp's. ALL_FIELD with none is the label by the
-        // kind of event.
+        // that carry the light take it): the setting. ALL_FIELD is the label by the kind of
+        // event.
         ShareSetting share = ShareSetting::ALL_FIELD;
-        ShareTable cell_share;
-        // The landing rule's fine content by global in-entry (Operators::fine; null or all 0: none):
-        // the label of an exit follows its line one step to the in-entry it lands on.
-        const std::vector<Real>* fine = nullptr;
-        LampShares lamp_share;
     };
 
     // The mean over the batches of a flux by global entry and the standard error of that

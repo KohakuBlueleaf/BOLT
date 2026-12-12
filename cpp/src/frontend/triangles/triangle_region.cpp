@@ -135,14 +135,14 @@ namespace bolt {
             return pieces;
         }
 
-        // By piece: whether its surface is partly covered (13.5): 2 for an alpha-tested (MASK)
-        // surface, whose coverage is 0 or 1 and whose two outcomes lie finer than any entry.
+        // By piece: whether its surface is partly covered (13.5).
         static std::vector<char> partial_pieces(const Scene& scene,
                                                 const std::vector<Piece>& pieces) {
             std::vector<char> out;
             for (const Piece& pc : pieces) {
-                const OpacityLaw& law = scene.materials[static_cast<std::size_t>(pc.material)].opacity;
-                out.push_back(law.mode == AlphaMode::MASK ? 2 : law.partial() ? 1 : 0);
+                out.push_back(
+                    scene.materials[static_cast<std::size_t>(pc.material)].opacity.partial() ? 1
+                                                                                            : 0);
             }
             return out;
         }
@@ -204,8 +204,6 @@ namespace bolt {
                 }
             }
             a.distance = m.distance;
-            a.fine.passes = m.holes;
-            a.fine.blocked = m.board;
             switch (m.kind) {
                 case Meeting::Kind::ABSORBED:
                     a.kind = Answer::Kind::ENDED;

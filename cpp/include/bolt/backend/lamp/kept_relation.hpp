@@ -41,9 +41,9 @@ namespace bolt {
         // For the identity check only: the line stops at its first exit from the cell it
         // entered and is binned there (the cell's own KEPT block's columns, to noise).
         bool cut_at_exit = false;
-        // How a line that leaves a cell after a field-law event is shared (ray_share; the
-        // beam: the relation's lines of one stage in an out-entry).
-        ShareSetting share = ShareSetting::NEEDED;
+        // How a line that leaves a cell after a field-law event is carried (ray_share): by the
+        // field (ALL_FIELD) or by lines (ALL_RAYS).
+        ShareSetting share = ShareSetting::ALL_FIELD;
     };
 
     // Where the flux of each in-entry went (by global entry; zero on out-entries), a channel
@@ -68,10 +68,9 @@ namespace bolt {
 
     // The relation by ONE walk (docs/implementation.md 6.6, 6.7): the builder walked every
     // line of an in-entry through its own cell once (`ops.built`); each of its exits is
-    // shared by ray_share (the cell's own share after a field-law event, 1 with none) and
-    // only the ray part is carried on, across cells, by the channels: at its next exit after
-    // a field-law event it is shared again (the beam: the relation's lines of that stage in
-    // an out-entry), the field part landing in G's row of the in-entry, the ray part going
+    // split by ray_share (r after a field-law event, 1 with none) and only the ray part is
+    // carried on, across cells, by the channels: at its next exit after a field-law event it
+    // is split again, the field part landing in G's row of the in-entry, the ray part going
     // on, until the walk's cut. A chosen cell the builder did not make (`express` with a ray
     // part) has its in-entries' lines walked as kept_relation walks them (its field-law
     // lines are its own field part). The rays' crossings of every entry are counted into the

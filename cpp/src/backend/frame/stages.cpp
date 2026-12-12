@@ -27,7 +27,7 @@ namespace bolt {
         stage.when = When::BEFORE_LOOP;
         stage.needs = {product::CHANNELS};
         stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_SEQUENCES,
-                       product::SOURCE_CARRIERS, product::LAMP_SHARES, product::LAMP_CROSSINGS};
+                       product::SOURCE_CARRIERS, product::LAMP_CROSSINGS};
         const bool maps = counts.pencil_first != PencilFirst::OFF && !pencils.empty();
         if (maps) {
             stage.makes.push_back(product::LIGHT_MAPS);
@@ -39,8 +39,7 @@ namespace bolt {
                 used.lines_a_entry = declared_lines_a_entry(ctx.carrier, ctx.scene, ctx.ops.built);
             }
             LampSide side = lamp_side(ctx.carrier, ctx.scene, used, pencils,
-                                      &ctx.products.get<Channels>(product::CHANNELS),
-                                      &ctx.ops.spread, &ctx.ops.fine);
+                                      &ctx.products.get<Channels>(product::CHANNELS));
             cost.channel = side.ledger.channel;
             cost.lines = side.ledger.lines;
             cost.segments = side.ledger.steps + side.map_counts.answers +
@@ -88,7 +87,6 @@ namespace bolt {
             ctx.products.make(product::LAMP_LEDGER, side.ledger, name);
             ctx.products.make(product::LAMP_SEQUENCES, side.sequences, name);
             ctx.products.make(product::SOURCE_CARRIERS, side.carriers, name);
-            ctx.products.make(product::LAMP_SHARES, std::move(side.shares), name);
             ctx.products.make(product::LAMP_CROSSINGS, std::move(side.crossings), name);
             if (maps) {
                 ctx.products.make(product::LIGHT_MAPS, std::move(side.light_maps), name);

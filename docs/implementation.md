@@ -747,11 +747,6 @@ first event:
 - `surface`: an owned surface point (position, shading normal equal to the geometric normal,
   albedo, emitted radiance toward the ray);
 - `absorbed` (section 2).
-With each answer a cell MAY say that the line's path was decided by FINE CONTENT: content finer than any
-entry of the cell, a surface whose two outcomes (the line goes through; the line meets it) both occur
-inside one entry's piece (an alpha-tested surface): `Answer::fine` (`passes`: such surfaces the line
-crossed by the outcome that does not stop it; `blocked`: this answer is the other outcome). Every cell
-that does not say it has none. The triangle kind says it for its alpha-tested (MASK) surfaces.
 It also gives its emitters: for each, its description as a flat polygon of uniform radiance
 (and the face it lies in, if any, with the polygon in that face's coordinates), and points on
 it with a density, for next-event estimation and for the source. This is everything the rest of the program may ask (rule 0.7).
@@ -792,130 +787,30 @@ Two tables are kept apart: `F0` for the exits that met no surface event inside t
 passage through it) and `F1` for the others (6.4). Column sums: `F0 + F1 + absorbed = 1` for
 every in-entry, to rounding, `absorbed` booked by the walk.
 
-**Every exit is field and rays at once: the ray share** (`unified/ray_share.hpp`; this replaces
-"KEPT wholly rays, MIXED wholly field" wherever 5.1, 6.6 and 6.7 decide by the kind of event). A
-line of weight `w` that leaves a cell through an out-entry is shared by ONE function, `ray_share`:
-`(1 - r) w` is laid on the out-entry (the field part), `r w` goes on as the line (the ray part)
-through the empty space and the next cells, and at its next exit the same function shares it
-again, until the walk's cut; `r w + (1 - r) w = w`, so every ledger closes as before. An exit with
-no field-law event in that cell has `r = 1`; a cell with no ray part, and an event that writes a
-row with no exit line, have `r = 0` (no line to send: the pure-field case). After a field-law
-event `r` has three settings, one key (`ShareSetting`): ALL_FIELD `r = 0` (the field part is all
-of it: the partition by the kind of event, as before), ALL_RAYS `r = 1` (every line is followed;
-the field holds nothing), NEEDED (the default), the smallest ray share at which the field share's
-bias is down to the noise that is there anyway.
-
-The derivation. Reading an entry's mean instead of the light errs by the covariance, inside the
-entry, of the light with what receives it (7): zero unless BOTH are uneven inside the entry. For a
-beam through an out-entry `E` whose light is received on the other side of the face by `R` (the
-neighbour cell's in-entry on the same piece, or the empty space's table):
-
-    u2 = sum_s (p_s - e_s)^2 / e_s - (m - 1) / n_eff        the beam's relative unevenness squared inside E
-    s2 = the receiver's relative unevenness squared inside the same entry, with what it hands on
-    b2 = u2 s2 where both are positive, else 0               the field share's relative bias squared (a bound:
-                                                             the two need not be aligned)
-    A = n_eff b2,   C = s2                                   the bias against the flux noise the beam's own lines
-                                                             carry at E, and the ray form's own noise there
-    r = 0 when A <= 1; else r = 1 - f, f the larger root of f^2 A + (1 - f)^2 C = 1,
-    f = (C + sqrt(A + C - A C)) / (A + C)   (C / (A + C), the least error, where the root is not real)
-
-`m = 16` sub-cells of the entry (its piece halved in each of its two position coordinates by
-measure, its direction square halved in each of its two coordinates), `p_s` the share of the
-beam's weight in sub-cell `s`, `e_s` the share of the entry's measure it holds (1/16 each for a
-piece cut into equal quarters), `n_eff = (sum w)^2 / sum w^2`. `u2` is the chi-square of the
-sub-cells' shares with its noise floor taken off (its expectation `(m - 1) / n_eff` under evenness),
-and no estimate within twice its own standard deviation `sqrt(2 (m - 1)) / n_eff` gives a spread.
-A beam is the lines of ONE IN-FACE of the cell that leave by the out-entry after a field-law event
-(lines that came in by another face are another beam: their light is another light; the share table is
-by cell, out-entry and in-face, the last slot being lines that started inside: the lamp end's and the
-stages' key is the face the line entered the cell by). A beam has few lines in one entry (9 to 27 at
-the default 18 lines a column), so `u2` takes the form its lines can carry (`beam_stat`): POSITION, the
-beam's lines in all the entries of the piece pooled over the direction squares, by the cells of a
-grid of the piece as fine as the pooled lines carry (a `q x q` grid by the quantiles of the piece's
-measure, `q` the largest integer for which a cell expects at least 5 lines, the chi-square's own
-condition of validity, never below 2 and, for the cost of a grid, never above 16; the noise floor and
-the standard deviation are those of `q^2 - 1` degrees of freedom; used above twice its sd), plus
-DIRECTION, the part of the entry's own 16-sub-cell estimate its position quarters do not hold (used
-only above twice its own sd), or the entry's own whole estimate where that is larger and above its
-noise; `n_eff` is the entry's own.
-`s2` is an effect size, `phi^2 = chi-square / T` of a
-table of the entry's sub-cells (rows) by what the receiver does with the light that lands in
-them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
-- for a cell, its builder's own lines of that in-entry (no new line): the column is the outcome
-  class of the line (the face it leaves by after a field-law event, a pass or ray line, no exit),
-  the row the cell of the piece's grid (as fine as the 288 pooled lines carry, 5 lines a cell, each
-  cell cut by the entry's four direction quarters: `q = 3` at K = 4) and the direction quarter the
-  line started in, and the expectation under no dependence, `(R - 1)(C - 1) /
-  (T - 1)` of `phi^2` (the permutation mean of the chi-square), is taken off. One entry's lines are
-  too few to carry it (18 lines against 16 rows), so it is POOLED over the direction squares of the
-  entry's piece (the entries of a piece hold one value); the noise left, `sqrt(2 (R - 1) (C - 1)) / T`
-  (`BuiltFieldPart::in_spread_noise`), is printed by the ruler;
-- PLUS WHAT IT HANDS ON: a receiver that is a bare surface lying in its face has one outcome class
-  (s2 = 0) but hands the pattern of the light that lands in it on, to the next receiver:
-  `s2_eff(E_in) = s2(E_in) + sum over the out-entries E_out its field-law exits leave by of
-  w(E_in -> E_out) b_pos(t)^2 s2_eff(receiver of E_out)`, `w` the column weight of the exit,
-  `b_pos(t) = 1 - (t^2 / (t^2 + 1/2))^(3/2)` (7) with `t` the distance from the line's entry point to
-  its exit point over the square root of the area of the out-entry's piece (1 for a surface lying in
-  the face, 0 over about a piece's size), averaged over the builder's own lines
-  (`BuiltFieldPart::hand_*`: no new line); the receiver of an out-entry is the neighbour's in-entry
-  by the hand-over, weighted by what lands there. A fixed point with weights below 1, swept as the
-  solve is until its largest change is below the smallest noise of the direct estimates
-  (`Operators::spread_sweeps`); `s2_eff` replaces `s2` in the rule;
-- for the empty space, the table's own construction (4): the dispersion, across the position
-  lattice of the piece, of where its directions land: the effect size of the table of the piece's
-  four quarters by the face the light lands on (or the sink), from the fragments the table is made
-  of (`EmptyTable::spread`); geometric, no noise, nothing taken off; PLUS WHAT THE RECEIVERS IT LANDS
-  ON HAND ON (the same formula as the hand-over's): `recv(E) = spread(E) + sum over the in-entries e
-  the table lands E's light on of G[e <- E] b_pos(t)^2 s2_eff(e)`, `t` the column's mean landing
-  distance (`EmptyTable::distance`, one number a column, stored when the table is made) over the
-  square root of the area of the landed piece; in the same fixed point. Where the neighbour is a cell
-  that states none (`express`), `s2` is 0 and the field takes the exit.
-
-Limits of NEEDED, as measured on the kit's scenes (mean r 0.001 to 0.007, rays on 0.1 to 3.6 % of the
-out-entries): its estimates give rays where an uneven beam meets a receiver with a pattern (a handful of the small
-faces next to larger ones); a pattern finer than the lines resolve is out of their reach, and is taken by the
-cell's own answer instead (fine content, below); it stands above ALL_FIELD on a few faces (the workshop's
-in-flux up to 25 points on the shelf's jars and bottles, touch_mask_g0's lamp faces) where rays taken elsewhere
-carry light the field would have kept.
-
-FINE CONTENT and the LANDING RULE. A histogram of `n` lines resolves no pattern finer than the piece's area over
-`n`: for content finer than that, both unevennesses of the rule stay at their noise and the bias is unmeasurable by
-the lines, not zero. What the cell says (`Answer::fine`, 5.2's contract) is counted over the lines of a piece (all
-the direction squares of its in-entries): `in_fine`, the share of them that crossed a hole or met a board of a fine
-surface, where both outcomes occur among them (else 0; a mean of lines, its noise the binomial standard error).
-Light that will meet such content must arrive as a line, and which carrier a LINE's light takes may depend on the
-line itself: so it is asked of each exit line where it lands. After the rule's own `r` (untouched), a line that
-leaves by an out-entry after a field-law event is followed ONE cell-to-cell step by the channels' own step
-(`Lander`), and the `in_fine` of the in-entry it lands on, `f`, says how much of it goes on whole as a ray:
-`r_line = f + (1 - f) r` (the line's weight is split `f : (1 - f)`: the expectation of the draw "with probability
-`f` the whole line goes on", the same in mean, nothing sampled; for `f = 1` the two are one). The same function in
-the builder's exits (`Operators::exit_fine`, the blocks made with `r_line`), the lamp end's and the relation's
-stages, the relation's stage 0 and the tally's label. The field of the out-entry then stands for the lines that were
-not continued, so its column of the transport is the landing of those: `T'[in <- E] = T (1 - f(in)) / (1 - S)`,
-`S = sum T f`, the sink and the lost scaled by the same denominator (a column with `S = 1` carries nothing and
-sums to 1 through its sink): made in the hand-over and the table themselves. An in-entry with `in_fine` 1 receives
-no field. Each line's whole weight goes to the field of the out-entry or on as a ray, never both, never neither: the
-ledgers close as before. ALL_FIELD and ALL_RAYS, and every scene with no `in_fine` anywhere, are unchanged. NOT in
-this rule: what a cell does to the pattern of light that left fine content (the board's own reflection, handed back
-by the wall in place), and a wall piece that straddles the fine content's outline (its in-field is the average over
-the piece, the part behind the card being dark but for the holes' light): the relation's term for the card's in-flux
-stays above the tally's by that (5.2's limits).
-
-THE BEAM is the population whose biases add and whose noises average: for the builder, all
-in-entries' lines of the cell together, an out-entry (its `n_eff` and `u2` are a property of the cell
-alone and cached with it, `BuiltFieldPart::beam`; its `r` needs the neighbour, so the framework makes
-the cell's blocks from the exits once the neighbours are known, `make_field_part`, and `Operators::
-shares` holds `r` by out-entry and in-face); for the lamp end, one source's lines of one stage and one
-in-face, an out-entry; for the entry relation, one origin cell's lines of one stage and one in-face, an
-out-entry (a stage: the lines that have
-been shared that many times; the relation is made cell by cell, so that what is held at once is the
-stopped lines of one cell, not of the scene). No number is chosen by hand: the bar is the entry's own noise. The builder's two
-blocks are then: KEPT, the ray part of every exit binned at its out-entry (all of an exit with no
-field-law event, `r` of one after it), and MIXED, the field part; their sum is the whole operator
-as before, and with ALL_FIELD they are the earlier blocks bit for bit. The builder hands every exit
-on (`BuiltFieldPart::exits`: the out-entry, the face point, the direction, the weight, whether a
-field-law line was taken, the start weight for the cut, the key): the entry relation continues
-their ray parts and never walks the entry's cell again (one walk).
+**Every exit is carried by the field or by lines: the two ends** (`unified/ray_share.hpp`;
+formulation 9.1). The light that leaves a cell through an out-entry is carried in two forms, the
+field and lines, and a cell's split of its operator into a field part and a ray part is the cell's
+own: any split is exact, and the framework holds no event and no kind of event (formulation 9.1).
+A line of weight `w` that leaves a cell through an out-entry is split by ONE function,
+`ray_share(setting, field_law)`: `(1 - r) w` is laid on the out-entry (the field part), `r w` goes
+on as the line (the ray part) through the empty space and the next cells, and at its next exit the
+same function splits it again, until the walk's cut; `r w + (1 - r) w = w`, so every ledger closes.
+The framework has two settings, one key (`ShareSetting`), and no other:
+- `ALL_FIELD` (`share=field`, the default): the line's light is LINE-CARRIED until a cell's answer
+  writes it in a row, FIELD-CARRIED after. A line that took the field-law line of an event in the
+  cell it leaves (the line `i = n` of the contract: the line of the cell's row) has `r = 0`: its
+  weight is laid on the out-entry. A line that took none has `r = 1`: it is still a line and goes on.
+- `ALL_RAYS` (`share=rays`, the baseline): `r = 1` at every exit; every line is followed and the
+  field holds nothing of it.
+A cell with no ray part, and an event that writes a row with no exit line, have `r = 0` (no line to
+send). The field's one error is the covariance inside each entry of the light it carries with the
+response of the cell that receives it (formulation 9.2); no rule of the framework removes it.
+The builder's two blocks are KEPT, the ray part of every exit binned at its out-entry (all of an
+exit with no field-law event, `r` of one after it), and MIXED, the field part; their sum is the
+whole operator, and with `ALL_FIELD` they are the earlier blocks bit for bit. The builder hands
+every exit on (`BuiltFieldPart::exits`: the out-entry, the face point, the direction, the weight,
+whether a field-law line was taken, the start weight for the cut, the key): the entry relation
+continues their ray parts and never walks the entry's cell again (one walk).
 
 **The builder's default counts** (`l_p`, `l_d`) are a QUALITY KNOB; the default is `l_p 1, l_d 3`. A piece
 that is a grid cell has two triangles, each `k x k` positions with `k = round(0.707 l_p)`, so a column
@@ -1529,36 +1424,42 @@ cell is made of.
   a cell with no ray part for the lamp side (its table ray part is the field's, not a ray
   line), while the tally follows that table's rays.
 
-### 6.6 The two carriers are told apart by MIXING (this replaces "has met a surface" in 6, 6.5, 7 and 7.1)
+### 6.6 The two carriers: lines and the field (TWO), and the elimination of the lines (ELIM)
 
-The formulation's solve is on the field, `u_F = A u_F + b`, with rays eliminated:
+Formulation 9.1 states the system. The light on the faces is carried by lines `u_R` and by the field
+`u_F`; each cell gives two splits of its own operator into non-negative parts, one for light that arrives
+as lines and one for light that arrives as field, and a split of its source:
 
-    b = s_F + M_FR (I - M_RR)^-1 s_R,        A = M_FF + M_FR (I - M_RR)^-1 M_RF
+    u_R = R1 H u_R + R2 H u_F + s_R,        u_F = F1 H u_R + F2 H u_F + s_F          (TWO)
 
-`(I - M_RR)^-1` is light that stays a ray through any number of sharp events (a pass, a
-mirror, a refraction, the part of a lobe that is a ray line) ACROSS cells; `M_FR` is where
-it lands in the field. Sharpness is a property of the light, not of the cell it crosses:
-field light through a plane mirror or a free passage is as smooth as it came in and stays
-field (`M_FF`; a cell's KEPT block carries it, in that cell's bins, until 6.7's relation
-replaces the block by lines for the cells chosen); a source's unreflected light is sharp and
-stays sharp through every sharp event.
+Any splits are exact, and the framework holds no event and no kind of event. Eliminating the lines
+gives the solve's equation, `u_F = A u_F + b`:
 
-- **A line is MIXED** once it has taken a field-law line (the line `i = n` of an event) since
-  it was emitted; until then it is NEVER MIXED, whatever passes and ray lines (`i < n`) it
-  has taken, in whatever cells. It is the flag by which the framework's builder separates
-  its KEPT and MIXED blocks, carried here across cells.
-- **Never-mixed light is carried by lines** (`y0`): from the source through the cells by the
-  ray parts, the hand-over the identity on rays, through every pass and every ray line.
-  **Mixed light is carried by the field** (`u`).
-- **The lamp end makes `b`** (once, before the loop). Every source line is followed while it
-  is never mixed. At an event its ray lines go on as never-mixed lines, inside the cell and
-  through its faces into the next cells. Its field-law line is where the light enters the
-  field, in that event's cell `c`: by the event's row where the cell writes one (the row's
-  weights at `c`'s out-entries), else the field-law line is followed by `c`'s own walk and
-  its weight laid at the out-entry by which it leaves `c` (every line of that walk is mixed
-  and stays in `c`). A never-mixed line that enters a cell with no ray part is laid on the
-  in-entry it enters by (`laid_in`: such a cell cannot carry a ray; the sharpness is lost
-  there and nowhere else). Nothing else is binned on leaving a cell.
+    A = (F2 + F1 H (I - R1 H)^-1 R2) H,        b = s_F + F1 H (I - R1 H)^-1 s_R          (ELIM)
+
+`(I - R1 H)^-1` is light that stays a line through any number of cells; `F1` is where a cell writes
+it in a row, that is, into the field; `R2` is field light that a cell sends on as lines. The default
+and the baseline are the two ends of 5.2 (formulation 9.1): with `share=field` a cell's `R1` is the
+lines its answer does not write in a row (passes and ray lines, the lines `i < n` of the contract)
+and its `F1` the line of its row (the line `i = n` of the contract: the line of the cell's row); the
+cell's `R2` is the lines its builder walks from a field in-entry that its answer does not write in a
+row (6.7); with `share=rays` every part is `R`.
+
+- **Light is LINE-CARRIED until a cell's answer writes it in a row, FIELD-CARRIED after.** From the
+  source through the cells the light goes by lines (the ray parts, the hand-over the identity on
+  lines), through every pass and every ray line of every cell, whatever cells they are. Where a
+  cell's answer writes it in a row (the line of the cell's row: its row's weights at the cell's
+  out-entries, else that line followed by the cell's own walk and its weight laid at the out-entry by
+  which it leaves) it is field, carried by `u` from there on. Nothing in the text decides by a kind of
+  event: the split is the cell's answer.
+- **The lamp end makes `b`** (once, before the loop). Every source line is followed while it is
+  line-carried. At an event its ray lines go on as lines, inside the cell and through its faces
+  into the next cells. The line of the cell's row is where the light enters the field, in that
+  event's cell `c`: by the event's row where the cell writes one (the row's weights at `c`'s
+  out-entries), else that line is followed by `c`'s own walk and its weight laid at the out-entry by
+  which it leaves `c`. A line-carried line that enters a cell with no ray part is laid on the
+  in-entry it enters by (`laid_in`: such a cell cannot carry a line; the light becomes field there
+  and nowhere else). Nothing else is binned on leaving a cell.
   **A source's light is in exactly one carrier** (a source gives its light in two parts, the
   field part straight into the solve and the ray part by lines, and the same light is counted
   once: the two are a split, never two stages each claiming the whole). RAYS: its lines (the
@@ -1583,67 +1484,58 @@ stays sharp through every sharp event.
   are not kept: they are counted in the lamp end's lines, segments and draws (`pilot_lines`).
   An explicit count (`lines` > 0) holds as given.
 - **The loop**: `u = F H u + S`, a cell's whole field part (KEPT and MIXED blocks) on its
-  in-field, except in the cells whose unmixed light goes by lines (6.7). The part of `M_RF` that is not smooth (a focusing body, an edge) stays in
-  the bins of the KEPT block for now; its size is measured after this change (6.2's `D_dir`
-  on out-entries, the field against the particles) before anything is built for it.
-- **The sequences** (a product of the lamp end, made with `b`): for the never-mixed light that
-  took at least one ray line before it was mixed, by landing (the cell of the field-law
-  event and the in-entry the line entered that cell by) and by SEQUENCE (the source's cell
-  and the ordered cells whose ray lines the line took, cut at a stated length): the power
-  that landed. It is the connectivity of the light that rays must carry: which entries
-  receive sharp light, from which source, through which sharp cells. It depends on the
-  operators and their placement, not on the solved light.
-- **The read** (7.1): the field holds mixed light only. A reader's line that reads the field
-  at a face has taken the mixed light arriving along it; the never-mixed light arriving
-  along it is not in the field, so the line GOES ON as a ray-only line: through passes and
-  the ray lines of the events it meets, taking nothing from a field law (that light is
-  mixed: it has been read), and counting the emission of a source it meets after at least
-  one ray line. A source met with no ray line before it is the connection's (taken at the
-  reader's event, as before): the two stay exclusive. A line the rule does not let read
-  goes on as before. Where the sequences say that no never-mixed light lands on the
-  in-entry, the ray-only line may be left out: a short cut, on by an option, held against
-  the general path.
-- **The truth by particles** (8): `before` is the never-mixed crossings, `after` the mixed
-  ones. The tally's walk is the cells' ray form and does not change with the share; its LABEL does,
-  by the same `ray_share` (its settings and the rule are 5.2's): at an exit after a field-law event `(1 - r)` of the particle is FIELD
-  and `r` RAY (the part of the particle that is still the lamp's by the lamp end's share of that
-  source, stage and out-entry, and that field part is `first_exit`, what `S` stands for; the rest by
-  the cell's own share); at an exit with none it is RAY where the cell's unmixed light goes by lines.
-  `total` is every crossing (before + after) with no label: the solve's total of a face is its field
-  (`u` on an out-entry, the in-field on an in-entry) plus the lamp end's rays' crossings plus the
-  relation's crossings applied to the in-field, and that row is what the mechanism is judged by.
-- **The ray share in the lamp end and the relation** (5.2; the settings ALL_FIELD, ALL_RAYS, NEEDED,
-  the receiver's spread `Operators::spread` is what the rule is given besides the beam): a line that
-  leaves a cell after a
-  field-law event is stopped there and recorded; a stage shares all its records by `ray_share` (the
-  beam: one source's lines of the stage for the lamp end, one origin cell's lines of the stage for the relation), lays
-  `(1 - r) w` on the out-entry (`S`, or G's row of the line's in-entry) and carries `r w` on, which
-  makes the next stage's records. Each stage is ordered (records in the lines' order), so the result
-  is the same for any number of threads. The lines count the entries they cross as rays (the lamp
-  end's `crossings` by entry, the relation's `cross_*` by in-entry).
+  in-field, except in the cells whose field light goes by lines through them (6.7). The part of
+  `M_RF` that is not smooth (a focusing body, an edge) stays in the bins of the field part for now;
+  its size is measured after this change (6.2's `D_dir` on out-entries, the field against the
+  particles) before anything is built for it.
+- **The sequences** (a product of the lamp end, made with `b`): for the line-carried light that took
+  at least one ray line before a cell's row wrote it, by landing (the cell of the row and the
+  in-entry the line entered that cell by) and by SEQUENCE (the source's cell and the ordered cells
+  whose ray lines the line took, cut at a stated length): the power that landed. It is the
+  connectivity of the light that lines must carry: which entries receive it, from which source,
+  through which cells. It depends on the operators and their placement, not on the solved light.
+- **The read** (7.1): the field holds the light a cell's answer wrote in a row. A reader's line that
+  reads the field at a face has taken the field-carried light arriving along it; the line-carried
+  light arriving along it is not in the field, so the line GOES ON as a line: through passes and
+  the ray lines of the events it meets, taking nothing from a cell's row (that light is field: it
+  has been read), and counting the emission of a source it meets after at least one ray line. A
+  source met with no ray line before it is the connection's (taken at the reader's event, as
+  before): the two stay exclusive. A line the rule does not let read goes on as before. Where the
+  sequences say that no line-carried light lands on the in-entry, the continuing line may be left
+  out: a short cut, on by an option, held against the general path.
+- **The truth by particles** (8): `before` is the crossings of particles that have taken no row
+  line, `after` those of particles that have. The tally's walk is the cells' ray form and does not
+  change with the setting; its LABEL does, by the same `ray_share`: at an exit after a row line
+  `(1 - r)` of the particle is FIELD and `r` RAY (the part of the particle that is still the lamp's
+  is `first_exit`, what `S` stands for), and at an exit with none it is RAY where the cell's
+  field light goes by lines. `total` is every crossing (before + after) with no label: the solve's
+  total of a face is its field (`u` on an out-entry, the in-field on an in-entry) plus the lamp
+  end's rays' crossings plus the relation's crossings applied to the in-field, and that row is what
+  the mechanism is judged by.
+- **The split in the lamp end and the relation** (5.2; the two ends): a line that leaves a cell
+  after a row line is stopped there and recorded; a stage splits all its records by `ray_share`,
+  lays `(1 - r) w` on the out-entry (`S`, or G's row of the line's in-entry) and carries `r w` on,
+  which makes the next stage's records. Each stage is ordered (records in the lines' order), so the
+  result is the same for any number of threads. The lines count the entries they cross as rays (the
+  lamp end's `crossings` by entry, the relation's `cross_*` by in-entry).
 
-### 6.7 The unmixed light of the cells by lines: the entry relation G
+### 6.7 The field light that a cell sends on as lines: the entry relation G
 
-The definition eliminates the rays from the equation of the field, `u_F = A u_F + b`, with
-
-    A = M_FF + M_FR (I - M_RR)^-1 M_RF .
-
-`M_FF` is the field law of the cells (the blocks the loop applies; the MIXED blocks, the private
-blocks, 6.4); `b` is the lamp end (6.6); the second term of `A` is light that is already in the
-field, enters a cell and leaves it WITHOUT being mixed (a pass, a mirror's reflection, refracted
-light, a narrow lobe: no field-law line taken in that cell). That light is RAYS: it goes on by
-lines, across cells, through every pass and ray line (`(I - M_RR)^-1`), until it first takes a
-field-law line in some cell, and enters the field again at its first exit from that cell
-(`M_FR`), the rule 6.6 gives the lamp's never-mixed light. Putting it back into bins at its own
-cell's exit (the KEPT block of that cell, `M_FF` taken to include it) is the first realisation
-and stays the default; it is a choice by cell, and the realisation of the second term is the
-**entry relation** `G` (`backend/solve/relation.hpp`):
+The elimination (ELIM, 6.6) has the second term of `A`, `F1 H (I - R1 H)^-1 R2 H`: field light that
+enters a cell and that the cell sends on as lines (`R2`: a pass, a mirror's reflection, refracted
+light, a narrow lobe: what the cell's answer does not write in a row). That light goes on by lines,
+across cells, through every pass and ray line (`(I - R1 H)^-1`), until a cell's answer writes it in
+a row, and it enters the field again at its first exit from that cell (`F1`), as 6.6 gives the lamp's
+line-carried light. The default is the **entry relation** `G` (`backend/solve/relation.hpp`) for every
+cell with a region and a ray part (5.1; the frame's `KEPT_CELLS`): `G` is the realisation of the second
+term. The other realisation, the cell's own KEPT block (that light binned in its bins at its own
+exit), is the cell's own split `R2 = 0` and holds for a cell with no ray part:
 
     G[global out-entry <- global in-entry] : of the flux that enters by that in-entry (uniform in
-    its bin, the builder's measure), the share that leaves the entry's cell unmixed, travels by
-    lines and first leaves a cell as field by that out-entry (anywhere in the scene);
+    its bin, the builder's measure), the share that leaves the entry's cell as lines and first
+    leaves a cell as field by that out-entry (anywhere in the scene);
 
-with, by in-entry, `kept` (the share that leaves its cell unmixed) and `lost` (of that, what never
+with, by in-entry, `kept` (the share that leaves its cell as lines) and `lost` (of that, what never
 lands: absorbed on the way, sent to the sink, cut): `kept` is the row's sum plus `lost`. `G` is made
 once before the loop (the frame's stage `kept relation`; by lines it is the lamp side's function,
 and `relation_from_kept_blocks` makes the relation that holds exactly the chosen cells' own KEPT
@@ -1651,30 +1543,30 @@ blocks, `lost` 0) and applied in the loop in place of the chosen cells' KEPT blo
 
     u_out = (MIXED blocks and private blocks) x + G x_in + S ,        x = H u .
 
-- **Which cells**: a vector by cell: every cell with a region and a ray part (the definition's
-  solve: the light the bins cannot hold goes by lines). The empty space never (its passage is
-  its table: the field crossing the empty space stays field); a cell with no ray part has no
-  lines to carry, its blocks stay in the bins.
+- **Which cells**: a vector by cell: every cell with a region and a ray part (the lines of a cell
+  are its own split). The empty space is outside the relation because it declares `R2 = 0` (its
+  passage is its table: the field that crosses the empty space stays field); a cell with no ray part
+  has no lines to carry, its blocks stay in the bins.
 - **The loop and the coarse level**: the round is `u' = T u + b` with `T = F X`, `F` holding the
   cells' other blocks and `G`; the coarse level is made from the same `T`: the rows of the skipped
   blocks are left out of `R F`, and the rows of `G` are summed into the blocks of their out-entries
   like any row, so the plain and the two-level iteration solve one equation. The storage modes act
   on the blocks that stay (the MIXED ones). A cell with private unknowns or callbacks is as before.
-- **The ledger**: of the light a chosen cell's in-entries sent on unmixed (`kept x`), what `G` did
+- **The ledger**: of the light a chosen cell's in-entries sent on as lines (`kept x`), what `G` did
   not land (`lost x`) is its own line, `lost_by_lines`; with it the ledger closes. A cell's own
   `taken` is its input less its output less what left by lines.
 - **The differences (6.2)**: a chosen cell's KEPT blocks are no lights of its out-entries; what `G`
-  lands on an out-entry has taken a field-law line in that entry's cell, so it is mixed light, one
+  lands on an out-entry was written in a row by that entry's cell, so it is field light, one
   light over the rest of the entry's measure, already in `u_e`. An out-entry of a cell all of whose
   KEPT blocks are replaced is one light, `D_dir` 0; the in-entries follow.
 - **The realisation**: `G` is the lamp side's `exit_relation` (one walk, 5.2): the builder's exits of
-  an in-entry's lines, each shared by `ray_share`, their ray parts carried on through every cell by
-  the channels and shared again at each exit after a field-law event (6.6, the stages), the field
-  parts landing in the in-entry's row; the lines of an event as 6.5 takes them, the builder's cut
+  an in-entry's lines, each split by `ray_share`, their ray parts carried on through every cell by
+  the channels and split again at each exit after a row line (6.6, the stages), the field parts
+  landing in the in-entry's row; the lines of an event as 6.5 takes them, the builder's cut
   (`builder_cut_weight` of the line's start). A chosen cell the builder did not make (`express` with
-  a ray part) has its in-entries' lines walked as `kept_relation` walks them (its own field-law
+  a ray part) has its in-entries' lines walked as `kept_relation` walks them (its own row
   lines are its field part). The frame makes it from the builder's `max_events`, 64 times that for
-  the segments of a walk and the builder's stream plus 2000 (the express cells' lines). The light that leaves a chosen cell unmixed is not field at that
+  the segments of a walk and the builder's stream plus 2000 (the express cells' lines). The light that leaves a chosen cell as lines is not field at that
   cell's out-entries: `u` there does not hold it, and the cells where it re-enters carry it as
   their own response; the cells' absorption (`taken`) is less by what the lines book as
   `lost_by_lines`: the ledger moves light between the two lines and closes. A chosen builder cell
