@@ -886,7 +886,7 @@ namespace bolt {
             Real inside = std::numeric_limits<Real>::infinity();
             Colour arriving{};
             for (int k = 0; k < 4; ++k) {
-                extent = std::max(extent, 2.0 * length(land[k].point - centroid));
+                extent = std::max<Real>(extent, 2.0 * length(land[k].point - centroid));
                 inside = std::min(inside, land[k].inside);
                 arriving = arriving + 0.25 * land[k].weight;
             }

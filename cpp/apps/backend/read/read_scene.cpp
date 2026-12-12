@@ -213,8 +213,9 @@ int main(int argc, char** argv) {
             std::sscanf(keys["cam"].c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%c", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
                         &v[6], &tail);
             Camera cam;
-            cam.eye = {v[0], v[1], v[2]};
-            cam.forward = normalize(Vec3{v[3] - v[0], v[4] - v[1], v[5] - v[2]});
+            cam.eye = {static_cast<Real>(v[0]), static_cast<Real>(v[1]), static_cast<Real>(v[2])};
+            cam.forward = normalize(Vec3{static_cast<Real>(v[3] - v[0]), static_cast<Real>(v[4] - v[1]),
+                                         static_cast<Real>(v[5] - v[2])});
             cam.right = normalize(cross(cam.forward, Vec3{0.0, 1.0, 0.0}));
             cam.up = cross(cam.right, cam.forward);
             const Real t = std::tan(0.5 * v[6] * 3.14159265358979323846 / 180.0);
