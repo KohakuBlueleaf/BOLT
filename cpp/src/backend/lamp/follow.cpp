@@ -821,8 +821,14 @@ namespace bolt {
             }
         }
 
+        void Follower::advance_beam(Packet* p, Vec3 from) {
+            const Real length_flown = length(p->point - from);
+            p->beam_u = p->beam_u + length_flown * p->beam_growth_u;
+            p->beam_v = p->beam_v + length_flown * p->beam_growth_v;
+        }
+
         Real Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
-                                  int hit_cell, std::uint64_t key) {
+                                  int hit_cell, std::uint64_t key, const LatticeBeam* beam) {
             ledger_.lines += 1;
             ledger_.pencil_points += 1;
             ledger_.emitted = ledger_.emitted + weight;
@@ -837,6 +843,13 @@ namespace bolt {
             p.point = origin;
             p.direction = direction;
             p.source = source;
+            if (beam != nullptr) {
+                // The section at the line's origin; it is advanced to wherever the line is resumed.
+                p.beam_u = beam->u;
+                p.beam_v = beam->v;
+                p.beam_growth_u = beam->growth_u;
+                p.beam_growth_v = beam->growth_v;
+            }
             Entry e;
             if (hit_cell < 0) {
                 ledger_.sink = ledger_.sink + weight;
@@ -856,6 +869,7 @@ namespace bolt {
             p.at = Packet::At::ENTER;
             p.face = e.face;
             p.point = origin + e.t * direction;
+            advance_beam(&p, origin);
             p.st = cell.geometry.faces[static_cast<std::size_t>(e.face)].coords(
                 cell.placement.to_local(p.point));
             run(p);
@@ -1160,8 +1174,12 @@ namespace bolt {
             // Below the depth: the part's centre line, as a point.
             ledger_.quad_points += 1;
             const std::pair<Vec3, Vec3> l = lines.line(0.5 * (a0 + a1), 0.5 * (b0 + b1));
+            LatticeBeam leaf_beam;
+            if (lines.beam) {
+                leaf_beam = lines.beam(a0, a1, b0, b1);
+            }
             follow_hit(source, power, l.first, l.second,
-                       first_cell(l.first, l.second, lines.start_cell(l.first), key), key);
+                       first_cell(l.first, l.second, lines.start_cell(l.first), key), key, &leaf_beam);
         }
 
         bool Follower::lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
@@ -1223,7 +1241,9 @@ namespace bolt {
                     if (p.at == Packet::At::EMPTY) {
                         // A line that starts in the empty space has no bundle: the live search.
                         p.cell = -1;
+                        const Vec3 empty_from = p.point;
                         leave(&p, -1, Vec2{});
+                        advance_beam(&p, empty_from);
                         if (p.at == Packet::At::ENTER) {
                             ledger_.entered = ledger_.entered + p.weight;
                         }
@@ -1323,6 +1343,12 @@ namespace bolt {
                     line.key = answer_key;
                     line.rows = !tally_;
                     line.direction = local_direction;
+                    // The footprint the line stands for at its start in this cell (zero for a line
+                    // that has had an event or a turn, or has no lattice cell).
+                    line.beam_u = c.placement.to_local_direction(p.beam_u);
+                    line.beam_v = c.placement.to_local_direction(p.beam_v);
+                    line.beam_growth_u = c.placement.to_local_direction(p.beam_growth_u);
+                    line.beam_growth_v = c.placement.to_local_direction(p.beam_growth_v);
                     switch (p.at) {
                         case Packet::At::ENTER:
                             line.start = Line::Start::ENTER;
@@ -1479,11 +1505,20 @@ namespace bolt {
                             if (!tally_ && turns && !p.mixed) {
                                 note_turn(&p, p.cell);
                             }
+                            const Vec3 pass_from = p.point;
                             p.point = c.placement.to_world(a.point);
                             p.direction = d;
                             p.weight = a.weight;
                             p.first_visit = false;
                             leave(&p, a.face, a.st);
+                            if (turns) {
+                                // After a turn the line has no footprint.
+                                p.beam_u = p.beam_v = p.beam_growth_u = p.beam_growth_v = Vec3{};
+                            } else {
+                                // A straight pass: the next cell's start section is the section at
+                                // the crossing.
+                                advance_beam(&p, pass_from);
+                            }
                             continue;
                         }
                         case Answer::Kind::EVENT: {
@@ -1549,6 +1584,8 @@ namespace bolt {
                                         continue;
                                     }
                                     Packet child = p;
+                                    // A line after an event has no footprint.
+                                    child.beam_u = child.beam_v = child.beam_growth_u = child.beam_growth_v = Vec3{};
                                     child.at = Packet::At::LEAVE;
                                     child.point = c.placement.to_world(d.origin);
                                     child.direction =

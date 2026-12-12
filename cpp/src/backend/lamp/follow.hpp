@@ -104,6 +104,13 @@ namespace bolt {
             int home = -1;
             bool first_visit = false;
             int events = 0, steps = 0;
+            // THE BEAM of the line (the contract's Line::beam_u, beam_v, beam_growth_u,
+            // beam_growth_v, docs 7.2): the parallelogram, perpendicular to the direction and
+            // centred on the line, of the cross-section the line stands for at `point`, and its
+            // change per unit length along the line (world). Filled for the lines of a pencil's
+            // lattice, carried through straight passes (the section at the next cell's entry),
+            // dropped (all zero) at any event and after any turn: a continued line has no footprint.
+            Vec3 beam_u{}, beam_v{}, beam_growth_u{}, beam_growth_v{};
             // The line was not the heaviest line of an event of its chain: at each of its
             // own events it takes ONE line, drawn (6.5, the lines of an event).
             bool one_line = false;
@@ -145,6 +152,14 @@ namespace bolt {
             Packet packet;
         };
 
+        // The footprint of a lattice line (world): the cross-section the cell of the lattice stands
+        // for at the line's `origin` (u, v) and its change per unit length (growth_u, growth_v): a
+        // parallel pencil's cell is constant, a point pencil's grows with the distance from its
+        // origin (the angular cell times the distance).
+        struct LatticeBeam {
+            Vec3 u{}, v{}, growth_u{}, growth_v{};
+        };
+
         // The lines of a pencil's lattice as functions of the lattice coordinates (a, b): the
         // origin and unit direction of the line, the relative density of the cell's measure (the
         // cell's power is shared between sub-cells in its proportion) and the cell that holds an
@@ -153,6 +168,8 @@ namespace bolt {
             std::function<std::pair<Vec3, Vec3>(Real a, Real b)> line;
             std::function<Real(Real a, Real b)> density;
             std::function<int(Vec3 origin)> start_cell;
+            // The footprint of the cell [a0, a1] x [b0, b1] of lattice coordinates.
+            std::function<LatticeBeam(Real a0, Real a1, Real b0, Real b1)> beam;
         };
 
         // An event with a row on a face's surface, as the arriving bundle sees it: the cell, the
@@ -324,8 +341,9 @@ namespace bolt {
             // distance at which it enters the cell it was resumed in, infinity for the sink),
             // or -1 when the line was walked from its origin (or carries no weight): the faces
             // crossed up to that distance are then counted by `cross_first`, or by the walk.
+            // `beam` (not null): the footprint the line stands for (a lattice cell's), carried with it.
             Real follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
-                            int hit_cell, std::uint64_t key);
+                            int hit_cell, std::uint64_t key, const LatticeBeam* beam = nullptr);
 
             // A5: a lattice cell's light (`power`: the cell's exact measure times the pencil's
             // radiance) whose centre line (origin, direction, the cell `centre_hit` the map gave)
@@ -378,6 +396,9 @@ namespace bolt {
             class Rows;
 
             void run(Packet p);
+            // The packet's beam advanced from the point `from` to its present point (a straight
+            // stretch: the section grows by the growth times the length).
+            static void advance_beam(Packet* p, Vec3 from);
             // A5's parts: the landing of a line (nothing booked: the ledger is as it was), a region
             // of a lattice cell laid whole, and a quad of four landings laid (false: not a quad).
             Landing probe_hit(Colour weight, Vec3 origin, Vec3 direction, int source, int hit_cell,

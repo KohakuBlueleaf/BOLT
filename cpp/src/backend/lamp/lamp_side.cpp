@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -513,6 +514,44 @@ namespace bolt {
             return set;
         }
 
+        // WHAT THE MAPS ARE ABOUT TO HOLD (7.2), said before they are made, in one flushed line: the
+        // number of maps, their sides, the bytes they will hold (a lattice point holds its hit and its
+        // cell record, an upper bound: the cell records of the bands no triangle reaches are not
+        // made), the largest of them, and, where the side is doubled (the comparison setting), the
+        // old and the new map of the largest pencil held together. Nothing is lowered.
+        void announce_maps(const char* what, const std::vector<PencilDescription>& descriptions,
+                           bool doubling, int cap, int carrier_cells) {
+            const double per_point = static_cast<double>(sizeof(PencilHit) + sizeof(PencilCell));
+            const auto points_of = [](PencilDescription d) {
+                d.border = true;
+                return static_cast<double>(make_pencil(d).lattice_points());
+            };
+            double total = 0.0, largest = 0.0, doubled = 0.0;
+            int side_min = 0, side_max = 0;
+            for (const PencilDescription& d : descriptions) {
+                const double points = points_of(d);
+                total += points;
+                if (points >= largest) {
+                    largest = points;
+                    PencilDescription twice = d;
+                    twice.size = std::min(cap, 2 * d.size);
+                    doubled = points_of(twice);
+                }
+                side_min = side_min == 0 ? d.size : std::min(side_min, d.size);
+                side_max = std::max(side_max, d.size);
+            }
+            std::printf("lamp end: %s: %zu maps by raster over %d cells, sides %d to %d, %.1f M lattice points, "
+                        "%.2f GB held (%.0f bytes a point), the largest %.2f GB",
+                        what, descriptions.size(), carrier_cells, side_min, side_max, total / 1e6,
+                        total * per_point / 1e9, largest * per_point / 1e9);
+            if (doubling) {
+                std::printf("; at a doubling the old and the new map of the largest pencil together %.2f GB",
+                            (largest + doubled) * per_point / 1e9);
+            }
+            std::printf("\n");
+            std::fflush(stdout);
+        }
+
         Real channel_mean(Colour c) {
             return (c.x + c.y + c.z) / 3.0;
         }
@@ -807,6 +846,14 @@ namespace bolt {
                 counts.pencil_first == PencilFirst::RASTER ? PencilMode::RASTER : PencilMode::LINES;
             // What the maps make of the carrier alone is made once for all of them.
             PencilWork work;
+            if (mode == PencilMode::RASTER) {
+                std::vector<PencilDescription> descriptions;
+                for (const LampPencil& lp : all_pencils) {
+                    descriptions.push_back(lp.pencil);
+                }
+                announce_maps("the pencils' maps", descriptions, comparison,
+                              static_cast<int>(numerics().pencil_lattice_side_max), carrier.count());
+            }
             for (std::size_t q = 0; q < all_pencils.size(); ++q) {
                 LampPencil& lp = all_pencils[q];
                 if (lp.cell < 0 || lp.cell >= carrier.count() ||
@@ -955,33 +1002,59 @@ namespace bolt {
                             if (events) {
                                 follower.record_events(events, l.cell);
                             }
+                            // The lines of the lattice as functions of its coordinates, and the cell this
+                            // line stands for (its rectangle of lattice coordinates, cut to the face): the
+                            // quad (A5) and the footprint (the line's beam) are of that cell.
+                            const lamp_detail::LatticeLines lattice_lines{
+                                [&v](Real a, Real b) { return std::make_pair(v.start(a, b), v.direction(a, b)); },
+                                [&v](Real a, Real b) {
+                                    return v.kind == PencilKind::PERSPECTIVE
+                                               ? std::pow(dot(v.direction(a, b), v.forward), 3.0)
+                                               : Real(1.0);
+                                },
+                                [&carrier, &l, &v, view](Vec3 origin) {
+                                    return v.kind == PencilKind::PERSPECTIVE
+                                               ? (view < l.map->origin_cell.size() ? l.map->origin_cell[view] : -1)
+                                               : carrier.inside(origin);
+                                },
+                                [&v](Real a0, Real a1, Real b0, Real b1) {
+                                    // THE BEAM of the cell: a parallel pencil's cell is the parallelogram of its
+                                    // two half sides across the lines, constant along them; a point pencil's
+                                    // is nothing at its origin and grows with the distance by the angular
+                                    // cell (the change of the unit direction across the cell, taken
+                                    // perpendicular to the cell's central direction).
+                                    lamp_detail::LatticeBeam beam;
+                                    if (v.kind == PencilKind::PARALLEL) {
+                                        beam.u = (a1 - a0) * v.ax;
+                                        beam.v = (b1 - b0) * v.ay;
+                                    } else {
+                                        const Real am = 0.5 * (a0 + a1), bm = 0.5 * (b0 + b1);
+                                        const Vec3 centre = v.direction(am, bm);
+                                        const Vec3 du = v.direction(a1, bm) - v.direction(a0, bm);
+                                        const Vec3 dv = v.direction(am, b1) - v.direction(am, b0);
+                                        beam.growth_u = du - dot(du, centre) * centre;
+                                        beam.growth_v = dv - dot(dv, centre) * centre;
+                                    }
+                                    return beam;
+                                }};
+                            const Real ca = v.coord_a(static_cast<Real>(i)), cb = v.coord_b(static_cast<Real>(j));
+                            const Real cell_a0 = std::max(ca - v.half_a(), Real(-1.0)),
+                                       cell_a1 = std::min(ca + v.half_a(), Real(1.0)),
+                                       cell_b0 = std::max(cb - v.half_b(), v.b_lo),
+                                       cell_b1 = std::min(cb + v.half_b(), v.b_hi);
+                            const lamp_detail::LatticeBeam cell_beam = lattice_lines.beam(cell_a0, cell_a1, cell_b0, cell_b1);
                             // A5 (7.2): a lattice cell whose centre line turns before it lands is
                             // laid over the quad of its four corners' landing points.
                             Real limit = -1.0;
                             bool laid = false;
                             if (numerics().quad_split_depth >= 0.0) {
-                                const lamp_detail::LatticeLines lattice_lines{
-                                    [&v](Real a, Real b) { return std::make_pair(v.start(a, b), v.direction(a, b)); },
-                                    [&v](Real a, Real b) {
-                                        return v.kind == PencilKind::PERSPECTIVE
-                                                   ? std::pow(dot(v.direction(a, b), v.forward), 3.0)
-                                                   : Real(1.0);
-                                    },
-                                    [&carrier, &l, &v, view](Vec3 origin) {
-                                        return v.kind == PencilKind::PERSPECTIVE
-                                                   ? (view < l.map->origin_cell.size() ? l.map->origin_cell[view] : -1)
-                                                   : carrier.inside(origin);
-                                    }};
-                                const Real ca = v.coord_a(static_cast<Real>(i)), cb = v.coord_b(static_cast<Real>(j));
                                 laid = follower.lay_lattice_cell(
-                                    l.cell, power, line_key, lattice_lines, std::max(ca - v.half_a(), Real(-1.0)),
-                                    std::min(ca + v.half_a(), Real(1.0)), std::max(cb - v.half_b(), v.b_lo),
-                                    std::min(cb + v.half_b(), v.b_hi), hit_cell, v.start(i, j), v.direction(i, j),
-                                    &limit);
+                                    l.cell, power, line_key, lattice_lines, cell_a0, cell_a1, cell_b0, cell_b1,
+                                    hit_cell, v.start(i, j), v.direction(i, j), &limit);
                             }
                             if (!laid) {
                                 limit = follower.follow_hit(l.cell, power, v.start(i, j), v.direction(i, j),
-                                                            hit_cell, line_key);
+                                                            hit_cell, line_key, &cell_beam);
                             }
                             if (limit >= 0.0 && view < l.map->crossing_first.size()) {
                                 // The faces the line crossed before it met what it met.
@@ -1063,112 +1136,7 @@ namespace bolt {
 #pragma omp for ordered schedule(dynamic, 1)
             for (long block = 0; block < blocks; ++block) {
                 try {
-                    const long end = std::min(total, (block + 1) * lamp_detail::BLOCK_LINES);
-                    std::size_t s = 0, q = 0;
-                    for (long g = block * lamp_detail::BLOCK_LINES; g < end; ++g) {
-                        if (g >= ordinary) {
-                            // A lattice point of a pencil: its first segment is the map's.
-                            while (g >= lattices[q].first + lattices[q].points) {
-                                ++q;
-                            }
-                            const Lattice& l = lattices[q];
-                            const long k = g - l.first;
-                            std::size_t view = l.view_first.size() - 1;
-                            while (l.view_first[view] > k) {
-                                --view;
-                            }
-                            const PencilView& v = l.map->pencil.views[view];
-                            const long local = k - l.view_first[view];
-                            const int i = static_cast<int>(local % v.width),
-                                      j = static_cast<int>(local / v.width);
-                            const Colour raw = pencil_point_power(*l.description, v, i, j);
-                            const Colour power{raw.x * l.scale.x, raw.y * l.scale.y, raw.z * l.scale.z};
-                            if (!(power.x > 0.0 || power.y > 0.0 || power.z > 0.0)) {
-                                // A lattice point that carries no light is no line.
-                                continue;
-                            }
-                            const PencilHit& hit = l.map->at(view, i, j);
-                            bool skip = false;
-                            Colour skip_reflectance{};
-                            if (!l.image && q < images.skips.size() && hit.kind != PencilHit::Kind::NONE &&
-                                hit.cell >= 0 && hit.key_known) {
-                                const auto found = images.skips[q].find({hit.cell, hit.key});
-                                if (found != images.skips[q].end()) {
-                                    skip = true;
-                                    skip_reflectance = found->second;
-                                }
-                            }
-                            if (skip) {
-                                // A flat mirror piece with an image pencil: the image's lines
-                                // carry what it reflects; the line is booked, what the mirror
-                                // absorbs of it (1 - reflectance) is its share of the emission.
-                                follower.book_mirror_skip(power, skip_reflectance);
-                                continue;
-                            }
-                            int hit_cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
-                            if (hit_cell >= 0 &&
-                                !carrier.cell(hit_cell).geometry.has_region()) {
-                                hit_cell = -1;
-                            }
-                            // The key of a lattice's line: the stream, the cell, the lattice (several
-                            // pencils of one cell, and the cell's ordinary lines, never share a key)
-                            // and the point.
-                            const std::uint64_t line_key =
-                                mix64(mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
-                                            (0x70656e63696cULL + static_cast<std::uint64_t>(q))) ^
-                                      static_cast<std::uint64_t>(k));
-                            // A5 (7.2): a lattice cell whose centre line turns before it lands is
-                            // laid over the quad of its four corners' landing points.
-                            Real limit = -1.0;
-                            bool laid = false;
-                            if (numerics().quad_split_depth >= 0.0) {
-                                const lamp_detail::LatticeLines lattice_lines{
-                                    [&v](Real a, Real b) { return std::make_pair(v.start(a, b), v.direction(a, b)); },
-                                    [&v](Real a, Real b) {
-                                        return v.kind == PencilKind::PERSPECTIVE
-                                                   ? std::pow(dot(v.direction(a, b), v.forward), 3.0)
-                                                   : Real(1.0);
-                                    },
-                                    [&carrier, &l, &v, view](Vec3 origin) {
-                                        return v.kind == PencilKind::PERSPECTIVE
-                                                   ? (view < l.map->origin_cell.size() ? l.map->origin_cell[view] : -1)
-                                                   : carrier.inside(origin);
-                                    }};
-                                const Real ca = v.coord_a(static_cast<Real>(i)), cb = v.coord_b(static_cast<Real>(j));
-                                laid = follower.lay_lattice_cell(
-                                    l.cell, power, line_key, lattice_lines, std::max(ca - v.half_a(), Real(-1.0)),
-                                    std::min(ca + v.half_a(), Real(1.0)), std::max(cb - v.half_b(), v.b_lo),
-                                    std::min(cb + v.half_b(), v.b_hi), hit_cell, v.start(i, j), v.direction(i, j),
-                                    &limit);
-                            }
-                            if (!laid) {
-                                limit = follower.follow_hit(l.cell, power, v.start(i, j), v.direction(i, j),
-                                                            hit_cell, line_key);
-                            }
-                            if (limit >= 0.0 && view < l.map->crossing_first.size()) {
-                                // The faces the line crossed before it met what it met.
-                                const std::vector<int>& first = l.map->crossing_first[view];
-                                const std::vector<PencilCrossing>& list = l.map->crossing_list[view];
-                                const std::size_t point = static_cast<std::size_t>(local);
-                                follower.cross_first(list.data() + first[point],
-                                                     list.data() + first[point + 1], hit_cell,
-                                                     limit, v.direction(i, j), power);
-                            }
-                            continue;
-                        }
-                        while (g >= plans[s].first + plans[s].of) {
-                            ++s;
-                        }
-                        const lamp_detail::SourcePlan& plan = plans[s];
-                        const long k = g - plan.first;
-                        const Line line = lamp_detail::source_line(
-                            carrier.cell(plan.cell), plan, k, counts.direction_side,
-                            counts.stream);
-                        follower.follow(plan.cell, line,
-                                        mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(
-                                                                         plan.cell)) ^
-                                              static_cast<std::uint64_t>(k)));
-                    }
+                    follow_block(follower, block, nullptr);
                 } catch (const std::exception& e) {
 #pragma omp critical(lamp_side_error)
                     if (error.empty()) {
@@ -1321,6 +1289,26 @@ namespace bolt {
         for (std::size_t i = 0; i < lamp_maps.size(); ++i) {
             if (lamp_maps[i].cell >= 0 && lamp_maps[i].cell < carrier.count()) {
                 by_cell[static_cast<std::size_t>(lamp_maps[i].cell)].push_back(i);
+            }
+        }
+        // The maps made for the read are said before they are made (the same line as the lamp end's).
+        {
+            std::vector<PencilDescription> descriptions;
+            for (int c = 0; c < carrier.count(); ++c) {
+                const UnifiedCell& cell = carrier.cell(c);
+                const SourceCarrier k = carriers[static_cast<std::size_t>(c)];
+                for (const SourcePencil& sp : cell.source.pencils) {
+                    const Real power = sp.power.x + sp.power.y + sp.power.z;
+                    if ((carries_rays(k) && (comparison || !sp.in_field) && power > 0.0) ||
+                        k == SourceCarrier::NONE) {
+                        continue;
+                    }
+                    descriptions.push_back(describe_pencil(
+                        sp, std::min(cap, pencil_size(sp, pencil_points_to_resolve(sp, pieces)))));
+                }
+            }
+            if (!descriptions.empty()) {
+                announce_maps("the read's maps", descriptions, false, cap, carrier.count());
             }
         }
         std::vector<LampSide::LightMap> out;
