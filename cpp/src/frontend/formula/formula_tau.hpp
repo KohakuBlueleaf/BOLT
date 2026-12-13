@@ -193,7 +193,7 @@ namespace bolt {
         // the scene and the world point of the cell's frame (the albedo at a point).
         Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin, const PatchSet& patches,
                         const std::vector<Piece>& pieces, const CellEntries& entries, const FormulaCounts& counts,
-                        const LobeBudgetFn* lobe = nullptr);
+                        const LobeBudgetFn* lobe = nullptr, const EventStartFn* start = nullptr);
 
     }  // namespace detail
 

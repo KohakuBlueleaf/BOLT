@@ -348,7 +348,7 @@ namespace bolt {
 
         Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin, const PatchSet& patches,
                         const std::vector<Piece>& pieces, const CellEntries& entries, const FormulaCounts& counts,
-                        const LobeBudgetFn* lobe) {
+                        const LobeBudgetFn* lobe, const EventStartFn* start) {
             const CellGeometry& geometry = lines.geometry;
             const int K = geometry.K, l_p = counts.l_p, l_d = counts.l_d;
             const Real pi_over = PI / static_cast<Real>(K * K);
@@ -678,18 +678,28 @@ namespace bolt {
                     scene, pc.triangle,
                     barycentric(scene.triangles[static_cast<std::size_t>(pc.triangle)].p, point + world_origin));
             };
-            // The triangle kind's event at `piece`, met by a line from `from` along `travel`
-            // (or the entering line given): false when the first meeting is not that piece at
-            // that distance (a hole of a partly covered surface).
+            // The triangle kind's event at `piece`, met by the line of the gap that ends at `point`, along `travel`,
+            // from `from`, the gap's TRUE START: the entering line given (a line that enters through a face), else
+            // the line that leaves the surface of `start_piece` (its handle says the piece: the answer does not meet
+            // the piece's plane again, and the attenuation of a body counts the path from the start, the whole gap),
+            // else (no piece to say) a line from the middle of the gap. False when the first meeting is not that
+            // piece at that distance (a hole of a partly covered surface).
             const auto event_at = [&](Collector& c, int piece, Vec3 point, Vec3 from, Vec3 travel, const Line* entering,
-                                      Answer* out) {
+                                      int start_piece, Answer* out) {
                 Discard discard;
                 Line line;
+                Vec3 begin = from;
                 if (entering) {
                     line = *entering;
-                } else {
-                    line.start = Line::Start::INSIDE;
+                } else if (start_piece >= 0 && start != nullptr && *start) {
+                    line.start = Line::Start::LEAVE;
+                    line.handle = (*start)(start_piece);
                     line.origin = from;
+                    line.direction = travel;
+                } else {
+                    begin = 0.5 * (from + point);
+                    line.start = Line::Start::INSIDE;
+                    line.origin = begin;
                     line.direction = travel;
                 }
                 line.carries = Line::Carries::LIGHT;
@@ -699,14 +709,12 @@ namespace bolt {
                 if (out->kind != Answer::Kind::EVENT || static_cast<int>(out->visibility.key) != piece) {
                     return false;
                 }
-                if (entering) {
-                    return out->distance == 0.0;
-                }
-                const Real expected = length(point - line.origin);
+                const Real expected = length(point - begin);
                 return std::abs(out->distance - expected) <= numerics().pencil_distance_round * expected;
             };
             const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point, Vec3 travel,
-                                     Vec3 other, Real w, const Line* entering, const Answer* known, bool from_entry) {
+                                     Vec3 other, Real w, const Line* entering, const Answer* known, bool from_entry,
+                                     int start_piece) {
                 c.arrivals += 1;
                 c.arrived[static_cast<std::size_t>(a)] += w;
                 if (from_entry) {
@@ -723,7 +731,7 @@ namespace bolt {
                 Answer ans;
                 if (known) {
                     ans = *known;
-                } else if (!event_at(c, piece, point, 0.5 * (other + point), travel, entering, &ans)) {
+                } else if (!event_at(c, piece, point, other, travel, entering, start_piece, &ans)) {
                     // The law gave no answer for this arrival: it is not one of the arrivals the
                     // matrix is the mean over (its weight would stay in the denominator and the
                     // column would lose that light with no entry in the ledger).
@@ -1018,8 +1026,9 @@ namespace bolt {
                     bool have_known = false;
                     const bool non_uniform = patch_near >= 0 && !patches.patch(patch_near).uniform;
                     if (partial[static_cast<std::size_t>(cr.piece)] || non_uniform) {
-                        have_known = event_at(c, cr.piece, point, 0.5 * (previous_point + point), d,
-                                              at_entry ? entering_line : nullptr, &known);
+                        have_known = event_at(c, cr.piece, point, previous_point, d,
+                                              previous.kind == Kind::IN ? entering_line : nullptr,
+                                              previous.kind == Kind::LEAVE ? previous_piece : -1, &known);
                         if (!have_known && partial[static_cast<std::size_t>(cr.piece)]) {
                             continue;  // a hole: no crossing
                         }
@@ -1063,25 +1072,28 @@ namespace bolt {
                         if (near_end.kind == Kind::ARRIVE) {
                             if (from_real) {
                                 arrival(c, near_end.index, patch_near, cr.piece, near_side, point, d, previous_point,
-                                        w * through, at_entry ? entering_line : nullptr, have_known ? &known : nullptr,
-                                        previous.kind == Kind::IN);
+                                        w * through, previous.kind == Kind::IN ? entering_line : nullptr,
+                                        have_known ? &known : nullptr, previous.kind == Kind::IN,
+                                        previous.kind == Kind::LEAVE ? previous_piece : -1);
                             }
                             if (flights > 0.0) {
                                 arrival(c, near_end.index, patch_near, cr.piece, near_side, point, d, previous_point,
-                                        w * flights, at_entry ? entering_line : nullptr, have_known ? &known : nullptr,
-                                        false);
+                                        w * flights, previous.kind == Kind::IN ? entering_line : nullptr,
+                                        have_known ? &known : nullptr, false,
+                                        previous.kind == Kind::LEAVE ? previous_piece : -1);
                             }
                         }
                         if (previous.kind == Kind::LEAVE) {
                             if (near_end.kind == Kind::ARRIVE) {
+                                // (the reversed line leaves the surface the line met: the piece it crossed)
                                 arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
                                         previous_side, previous_point, -1.0 * d, point, w * through, nullptr, nullptr,
-                                        false);
+                                        false, cr.piece);
                             }
                             if (returns > 0.0) {
                                 arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
                                         previous_side, previous_point, -1.0 * d, point, w * returns, nullptr, nullptr,
-                                        false);
+                                        false, cr.piece);
                             }
                         }
                     }
@@ -1156,15 +1168,21 @@ namespace bolt {
                     if (previous.kind == Kind::LEAVE) {
                         const Real through = in_solid ? Real(1.0) : std::exp(-sigma * gap_length);
                         const Real returns = collided_share(crossed, gap_length, false);
+                        // (the reverse of a line that leaves through a face is a line that ENTERS through it)
+                        Line reversed;
+                        reversed.start = Line::Start::ENTER;
+                        reversed.face = exit.face;
+                        reversed.st = exit.st;
+                        reversed.direction = -1.0 * d;
                         if (end.kind == Kind::OUT && !crossed_surface) {
                             arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
-                                    previous_side, previous_point, -1.0 * d, exit.point, w * through, nullptr, nullptr,
-                                    true);
+                                    previous_side, previous_point, -1.0 * d, exit.point, w * through, &reversed,
+                                    nullptr, true, -1);
                         }
                         if (returns > 0.0) {
                             arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
-                                    previous_side, previous_point, -1.0 * d, exit.point, w * returns, nullptr, nullptr,
-                                    false);
+                                    previous_side, previous_point, -1.0 * d, exit.point, w * returns, &reversed,
+                                    nullptr, false, -1);
                         }
                     }
                 } else if (depth == 0) {

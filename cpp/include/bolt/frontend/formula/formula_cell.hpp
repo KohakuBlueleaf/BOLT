@@ -129,7 +129,7 @@ namespace bolt {
     // cell says when it declares a balance with no solution or refuses a table that is not finite.
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene, const std::vector<Piece>& pieces,
                              const FormulaCounts& counts, const Medium* medium = nullptr, const std::string& name = "",
-                             LobeBudgetFn lobe = {}, EventPlaceFn place = {});
+                             LobeBudgetFn lobe = {}, EventPlaceFn place = {}, EventStartFn start = {});
 
     // What the formula cells have computed so far in this process (the cost table's builder row
     // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried

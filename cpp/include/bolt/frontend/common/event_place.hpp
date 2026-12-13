@@ -26,4 +26,9 @@ namespace bolt {
     // True where the handle is the record of a surface event of the cell (false: a collision in a medium).
     using EventPlaceFn = std::function<bool(const Handle&, EventPlace*)>;
 
+    // The handle of a line that starts ON the surface of piece `piece` of the cell: with it the cell's answer to a line
+    // of the kind `Line::Start::LEAVE` does not meet the piece's plane again and says the line has been inside the
+    // body of the piece (its attenuation counts the path from the start). Empty where the cell cannot say.
+    using EventStartFn = std::function<Handle(int piece)>;
+
 }  // namespace bolt

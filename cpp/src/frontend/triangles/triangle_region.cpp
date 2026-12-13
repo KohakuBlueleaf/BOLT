@@ -365,6 +365,14 @@ namespace bolt {
         };
     }
 
+    EventStartFn TriangleRegion::event_start() const {
+        const std::shared_ptr<const Parts> p = parts_;
+        return [p](int piece) {
+            const Piece& pc = p->content.pieces()[static_cast<std::size_t>(piece)];
+            return pack_surface(pc, piece, false, pc.p[0], pc.frame.m, false, 0.0, 0, false);
+        };
+    }
+
     int TriangleRegion::piece_count() const {
         return static_cast<int>(parts_->content.pieces().size());
     }

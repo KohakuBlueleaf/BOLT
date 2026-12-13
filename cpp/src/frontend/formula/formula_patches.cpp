@@ -617,6 +617,11 @@ namespace bolt {
                     S.adjacent = std::move(adjacent);
                 }
 
+                // The triangles of a plane: a surface cut into several triangles (a quad has two) is one surface.
+                std::map<int, int> plane_pieces;
+                for (const Piece& pc : pieces) {
+                    ++plane_pieces[pc.plane];
+                }
                 // The patches' geometric numbers: area, mean normal, frame, the face they lie in.
                 for (Patch& p : S.patches) {
                     std::sort(p.fragments.begin(), p.fragments.end());
@@ -636,6 +641,29 @@ namespace bolt {
                     Vec3 t1 = first_piece.frame.t1 - dot(first_piece.frame.t1, p.normal) * p.normal;
                     if (!(length(t1) > 0.0)) {
                         t1 = first_piece.frame.t2 - dot(first_piece.frame.t2, p.normal) * p.normal;
+                    }
+                    // THE SQUARES OF A FLAT SURFACE ARE THE SURFACE'S, NOT ITS TRIANGLES': a patch that lies in a plane
+                    // of several triangles of the cell (a quad cut by its diagonal) takes the frame of the plane, the
+                    // projection of the cell's axis the normal is farthest from (the first of equal ones), not the
+                    // tangent of the triangle its first fragment lies on. The tangents of the two triangles of a quad
+                    // differ by the diagonal, and with them the squares the field's directions are held in: two
+                    // faces that are mirror images had tables that were not.
+                    bool one_plane = true;
+                    for (const int fi : p.fragments) {
+                        one_plane =
+                            one_plane &&
+                            pieces[static_cast<std::size_t>(S.fragments[static_cast<std::size_t>(fi)].piece)].plane ==
+                                first_piece.plane;
+                    }
+                    if (one_plane && plane_pieces[first_piece.plane] > 1) {
+                        const Vec3 axes[3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+                        int a = 0;
+                        for (int k = 1; k < 3; ++k) {
+                            if (std::abs(dot(axes[k], p.normal)) < std::abs(dot(axes[a], p.normal))) {
+                                a = k;
+                            }
+                        }
+                        t1 = axes[a] - dot(axes[a], p.normal) * p.normal;
                     }
                     t1 = normalize(t1);
                     p.frame = {t1, cross(p.normal, t1), p.normal};

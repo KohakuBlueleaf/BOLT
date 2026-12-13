@@ -17,8 +17,13 @@ namespace bolt {
             }
 
             // The projected solid angle of a lobe from the draws of its lattice (narrow_lines): the
-            // reciprocal of the mean density times the density-weighted mean cosine to `axis`; 0 where
-            // no draw has a density (a lobe the law does not put anywhere: not narrow).
+            // reciprocal of the mean density times the density-weighted mean cosine to `axis` (the
+            // magnitude: a lobe that leaves to the other side of the surface, a transmission, is
+            // projected on the same axis); 0 where no draw has a density (a lobe the law does not put
+            // anywhere: not narrow). The cosine's sign is no part of it: with the sign, the draws of a
+            // transmission lobe had cosine 0 and the lobe was wide, unless the law's branch (keyed by
+            // the event's piece) put a reflected draw in the lattice, which made it narrow: the same
+            // law and direction were narrow on one triangle of a quad and wide on the other.
             Real lobe_projected_angle(const std::vector<LineDraw>& draws, Vec3 axis) {
                 Real sum = 0.0, weighted_cosine = 0.0;
                 int count = 0;
@@ -28,7 +33,7 @@ namespace bolt {
                         continue;
                     }
                     sum += d.density;
-                    weighted_cosine += d.density * (along ? std::max<Real>(0.0, dot(d.direction, axis)) : Real(1.0));
+                    weighted_cosine += d.density * (along ? std::abs(dot(d.direction, axis)) : Real(1.0));
                     ++count;
                 }
                 if (count == 0 || !(sum > 0.0)) {
