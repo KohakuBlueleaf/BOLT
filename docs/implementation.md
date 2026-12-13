@@ -3366,7 +3366,14 @@ both above that side, `mu_o = n.wo`, `mu_i = n.wi`, `h = normalize(wo + wi)`, `x
 - `D(h) = alpha^2 / (pi ((n.h)^2 (alpha^2 - 1) + 1)^2)` (GGX) and `V = 1 / (2 (mu_i
   sqrt(mu_o^2 (1 - alpha^2) + alpha^2) + mu_o sqrt(mu_i^2 (1 - alpha^2) + alpha^2)))`
   (Smith's height-correlated visibility, `G2 / (4 mu_o mu_i)`, with `G2 = 1 / (1 + L_o +
-  L_i)`, `L` Smith's Lambda, and `G1 = 1 / (1 + L)`);
+  L_i)`, `L` Smith's Lambda, and `G1 = 1 / (1 + L)`); the denominator of `D` is EVALUATED as
+  `q = alpha^2 (n.h)^2 + s^2` with `s^2` the squared length of the part of `h` perpendicular
+  to `n` (`h - (n.h) n`, taken from the vector), the same number as `(n.h)^2 (alpha^2 - 1) + 1`
+  in exact arithmetic, never as `1 - (n.h)^2`: for a lobe narrower than the type's step of
+  `1 - c^2` (`alpha` below about 0.01 in single precision) that difference cancels and the
+  density that is evaluated is no longer the law that the visible-normal draw samples. Every
+  place that evaluates `D` (the metallic-roughness law, the clear coat's lobe, the frosted
+  dielectric's reflection and transmission) is the one function `ggx::ggx_d(n, h, alpha^2)`;
 - the Fresnel terms of Schlick, `F_m(x) = c + (1 - c)(1 - x)^5` (the metal lobe) and `F_d(x) =
   0.04 + 0.96 (1 - x)^5` (the dielectric layer over the base: index 1.5, the index enters with
   the smooth dielectric, 13.2);

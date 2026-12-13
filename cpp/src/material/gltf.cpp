@@ -505,8 +505,8 @@ namespace bolt {
         }
         const Layers l = layers_of(m);
         const Vec3 h = normalize(wo + wi);
-        const Real ch = std::max<Real>(0.0, dot(side.m, h)), oh = dot(wo, h);
-        const Real D = ggx_d(ch, l.a2), V = smith_v(co, ci, l.a2);
+        const Real oh = dot(wo, h);
+        const Real D = ggx_d(side.m, h, l.a2), V = smith_v(co, ci, l.a2);
         // The reflections: the metal's and the dielectric layer's, by their Fresnel
         // terms at o.h, with their multiple scattering.
         const Colour fresnel = l.metallic * schlick(l.base, oh) + (1.0 - l.metallic) * schlick(l.f0_dielectric, oh);

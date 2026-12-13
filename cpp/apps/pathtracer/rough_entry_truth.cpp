@@ -275,8 +275,7 @@ namespace {
             const Real alpha = ggx::alpha_of(m.roughness);
             const Real a2g = alpha * alpha;
             const Vec3 h = normalize(wo + d.direction);
-            const Real ch = std::max<Real>(0.0, h.z);
-            const Real pdf_s = ggx::smith_g1(cos_o, a2g) * ggx::ggx_d(ch, a2g) / (4.0 * cos_o);
+            const Real pdf_s = ggx::smith_g1(cos_o, a2g) * ggx::ggx_d(side.m, h, a2g) / (4.0 * cos_o);
             const Real ci = d.direction.z;
             r.u_lobe = u(1);
             r.ci = ci;

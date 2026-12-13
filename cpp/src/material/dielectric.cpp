@@ -62,9 +62,9 @@ namespace bolt {
         if (signed_ci > 0.0) {
             // The reflection: the half vector of wo and wi.
             const Vec3 h = normalize(wo + wi);
-            const Real oh = dot(wo, h), ch = std::max<Real>(0.0, dot(side.m, h));
+            const Real oh = dot(wo, h);
             const Real F = fresnel_dielectric(oh, eta_o, eta_t);
-            const Real D = ggx_d(ch, a2);
+            const Real D = ggx_d(side.m, h, a2);
             const Real fr = F * D * smith_v(co, ci, a2);
             out.f = {fr, fr, fr};
             out.pdf = F * smith_g1(co, a2) * D / (4.0 * co);
@@ -88,7 +88,7 @@ namespace bolt {
         if (!(F < 1.0)) {
             return out;
         }
-        const Real D = ggx_d(dot(side.m, h), a2);
+        const Real D = ggx_d(side.m, h, a2);
         const Real g2 = 4.0 * co * ci * smith_v(co, ci, a2);
         const Real k = radiance ? eta_o * eta_o : eta_t * eta_t;
         const Real ft = std::abs(ih) * oh / (co * ci) * (1.0 - F) * D * g2 * k / len2;

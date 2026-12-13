@@ -17,9 +17,16 @@ namespace bolt::ggx {
         return std::max(roughness * roughness, numerics().rough_alpha_min);
     }
 
-    // GGX's distribution of normals at n.h = c.
-    inline Real ggx_d(Real c, Real a2) {
-        const Real q = c * c * (a2 - 1.0) + 1.0;
+    // GGX's distribution of normals at the unit half vector h of the normal n:
+    // alpha^2 / (pi q^2) with q = (n.h)^2 (alpha^2 - 1) + 1 = alpha^2 (n.h)^2 + s^2, s^2 the
+    // squared length of the part of h perpendicular to n. The perpendicular part is taken
+    // from the vector (h - (n.h) n), never as 1 - (n.h)^2: a lobe narrower than the
+    // type's step of 1 - c^2 (alpha below about 0.01 in single precision) has q made of
+    // that difference, which cancels near n.h = 1. One form for both types.
+    inline Real ggx_d(Vec3 n, Vec3 h, Real a2) {
+        const Real c = std::max<Real>(0.0, dot(n, h));
+        const Vec3 p = h - c * n;
+        const Real q = a2 * c * c + dot(p, p);
         return a2 / (PI * q * q);
     }
 

@@ -59,8 +59,8 @@ namespace bolt {
         }
         const Real a2 = std::pow(ggx::alpha_of(coat.roughness), 2.0);
         const Vec3 h = normalize(wo + wi);
-        const Real ch = std::max<Real>(0.0, dot(side.m, h)), oh = dot(wo, h);
-        const Real D = ggx::ggx_d(ch, a2);
+        const Real oh = dot(wo, h);
+        const Real D = ggx::ggx_d(side.m, h, a2);
         const Real f = coat.factor * coat_fresnel(oh) * D * ggx::smith_v(co, ci, a2);
         r.f = {f, f, f};
         r.pdf = ggx::smith_g1(co, a2) * D / (4.0 * co);
