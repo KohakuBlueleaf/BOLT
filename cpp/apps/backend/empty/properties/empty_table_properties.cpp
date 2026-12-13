@@ -5,13 +5,17 @@
 //   - the weighted reciprocity of the geometry, sum |G nu - G' nu'| / sum G nu, is 0, and the table's own value falls
 //     as the nodes are refined (the parameter c of empty_table(itf, s, c): a node is divided until the landing of
 //     its centroid moves by at most c of a receiving piece; c = 1, 1/2, 1/4, 1/8);
-//   - against dense deterministic lines from the same out-entries the difference is 0 in the limit of the lines;
+//   - against dense deterministic lines from the same out-entries: along the table's own landing direction of each
+//     square the difference is 0 as the positions are refined; against lines in 16 other mid-point directions it is
+//     the difference of two different angular rules, not zero; against lines dense in direction it is the table's
+//     angular error at each c;
 //   - the table of the configuration scaled by 10, turned by 37 degrees and moved is the same table;
 //   - for uniform radiance L = 1 on the exposed parts every receiving square gets R = 1.
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -194,17 +198,42 @@ namespace {
         return diff / total;
     }
 
+    // The two angular rules of the lines.
+    //   mid_points: an M x M lattice of the square's points (M odd, so no line direction is a point of an even q
+    //               rule), 1 / M^2 of the flux each; the hit is binned by in-entry.
+    //   leaf: the one direction at which the table lands the square: the leaf point of the square's one node at
+    //               c = 0 and K = 2 (table.cpp, the nodes of a square), the square's centre carried to the radius
+    //               of the mean d_n of the square; the hit is binned by receiving piece, because the table's
+    //               sub-directions redistribute the landed share over the squares of the receiving piece.
+    enum class Angles { mid_points, leaf };
+
+    // The leaf point of square k at c = 0 for K = 2: each square is a quadrant of the square of directions, and
+    // the mean d_n of a quadrant of the square of directions (d_n = sqrt(1 - rho^2), rho = max(|a|, |b|), a and b
+    // the square's coordinates on [-1, 1]) is 2 / 3.
+    inline Vec2 leaf_point(int k, int K) {
+        if (K != 2) {
+            throw std::logic_error("leaf_point is written for K = 2");
+        }
+        const Vec2 centre{Real((k % K + 0.5) / K), Real((k / K + 0.5) / K)};
+        const Vec2 dc = square_to_disc(centre);
+        const Real lc = std::sqrt(dot(dc, dc));
+        const Real rho = std::sqrt(1.0 - (2.0 / 3.0) * (2.0 / 3.0));
+        return disc_to_square((rho / lc) * dc);
+    }
+
     // Dense lines from one out-entry: an L x L lattice over the piece (kept where it lies in
-    // the piece) by an M x M lattice of square points (M odd, so no line direction is a
-    // point of an even q rule); each a plain ray against the faces of the other regions, the
-    // nearest hit binned by find_entry.
-    std::unordered_map<int, Real> lines(const Interface& itf, int e, int L, int M, Real& sink) {
+    // the piece) by the directions of `angles` (M x M of them for mid_points); each a plain ray against the
+    // faces of the other regions, the nearest hit binned by find_entry (by its piece for leaf).
+    std::unordered_map<int, Real> lines(const Interface& itf, int e, int L, Angles angles, int M, Real& sink) {
         std::unordered_map<int, Real> out;
         sink = 0.0;
         const PositionPiece& p = itf.pieces[itf.entry_piece(e)];
         const PlaneCoords pe = itf.plane(p.cell, p.face);
         const Frame frame = itf.regions[p.cell].face(p.face).frame();
         const int K = itf.K_of(p.cell), k = itf.entry_square(e);
+        if (angles == Angles::leaf) {
+            M = 1;
+        }
         Vec2 lo{INFINITY, INFINITY}, hi{-INFINITY, -INFINITY};
         for (const Polygon& poly : p.polygons) {
             Vec2 a, b;
@@ -229,8 +258,10 @@ namespace {
         const int R = static_cast<int>(itf.regions.size());
         for (int b = 0; b < M; ++b) {
             for (int a = 0; a < M; ++a) {
-                const Vec3 d =
-                    face_square_direction(frame, {(k % K + (a + 0.5) / M) / K, (k / K + (b + 0.5) / M) / K}, true);
+                const Vec3 d = angles == Angles::leaf
+                                   ? face_square_direction(frame, leaf_point(k, K), true)
+                                   : face_square_direction(
+                                         frame, {(k % K + (a + 0.5) / M) / K, (k / K + (b + 0.5) / M) / K}, true);
                 for (const Vec3 x : starts) {
                     Real best = INFINITY;
                     int bc = -1, bf = -1;
@@ -262,7 +293,7 @@ namespace {
                     }
                     const int hit = find_entry_at(itf, bc, bf, x + best * d, d);
                     if (hit >= 0) {
-                        out[hit] += w;
+                        out[angles == Angles::leaf ? itf.entry_piece(hit) : hit] += w;
                     }
                 }
             }
@@ -307,8 +338,10 @@ namespace {
                       "1", sci(worst));
     }
 
-    // The mean over the probed out-entries of sum |G - lines| over the column and the sink.
-    Real against_lines(const Interface& itf, const EmptyTable& t, const std::vector<int>& probe, int L, int M) {
+    // The mean over the probed out-entries of sum |G - lines| over the column and the sink; for the leaf rule both
+    // sides are first merged over the directions by receiving piece.
+    Real against_lines(const Interface& itf, const EmptyTable& t, const std::vector<int>& probe, int L, Angles angles,
+                       int M) {
         const long ne = itf.entry_count();
         const std::unordered_map<long, Real> m = as_map(t, ne);
         std::vector<Real> d(probe.size(), 0.0);
@@ -316,12 +349,13 @@ namespace {
         for (int i = 0; i < static_cast<int>(probe.size()); ++i) {
             const int e = probe[i];
             Real sink = 0.0;
-            const std::unordered_map<int, Real> got = lines(itf, e, L, M, sink);
+            const std::unordered_map<int, Real> got = lines(itf, e, L, angles, M, sink);
             Real x = std::fabs(sink - t.sink[e]);
             std::unordered_map<int, Real> col;
             for (const auto& [key, v] : m) {
                 if (key % ne == e) {
-                    col[static_cast<int>(key / ne)] = v;
+                    const int row = static_cast<int>(key / ne);
+                    col[angles == Angles::leaf ? itf.entry_piece(row) : row] += v;
                 }
             }
             for (const auto& [row, v] : col) {
@@ -377,9 +411,17 @@ static int program_main(int argc, char** argv) {
         }
     }
 
-    // 3. Dense deterministic lines, on every 5th exposed out-entry of the gap. (A) Lines in the table's own
-    // 4 x 4 directions, positions refined (L x L positions): the difference is the position partition's alone.
-    // (B) Lines dense in direction (8 x 8 positions by 31 x 31 directions, an odd lattice): the difference
+    // 3. Dense deterministic lines, on every 5th exposed out-entry of the gap. Two measurements of two different
+    // quantities, kept apart:
+    // (A) The table's one landing a square against lines landed in 16 mid-point directions of the square (L x L
+    // positions by 4 x 4 directions): the difference of two fixed, different angular rules. The table lands each
+    // square once, at its leaf point (c = 0), and its sub-directions only redistribute the receiving directions;
+    // the lines land 16 other directions. Refining the positions has no reason to bring them together: shown for
+    // the record.
+    // (B) The table's one landing a square against lines along that very direction, the leaf point of each square
+    // (L x L positions), both sides merged over the directions by receiving piece, the sink included: the
+    // position partition's difference alone, which falls as the positions are refined.
+    // (C) Lines dense in direction (8 x 8 positions by 31 x 31 directions, an odd lattice): the difference
     // against the table at each c.
     {
         const Interface itf = build_interface(gap(), 3, 2);
@@ -391,17 +433,27 @@ static int program_main(int argc, char** argv) {
         }
         const EmptyTable t_c0 = empty_table(itf, 8, 0.0);
         for (const int L : {4, 8, 16, 32}) {
-            const Real x = against_lines(itf, t_c0, probe, L, 4);
-            property_line("the table against dense lines in its own directions, positions refined: mean of sum |G - "
-                          "lines| with the sink",
+            const Real x = against_lines(itf, t_c0, probe, L, Angles::mid_points, 4);
+            property_line("the table's one landing a square against lines in 16 mid-point directions of the "
+                          "square, positions refined: mean of sum |G - lines| with the sink (the difference of two "
+                          "different angular rules)",
                           "gap, n 3 K 2, " + std::to_string(probe.size()) +
                               " out-entries, empty_table(s 8, c 0), lines " + std::to_string(L) + " x " +
                               std::to_string(L) + " positions by 4 x 4 directions",
-                          sci(x), "0 as the lines are refined", sci(x));
+                          sci(x), "not zero: two different angular rules; shown for the record", sci(x));
+        }
+        for (const int L : {4, 8, 16, 32, 64, 128}) {
+            const Real x = against_lines(itf, t_c0, probe, L, Angles::leaf, 1);
+            property_line("the table against lines in the table's own landing direction of each square, merged over "
+                          "directions by receiving piece, positions refined: mean of sum |G - lines| with the sink",
+                          "gap, n 3 K 2, " + std::to_string(probe.size()) +
+                              " out-entries, empty_table(s 8, c 0), lines " + std::to_string(L) + " x " +
+                              std::to_string(L) + " positions along the leaf point of the square",
+                          sci(x), "0 as the positions are refined", sci(x));
         }
         for (const Real c : refine) {
             const EmptyTable t = empty_table(itf, 8, c);
-            const Real x = against_lines(itf, t, probe, 8, 31);
+            const Real x = against_lines(itf, t, probe, 8, Angles::mid_points, 31);
             property_line("the table against dense lines in many directions: mean of sum |G - lines| with the sink",
                           "gap, n 3 K 2, " + std::to_string(probe.size()) + " out-entries, empty_table(s 8, c " +
                               num(c) + "), lines 8 x 8 positions by 31 x 31 directions",
